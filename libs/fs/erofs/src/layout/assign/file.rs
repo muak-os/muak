@@ -459,7 +459,8 @@ mod tests {
     #[test]
     fn layout_symlink_flat_plain() {
         // ARRANGE
-        let long_target = "/".to_owned() + &"x".repeat(4080);
+        let mut long_target = String::from("/");
+        long_target.push_str(&"x".repeat(4080));
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),

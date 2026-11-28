@@ -354,7 +354,8 @@ mod tests {
                 rdev: 0,
             },
         ];
-        let long_target = "/".to_owned() + &"x".repeat(4080);
+        let mut long_target = String::from("/");
+        long_target.push_str(&"x".repeat(4080));
         let long = &[
             root_entry(),
             TreeEntry {
