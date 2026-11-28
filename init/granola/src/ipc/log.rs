@@ -313,7 +313,7 @@ mod tests {
         );
 
         // ASSERT
-        let item = tokio::time::timeout(std::time::Duration::from_secs(1), stream.next())
+        let item = tokio::time::timeout(core::time::Duration::from_secs(1), stream.next())
             .await
             .expect("timed out")
             .expect("stream ended")
@@ -350,7 +350,7 @@ mod tests {
         );
 
         // ASSERT
-        let item = tokio::time::timeout(std::time::Duration::from_secs(1), stream.next())
+        let item = tokio::time::timeout(core::time::Duration::from_secs(1), stream.next())
             .await
             .expect("timed out")
             .expect("stream ended")
@@ -378,7 +378,7 @@ mod tests {
         actor_handle.abort();
 
         // ASSERT
-        let result = tokio::time::timeout(std::time::Duration::from_secs(1), stream.next()).await;
+        let result = tokio::time::timeout(core::time::Duration::from_secs(1), stream.next()).await;
         drop(result);
     }
 }

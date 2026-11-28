@@ -47,7 +47,7 @@ impl ClientError {
     pub(crate) fn network(
         url: &str,
         context: &str,
-        cause: &(dyn std::error::Error + 'static),
+        cause: &(dyn core::error::Error + 'static),
     ) -> Self {
         Self::Network(format!("{context} for URL: {url}: {}", chain(cause)))
     }
@@ -56,7 +56,7 @@ impl ClientError {
     pub(crate) fn body_timeout(
         url: &str,
         limit: Duration,
-        cause: &(dyn std::error::Error + 'static),
+        cause: &(dyn core::error::Error + 'static),
     ) -> Self {
         Self::network(
             url,
@@ -69,7 +69,7 @@ impl ClientError {
 /// Result type alias for distribution-spec client operations.
 pub type Result<T> = core::result::Result<T, ClientError>;
 
-fn chain(error: &(dyn std::error::Error + 'static)) -> String {
+fn chain(error: &(dyn core::error::Error + 'static)) -> String {
     let mut rendered = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
@@ -107,8 +107,8 @@ mod tests {
         }
     }
 
-    impl std::error::Error for Outer {
-        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+    impl core::error::Error for Outer {
+        fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
             Some(&self.inner)
         }
     }
@@ -122,7 +122,7 @@ mod tests {
         }
     }
 
-    impl std::error::Error for Inner {}
+    impl core::error::Error for Inner {}
 
     fn production(source: &str) -> &str {
         source.split("#[cfg(test)]").next().unwrap_or(source)

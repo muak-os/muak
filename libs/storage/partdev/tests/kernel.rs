@@ -4,7 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use core::cell::Cell;
     use std::fs::File;
 
     use partdev::error::Result;

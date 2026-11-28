@@ -1,6 +1,6 @@
 //! Release line discovery and ordering.
 
-use std::cmp::Ordering;
+use core::cmp::Ordering;
 use std::path::Path;
 
 use crate::schema::kinds::Kind;
@@ -72,7 +72,7 @@ fn parse_version(line: &str) -> Option<(u64, u64, u64, Option<String>)> {
 
 #[cfg(test)]
 mod tests {
-    use std::cmp::Ordering;
+    use core::cmp::Ordering;
     use std::fs;
 
     use tempfile::TempDir;

@@ -1,9 +1,10 @@
 //! BuildKit-compatible cache eviction policy for the koci pull cache.
 
+use core::time::Duration;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use wizard::cache;
 
@@ -208,9 +209,10 @@ fn remove_empty(dir: &Path, ingest: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
     use std::fs::{self, File};
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
 
     use tempfile::TempDir;
     use wizard::cache;

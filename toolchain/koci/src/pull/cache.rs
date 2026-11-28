@@ -1,10 +1,10 @@
 //! OCI blob cache backed by the local filesystem.
 
+use core::hash::BuildHasher;
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::collections::HashSet;
-use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use oci::digest::sha256_hex;
@@ -427,7 +427,7 @@ mod tests {
             .ref_path("ghcr.io", "org/image", "v1.0")
             .expect("ref path");
         let old = SystemTime::now()
-            .checked_sub(std::time::Duration::from_hours(24 * 365))
+            .checked_sub(core::time::Duration::from_hours(24 * 365))
             .expect("old timestamp");
         let file = std::fs::File::options()
             .write(true)
@@ -573,7 +573,7 @@ mod tests {
         let path = tmp.path().join("entry");
         std::fs::write(&path, b"data").expect("write entry");
         let old = SystemTime::now()
-            .checked_sub(std::time::Duration::from_hours(2))
+            .checked_sub(core::time::Duration::from_hours(2))
             .expect("old timestamp");
         let file = std::fs::File::options()
             .write(true)
@@ -611,7 +611,7 @@ mod tests {
             .ref_path("ghcr.io", "org/image", "v1")
             .expect("ref path");
         let old = SystemTime::now()
-            .checked_sub(std::time::Duration::from_hours(2))
+            .checked_sub(core::time::Duration::from_hours(2))
             .expect("old timestamp");
         let file = std::fs::File::options()
             .write(true)

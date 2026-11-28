@@ -44,4 +44,4 @@ pub enum ConfigError {
 }
 
 /// Convenience alias for config crate results.
-pub type Result<T> = std::result::Result<T, ConfigError>;
+pub type Result<T> = core::result::Result<T, ConfigError>;

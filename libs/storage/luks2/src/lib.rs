@@ -499,7 +499,7 @@ mod tests {
         // ACT
         format(path_str(&device), b"passphrase", "label").unwrap();
         add_tpm2_token(path_str(&device), &first).unwrap();
-        set_tpm2_tokens(path_str(&device), std::slice::from_ref(&second)).unwrap();
+        set_tpm2_tokens(path_str(&device), core::slice::from_ref(&second)).unwrap();
         let read_back = read_tpm2_tokens(path_str(&device)).unwrap();
 
         // ASSERT

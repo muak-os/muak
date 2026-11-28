@@ -1,6 +1,6 @@
 //! Periodic reconciliation of the declared network intent.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use crate::{Supervisor, dns, provision};
 

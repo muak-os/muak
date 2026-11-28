@@ -2,8 +2,9 @@
 
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
-    use std::time::{Duration, Instant, SystemTime};
+    use core::future::Future;
+    use core::time::Duration;
+    use std::time::{Instant, SystemTime};
 
     use net_runtime::error::Result;
     use net_runtime::mock::Mock;
@@ -14,7 +15,7 @@ mod tests {
 
     impl Events for Paused {
         fn next(&self) -> impl Future<Output = Result<netmodel::LinkEvent>> + Send {
-            std::future::pending()
+            core::future::pending()
         }
     }
 

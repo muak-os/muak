@@ -302,7 +302,6 @@ shadow_same = "allow"
 shadow_unrelated = "allow"
 single_call_fn = "allow"
 single_char_lifetime_names = "allow"
-std_instead_of_core = "allow" # TODO: remove when rust has a stable core::io
 string_add = "allow"
 use_debug = "allow"
 

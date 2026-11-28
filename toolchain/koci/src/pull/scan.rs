@@ -152,7 +152,7 @@ pub(crate) fn handle_file_entry<R: Read>(
 
 /// The entry path as a `String`, keeping valid UTF-8 exact and falling back to lossy conversion.
 pub(crate) fn path_string(path: &Path) -> String {
-    match std::str::from_utf8(path.as_os_str().as_encoded_bytes()) {
+    match core::str::from_utf8(path.as_os_str().as_encoded_bytes()) {
         Ok(valid) => valid.to_owned(),
         Err(_) => path.to_string_lossy().into_owned(),
     }

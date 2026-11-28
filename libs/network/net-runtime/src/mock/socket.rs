@@ -8,29 +8,29 @@ use crate::{Icmpv6, Packet, SocketId};
 
 impl Packet for Mock {
     fn close(&self, id: SocketId) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| close(state, id)))
+        core::future::ready(self.write(|state| close(state, id)))
     }
 
     fn open(&self, spec: &ip_method::SocketSpec) -> impl Future<Output = Result<SocketId>> + Send {
-        std::future::ready(self.write(|state| open(state, spec, ip_method::SocketKind::RawL2)))
+        core::future::ready(self.write(|state| open(state, spec, ip_method::SocketKind::RawL2)))
     }
 
     fn recv(&self, id: SocketId, buf: &mut [u8]) -> impl Future<Output = Result<usize>> + Send {
-        std::future::ready(self.write(|state| receive(state, id, buf)))
+        core::future::ready(self.write(|state| receive(state, id, buf)))
     }
 
     fn send(&self, id: SocketId, frame: &[u8]) -> impl Future<Output = Result<usize>> + Send {
-        std::future::ready(self.write(|state| send(state, id, frame, None)))
+        core::future::ready(self.write(|state| send(state, id, frame, None)))
     }
 }
 
 impl Icmpv6 for Mock {
     fn close(&self, id: SocketId) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| close(state, id)))
+        core::future::ready(self.write(|state| close(state, id)))
     }
 
     fn open(&self, spec: &ip_method::SocketSpec) -> impl Future<Output = Result<SocketId>> + Send {
-        std::future::ready(self.write(|state| open(state, spec, ip_method::SocketKind::RawIcmpv6)))
+        core::future::ready(self.write(|state| open(state, spec, ip_method::SocketKind::RawIcmpv6)))
     }
 
     fn recv(
@@ -38,7 +38,7 @@ impl Icmpv6 for Mock {
         id: SocketId,
         buf: &mut [u8],
     ) -> impl Future<Output = Result<(usize, Option<core::net::Ipv6Addr>)>> + Send {
-        std::future::ready(self.write(|state| {
+        core::future::ready(self.write(|state| {
             let frame = take(state, id)?;
             Ok((super::copy_into(&frame.bytes, buf), frame.peer))
         }))
@@ -50,7 +50,7 @@ impl Icmpv6 for Mock {
         dst: core::net::Ipv6Addr,
         payload: &[u8],
     ) -> impl Future<Output = Result<usize>> + Send {
-        std::future::ready(self.write(|state| send(state, id, payload, Some(dst))))
+        core::future::ready(self.write(|state| send(state, id, payload, Some(dst))))
     }
 }
 

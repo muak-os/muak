@@ -104,9 +104,10 @@ fn missing_link(path: &str) -> KociError {
 
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
     use std::io::Cursor;
     use std::os::unix::fs::MetadataExt as _;
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     use tempfile::TempDir;
 

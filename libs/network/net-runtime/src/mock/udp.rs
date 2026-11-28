@@ -17,19 +17,19 @@ pub(super) struct Datagram {
 
 impl Udp for Mock {
     fn close(&self, id: SocketId) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| close(state, id)))
+        core::future::ready(self.write(|state| close(state, id)))
     }
 
     fn open(&self, spec: &ip_method::SocketSpec) -> impl Future<Output = Result<SocketId>> + Send {
-        std::future::ready(self.write(|state| open(state, spec)))
+        core::future::ready(self.write(|state| open(state, spec)))
     }
 
     fn recv(&self, id: SocketId, buf: &mut [u8]) -> impl Future<Output = Result<usize>> + Send {
-        std::future::ready(self.write(|state| receive(state, id, buf)))
+        core::future::ready(self.write(|state| receive(state, id, buf)))
     }
 
     fn send(&self, id: SocketId, payload: &[u8]) -> impl Future<Output = Result<usize>> + Send {
-        std::future::ready(self.write(|state| send(state, id, payload)))
+        core::future::ready(self.write(|state| send(state, id, payload)))
     }
 }
 

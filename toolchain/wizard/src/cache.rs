@@ -1,7 +1,7 @@
 //! Cache primitives for the koci pull cache.
 
+use core::hash::BuildHasher;
 use std::collections::HashSet;
-use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 
 use koci::pull;

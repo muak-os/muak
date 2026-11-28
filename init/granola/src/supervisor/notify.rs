@@ -55,7 +55,7 @@ impl NotifyListener {
         while let Ok((len, _)) = self.socket.recv_from(&mut buf)
             && let Some(text) = buf
                 .get(..len)
-                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                .and_then(|bytes| core::str::from_utf8(bytes).ok())
             && let Some(notification) = parse_notification(text)
         {
             notifications.push(notification);

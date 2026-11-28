@@ -2,8 +2,9 @@
 
 #[cfg(test)]
 mod backend {
+    use core::time::Duration;
     use std::io;
-    use std::time::{Duration, SystemTime};
+    use std::time::SystemTime;
 
     use ip_method::{SocketKind, SocketSlot, SocketSpec};
     use net_runtime::error::RuntimeError;
@@ -11,7 +12,7 @@ mod backend {
     use netmodel::Name;
     use tokio::time::timeout;
 
-    fn spec(kind: SocketKind, bind: std::net::SocketAddr) -> SocketSpec {
+    fn spec(kind: SocketKind, bind: core::net::SocketAddr) -> SocketSpec {
         SocketSpec {
             slot: SocketSlot::Primary,
             kind,
@@ -21,7 +22,7 @@ mod backend {
         }
     }
 
-    fn free_loopback_address() -> std::net::SocketAddr {
+    fn free_loopback_address() -> core::net::SocketAddr {
         let probe = std::net::UdpSocket::bind("127.0.0.1:0").expect("probe socket");
 
         probe.local_addr().expect("probe address")
@@ -31,29 +32,29 @@ mod backend {
     async fn accessors_return_the_backend() {
         // ARRANGE
         let runtime = Tokio::new().expect("runtime should open");
-        let this = std::ptr::from_ref(&runtime);
+        let this = core::ptr::from_ref(&runtime);
 
         // ACT
-        let address = std::ptr::from_ref(net_runtime::Runtime::address(&runtime));
-        let clock = std::ptr::from_ref(net_runtime::Runtime::clock(&runtime));
-        let entropy = std::ptr::from_ref(net_runtime::Runtime::entropy(&runtime));
-        let events = std::ptr::from_ref(net_runtime::Runtime::events(&runtime));
-        let icmpv6 = std::ptr::from_ref(net_runtime::Runtime::icmpv6(&runtime));
-        let link = std::ptr::from_ref(net_runtime::Runtime::link(&runtime));
-        let packet = std::ptr::from_ref(net_runtime::Runtime::packet(&runtime));
-        let route = std::ptr::from_ref(net_runtime::Runtime::route(&runtime));
-        let udp = std::ptr::from_ref(net_runtime::Runtime::udp(&runtime));
+        let address = core::ptr::from_ref(net_runtime::Runtime::address(&runtime));
+        let clock = core::ptr::from_ref(net_runtime::Runtime::clock(&runtime));
+        let entropy = core::ptr::from_ref(net_runtime::Runtime::entropy(&runtime));
+        let events = core::ptr::from_ref(net_runtime::Runtime::events(&runtime));
+        let icmpv6 = core::ptr::from_ref(net_runtime::Runtime::icmpv6(&runtime));
+        let link = core::ptr::from_ref(net_runtime::Runtime::link(&runtime));
+        let packet = core::ptr::from_ref(net_runtime::Runtime::packet(&runtime));
+        let route = core::ptr::from_ref(net_runtime::Runtime::route(&runtime));
+        let udp = core::ptr::from_ref(net_runtime::Runtime::udp(&runtime));
 
         // ASSERT
-        assert!(std::ptr::eq(address, this));
-        assert!(std::ptr::eq(clock, this));
-        assert!(std::ptr::eq(entropy, this));
-        assert!(std::ptr::eq(events, this));
-        assert!(std::ptr::eq(icmpv6, this));
-        assert!(std::ptr::eq(link, this));
-        assert!(std::ptr::eq(packet, this));
-        assert!(std::ptr::eq(route, this));
-        assert!(std::ptr::eq(udp, this));
+        assert!(core::ptr::eq(address, this));
+        assert!(core::ptr::eq(clock, this));
+        assert!(core::ptr::eq(entropy, this));
+        assert!(core::ptr::eq(events, this));
+        assert!(core::ptr::eq(icmpv6, this));
+        assert!(core::ptr::eq(link, this));
+        assert!(core::ptr::eq(packet, this));
+        assert!(core::ptr::eq(route, this));
+        assert!(core::ptr::eq(udp, this));
     }
 
     #[tokio::test]

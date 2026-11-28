@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn core::error::Error>> {
     let api_dir = if PathBuf::from("../../api").exists() {
         "../../api"
     } else if PathBuf::from("../api").exists() {

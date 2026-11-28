@@ -1,7 +1,7 @@
 //! TAP device setup and teardown for VM networking.
 
+use core::time::Duration;
 use std::io::ErrorKind;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use net_runtime::Link as _;

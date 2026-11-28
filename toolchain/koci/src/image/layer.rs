@@ -130,7 +130,7 @@ mod tests {
         let names: Vec<String> = Archive::new(MultiGzDecoder::new(first.bytes.as_slice()))
             .entries()
             .expect("entries")
-            .filter_map(std::result::Result::ok)
+            .filter_map(core::result::Result::ok)
             .map(|entry| String::from_utf8_lossy(entry.path_bytes().as_ref()).into_owned())
             .collect();
         assert!(names.contains(&long), "missing {long}: {names:?}");

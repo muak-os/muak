@@ -1,7 +1,8 @@
 //! Spawning supervised services through the sandbox crate.
 
 use alloc::ffi::CString;
-use std::ffi::{CStr, OsStr};
+use core::ffi::CStr;
+use std::ffi::OsStr;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::Path;

@@ -162,7 +162,7 @@ fn offline_missing(kind: Kind, release: &str, name: &str) -> WizardError {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
+    use core::cell::{Cell, RefCell};
 
     use kata::schema::parse::from_toml;
 

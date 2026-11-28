@@ -106,7 +106,7 @@ impl net_runtime::Link for Failing {
     }
 
     fn links(&self) -> impl Future<Output = Result<Vec<netmodel::Link>>> + Send {
-        std::future::ready(Err(RuntimeError::Io(io::Error::other(
+        core::future::ready(Err(RuntimeError::Io(io::Error::other(
             "link inventory failed",
         ))))
     }
@@ -217,7 +217,7 @@ impl net_runtime::Link for SlowPhy {
     }
 
     fn set_up(&self, _name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(Ok(()))
+        core::future::ready(Ok(()))
     }
 }
 

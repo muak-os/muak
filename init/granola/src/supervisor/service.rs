@@ -64,7 +64,7 @@ impl ArgvBuilder {
         if self.current.is_empty() {
             return;
         }
-        self.args.push(std::mem::take(&mut self.current));
+        self.args.push(core::mem::take(&mut self.current));
     }
 }
 

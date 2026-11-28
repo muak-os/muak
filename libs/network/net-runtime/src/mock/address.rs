@@ -10,14 +10,14 @@ impl Address for Mock {
         link: &netmodel::Name,
         address: netmodel::Address,
     ) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| add(state, link, address)))
+        core::future::ready(self.write(|state| add(state, link, address)))
     }
 
     fn list(
         &self,
         link: &netmodel::Name,
     ) -> impl Future<Output = Result<Vec<netmodel::Address>>> + Send {
-        std::future::ready(Ok(self.read(|state| list(state, link))))
+        core::future::ready(Ok(self.read(|state| list(state, link))))
     }
 
     fn remove(
@@ -25,7 +25,7 @@ impl Address for Mock {
         link: &netmodel::Name,
         address: netmodel::Address,
     ) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| remove(state, link, address)))
+        core::future::ready(self.write(|state| remove(state, link, address)))
     }
 }
 

@@ -1,7 +1,7 @@
 //! Fine-grained permissions for RBAC.
 
+use core::str::FromStr;
 use std::collections::HashSet;
-use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -65,8 +65,8 @@ pub enum Permission {
     SecurityRead,
 }
 
-impl std::fmt::Display for Permission {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Permission {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let text = match *self {
             Self::Admin => "admin",
             Self::VmRead => "vm:read",

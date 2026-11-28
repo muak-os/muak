@@ -254,7 +254,7 @@ mod tests {
             tar::Archive::new(flate2::read::MultiGzDecoder::new(bytes.as_slice()))
                 .entries()
                 .expect("entries")
-                .filter_map(std::result::Result::ok)
+                .filter_map(core::result::Result::ok)
                 .map(|entry| String::from_utf8_lossy(entry.path_bytes().as_ref()).into_owned())
                 .collect();
 

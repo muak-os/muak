@@ -6,7 +6,7 @@ use crate::error::Result;
 
 impl Link for Mock {
     fn detach(&self, port: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| detach(state, port)))
+        core::future::ready(self.write(|state| detach(state, port)))
     }
 
     fn ensure_bridge(
@@ -14,7 +14,7 @@ impl Link for Mock {
         name: &netmodel::Name,
         stp: bool,
     ) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| {
+        core::future::ready(self.write(|state| {
             ensure_bridge(state, name, stp);
             Ok(())
         }))
@@ -24,17 +24,17 @@ impl Link for Mock {
         &self,
         name: &netmodel::Name,
     ) -> impl Future<Output = Result<Option<netmodel::Link>>> + Send {
-        std::future::ready(Ok(
+        core::future::ready(Ok(
             self.read(|state| state.links.iter().find(|link| &link.name == name).cloned())
         ))
     }
 
     fn links(&self) -> impl Future<Output = Result<Vec<netmodel::Link>>> + Send {
-        std::future::ready(Ok(self.read(|state| state.links.clone())))
+        core::future::ready(Ok(self.read(|state| state.links.clone())))
     }
 
     fn set_down(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| set_state(state, name, netmodel::LinkState::Down)))
+        core::future::ready(self.write(|state| set_state(state, name, netmodel::LinkState::Down)))
     }
 
     fn set_master(
@@ -42,11 +42,11 @@ impl Link for Mock {
         port: &netmodel::Name,
         master: &netmodel::Name,
     ) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| set_master(state, port, master)))
+        core::future::ready(self.write(|state| set_master(state, port, master)))
     }
 
     fn set_up(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| set_admin_up(state, name)))
+        core::future::ready(self.write(|state| set_admin_up(state, name)))
     }
 }
 

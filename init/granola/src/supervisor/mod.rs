@@ -9,9 +9,9 @@ mod socket;
 pub(crate) mod spawner;
 pub(crate) mod status;
 
+use core::time::Duration;
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use logger::LogWriter;

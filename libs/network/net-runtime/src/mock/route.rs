@@ -10,7 +10,7 @@ impl Route for Mock {
         link: &netmodel::Name,
         gateway: core::net::IpAddr,
     ) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| ensure(state, link, gateway)))
+        core::future::ready(self.write(|state| ensure(state, link, gateway)))
     }
 
     fn remove_default(
@@ -18,7 +18,7 @@ impl Route for Mock {
         link: &netmodel::Name,
         gateway: core::net::IpAddr,
     ) -> impl Future<Output = Result<()>> + Send {
-        std::future::ready(self.write(|state| remove(state, link, gateway)))
+        core::future::ready(self.write(|state| remove(state, link, gateway)))
     }
 }
 

@@ -422,7 +422,7 @@ mod tests {
         drop(reader);
 
         // ASSERT
-        tokio::time::timeout(std::time::Duration::from_secs(1), handle)
+        tokio::time::timeout(core::time::Duration::from_secs(1), handle)
             .await
             .expect("actor did not exit within timeout")
             .expect("actor task panicked");
@@ -444,7 +444,7 @@ mod tests {
         );
 
         // ASSERT
-        let entry = tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv())
+        let entry = tokio::time::timeout(core::time::Duration::from_secs(1), rx.recv())
             .await
             .expect("timed out waiting for broadcast entry")
             .expect("broadcast channel closed");

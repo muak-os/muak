@@ -38,7 +38,7 @@ pub(crate) fn parent_line(
             "--from-line {explicit} does not exist"
         )));
     };
-    if lines::compare(explicit, &newest) != std::cmp::Ordering::Equal {
+    if lines::compare(explicit, &newest) != core::cmp::Ordering::Equal {
         return Err(KataError::Lineage(format!(
             "--from-line {explicit} is not the newest line ({newest})"
         )));

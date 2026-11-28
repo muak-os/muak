@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn eight_threads_spawn_twenty_children_each() {
         // ARRANGE
-        let threads: Vec<_> = std::iter::repeat_with(|| std::thread::spawn(spawn_twenty))
+        let threads: Vec<_> = core::iter::repeat_with(|| std::thread::spawn(spawn_twenty))
             .take(8)
             .collect();
 

@@ -202,7 +202,8 @@ mod tests {
     use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
     use core::pin::pin;
     use core::task::{Context, Poll, Waker};
-    use std::time::{Duration, Instant, SystemTime};
+    use core::time::Duration;
+    use std::time::{Instant, SystemTime};
 
     use super::Mock;
     use crate::error::RuntimeError;

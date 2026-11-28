@@ -1,8 +1,8 @@
 //! Notify client for sending notifications to the supervisor.
 
+use core::str::FromStr;
 use std::io;
 use std::os::unix::net::UnixDatagram;
-use std::str::FromStr;
 
 const DEFAULT_NOTIFY_SOCKET: &str = "/run/services/granola-notify.sock";
 

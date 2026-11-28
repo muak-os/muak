@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use core::cell::Cell;
     use std::io::{self, Write};
 
     use tui::progress::sink::{Sink, Tracker};

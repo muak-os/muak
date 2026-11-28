@@ -1,5 +1,5 @@
+use core::future::Future;
 use std::collections::HashMap;
-use std::future::Future;
 
 use rustix::process::{Pid, WaitOptions, WaitStatus, waitpid};
 use tokio::signal::unix::{Signal, SignalKind, signal};

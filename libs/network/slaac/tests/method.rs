@@ -3,8 +3,9 @@
 #![cfg(test)]
 
 use core::net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use core::time::Duration;
 use std::io;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use ip_method::error::IpMethodError;
 use ip_method::{

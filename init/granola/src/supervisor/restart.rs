@@ -1,4 +1,5 @@
-use std::time::{Duration, Instant};
+use core::time::Duration;
+use std::time::Instant;
 
 use super::service::{ServiceState, ServiceStatus};
 
@@ -100,7 +101,7 @@ impl RestartQueue {
         F: Fn(&str) -> bool,
     {
         let now = Instant::now();
-        let prev = std::mem::take(&mut self.pending);
+        let prev = core::mem::take(&mut self.pending);
         let mut ready = Vec::new();
 
         for restart in prev {
@@ -170,7 +171,8 @@ impl RestartQueue {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use core::time::Duration;
+    use std::time::Instant;
 
     use super::*;
     use crate::supervisor::service::{Service, ServiceState, ServiceStatus};

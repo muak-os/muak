@@ -143,9 +143,10 @@ fn interrupted() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use core::alloc::{GlobalAlloc, Layout};
     use core::mem::size_of;
     use core::sync::atomic::{AtomicUsize, Ordering};
-    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::alloc::System;
     use std::fs::File;
     use std::io::Read as _;
     use std::os::fd::OwnedFd;

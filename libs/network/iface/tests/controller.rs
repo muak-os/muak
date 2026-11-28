@@ -8,7 +8,7 @@ use core::net::SocketAddr;
 use core::net::SocketAddrV6;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 #[cfg(feature = "ipv4")]
-use std::time::Duration;
+use core::time::Duration;
 use std::time::{Instant, SystemTime};
 
 use iface::{Command, Controller, Effect, Input, Step, V4View, V6View};

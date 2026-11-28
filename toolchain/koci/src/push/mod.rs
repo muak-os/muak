@@ -348,7 +348,7 @@ mod tests {
             &image,
             &[],
             &Arch::Amd64,
-            std::slice::from_ref(&entry),
+            core::slice::from_ref(&entry),
             &Noop,
         )
         .expect("push should succeed");
@@ -375,7 +375,7 @@ mod tests {
             &image,
             &[],
             &Arch::Amd64,
-            std::slice::from_ref(&entry),
+            core::slice::from_ref(&entry),
             &Noop,
         )
         .expect_err("push should fail");

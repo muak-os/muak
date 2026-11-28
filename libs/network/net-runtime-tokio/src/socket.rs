@@ -1,8 +1,8 @@
 //! Socket identifier allocator and table shared by the data plane ports.
 
+use core::sync::atomic::{AtomicU32, Ordering};
 use std::collections::HashMap;
 use std::io;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use net_runtime::SocketId;
 use tokio::sync::{RwLock, RwLockReadGuard};

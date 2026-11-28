@@ -1,6 +1,6 @@
 //! Network daemon for Muak to manage network interfaces, DHCP & DNS.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use granola::runtime::notify::Health;
 use net_runtime_tokio::Tokio;

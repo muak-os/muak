@@ -108,8 +108,8 @@ mod tests {
         let dns = Resolver::default();
 
         // ASSERT
-        assert_eq!(dns.v4, Vec::<std::net::Ipv4Addr>::new());
-        assert_eq!(dns.v6, Vec::<std::net::Ipv6Addr>::new());
+        assert_eq!(dns.v4, Vec::<core::net::Ipv4Addr>::new());
+        assert_eq!(dns.v6, Vec::<core::net::Ipv6Addr>::new());
         assert_eq!(dns.resolv_conf, PathBuf::from(RESOLV_CONF_PATH));
     }
 

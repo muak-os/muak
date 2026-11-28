@@ -9,13 +9,14 @@ mod registry;
 #[cfg(test)]
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    use core::time::Duration;
     use std::collections::HashMap;
     use std::io::Read as _;
     use std::path::Path;
     use std::process::Command;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::{Instant, SystemTime};
 
     use koci::error::KociError;
     use koci::progress::{Event, Noop, Phase, Reporter};
@@ -692,7 +693,7 @@ mod tests {
             &registry.reference("repo", "v1"),
             &[],
             &Arch::Amd64,
-            std::slice::from_ref(&entry),
+            core::slice::from_ref(&entry),
             &Noop,
         )
         .expect("push should succeed");
@@ -955,7 +956,7 @@ mod tests {
             &first.reference("repo", "v1"),
             &[],
             &Arch::Amd64,
-            std::slice::from_ref(&entry),
+            core::slice::from_ref(&entry),
             &Noop,
         )
         .expect("first push should succeed");
@@ -975,7 +976,7 @@ mod tests {
             &second.reference("repo", "v1"),
             &[],
             &Arch::Amd64,
-            std::slice::from_ref(&entry),
+            core::slice::from_ref(&entry),
             &Noop,
         )
         .expect("re-push should succeed");

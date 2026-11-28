@@ -3,8 +3,9 @@
 #![cfg(test)]
 
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use core::time::Duration;
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use mac::Mac;
 use net_supervisor::{Command, Effect, EffectKind, Input, State, Step, Supervisor};

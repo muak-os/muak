@@ -1,7 +1,7 @@
 //! Durable records for failed update preparation.
 
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::fs;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Error;
 use config::system::CONFIG_PATH;

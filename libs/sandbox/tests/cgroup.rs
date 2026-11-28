@@ -6,10 +6,10 @@ mod common;
 
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicU32, Ordering};
     use std::fs;
     use std::os::unix::process::ExitStatusExt as _;
     use std::path::Path;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     use sandbox::cgroup::Limits;
     use sandbox::cgroup::v2::Tree;

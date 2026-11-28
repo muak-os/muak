@@ -90,7 +90,7 @@ fn delete_role(disk: &str, role: Role) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use core::cell::RefCell;
 
     use firmware::nvram::{Id, Update};
     use sbolt::keys::hierarchy::Bundle;

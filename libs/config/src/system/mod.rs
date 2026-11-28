@@ -591,7 +591,7 @@ image = "10.0.2.2:5000/installer:dev"
         assert!(restored.network.ipv6);
         assert_eq!(
             restored.network.dns,
-            vec!["9.9.9.9".parse::<std::net::IpAddr>().unwrap()]
+            vec!["9.9.9.9".parse::<core::net::IpAddr>().unwrap()]
         );
         assert!(restored.vm.auto_restart);
     }

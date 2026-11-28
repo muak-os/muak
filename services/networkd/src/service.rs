@@ -1,6 +1,7 @@
 //! Runtime loop that drives the network supervisor and writes the resolver.
 
-use std::time::{Duration, Instant, SystemTime};
+use core::time::Duration;
+use std::time::{Instant, SystemTime};
 
 use anyhow::Result;
 use granola::runtime::notify::{Health, Notifier};

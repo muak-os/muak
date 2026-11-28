@@ -160,10 +160,10 @@ mod tests {
     use alloc::string::ToString as _;
     use alloc::vec::Vec;
     use core::borrow::Borrow;
+    use core::hash::{Hash as _, Hasher as _};
     use core::mem::size_of;
     use std::collections::HashMap;
     use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash as _, Hasher as _};
 
     use crate::Name;
     use crate::error::NameError;

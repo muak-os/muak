@@ -1,8 +1,8 @@
 //! Network interfaces, DNS, and IPv6 configuration.
 
 use alloc::fmt;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::str::FromStr;
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 

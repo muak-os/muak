@@ -1,6 +1,6 @@
 //! Live progress display for the CLI.
 
-use std::error::Error;
+use core::error::Error;
 use std::io;
 
 use anyhow::{Context as _, Result};

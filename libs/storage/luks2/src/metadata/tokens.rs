@@ -286,7 +286,7 @@ mod tests {
         let replacement = token("new");
 
         // ACT
-        meta.set_tpm2_tokens(std::slice::from_ref(&replacement))
+        meta.set_tpm2_tokens(core::slice::from_ref(&replacement))
             .expect("replacing the token set should succeed");
         let tokens = meta.tpm2_tokens().expect("reading tokens should succeed");
 

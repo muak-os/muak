@@ -1,7 +1,7 @@
 //! Loads service definitions from files on disk.
 
+use core::iter::Peekable;
 use std::collections::{HashMap, HashSet};
-use std::iter::Peekable;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -81,7 +81,7 @@ pub(crate) fn substitute_vars(text: &str, env: &HashMap<String, String>) -> Stri
 
 /// Consumes a variable name from `chars` and appends its value to `result`.
 fn append_variable(
-    chars: &mut Peekable<std::str::Chars<'_>>,
+    chars: &mut Peekable<core::str::Chars<'_>>,
     env: &HashMap<String, String>,
     result: &mut String,
 ) {

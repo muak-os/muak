@@ -1,7 +1,7 @@
 //! Release of the cgroup of a service that is known to be dead.
 
+use core::time::Duration;
 use std::path::Path;
-use std::time::Duration;
 
 use sandbox::cgroup::v2::Tree;
 use sandbox::error::SandboxError;
