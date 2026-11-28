@@ -162,7 +162,7 @@ async fn handle_tls_connection(
             .await;
         }
         Err(e) => {
-            eprintln!("TLS handshake failed from {peer_addr}: {e:?}");
+            eprintln!("TLS handshake failed from {peer_addr}: {e}");
         }
     }
 }

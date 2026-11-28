@@ -302,7 +302,6 @@ shadow_same = "allow"
 shadow_unrelated = "allow"
 single_call_fn = "allow"
 single_char_lifetime_names = "allow"
-use_debug = "allow"
 
 # Suspicious
 blanket_clippy_restriction_lints = "allow"

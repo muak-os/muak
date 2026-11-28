@@ -58,7 +58,7 @@ where
     match run_from(args) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("Error: {error:?}");
+            eprintln!("Error: {error:#}");
             1
         }
     }

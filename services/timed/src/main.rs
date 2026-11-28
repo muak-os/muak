@@ -53,7 +53,10 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     match source::sync(source, server).await {
         Ok((used, offset)) => {
-            println!("Initial time sync succeeded via {used} (offset: {offset:?})");
+            println!(
+                "Initial time sync succeeded via {used} (offset: {:.3}s)",
+                offset.as_secs_f64()
+            );
             synced_once = true;
         }
         Err(e) => {
@@ -87,7 +90,10 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
         match source::sync(source, server).await {
             Ok((used, offset)) => {
-                println!("Time sync succeeded via {used} (offset: {offset:?})");
+                println!(
+                    "Time sync succeeded via {used} (offset: {:.3}s)",
+                    offset.as_secs_f64()
+                );
                 synced_once = true;
                 notifier.status("Synchronized", Health::Healthy)?;
             }

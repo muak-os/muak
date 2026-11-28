@@ -77,7 +77,7 @@ where
             }
 
             let console = Console::detect(Flags::default());
-            drop(console.error(&format!("{error:?}")));
+            drop(console.error(&format!("{error:#}")));
 
             1
         }
