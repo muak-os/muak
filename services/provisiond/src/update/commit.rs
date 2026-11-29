@@ -34,8 +34,11 @@ pub(super) async fn apply() -> Result<()> {
     std::fs::copy(&signed_uki, &staged)
         .with_context(|| format!("copy {} to {}", signed_uki.display(), staged.display()))?;
 
-    let sections: Vec<MeasuredSection> =
-        measure::from_file(&staged).context("Failed to read UKI sections from the staged image")?;
+    let mut staged_file = std::fs::File::open(&staged)
+        .with_context(|| format!("Failed to open staged UKI {}", staged.display()))?;
+    let measured = measure::from_reader(&mut staged_file)
+        .context("Failed to read UKI sections from the staged image")?;
+    let sections: &[MeasuredSection] = measured.as_slice();
 
     let luks_key = match secrets::resolve_luks_key(state_device.as_deref(), &efi_device)? {
         secrets::LuksKey::Tpm(key) => {
@@ -44,7 +47,7 @@ pub(super) async fn apply() -> Result<()> {
                 &key,
                 state_device.as_deref(),
                 ephemeral_device.as_deref(),
-                &sections,
+                sections,
             )?;
             None
         }

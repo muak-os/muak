@@ -1,5 +1,6 @@
 //! Prunes the TPM2 tokens that cannot match an image the ESP can boot.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use ::disk::role::Role;
@@ -63,10 +64,12 @@ fn bootable_files(root: &Path) -> Vec<PathBuf> {
 }
 
 fn measured_policy(path: &Path) -> Result<[u8; 32]> {
-    let sections = uki::measure::from_file(path)
+    let mut file =
+        File::open(path).with_context(|| format!("Failed to measure {}", path.display()))?;
+    let measured = uki::measure::from_reader(&mut file)
         .with_context(|| format!("Failed to measure {}", path.display()))?;
 
-    Ok(secrets::expected_policy(&sections))
+    Ok(secrets::expected_policy(measured.as_slice()))
 }
 
 fn prune_device(device: &str, policies: &[[u8; 32]]) -> Result<()> {

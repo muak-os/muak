@@ -868,13 +868,18 @@ extensions = []
         // ACT
         let image = tempfile::NamedTempFile::new().expect("temp file");
         image.as_file().write_all(&base.bytes).expect("write uki");
-        let measured = uki::measure::from_file(image.path()).expect("measure uki");
+        let mut source = std::fs::File::open(image.path()).expect("open uki");
+        let measured = uki::measure::from_reader(&mut source).expect("measure uki");
 
         // ASSERT
         assert!(is_pe(&base.bytes), "UKI must be a valid PE32+ EFI image");
         assert!(sections_are_well_formed(&base.sections));
-        assert_eq!(measured, base.sections);
-        let names: Vec<&str> = measured.iter().map(|section| section.name).collect();
+        assert_eq!(measured.as_slice(), base.sections);
+        let names: Vec<&str> = measured
+            .as_slice()
+            .iter()
+            .map(|section| section.name)
+            .collect();
         assert_eq!(
             names,
             uki::section::CANONICAL_ORDER.to_vec(),

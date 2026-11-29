@@ -2855,7 +2855,6 @@ version = "0.0.0"
 dependencies = [
  "object",
  "sha2",
- "tempfile",
  "thiserror",
 ]
 

@@ -707,10 +707,15 @@ mod tests {
                 .expect("build with osrel should succeed");
         let file = tempfile::NamedTempFile::new().expect("temp file");
         std::fs::write(file.path(), &manifest).expect("write manifest");
-        let records = measure::from_file(file.path()).expect("measure osrel UKI");
+        let mut source = std::fs::File::open(file.path()).expect("open manifest");
+        let records = measure::from_reader(&mut source).expect("measure osrel UKI");
 
         // ASSERT
-        let measured: Vec<_> = records.iter().map(|record| record.name).collect();
+        let measured: Vec<_> = records
+            .as_slice()
+            .iter()
+            .map(|record| record.name)
+            .collect();
         assert_eq!(measured, CANONICAL_ORDER.to_vec());
         let written: Vec<_> = sections.iter().map(|section| section.name).collect();
         assert_eq!(written, CANONICAL_ORDER.to_vec());
