@@ -81,14 +81,7 @@ pub(crate) fn write_dir_entries<W: Write>(
             &precomputed.aliases,
             dir_index,
         )?;
-        let clusters = u64::from(
-            precomputed
-                .cluster_map
-                .dir_counts
-                .get(dir_index)
-                .copied()
-                .unwrap_or(1),
-        );
+        let clusters = u64::from(precomputed.cluster_map.dir_count(dir_index).unwrap_or(1));
         debug_assert!(
             written <= clusters.wrapping_mul(cluster_bytes),
             "directory data overflows its clusters"

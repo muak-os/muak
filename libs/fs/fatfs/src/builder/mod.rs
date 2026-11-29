@@ -74,8 +74,13 @@ pub fn precompute<'a, 's>(
     let split = scratch.split(files)?;
     let tree = DirIndex::collect(files, split.views);
     let aliases = alias::assign(files, &tree, split.alias_names, split.alias_starts)?;
-    let dir_sizes = dir::sizes(&tree, files, &aliases);
-    let cluster_map = assign_clusters(files, &layout, &dir_sizes)?;
+    let cluster_map = assign_clusters(
+        files,
+        &layout,
+        (0..tree.len()).map(|dir_index| dir::size_of(&tree, files, &aliases, dir_index)),
+        split.clusters,
+        tree.len(),
+    )?;
     let fs_info = FsInfo::from_map(&cluster_map, &layout);
 
     Ok(Precomputed {
@@ -102,12 +107,7 @@ pub fn build<R: Read, W: Write>(
     let mut counted = write_metadata(writer, precomputed)?;
     let cluster_bytes = precomputed.layout.spc.wrapping_mul(SECTOR_SIZE);
     for (index, reader) in readers.iter_mut().enumerate() {
-        let size = precomputed
-            .cluster_map
-            .file_sizes
-            .get(index)
-            .copied()
-            .unwrap_or(0);
+        let size = precomputed.files.get(index).map_or(0, |file| file.size);
         stream_reader(&mut counted, reader, size, cluster_bytes)?;
     }
     pad_to_image(&mut counted, precomputed.image_size)?;
@@ -123,7 +123,7 @@ pub fn build<R: Read, W: Write>(
 /// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
     // `format` writes an empty filesystem: one directory, no files.
-    const EMPTY_WORDS: usize = 13;
+    const EMPTY_WORDS: usize = 15;
     let mut words = [0_u64; EMPTY_WORDS];
     debug_assert_eq!(
         Scratch::words_for(&[]),

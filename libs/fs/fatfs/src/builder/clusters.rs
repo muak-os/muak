@@ -1,7 +1,9 @@
 //! Cluster allocation for the FAT image.
 
+use crate::arena::ClusterRegions;
+use crate::cluster::ClusterMap;
 use crate::error::{FatError, Result};
-use crate::types::{ClusterMap, FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
+use crate::types::{FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
 
 /// Assigns a contiguous cluster range to every directory, then to every file.
 ///
@@ -10,37 +12,45 @@ use crate::types::{ClusterMap, FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
 /// Returns [`FatError::FileTooLarge`], [`FatError::ClusterIndexOutOfRange`],
 /// [`FatError::ClusterCountOverflow`], [`FatError::ClusterOverflow`] or
 /// [`FatError::NeedClusters`] when the payload does not fit the volume.
-pub(crate) fn assign_clusters(
+pub(crate) fn assign_clusters<'s>(
     files: &[FileMeta<'_>],
     layout: &FatLayout,
-    dir_sizes: &[u64],
-) -> Result<ClusterMap> {
+    dir_sizes: impl Iterator<Item = u64>,
+    regions: ClusterRegions<'s>,
+    dirs: usize,
+) -> Result<ClusterMap<'s>> {
     let cluster_bytes = layout.spc.wrapping_mul(SECTOR_SIZE);
     let mut next_cluster = u64::from(ROOT_CLUSTER);
-    let mut dir_starts = Vec::with_capacity(dir_sizes.len());
-    let mut dir_counts = Vec::with_capacity(dir_sizes.len());
-    for &size in dir_sizes {
-        let count = size.div_ceil(cluster_bytes);
-        dir_starts.push(cluster_start(next_cluster)?);
-        dir_counts.push(u32::try_from(count).map_err(|_conv| FatError::ClusterCountOverflow)?);
-        next_cluster = advance(next_cluster, count)?;
+    let mut assigned = 0_usize;
+    let dir_slots = regions
+        .dir_starts
+        .iter_mut()
+        .zip(regions.dir_counts.iter_mut());
+    for (size, (start, count)) in dir_sizes.take(dirs).zip(dir_slots) {
+        let clusters = size.div_ceil(cluster_bytes);
+        *start = u64::from(cluster_start(next_cluster)?);
+        *count =
+            u64::from(u32::try_from(clusters).map_err(|_conv| FatError::ClusterCountOverflow)?);
+        next_cluster = advance(next_cluster, clusters)?;
+        assigned = assigned.saturating_add(1);
     }
+    check_directory_slots(assigned, dirs);
 
-    let mut file_starts = Vec::with_capacity(files.len());
-    let mut file_counts = Vec::with_capacity(files.len());
-    let mut file_sizes = Vec::with_capacity(files.len());
-    for file in files {
+    let file_slots = regions
+        .file_starts
+        .iter_mut()
+        .zip(regions.file_counts.iter_mut());
+    for (file, (start, count)) in files.iter().zip(file_slots) {
         if file.size > u64::from(u32::MAX) {
             return Err(FatError::FileTooLarge {
                 size: file.size,
                 max: u64::from(u32::MAX),
             });
         }
-        let count = file.size.div_ceil(cluster_bytes);
-        file_starts.push(cluster_start(next_cluster)?);
-        file_counts.push(count);
-        file_sizes.push(file.size);
-        next_cluster = advance(next_cluster, count)?;
+        let clusters = file.size.div_ceil(cluster_bytes);
+        *start = u64::from(cluster_start(next_cluster)?);
+        *count = clusters;
+        next_cluster = advance(next_cluster, clusters)?;
     }
 
     let used = next_cluster.wrapping_sub(u64::from(ROOT_CLUSTER));
@@ -51,13 +61,11 @@ pub(crate) fn assign_clusters(
         });
     }
 
-    Ok(ClusterMap {
-        dir_starts,
-        dir_counts,
-        file_starts,
-        file_counts,
-        file_sizes,
-    })
+    Ok(ClusterMap::from_regions(regions, dirs, files.len()))
+}
+
+fn check_directory_slots(assigned: usize, dirs: usize) {
+    assert_eq!(assigned, dirs, "every directory needs a cluster range");
 }
 
 fn cluster_start(next_cluster: u64) -> Result<u32> {
@@ -84,40 +92,134 @@ mod tests {
         }
     }
 
+    fn regions(store: &mut [u64], dirs: usize, files: usize) -> ClusterRegions<'_> {
+        let (dir_starts, rest) = store.split_at_mut(dirs);
+        let (dir_counts, rest) = rest.split_at_mut(dirs);
+        let (file_starts, file_counts) = rest.split_at_mut(files);
+
+        ClusterRegions {
+            dir_starts,
+            dir_counts,
+            file_starts,
+            file_counts,
+        }
+    }
+
     #[test]
     fn directories_are_allocated_before_files() {
         // ARRANGE
         let files = &[FileMeta::new("a.bin", 1024), FileMeta::new("b.bin", 1)];
+        let mut store = [0_u64; 8];
 
         // ACT
-        let map = assign_clusters(files, &layout(1024), &[3072, 1024]).expect("map");
+        let map = assign_clusters(
+            files,
+            &layout(1024),
+            [3072_u64, 1024].into_iter(),
+            regions(&mut store, 2, 2),
+            2,
+        )
+        .expect("map");
 
         // ASSERT
-        assert_eq!(map.dir_starts, vec![2, 5], "root then the child directory");
-        assert_eq!(map.dir_counts, vec![3, 1], "three and one cluster");
-        assert_eq!(map.file_starts, vec![6, 7], "files follow the directories");
-        assert_eq!(map.file_counts, vec![1, 1], "one cluster each");
+        assert_eq!(map.dir_start(0), Some(2), "root first");
+        assert_eq!(map.dir_start(1), Some(5), "then the child directory");
+        assert_eq!(map.dir_count(0), Some(3), "three clusters");
+        assert_eq!(map.dir_count(1), Some(1), "one cluster");
+        assert_eq!(map.file_start(0), Some(6), "files follow the directories");
+        assert_eq!(map.file_start(1), Some(7), "files follow each other");
+        assert_eq!(map.file_count(0), Some(1), "one cluster");
+        assert_eq!(map.file_count(1), Some(1), "one cluster");
+        assert_eq!(
+            map.used_clusters(),
+            6,
+            "four directory and two file clusters"
+        );
     }
 
     #[test]
     fn partial_clusters_are_rounded_up() {
         // ARRANGE
         let files = &[FileMeta::new("a.bin", 1), FileMeta::new("b.bin", 2048)];
+        let mut store = [0_u64; 6];
 
         // ACT
-        let map = assign_clusters(files, &layout(1024), &[64]).expect("map");
+        let map = assign_clusters(
+            files,
+            &layout(1024),
+            [64_u64].into_iter(),
+            regions(&mut store, 1, 2),
+            1,
+        )
+        .expect("map");
 
         // ASSERT
-        assert_eq!(map.file_counts, vec![1, 2], "1 byte and 2048 bytes");
+        assert_eq!(map.dir_count(0), Some(1), "64 bytes still take a cluster");
+        assert_eq!(map.file_count(0), Some(1), "1 byte takes a cluster");
+        assert_eq!(map.file_count(1), Some(2), "2048 bytes take two clusters");
+    }
+
+    #[test]
+    fn all_clusters_used_exactly_is_accepted() {
+        // ARRANGE
+        let files = &[FileMeta::new("a.bin", 512)];
+        let mut exact_store = [0_u64; 4];
+        let mut short_store = [0_u64; 4];
+        let exact = FatLayout {
+            total_sectors: 32,
+            reserved_sectors: 8,
+            fat_sectors: 1,
+            spc: 1,
+            data_cluster_count: 2,
+        };
+
+        // ACT
+        let accepted = assign_clusters(
+            files,
+            &exact,
+            [512_u64].into_iter(),
+            regions(&mut exact_store, 1, 1),
+            1,
+        );
+        let rejected = assign_clusters(
+            files,
+            &FatLayout {
+                data_cluster_count: 1,
+                ..exact
+            },
+            [512_u64].into_iter(),
+            regions(&mut short_store, 1, 1),
+            1,
+        );
+
+        // ASSERT
+        assert!(accepted.is_ok(), "an exact fit must be accepted");
+        assert!(
+            matches!(
+                rejected,
+                Err(FatError::NeedClusters {
+                    needed: 2,
+                    available: 1
+                })
+            ),
+            "one cluster short must be rejected"
+        );
     }
 
     #[test]
     fn oversized_payloads_are_rejected() {
         // ARRANGE
         let files = &[FileMeta::new("a.bin", 3 * 1024)];
+        let mut store = [0_u64; 4];
 
         // ACT
-        let result = assign_clusters(files, &layout(2), &[1024]);
+        let result = assign_clusters(
+            files,
+            &layout(2),
+            [1024_u64].into_iter(),
+            regions(&mut store, 1, 1),
+            1,
+        );
 
         // ASSERT
         assert!(
@@ -137,9 +239,16 @@ mod tests {
         // ARRANGE
         let entry_max = u64::from(u32::MAX);
         let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
+        let mut store = [0_u64; 2];
 
         // ACT
-        let result = assign_clusters(files, &layout(1024), &[]);
+        let result = assign_clusters(
+            files,
+            &layout(1024),
+            core::iter::empty(),
+            regions(&mut store, 0, 1),
+            0,
+        );
 
         // ASSERT
         assert!(

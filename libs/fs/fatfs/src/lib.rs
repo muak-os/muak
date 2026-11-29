@@ -5,6 +5,7 @@
 pub mod arena;
 mod boot;
 pub mod builder;
+mod cluster;
 mod dir;
 pub mod error;
 mod layout;

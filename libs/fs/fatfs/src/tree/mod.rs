@@ -8,9 +8,9 @@ use crate::types::FileMeta;
 /// A directory entry source: a subdirectory or a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// Subdirectory, indexed into `ClusterMap::dir_starts`.
+    /// Subdirectory, indexed into `ClusterMap::dir_start`.
     Directory(usize),
-    /// File, indexed into `ClusterMap::file_starts`.
+    /// File, indexed into `ClusterMap::file_start`.
     File(usize),
 }
 
