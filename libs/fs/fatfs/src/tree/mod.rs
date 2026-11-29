@@ -163,7 +163,8 @@ mod tests {
     fn tree<'w>(files: &[FileMeta<'_>], words: &'w mut [u64]) -> DirIndex<'w> {
         let views = Scratch::new(words)
             .split(files)
-            .expect("the arena must fit");
+            .expect("the arena must fit")
+            .views;
 
         DirIndex::collect(files, views)
     }

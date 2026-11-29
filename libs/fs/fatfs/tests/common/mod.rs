@@ -252,24 +252,28 @@ impl<'a> Volume<'a> {
 
 /// Builds a volume from `(path, payload)` pairs, sized by the public API.
 pub(crate) fn build_image(files: &[(&str, &[u8])]) -> Vec<u8> {
+    build_image_with_fill(files, 0)
+}
+
+/// Builds a volume whose arena is pre-filled with `fill` before precomputation.
+pub(crate) fn build_image_with_fill(files: &[(&str, &[u8])], fill: u64) -> Vec<u8> {
     let total = files
         .iter()
         .map(|&(_, payload)| u64::try_from(payload.len()).unwrap_or(0))
         .sum::<u64>();
     let image_size = image_size_for(total).expect("image size must compute");
 
-    build_image_sized(files, image_size)
+    build_sized_with_fill(files, image_size, fill)
 }
 
-/// Builds a volume of an explicit size from `(path, payload)` pairs.
-pub(crate) fn build_image_sized(files: &[(&str, &[u8])], image_size: u64) -> Vec<u8> {
+fn build_sized_with_fill(files: &[(&str, &[u8])], image_size: u64, fill: u64) -> Vec<u8> {
     let metas: Vec<FileMeta<'_>> = files
         .iter()
         .map(|&(path, payload)| {
             FileMeta::new(path, u64::try_from(payload.len()).unwrap_or(u64::MAX))
         })
         .collect();
-    let mut words = vec![0_u64; Scratch::words_for(&metas)];
+    let mut words = vec![fill; Scratch::words_for(&metas)];
     let precomputed = builder::precompute(&metas, image_size, Scratch::new(&mut words))
         .expect("precompute must succeed");
     let mut readers: Vec<&[u8]> = files.iter().map(|&(_, payload)| payload).collect();

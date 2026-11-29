@@ -9,16 +9,20 @@ pub struct Scratch<'a> {
 }
 
 impl<'a> Scratch<'a> {
-    /// Returns an upper bound on the words needed to index `files`.
+    /// Returns an upper bound on the words [`crate::builder::precompute`] needs for `files`.
     ///
-    /// Over-sizing is fine: splitting the arena only fails when the storage is too small. The
-    /// arena must be split (`Scratch::split`) with the same `files` slice that was passed here,
-    /// because the index resolves directory names through it.
+    /// The arena holds the directory index and the 8.3 aliases, so the bound covers everything
+    /// `precompute` allocates. Over-sizing is fine: splitting the arena only fails when the
+    /// storage is too small. The arena must be split (`Scratch::split`) with the same `files`
+    /// slice that was passed here, because the index resolves directory names through it.
     #[must_use = "the returned size determines the arena length"]
     pub fn words_for(files: &[FileMeta<'_>]) -> usize {
         let dirs = dir_bound(files);
+        let files = files.len();
 
-        dirs.saturating_mul(9).saturating_add(files.len())
+        dirs.saturating_mul(12)
+            .saturating_add(files.saturating_mul(3))
+            .saturating_add(1)
     }
 
     /// Wraps caller-provided storage.
@@ -39,9 +43,9 @@ impl<'a> Scratch<'a> {
         self.words.is_empty()
     }
 
-    pub(crate) fn split(self, files: &[FileMeta<'_>]) -> Result<Views<'a>> {
+    pub(crate) fn split(self, files: &[FileMeta<'_>]) -> Result<Split<'a>> {
         let dirs = dir_bound(files);
-        let needed = dirs.saturating_mul(9).saturating_add(files.len());
+        let needed = Self::words_for(files);
         let provided = self.words.len();
         if provided < needed {
             return Err(FatError::ScratchTooSmall { needed, provided });
@@ -55,20 +59,43 @@ impl<'a> Scratch<'a> {
         let (sub_len, rest) = rest.split_at_mut(dirs);
         let (cursor, rest) = rest.split_at_mut(dirs);
         let (sub_owner, rest) = rest.split_at_mut(dirs);
-        let (file_owner, _) = rest.split_at_mut(files.len());
+        let (file_owner, rest) = rest.split_at_mut(files.len());
+        let (alias_starts, rest) = rest.split_at_mut(dirs.saturating_add(1));
+        let (alias_names, _) =
+            rest.split_at_mut(dirs.saturating_add(files.len()).saturating_mul(2));
 
-        Ok(Views {
-            dir_file,
-            parent,
-            file_start,
-            file_len,
-            sub_start,
-            sub_len,
-            cursor,
-            file_owner,
-            sub_owner,
+        debug_assert_eq!(
+            dirs.saturating_mul(9)
+                .saturating_add(files.len())
+                .saturating_add(alias_starts.len())
+                .saturating_add(alias_names.len()),
+            needed,
+            "the split must cover the whole arena exactly"
+        );
+
+        Ok(Split {
+            views: Views {
+                dir_file,
+                parent,
+                file_start,
+                file_len,
+                sub_start,
+                sub_len,
+                cursor,
+                file_owner,
+                sub_owner,
+            },
+            alias_starts,
+            alias_names,
         })
     }
+}
+
+/// Index and alias views over one arena.
+pub(crate) struct Split<'a> {
+    pub(crate) views: Views<'a>,
+    pub(crate) alias_starts: &'a mut [u64],
+    pub(crate) alias_names: &'a mut [u64],
 }
 
 /// Disjoint views over one arena.

@@ -109,11 +109,13 @@ fn dotted(name: &[u8]) -> [u8; short::NAME_LEN] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::name::short::ShortNames;
+    use crate::name::alias::AliasAllocator;
     use crate::types::ATTR_ARCHIVE;
 
     fn alias(name: &str) -> [u8; short::NAME_LEN] {
-        ShortNames::new()
+        let mut words = [0_u64; 2];
+
+        AliasAllocator::new(&mut words)
             .assign(name)
             .expect("alias must be assigned")
     }

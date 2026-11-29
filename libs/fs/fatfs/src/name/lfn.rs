@@ -92,10 +92,12 @@ const fn char_offset(index: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::name::short::ShortNames;
+    use crate::name::alias::AliasAllocator;
 
     fn alias(name: &str) -> [u8; NAME_LEN] {
-        ShortNames::new()
+        let mut words = [0_u64; 2];
+
+        AliasAllocator::new(&mut words)
             .assign(name)
             .expect("alias must be assigned")
     }

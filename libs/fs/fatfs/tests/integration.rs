@@ -9,7 +9,7 @@ mod tests {
         RASPBERRY_PI_DTBS, Volume, assert_chains, assert_conformant, assert_contents,
         assert_fsinfo, assert_label, assert_lfn_checksums, assert_no_lost_clusters,
         assert_short_name_lookup, assert_timestamps, assert_unique_short_names, build_image,
-        short_alias,
+        build_image_with_fill, short_alias,
     };
 
     #[test]
@@ -117,6 +117,51 @@ mod tests {
         assert_unique_short_names(&entries);
         assert_short_name_lookup(&entries);
         assert_eq!(colliding, Some("BCM271~2.DTB".to_owned()));
+    }
+
+    #[test]
+    fn alias_scope_is_per_directory() {
+        // ARRANGE
+        let files: &[(&str, &[u8])] = &[("a/config.txt", b"1"), ("b/config.txt", b"2")];
+
+        // ACT
+        let image = build_image(files);
+        let volume = Volume::new(&image);
+        let entries = volume.entries();
+        let aliases: Vec<[u8; 11]> = entries
+            .iter()
+            .filter(|entry| entry.is_file() && entry.long_name == "CONFIG.TXT")
+            .map(|entry| entry.short_name)
+            .collect();
+
+        // ASSERT
+        // Both directories must receive the same identity alias, since allocation restarts per directory.
+        assert_eq!(
+            aliases,
+            vec![*b"CONFIG  TXT"; 2],
+            "each directory must receive the same identity alias"
+        );
+    }
+
+    #[test]
+    fn image_is_independent_of_arena_contents() {
+        // ARRANGE
+        let files: &[(&str, &[u8])] = &[
+            ("EFI/BOOT/BOOTAA64.EFI", b"payload"),
+            ("EFI/BOOT/grub.cfg", b"cfg"),
+            ("config.txt", b"cfg"),
+            ("bcm2711-rpi-4-b.dtb", b"dtb"),
+        ];
+
+        // ACT
+        let clean = build_image_with_fill(files, 0);
+        let dirty = build_image_with_fill(files, u64::MAX);
+
+        // ASSERT
+        assert_eq!(
+            clean, dirty,
+            "the image must not depend on unwritten arena words"
+        );
     }
 
     #[test]

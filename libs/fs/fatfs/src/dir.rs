@@ -3,7 +3,8 @@
 use std::io::Write;
 
 use crate::error::Result;
-use crate::name::{self, entry};
+use crate::name::alias::Aliases;
+use crate::name::entry;
 use crate::sector::Sink;
 use crate::tree::{DirIndex, Kind};
 use crate::types::{
@@ -17,7 +18,7 @@ const ROOT_DIR_INDEX: usize = 0;
 pub(crate) fn sizes<'a>(
     tree: &DirIndex<'_>,
     files: &'a [FileMeta<'a>],
-    aliases: &[Vec<[u8; name::short::NAME_LEN]>],
+    aliases: &Aliases<'_>,
 ) -> Vec<u64> {
     (0..tree.len())
         .map(|dir_index| size_of(tree, files, aliases, dir_index))
@@ -30,7 +31,7 @@ pub(crate) fn emit<'a, W: Write>(
     files: &'a [FileMeta<'a>],
     tree: &DirIndex<'_>,
     map: &ClusterMap,
-    aliases: &[Vec<[u8; name::short::NAME_LEN]>],
+    aliases: &Aliases<'_>,
     dir_index: usize,
 ) -> Result<u64> {
     let own = *map.dir_starts.get(dir_index).unwrap_or(&ROOT_CLUSTER);
@@ -41,7 +42,7 @@ pub(crate) fn emit<'a, W: Write>(
     } else {
         sink.push(&entry::dot_entries(own, parent))?;
     }
-    let shorts = aliases.get(dir_index).map_or(&[][..], Vec::as_slice);
+    let shorts = aliases.for_dir(dir_index);
     for ((name, kind), alias) in tree.entries(files, dir_index).zip(shorts) {
         let (attr, cluster, size) = match kind {
             Kind::Directory(index) => (
@@ -55,7 +56,7 @@ pub(crate) fn emit<'a, W: Write>(
                 u32::try_from(files.get(index).map_or(0, |file| file.size)).unwrap_or(u32::MAX),
             ),
         };
-        for encoded in entry::entries(name, alias, attr, cluster, size) {
+        for encoded in entry::entries(name, &alias, attr, cluster, size) {
             sink.push(&encoded)?;
         }
     }
@@ -75,14 +76,14 @@ fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap, dir_index: usize) -> u3
 fn size_of<'a>(
     tree: &DirIndex<'_>,
     files: &'a [FileMeta<'a>],
-    aliases: &[Vec<[u8; name::short::NAME_LEN]>],
+    aliases: &Aliases<'_>,
     dir_index: usize,
 ) -> u64 {
-    let shorts = aliases.get(dir_index).map_or(&[][..], Vec::as_slice);
+    let shorts = aliases.for_dir(dir_index);
     let entries = tree
         .entries(files, dir_index)
         .zip(shorts)
-        .map(|((name, _), alias)| entry::entry_bytes_len(name, alias))
+        .map(|((name, _), alias)| entry::entry_bytes_len(name, &alias))
         .sum::<u64>();
     let header = if dir_index == ROOT_DIR_INDEX {
         entry::ENTRY_LEN
@@ -97,35 +98,18 @@ fn size_of<'a>(
 mod tests {
     use super::*;
     use crate::arena::Scratch;
-    use crate::name::short::ShortNames;
-
-    fn aliases_for<'a>(
-        tree: &DirIndex<'_>,
-        files: &'a [FileMeta<'a>],
-    ) -> Vec<Vec<[u8; name::short::NAME_LEN]>> {
-        (0..tree.len())
-            .map(|dir_index| {
-                let mut allocator = ShortNames::new();
-                tree.entries(files, dir_index)
-                    .map(|(name, _)| allocator.assign(name).expect("alias must be assigned"))
-                    .collect()
-            })
-            .collect()
-    }
+    use crate::name::alias::assign;
 
     fn sample<'a, 'w>(
         files: &'a [FileMeta<'a>],
         words: &'w mut [u64],
-    ) -> (
-        DirIndex<'w>,
-        Vec<Vec<[u8; name::short::NAME_LEN]>>,
-        Vec<u64>,
-    ) {
-        let views = Scratch::new(words)
+    ) -> (DirIndex<'w>, Aliases<'w>, Vec<u64>) {
+        let split = Scratch::new(words)
             .split(files)
             .expect("the arena must fit");
-        let tree = DirIndex::collect(files, views);
-        let aliases = aliases_for(&tree, files);
+        let tree = DirIndex::collect(files, split.views);
+        let aliases = assign(files, &tree, split.alias_names, split.alias_starts)
+            .expect("aliases must be assigned");
         let sizes = sizes(&tree, files, &aliases);
 
         (tree, aliases, sizes)

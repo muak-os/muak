@@ -10,7 +10,7 @@ use write::{pad_to_image, stream_reader, write_metadata};
 
 use crate::arena::Scratch;
 use crate::error::{FatError, Result};
-use crate::name::short::{NAME_LEN, ShortNames};
+use crate::name::alias;
 use crate::tree::DirIndex;
 use crate::types::{FileMeta, FsInfo, MAX_IMAGE_SIZE, MIN_IMAGE_SIZE, Precomputed, SECTOR_SIZE};
 use crate::{dir, layout};
@@ -71,9 +71,9 @@ pub fn precompute<'a, 's>(
     scratch: Scratch<'s>,
 ) -> Result<Precomputed<'a, 's>> {
     let layout = layout::compute(image_size)?;
-    let views = scratch.split(files)?;
-    let tree = DirIndex::collect(files, views);
-    let aliases = assign_aliases(&tree, files)?;
+    let split = scratch.split(files)?;
+    let tree = DirIndex::collect(files, split.views);
+    let aliases = alias::assign(files, &tree, split.alias_names, split.alias_starts)?;
     let dir_sizes = dir::sizes(&tree, files, &aliases);
     let cluster_map = assign_clusters(files, &layout, &dir_sizes)?;
     let fs_info = FsInfo::from_map(&cluster_map, &layout);
@@ -123,7 +123,7 @@ pub fn build<R: Read, W: Write>(
 /// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
     // `format` writes an empty filesystem: one directory, no files.
-    const EMPTY_WORDS: usize = 9;
+    const EMPTY_WORDS: usize = 13;
     let mut words = [0_u64; EMPTY_WORDS];
     debug_assert_eq!(
         Scratch::words_for(&[]),
@@ -135,20 +135,6 @@ pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
     write_metadata(writer, &precomputed)?;
 
     Ok(())
-}
-
-fn assign_aliases<'a>(
-    tree: &DirIndex<'_>,
-    files: &'a [FileMeta<'a>],
-) -> Result<Vec<Vec<[u8; NAME_LEN]>>> {
-    (0..tree.len())
-        .map(|dir_index| {
-            let mut names = ShortNames::new();
-            tree.entries(files, dir_index)
-                .map(|(name, _)| names.assign(name))
-                .collect()
-        })
-        .collect()
 }
 
 #[cfg(test)]
