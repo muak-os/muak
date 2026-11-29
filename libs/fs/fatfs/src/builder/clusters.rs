@@ -7,9 +7,9 @@ use crate::types::{ClusterMap, FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when a file does not fit in a FAT32 directory entry,
-/// when the cluster index leaves the FAT32 range, or when the payload needs
-/// more clusters than the layout provides.
+/// Returns [`FatError::FileTooLarge`], [`FatError::ClusterIndexOutOfRange`],
+/// [`FatError::ClusterCountOverflow`], [`FatError::ClusterOverflow`] or
+/// [`FatError::NeedClusters`] when the payload does not fit the volume.
 pub(crate) fn assign_clusters(
     files: &[FileMeta<'_>],
     layout: &FatLayout,
@@ -22,8 +22,7 @@ pub(crate) fn assign_clusters(
     for &size in dir_sizes {
         let count = size.div_ceil(cluster_bytes);
         dir_starts.push(cluster_start(next_cluster)?);
-        dir_counts
-            .push(u32::try_from(count).map_err(|_conv| FatError::Fat("too many clusters".into()))?);
+        dir_counts.push(u32::try_from(count).map_err(|_conv| FatError::ClusterCountOverflow)?);
         next_cluster = advance(next_cluster, count)?;
     }
 
@@ -32,11 +31,10 @@ pub(crate) fn assign_clusters(
     let mut file_sizes = Vec::with_capacity(files.len());
     for file in files {
         if file.size > u64::from(u32::MAX) {
-            return Err(FatError::Fat(format!(
-                "file too large for FAT32 directory entry: {} bytes > {}",
-                file.size,
-                u32::MAX
-            )));
+            return Err(FatError::FileTooLarge {
+                size: file.size,
+                max: u64::from(u32::MAX),
+            });
         }
         let count = file.size.div_ceil(cluster_bytes);
         file_starts.push(cluster_start(next_cluster)?);
@@ -47,10 +45,10 @@ pub(crate) fn assign_clusters(
 
     let used = next_cluster.wrapping_sub(u64::from(ROOT_CLUSTER));
     if used > layout.data_cluster_count {
-        return Err(FatError::Fat(format!(
-            "need {used} data clusters but only {} available",
-            layout.data_cluster_count
-        )));
+        return Err(FatError::NeedClusters {
+            needed: used,
+            available: layout.data_cluster_count,
+        });
     }
 
     Ok(ClusterMap {
@@ -63,14 +61,13 @@ pub(crate) fn assign_clusters(
 }
 
 fn cluster_start(next_cluster: u64) -> Result<u32> {
-    u32::try_from(next_cluster)
-        .map_err(|_conv| FatError::Fat("cluster index exceeds FAT32 range".into()))
+    u32::try_from(next_cluster).map_err(|_conv| FatError::ClusterIndexOutOfRange)
 }
 
 fn advance(next_cluster: u64, count: u64) -> Result<u64> {
     next_cluster
         .checked_add(count)
-        .ok_or_else(|| FatError::Fat("cluster overflow".into()))
+        .ok_or(FatError::ClusterOverflow)
 }
 
 #[cfg(test)]
@@ -123,21 +120,35 @@ mod tests {
         let result = assign_clusters(files, &layout(2), &[1024]);
 
         // ASSERT
-        assert!(result.is_err(), "the layout must provide enough clusters");
+        assert!(
+            matches!(
+                result,
+                Err(FatError::NeedClusters {
+                    needed: 4,
+                    available: 2
+                })
+            ),
+            "the layout must provide enough clusters"
+        );
     }
 
     #[test]
     fn files_above_four_gibibytes_are_rejected() {
         // ARRANGE
-        let files = &[FileMeta::new(
-            "big.bin",
-            u64::from(u32::MAX).saturating_add(1),
-        )];
+        let entry_max = u64::from(u32::MAX);
+        let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
 
         // ACT
         let result = assign_clusters(files, &layout(1024), &[]);
 
         // ASSERT
-        assert!(result.is_err(), "FAT32 sizes are 32 bits wide");
+        assert!(
+            matches!(
+                result,
+                Err(FatError::FileTooLarge { size, max })
+                    if size == entry_max.saturating_add(1) && max == entry_max
+            ),
+            "FAT32 sizes are 32 bits wide"
+        );
     }
 }

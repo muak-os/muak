@@ -35,7 +35,7 @@ impl ShortNames {
     ///
     /// # Errors
     ///
-    /// Returns `Error::Fat` when every numeric tail is already taken.
+    /// Returns [`FatError::NoAlias`] when every numeric tail is already taken.
     pub(crate) fn assign(&mut self, name: &str) -> Result<[u8; NAME_LEN]> {
         let identity = identity(name).and_then(|alias| self.take(alias));
         if let Some(alias) = identity {
@@ -44,7 +44,7 @@ impl ShortNames {
         let candidate = (1..=MAX_TAIL)
             .map(|tail| tailed(name, tail))
             .find(|alias| !self.taken.contains(alias))
-            .ok_or_else(|| FatError::Fat(format!("no free 8.3 alias left for {name}")))?;
+            .ok_or(FatError::NoAlias)?;
         self.taken.insert(candidate);
 
         Ok(candidate)

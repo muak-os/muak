@@ -113,9 +113,10 @@ pub(crate) fn stream_reader<W: Write, R: Read>(
             .read(buf.get_mut(..wanted).unwrap_or(&mut []))
             .map_err(FatError::Io)?;
         if read == 0 {
-            return Err(FatError::Fat(format!(
-                "reader EOF before declared size: {size} bytes expected, {rem} remaining"
-            )));
+            return Err(FatError::ShortRead {
+                expected: size,
+                remaining: rem,
+            });
         }
         writer.write_all(buf.get(..read).unwrap_or(&[]))?;
         rem = rem.wrapping_sub(u64::try_from(read).unwrap_or(u64::MAX));
@@ -194,7 +195,16 @@ mod tests {
         let result = stream_reader(&mut out, &mut reader, 64, 8);
 
         // ASSERT
-        assert!(result.is_err(), "short readers must fail the build");
+        assert!(
+            matches!(
+                result,
+                Err(FatError::ShortRead {
+                    expected: 64,
+                    remaining: 59
+                })
+            ),
+            "short readers must fail the build"
+        );
     }
 
     #[test]

@@ -23,7 +23,8 @@ pub const FREE_SLACK: u64 = 4 << 20;
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when the volume would exceed the FAT32 ceiling.
+/// Returns [`FatError::ImageTooLarge`] or [`FatError::NoGeometry`] when the computed size is
+/// invalid, or [`FatError::VolumeTooLarge`] when the volume would exceed the FAT32 ceiling.
 pub fn image_size_for(total_data: u64) -> Result<u64> {
     let target = total_data
         .saturating_add(DIRECTORY_OVERHEAD)
@@ -39,9 +40,7 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
             return Ok(size);
         }
         if size >= MAX_IMAGE_SIZE {
-            return Err(FatError::Fat(
-                "volume would exceed the FAT32 ceiling".to_owned(),
-            ));
+            return Err(FatError::VolumeTooLarge);
         }
         size = size
             .saturating_add(FREE_SLACK)
@@ -54,7 +53,11 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when layout computation fails or files don't fit.
+/// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
+/// the image size is invalid, [`FatError::NoAlias`] when a directory entry cannot be named, or
+/// [`FatError::FileTooLarge`], [`FatError::NeedClusters`], [`FatError::ClusterIndexOutOfRange`],
+/// [`FatError::ClusterCountOverflow`] or [`FatError::ClusterOverflow`] when cluster assignment
+/// fails.
 pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Precomputed<'a>> {
     let layout = layout::compute(image_size)?;
     let tree = DirIndex::collect(files);
@@ -82,8 +85,7 @@ pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Prec
 ///
 /// # Errors
 ///
-/// Returns `Error::Io` when writing fails, or `Error::Fat` when a reader
-/// returns EOF before its declared size.
+/// Returns [`FatError::Io`] when writing fails, or [`FatError::ShortRead`] when a reader returns EOF before its declared size.
 pub fn build<R: Read, W: Write>(
     precomputed: &Precomputed<'_>,
     readers: &mut [R],
@@ -109,8 +111,8 @@ pub fn build<R: Read, W: Write>(
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when layout computation fails, or `Error::Io`
-/// when writing the metadata fails.
+/// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
+/// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
     let files: &[FileMeta<'_>] = &[];
     let precomputed = precompute(files, size)?;
@@ -183,29 +185,57 @@ mod tests {
 
     #[test]
     fn image_size_rejects_oversized_payloads() {
-        // ARRANGE / ACT
+        // ARRANGE
+        let oversized = MAX_IMAGE_SIZE
+            .saturating_add(DIRECTORY_OVERHEAD)
+            .saturating_add(FREE_SLACK);
+
+        // ACT
         let result = image_size_for(MAX_IMAGE_SIZE);
 
         // ASSERT
         assert!(
-            result.is_err(),
+            matches!(result, Err(FatError::ImageTooLarge { size, max: MAX_IMAGE_SIZE }) if size == oversized),
             "payloads above the ceiling must be rejected"
+        );
+    }
+
+    #[test]
+    fn image_size_at_the_ceiling_reports_volume_too_large() {
+        // ARRANGE
+        let payload = MAX_IMAGE_SIZE
+            .saturating_sub(DIRECTORY_OVERHEAD)
+            .saturating_sub(FREE_SLACK);
+
+        // ACT
+        let result = image_size_for(payload);
+
+        // ASSERT
+        // The payload fits the ceiling but the data region cannot hold it; one byte more reports ImageTooLarge instead.
+        assert!(
+            matches!(result, Err(FatError::VolumeTooLarge)),
+            "the FAT32 data region must reject payloads it cannot hold"
         );
     }
 
     #[test]
     fn precompute_rejects_files_larger_than_a_fat32_entry() {
         // ARRANGE
-        let files = &[FileMeta::new(
-            "big.bin",
-            u64::from(u32::MAX).saturating_add(1),
-        )];
+        let entry_max = u64::from(u32::MAX);
+        let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
 
         // ACT
         let result = precompute(files, 5_u64 * 1024 * 1024 * 1024);
 
         // ASSERT
-        assert!(result.is_err(), "files over 4 GiB must not fit");
+        assert!(
+            matches!(
+                result,
+                Err(FatError::FileTooLarge { size, max })
+                    if size == entry_max.saturating_add(1) && max == entry_max
+            ),
+            "files over 4 GiB must not fit"
+        );
     }
 
     #[test]

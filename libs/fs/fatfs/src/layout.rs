@@ -8,13 +8,14 @@ use crate::types::{
 
 pub(crate) fn compute(image_size: u64) -> Result<FatLayout> {
     if image_size > MAX_IMAGE_SIZE {
-        return Err(FatError::Fat(format!(
-            "image too large for FAT32: {image_size} bytes > {MAX_IMAGE_SIZE}"
-        )));
+        return Err(FatError::ImageTooLarge {
+            size: image_size,
+            max: MAX_IMAGE_SIZE,
+        });
     }
     let total_sectors = image_size.div_euclid(SECTOR_SIZE);
     if total_sectors < 2 {
-        return Err(FatError::Fat("image too small for reserved area".into()));
+        return Err(FatError::ImageTooSmall);
     }
     let rsvd = RESERVED_SECTORS;
     let spc_values: &[u64] = &[64, 32, 16, 8, 4, 2, 1];
@@ -33,9 +34,7 @@ pub(crate) fn compute(image_size: u64) -> Result<FatLayout> {
         });
     }
 
-    Err(FatError::Fat(
-        "image size insufficient for any FAT type".into(),
-    ))
+    Err(FatError::NoGeometry)
 }
 
 fn test_spc(spc: u64, total_sectors: u64, rsvd: u64, root_secs: u64) -> Option<(u64, u64, u64)> {
@@ -136,8 +135,29 @@ mod tests {
 
         // ASSERT
         assert!(
-            result.is_err(),
+            matches!(
+                result,
+                Err(FatError::ImageTooLarge {
+                    size,
+                    max: MAX_IMAGE_SIZE
+                }) if size == oversized
+            ),
             "volumes above the FAT32 ceiling must be rejected"
+        );
+    }
+
+    #[test]
+    fn compute_layout_rejects_images_below_two_sectors() {
+        // ARRANGE
+        let undersized = SECTOR_SIZE;
+
+        // ACT
+        let result = compute(undersized);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(FatError::ImageTooSmall)),
+            "volumes below two sectors must be rejected"
         );
     }
 
