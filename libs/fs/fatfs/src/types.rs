@@ -1,5 +1,6 @@
 //! Core types and constants for FAT filesystem operations.
 
+use crate::name::short;
 use crate::tree;
 
 /// Sector size in bytes used for all FAT layouts.
@@ -90,10 +91,10 @@ impl<'a> FileMeta<'a> {
 #[derive(Debug)]
 pub struct Precomputed<'a> {
     pub(crate) layout: FatLayout,
+    pub(crate) files: &'a [FileMeta<'a>],
     pub(crate) tree: tree::DirIndex<'a>,
+    pub(crate) aliases: Vec<Vec<[u8; short::NAME_LEN]>>,
     pub(crate) cluster_map: ClusterMap,
-    pub(crate) fat_bytes: Vec<u8>,
-    pub(crate) dir_data: Vec<Vec<u8>>,
     pub(crate) fs_info: FsInfo,
     pub(crate) image_size: u64,
 }

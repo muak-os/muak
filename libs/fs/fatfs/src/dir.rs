@@ -4,6 +4,7 @@ use std::io::Write;
 
 use crate::error::Result;
 use crate::name::{self, entry};
+use crate::sector::Sink;
 use crate::tree::{DirIndex, Kind};
 use crate::types::{
     ATTR_ARCHIVE, ATTR_DIRECTORY, ClusterMap, FileMeta, ROOT_CLUSTER, VOLUME_LABEL,
@@ -23,21 +24,22 @@ pub(crate) fn sizes<'a>(
         .collect()
 }
 
-/// Builds the entry bytes of one directory.
-pub(crate) fn build_data<'a>(
+/// Streams the entry bytes of one directory and returns the byte count.
+pub(crate) fn emit<'a, W: Write>(
+    writer: &mut W,
     files: &'a [FileMeta<'a>],
     tree: &DirIndex<'a>,
     map: &ClusterMap,
     aliases: &[Vec<[u8; name::short::NAME_LEN]>],
     dir_index: usize,
-) -> Vec<u8> {
+) -> Result<u64> {
     let own = *map.dir_starts.get(dir_index).unwrap_or(&ROOT_CLUSTER);
     let parent = parent_cluster(tree, map, dir_index);
-    let mut data = Vec::new();
+    let mut sink = Sink::new(writer);
     if dir_index == ROOT_DIR_INDEX {
-        data.extend_from_slice(&entry::label_entry(&VOLUME_LABEL));
+        sink.push(&entry::label_entry(&VOLUME_LABEL))?;
     } else {
-        data.extend_from_slice(&entry::dot_entries(own, parent));
+        sink.push(&entry::dot_entries(own, parent))?;
     }
     let shorts = aliases.get(dir_index).map_or(&[][..], Vec::as_slice);
     for ((name, kind), alias) in tree.entries(files, dir_index).zip(shorts) {
@@ -53,24 +55,12 @@ pub(crate) fn build_data<'a>(
                 u32::try_from(files.get(index).map_or(0, |file| file.size)).unwrap_or(u32::MAX),
             ),
         };
-        entry::append_entry(&mut data, name, alias, attr, cluster, size);
+        for encoded in entry::entries(name, alias, attr, cluster, size) {
+            sink.push(&encoded)?;
+        }
     }
 
-    data
-}
-
-pub(crate) fn write_zeros<W: Write>(writer: &mut W, count: u64) -> Result<()> {
-    const ZERO_BUF: [u8; 8192] = [0_u8; 8192];
-    let buf_len = u64::try_from(ZERO_BUF.len()).unwrap_or(u64::MAX);
-    let mut rem = count;
-    while rem > 0 {
-        let chunk = rem.min(buf_len);
-        let n = usize::try_from(chunk).unwrap_or(ZERO_BUF.len());
-        writer.write_all(ZERO_BUF.get(..n).unwrap_or(&[]))?;
-        rem = rem.saturating_sub(chunk);
-    }
-
-    Ok(())
+    sink.finish()
 }
 
 fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap, dir_index: usize) -> u32 {
@@ -159,13 +149,17 @@ mod tests {
 
         // ACT / ASSERT
         for dir_index in 0..tree.len() {
-            let data = build_data(files, &tree, &map, &aliases, dir_index);
+            let mut data = Vec::new();
+            let written = emit(&mut data, files, &tree, &map, &aliases, dir_index)
+                .expect("the directory must emit");
+            let expected = *sizes.get(dir_index).unwrap_or(&0);
             assert_eq!(
                 u64::try_from(data.len()).unwrap_or(u64::MAX),
-                *sizes.get(dir_index).unwrap_or(&0),
+                expected,
                 "size of {}",
                 tree.path(dir_index)
             );
+            assert_eq!(written, expected, "count of {}", tree.path(dir_index));
         }
     }
 
@@ -183,7 +177,8 @@ mod tests {
         };
 
         // ACT
-        let data = build_data(files, &tree, &map, &aliases, 0);
+        let mut data = Vec::new();
+        emit(&mut data, files, &tree, &map, &aliases, 0).expect("the root must emit");
 
         // ASSERT
         assert_eq!(
@@ -216,7 +211,8 @@ mod tests {
         };
 
         // ACT
-        let data = build_data(files, &tree, &map, &aliases, 1);
+        let mut data = Vec::new();
+        emit(&mut data, files, &tree, &map, &aliases, 1).expect("the child must emit");
 
         // ASSERT
         assert_eq!(data.get(..3), Some(&b".  "[..]), "`.` first");

@@ -8,6 +8,7 @@ mod dir;
 pub mod error;
 mod layout;
 mod name;
+mod sector;
 mod table;
 mod tree;
 pub mod types;

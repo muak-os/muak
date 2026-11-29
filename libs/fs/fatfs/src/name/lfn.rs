@@ -7,6 +7,10 @@ use crate::types::ATTR_LFN;
 const CHAR_LIMIT: usize = 13 * 40;
 /// UTF-16 units carried by one LFN fragment.
 const FRAGMENT_CHARS: usize = 13;
+const _: () = assert!(
+    CHAR_LIMIT.is_multiple_of(FRAGMENT_CHARS),
+    "the LFN char limit must split evenly into fragments"
+);
 /// Bytes in one directory entry.
 const ENTRY_BYTES: usize = 32;
 /// Ordinal flag marking the fragment adjacent to the 8.3 entry.
@@ -30,30 +34,28 @@ pub(crate) fn checksum(alias: &[u8; NAME_LEN]) -> u8 {
     sum
 }
 
-/// Appends the LFN entries of `name` in on-disk order for `checksum`.
-pub(crate) fn append_entries(buf: &mut Vec<u8>, name: &str, checksum: u8) {
-    let mut collected = [0_u16; CHAR_LIMIT];
-    let mut count = 0_usize;
-    for code in name.encode_utf16().take(CHAR_LIMIT) {
-        if let Some(slot) = collected.get_mut(count) {
-            *slot = code;
-            count = count.saturating_add(1);
-        }
-    }
-    let chars = collected.get(..count).unwrap_or(&[]);
-    let total = chars.len().div_ceil(FRAGMENT_CHARS);
-    for index in (0..total).rev() {
+/// Yields the LFN entries of `name` in on-disk order for `checksum`.
+pub(crate) fn fragments(name: &str, checksum: u8) -> impl Iterator<Item = [u8; ENTRY_BYTES]> + '_ {
+    let total = usize::try_from(fragment_count(name)).unwrap_or(0);
+
+    (0..total).rev().map(move |index| {
+        let mut chars = [0_u16; FRAGMENT_CHARS];
         let start = index.saturating_mul(FRAGMENT_CHARS);
-        let end = start.saturating_add(FRAGMENT_CHARS).min(chars.len());
-        let chunk = chars.get(start..end).unwrap_or(&[]);
+        for (slot, code) in chars
+            .iter_mut()
+            .zip(name.encode_utf16().skip(start).take(FRAGMENT_CHARS))
+        {
+            *slot = code;
+        }
         let ordinal = if index.saturating_add(1) == total {
             LAST_FRAGMENT
         } else {
             0
         };
         let value = u8::try_from(index.saturating_add(1)).unwrap_or(0);
-        buf.extend_from_slice(&fragment(ordinal | value, checksum, chunk));
-    }
+
+        fragment(ordinal | value, checksum, &chars)
+    })
 }
 
 fn fragment(ordinal: u8, checksum: u8, chars: &[u16]) -> [u8; ENTRY_BYTES] {
@@ -99,12 +101,7 @@ mod tests {
     }
 
     fn fragments(name: &str) -> Vec<[u8; ENTRY_BYTES]> {
-        let mut buf = Vec::new();
-        append_entries(&mut buf, name, checksum(&alias(name)));
-
-        buf.chunks(ENTRY_BYTES)
-            .filter_map(|chunk| <[u8; ENTRY_BYTES]>::try_from(chunk).ok())
-            .collect()
+        super::fragments(name, checksum(&alias(name))).collect()
     }
 
     fn decode(entry: &[u8; ENTRY_BYTES]) -> String {
@@ -161,7 +158,7 @@ mod tests {
         let entries = fragments(name);
 
         // ASSERT
-        assert_eq!(entries.len(), 3, "38 characters need three fragments");
+        assert_eq!(entries.len(), 3, "32 characters need three fragments");
         assert_eq!(entries.first().map(|entry| entry[0]), Some(0x43));
         assert_eq!(entries.get(1).map(|entry| entry[0]), Some(0x02));
         assert_eq!(entries.last().map(|entry| entry[0]), Some(0x01));

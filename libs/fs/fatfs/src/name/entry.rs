@@ -7,7 +7,7 @@ use crate::types::{ATTR_DIRECTORY, ATTR_VOLUME_ID};
 pub(crate) const ENTRY_LEN: u64 = 32;
 
 /// Bytes in one directory entry.
-const ENTRY_BYTES: usize = 32;
+pub(crate) const ENTRY_BYTES: usize = 32;
 /// Bytes in the `.` and `..` entry pair.
 const DOT_BYTES: usize = 64;
 /// Fixed creation, access and write date: 1980-01-01, the FAT epoch.
@@ -15,22 +15,22 @@ const FIXED_DATE: u16 = 0x0021;
 /// Fixed creation, access and write time: 00:00:00.
 const FIXED_TIME: u16 = 0;
 
-/// Appends the directory entry bytes of `name` using its allocated 8.3 alias.
-pub(crate) fn append_entry(
-    buf: &mut Vec<u8>,
-    name: &str,
-    alias: &[u8; short::NAME_LEN],
+/// Yields the directory entry bytes of `name` using its allocated 8.3 alias.
+pub(crate) fn entries<'a>(
+    name: &'a str,
+    alias: &'a [u8; short::NAME_LEN],
     attr: u8,
     cluster: u32,
     size: u32,
-) {
-    if !short::fits(alias, name) {
-        lfn::append_entries(buf, name, lfn::checksum(alias));
-    }
-    buf.extend_from_slice(&entry(alias, attr, cluster, size));
+) -> impl Iterator<Item = [u8; ENTRY_BYTES]> + 'a {
+    (!short::fits(alias, name))
+        .then(|| lfn::fragments(name, lfn::checksum(alias)))
+        .into_iter()
+        .flatten()
+        .chain(core::iter::once(entry(alias, attr, cluster, size)))
 }
 
-/// Predicts the number of bytes `append_entry` emits for `name`.
+/// Predicts the number of bytes `entries` yields for `name`.
 pub(crate) fn entry_bytes_len(name: &str, alias: &[u8; short::NAME_LEN]) -> u64 {
     if short::fits(alias, name) {
         return ENTRY_LEN;
@@ -211,14 +211,12 @@ mod tests {
         // ACT / ASSERT
         for (name, wants_lfn) in cases {
             let short = alias(name);
-            let mut buf = Vec::new();
-            append_entry(&mut buf, name, &short, ATTR_ARCHIVE, 2, 0);
-            assert_eq!(
-                u64::try_from(buf.len()).unwrap_or(u64::MAX),
-                entry_bytes_len(name, &short),
-                "length of {name}"
-            );
-            assert_eq!(buf.len() > ENTRY_BYTES, wants_lfn, "LFN of {name}");
+
+            let encoded: Vec<[u8; ENTRY_BYTES]> =
+                entries(name, &short, ATTR_ARCHIVE, 2, 0).collect();
+            let len = u64::try_from(encoded.len().saturating_mul(ENTRY_BYTES)).unwrap_or(u64::MAX);
+            assert_eq!(len, entry_bytes_len(name, &short), "length of {name}");
+            assert_eq!(encoded.len() > 1, wants_lfn, "LFN of {name}");
         }
     }
 }

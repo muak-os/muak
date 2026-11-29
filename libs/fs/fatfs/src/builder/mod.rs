@@ -12,7 +12,7 @@ use crate::error::{FatError, Result};
 use crate::name::short::{NAME_LEN, ShortNames};
 use crate::tree::DirIndex;
 use crate::types::{FileMeta, FsInfo, MAX_IMAGE_SIZE, MIN_IMAGE_SIZE, Precomputed, SECTOR_SIZE};
-use crate::{dir, layout, table};
+use crate::{dir, layout};
 
 /// Bytes reserved for directory clusters and FAT overhead when sizing a volume.
 const DIRECTORY_OVERHEAD: u64 = 1 << 20;
@@ -69,18 +69,14 @@ pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Prec
     let aliases = assign_aliases(&tree, files)?;
     let dir_sizes = dir::sizes(&tree, files, &aliases);
     let cluster_map = assign_clusters(files, &layout, &dir_sizes)?;
-    let fat_bytes = table::make_fat(&cluster_map, &layout);
-    let dir_data = (0..tree.len())
-        .map(|dir_index| dir::build_data(files, &tree, &cluster_map, &aliases, dir_index))
-        .collect();
     let fs_info = FsInfo::from_map(&cluster_map, &layout);
 
     Ok(Precomputed {
         layout,
+        files,
         tree,
+        aliases,
         cluster_map,
-        fat_bytes,
-        dir_data,
         fs_info,
         image_size,
     })
