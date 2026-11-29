@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use clusters::assign_clusters;
 use write::{pad_to_image, stream_reader, write_metadata};
 
+use crate::arena::Scratch;
 use crate::error::{FatError, Result};
 use crate::name::short::{NAME_LEN, ShortNames};
 use crate::tree::DirIndex;
@@ -59,13 +60,19 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 /// # Errors
 ///
 /// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
-/// the image size is invalid, [`FatError::NoAlias`] when a directory entry cannot be named, or
+/// the image size is invalid, [`FatError::ScratchTooSmall`] when the caller-provided scratch cannot
+/// hold the index, [`FatError::NoAlias`] when a directory entry cannot be named, or
 /// [`FatError::FileTooLarge`], [`FatError::NeedClusters`], [`FatError::ClusterIndexOutOfRange`],
 /// [`FatError::ClusterCountOverflow`] or [`FatError::ClusterOverflow`] when cluster assignment
 /// fails.
-pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Precomputed<'a>> {
+pub fn precompute<'a, 's>(
+    files: &'a [FileMeta<'a>],
+    image_size: u64,
+    scratch: Scratch<'s>,
+) -> Result<Precomputed<'a, 's>> {
     let layout = layout::compute(image_size)?;
-    let tree = DirIndex::collect(files);
+    let views = scratch.split(files)?;
+    let tree = DirIndex::collect(files, views);
     let aliases = assign_aliases(&tree, files)?;
     let dir_sizes = dir::sizes(&tree, files, &aliases);
     let cluster_map = assign_clusters(files, &layout, &dir_sizes)?;
@@ -88,7 +95,7 @@ pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Prec
 ///
 /// Returns [`FatError::Io`] when writing fails, or [`FatError::ShortRead`] when a reader returns EOF before its declared size.
 pub fn build<R: Read, W: Write>(
-    precomputed: &Precomputed<'_>,
+    precomputed: &Precomputed<'_, '_>,
     readers: &mut [R],
     writer: &mut W,
 ) -> Result<()> {
@@ -115,8 +122,15 @@ pub fn build<R: Read, W: Write>(
 /// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
 /// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
-    let files: &[FileMeta<'_>] = &[];
-    let precomputed = precompute(files, size)?;
+    // `format` writes an empty filesystem: one directory, no files.
+    const EMPTY_WORDS: usize = 9;
+    let mut words = [0_u64; EMPTY_WORDS];
+    debug_assert_eq!(
+        Scratch::words_for(&[]),
+        EMPTY_WORDS,
+        "format's scratch must fit an empty index"
+    );
+    let precomputed = precompute(&[], size, Scratch::new(&mut words))?;
 
     write_metadata(writer, &precomputed)?;
 
@@ -124,7 +138,7 @@ pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
 }
 
 fn assign_aliases<'a>(
-    tree: &DirIndex<'a>,
+    tree: &DirIndex<'_>,
     files: &'a [FileMeta<'a>],
 ) -> Result<Vec<Vec<[u8; NAME_LEN]>>> {
     (0..tree.len())
@@ -223,9 +237,10 @@ mod tests {
         // ARRANGE
         let entry_max = u64::from(u32::MAX);
         let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
+        let mut words = vec![0_u64; Scratch::words_for(files)];
 
         // ACT
-        let result = precompute(files, 5_u64 * 1024 * 1024 * 1024);
+        let result = precompute(files, 5_u64 * 1024 * 1024 * 1024, Scratch::new(&mut words));
 
         // ASSERT
         assert!(

@@ -32,7 +32,7 @@ impl<W: Write> Write for CountWriter<W> {
 /// Writes the boot sector, both FAT copies and the directory entries.
 pub(crate) fn write_metadata<'w, W: Write>(
     writer: &'w mut W,
-    precomputed: &Precomputed<'_>,
+    precomputed: &Precomputed<'_, '_>,
 ) -> Result<CountWriter<&'w mut W>> {
     let mut counted = CountWriter {
         inner: writer,
@@ -69,7 +69,7 @@ pub(crate) fn write_boot_sector<W: Write>(
 /// Writes every directory cluster, padded to its allocated cluster count.
 pub(crate) fn write_dir_entries<W: Write>(
     writer: &mut W,
-    precomputed: &Precomputed<'_>,
+    precomputed: &Precomputed<'_, '_>,
 ) -> Result<()> {
     let cluster_bytes = precomputed.layout.spc.wrapping_mul(SECTOR_SIZE);
     for dir_index in 0..precomputed.tree.len() {

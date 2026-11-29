@@ -89,10 +89,10 @@ impl<'a> FileMeta<'a> {
 
 /// Precomputed FAT filesystem metadata.
 #[derive(Debug)]
-pub struct Precomputed<'a> {
+pub struct Precomputed<'a, 's> {
     pub(crate) layout: FatLayout,
     pub(crate) files: &'a [FileMeta<'a>],
-    pub(crate) tree: tree::DirIndex<'a>,
+    pub(crate) tree: tree::DirIndex<'s>,
     pub(crate) aliases: Vec<Vec<[u8; short::NAME_LEN]>>,
     pub(crate) cluster_map: ClusterMap,
     pub(crate) fs_info: FsInfo,

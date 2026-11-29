@@ -15,7 +15,7 @@ const ROOT_DIR_INDEX: usize = 0;
 
 /// Predicted byte size of every directory, including the root volume label.
 pub(crate) fn sizes<'a>(
-    tree: &DirIndex<'a>,
+    tree: &DirIndex<'_>,
     files: &'a [FileMeta<'a>],
     aliases: &[Vec<[u8; name::short::NAME_LEN]>],
 ) -> Vec<u64> {
@@ -28,7 +28,7 @@ pub(crate) fn sizes<'a>(
 pub(crate) fn emit<'a, W: Write>(
     writer: &mut W,
     files: &'a [FileMeta<'a>],
-    tree: &DirIndex<'a>,
+    tree: &DirIndex<'_>,
     map: &ClusterMap,
     aliases: &[Vec<[u8; name::short::NAME_LEN]>],
     dir_index: usize,
@@ -73,7 +73,7 @@ fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap, dir_index: usize) -> u3
 }
 
 fn size_of<'a>(
-    tree: &DirIndex<'a>,
+    tree: &DirIndex<'_>,
     files: &'a [FileMeta<'a>],
     aliases: &[Vec<[u8; name::short::NAME_LEN]>],
     dir_index: usize,
@@ -96,10 +96,11 @@ fn size_of<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::Scratch;
     use crate::name::short::ShortNames;
 
     fn aliases_for<'a>(
-        tree: &DirIndex<'a>,
+        tree: &DirIndex<'_>,
         files: &'a [FileMeta<'a>],
     ) -> Vec<Vec<[u8; name::short::NAME_LEN]>> {
         (0..tree.len())
@@ -112,14 +113,18 @@ mod tests {
             .collect()
     }
 
-    fn sample<'a>(
+    fn sample<'a, 'w>(
         files: &'a [FileMeta<'a>],
+        words: &'w mut [u64],
     ) -> (
-        DirIndex<'a>,
+        DirIndex<'w>,
         Vec<Vec<[u8; name::short::NAME_LEN]>>,
         Vec<u64>,
     ) {
-        let tree = DirIndex::collect(files);
+        let views = Scratch::new(words)
+            .split(files)
+            .expect("the arena must fit");
+        let tree = DirIndex::collect(files, views);
         let aliases = aliases_for(&tree, files);
         let sizes = sizes(&tree, files, &aliases);
 
@@ -144,7 +149,8 @@ mod tests {
             FileMeta::new("config.txt", 6),
             FileMeta::new("act-led.dtbo", 2),
         ];
-        let (tree, aliases, sizes) = sample(files);
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let (tree, aliases, sizes) = sample(files, &mut words);
         let map = sample_map();
 
         // ACT / ASSERT
@@ -157,9 +163,14 @@ mod tests {
                 u64::try_from(data.len()).unwrap_or(u64::MAX),
                 expected,
                 "size of {}",
-                tree.path(dir_index)
+                tree.path(files, dir_index)
             );
-            assert_eq!(written, expected, "count of {}", tree.path(dir_index));
+            assert_eq!(
+                written,
+                expected,
+                "count of {}",
+                tree.path(files, dir_index)
+            );
         }
     }
 
@@ -167,7 +178,8 @@ mod tests {
     fn root_carries_the_volume_label() {
         // ARRANGE
         let files = &[FileMeta::new("config.txt", 6)];
-        let (tree, aliases, sizes) = sample(files);
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let (tree, aliases, sizes) = sample(files, &mut words);
         let map = ClusterMap {
             dir_starts: vec![2],
             dir_counts: vec![1],
@@ -201,7 +213,8 @@ mod tests {
     fn nested_directories_emit_dot_entries_first() {
         // ARRANGE
         let files = &[FileMeta::new("EFI/BOOT/BOOTAA64.EFI", 11)];
-        let (tree, aliases, _) = sample(files);
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let (tree, aliases, _) = sample(files, &mut words);
         let map = ClusterMap {
             dir_starts: vec![2, 3, 4],
             dir_counts: vec![1, 1, 1],

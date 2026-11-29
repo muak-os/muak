@@ -2,6 +2,7 @@
 
 #![warn(missing_docs)]
 
+pub mod arena;
 mod boot;
 pub mod builder;
 mod dir;

@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use fatfs::arena::Scratch;
 use fatfs::builder::{self, image_size_for};
 use fatfs::types::FileMeta;
 
@@ -268,7 +269,9 @@ pub(crate) fn build_image_sized(files: &[(&str, &[u8])], image_size: u64) -> Vec
             FileMeta::new(path, u64::try_from(payload.len()).unwrap_or(u64::MAX))
         })
         .collect();
-    let precomputed = builder::precompute(&metas, image_size).expect("precompute must succeed");
+    let mut words = vec![0_u64; Scratch::words_for(&metas)];
+    let precomputed = builder::precompute(&metas, image_size, Scratch::new(&mut words))
+        .expect("precompute must succeed");
     let mut readers: Vec<&[u8]> = files.iter().map(|&(_, payload)| payload).collect();
     let mut out = Vec::new();
     builder::build(&precomputed, &mut readers, &mut out).expect("build must succeed");

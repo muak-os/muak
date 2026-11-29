@@ -68,6 +68,15 @@ pub enum FatError {
     #[error("no free 8.3 alias left")]
     NoAlias,
 
+    /// The caller-provided scratch storage is too small.
+    #[error("scratch too small: {provided} words available, {needed} needed")]
+    ScratchTooSmall {
+        /// Words required by the index layout.
+        needed: usize,
+        /// Words the caller provided.
+        provided: usize,
+    },
+
     /// The reader ended before the declared file size.
     #[error("reader EOF before declared size: {expected} bytes expected, {remaining} remaining")]
     ShortRead {
@@ -136,6 +145,13 @@ mod tests {
             ),
             (FatError::ClusterOverflow, "cluster overflow"),
             (FatError::NoAlias, "no free 8.3 alias left"),
+            (
+                FatError::ScratchTooSmall {
+                    needed: 10,
+                    provided: 8,
+                },
+                "scratch too small: 8 words available, 10 needed",
+            ),
             (
                 FatError::ShortRead {
                     expected: 10,
