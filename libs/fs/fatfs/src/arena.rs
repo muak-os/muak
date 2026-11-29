@@ -11,10 +11,6 @@ pub struct Scratch<'a> {
 impl<'a> Scratch<'a> {
     /// Returns an upper bound on the words [`crate::builder::precompute`] needs for `files`.
     ///
-    /// The arena holds the directory index, the 8.3 aliases and the cluster map, so the bound
-    /// covers everything `precompute` needs. Over-sizing is fine: splitting the arena only fails
-    /// when the storage is too small. The arena must be split (`Scratch::split`) with the same `files`
-    /// slice that was passed here, because the index resolves directory names through it.
     #[must_use = "the returned size determines the arena length"]
     pub fn words_for(files: &[FileMeta<'_>]) -> usize {
         let dirs = dir_bound(files);
