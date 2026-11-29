@@ -135,7 +135,6 @@ mod tests {
             .collect();
 
         // ASSERT
-        // Both directories must receive the same identity alias, since allocation restarts per directory.
         assert_eq!(
             aliases,
             vec![*b"CONFIG  TXT"; 2],

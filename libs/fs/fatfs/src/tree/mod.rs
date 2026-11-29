@@ -254,8 +254,6 @@ mod tests {
     #[test]
     fn subdirs_are_ordered_by_length_then_bytes() {
         // ARRANGE
-        // The input order is deliberately the reverse of the index order, so a fill that
-        // follows insertion order instead of the index range fails this test.
         let files = &[FileMeta::new("aa/y", 1), FileMeta::new("b/x", 1)];
         let mut words = vec![0_u64; Scratch::words_for(files)];
         let tree = tree(files, &mut words);

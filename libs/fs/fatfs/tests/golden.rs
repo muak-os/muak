@@ -45,7 +45,6 @@ mod tests {
 
         // ASSERT
         assert_frozen(&image, EMPTY_FORMAT_FAT, EMPTY_FORMAT_CHILD);
-        // format does not pad, so the crc also covers the caller's zero fill
         assert_eq!(crc, EMPTY_FORMAT_CRC, "empty format crc");
         assert_conformant(&Volume::new(&image));
     }
@@ -64,7 +63,6 @@ mod tests {
         let crc = crc32c::crc32c(&image);
 
         // ASSERT
-        // 0-byte files share the frozen first-cluster field, so assert_chains is not applicable
         assert_frozen(&image, FLAT_DTBS_FAT, FLAT_DTBS_CHILD);
         assert_eq!(crc, FLAT_DTBS_CRC, "flat dtbs crc");
         assert_contents(&Volume::new(&image), &files);
@@ -92,7 +90,6 @@ mod tests {
         let crc = crc32c::crc32c(&image);
 
         // ASSERT
-        // 0-byte files share the frozen first-cluster field, so assert_chains is not applicable
         assert_frozen(&image, COLLISIONS_FAT, COLLISIONS_CHILD);
         assert_eq!(crc, COLLISIONS_CRC, "collisions crc");
         assert!(
@@ -123,7 +120,6 @@ mod tests {
     fn golden_crc_detects_a_flipped_byte() {
         // ARRANGE
         let mut flipped = nested_esp();
-        // The last byte sits in the unallocated tail that only the whole-image crc pins.
         let last = flipped.len().saturating_sub(1);
         let slot = flipped.get_mut(last).expect("the image has a tail");
         *slot ^= 0xFF;

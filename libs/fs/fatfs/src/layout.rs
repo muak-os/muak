@@ -170,7 +170,6 @@ mod tests {
     #[test]
     fn underflowing_subtractions_fail_closed() {
         // ARRANGE
-        // Fewer sectors than the reserved area, and a data region smaller than both FAT copies.
         let no_data_sectors = (64, 4);
         let no_data_after_fat = (1, RESERVED_SECTORS.saturating_add(4));
 

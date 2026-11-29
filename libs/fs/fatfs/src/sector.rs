@@ -5,8 +5,6 @@ use std::io::Write;
 use crate::error::Result;
 
 /// Bytes buffered before a write reaches the sink.
-///
-/// Must equal `crate::types::SECTOR_SIZE`.
 pub(crate) const SECTOR_BYTES: usize = 512;
 
 /// Buffers small writes into whole sectors and tracks the byte count.

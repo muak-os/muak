@@ -63,8 +63,7 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 /// the image size is invalid, [`FatError::ScratchTooSmall`] when the caller-provided scratch cannot
 /// hold the index, [`FatError::NoAlias`] when a directory entry cannot be named, or
 /// [`FatError::FileTooLarge`], [`FatError::NeedClusters`], [`FatError::ClusterIndexOutOfRange`],
-/// [`FatError::ClusterCountOverflow`] or [`FatError::ClusterOverflow`] when cluster assignment
-/// fails.
+/// [`FatError::ClusterCountOverflow`] or [`FatError::ClusterOverflow`] when cluster assignment fails.
 pub fn precompute<'a, 's>(
     files: &'a [FileMeta<'a>],
     image_size: u64,
@@ -211,7 +210,6 @@ mod tests {
         let result = image_size_for(payload);
 
         // ASSERT
-        // The payload fits the ceiling but the data region cannot hold it; the loop end reports VolumeTooLarge.
         assert!(
             matches!(result, Err(FatError::VolumeTooLarge)),
             "the FAT32 data region must reject payloads it cannot hold"

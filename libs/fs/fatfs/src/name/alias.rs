@@ -42,8 +42,6 @@ pub(crate) struct AliasAllocator<'a> {
 
 impl<'a> AliasAllocator<'a> {
     /// Creates an allocator over an empty region holding `slots.len() / 2` aliases.
-    ///
-    /// The region must hold one slot (two words) per directory entry.
     pub(crate) const fn new(slots: &'a mut [u64]) -> Self {
         Self { slots, filled: 0 }
     }
@@ -67,8 +65,7 @@ impl<'a> AliasAllocator<'a> {
         Ok(candidate)
     }
 
-    /// Scans the filled prefix. Quadratic in a directory's entry count, but directories hold few
-    /// entries at ESP scale.
+    /// Scans the filled prefix. Quadratic in a directory's entry count, but directories hold few entries at ESP scale.
     fn contains(&self, alias: &[u8; short::NAME_LEN]) -> bool {
         (0..self.filled).any(|index| load(slot(self.slots, index)) == *alias)
     }

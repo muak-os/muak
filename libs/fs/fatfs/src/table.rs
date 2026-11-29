@@ -8,9 +8,6 @@ use crate::sector::{self, SECTOR_BYTES, Sink};
 use crate::types::{FAT_ENTRY_SIZE, FAT32_EOC, FatLayout, ROOT_CLUSTER, SECTOR_SIZE};
 
 /// Streams one FAT copy, including the reserved entries and the zero tail.
-///
-/// Chain starts are ascending and never below `2`, as guaranteed by
-/// `assign_clusters`.
 pub(crate) fn emit<W: Write>(
     writer: &mut W,
     map: &ClusterMap<'_>,
@@ -199,8 +196,6 @@ mod tests {
     #[test]
     fn emit_tolerates_zero_count_chains_and_gaps() {
         // ARRANGE
-        // Synthetic map: `assign_clusters` never leaves gaps, but zero-count
-        // chains are real (0-byte files).
         let (mut dir_starts, mut dir_counts) = ([2_u64], [1_u64]);
         let (mut file_starts, mut file_counts) = ([5_u64, 6], [0_u64, 1]);
         let map = sample_map(

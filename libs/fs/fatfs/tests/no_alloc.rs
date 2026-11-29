@@ -1,7 +1,4 @@
 //! Proves the metadata path is allocation free.
-//!
-//! The counting allocator below exists only to observe the builder, so it must stay confined to
-//! this test binary.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -48,11 +45,9 @@ mod tests {
     #[test]
     fn precompute_and_build_do_not_allocate() {
         // ARRANGE
-        // The guard covers the whole test because `cargo test` runs both tests as threads.
         let _guard = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Every buffer the builder borrows is allocated before the counter is armed.
         let names = ["EFI/BOOT/BOOTAA64.EFI", "EFI/grub.cfg", "config.txt"];
         let payloads = [vec![0x5A_u8; 5000], vec![0x11_u8; 41], vec![0x22_u8; 13]];
         let metas: Vec<FileMeta<'_>> = names
@@ -87,7 +82,6 @@ mod tests {
     #[test]
     fn format_does_not_allocate() {
         // ARRANGE
-        // The guard covers the whole test because `cargo test` runs both tests as threads.
         let _guard = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -123,7 +117,6 @@ mod tests {
     /// Proves the sizing query and an error exit stay allocation free as well.
     fn assert_queries_and_errors_do_not_allocate() {
         // ARRANGE
-        // The liveness control above bumped the counter, so it is re-armed for these paths.
         let mut no_words: [u64; 0] = [];
         ALLOCATIONS.store(0, Ordering::SeqCst);
 

@@ -3,10 +3,6 @@
 use crate::arena::ClusterRegions;
 
 /// Cluster ranges assigned to every directory, then to every file.
-///
-/// Every word stored here is written by `assign_clusters` and fits in 32 bits, which is why the
-/// accessors can return `None` when a conversion fails while `used_clusters` sums the same words
-/// unfiltered.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClusterMap<'a> {
     dir_starts: &'a [u64],

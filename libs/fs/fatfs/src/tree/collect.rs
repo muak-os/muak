@@ -8,12 +8,6 @@ use crate::types::FileMeta;
 
 impl<'s> DirIndex<'s> {
     /// Builds the index over `files`, writing it into the caller-provided views.
-    ///
-    /// The views must come from splitting the arena sized by
-    /// [`Scratch::words_for`](crate::arena::Scratch::words_for) with this
-    /// same `files` slice, because the index resolves directory names through it. Source paths
-    /// are expected to be relative: a leading `/` still yields a single root, because `""` is
-    /// deduped.
     pub(crate) fn collect(files: &[FileMeta<'_>], views: Views<'s>) -> Self {
         let Views {
             dir_file,
