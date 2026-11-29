@@ -49,15 +49,9 @@ impl DirIndex<'_> {
             return "";
         }
 
-        let start = dir_index.saturating_mul(2);
-        let file_index = word_to_index(self.views.dir_file.get(start).copied().unwrap_or(0));
-        let prefix = word_to_index(
-            self.views
-                .dir_file
-                .get(start.saturating_add(1))
-                .copied()
-                .unwrap_or(0),
-        );
+        let word = self.views.dir_file.get(dir_index).copied().unwrap_or(0);
+        let file_index = collect::unpack_file(word);
+        let prefix = collect::unpack_prefix(word);
 
         files
             .get(file_index)
@@ -270,6 +264,47 @@ mod tests {
             subdirs,
             vec!["b", "aa"],
             "\"b\" (len 1) must come before \"aa\" (len 2), which is not lexicographic order"
+        );
+    }
+
+    #[test]
+    fn collect_sorts_and_compacts_scattered_ancestors() {
+        // ARRANGE
+        let files = &[
+            FileMeta::new("m/n/o/p/f1", 1),
+            FileMeta::new("a/b/m/n/f2", 1),
+            FileMeta::new("z/m/n/o/p/f3", 1),
+            FileMeta::new("m/n/o/q/f4", 1),
+        ];
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let tree = tree(files, &mut words);
+
+        // ACT
+        let paths: Vec<&str> = (0..tree.len())
+            .map(|index| tree.path(files, index))
+            .collect();
+
+        // ASSERT
+        assert_eq!(
+            paths,
+            vec![
+                "",
+                "a",
+                "m",
+                "z",
+                "a/b",
+                "m/n",
+                "z/m",
+                "a/b/m",
+                "m/n/o",
+                "z/m/n",
+                "a/b/m/n",
+                "m/n/o/p",
+                "m/n/o/q",
+                "z/m/n/o",
+                "z/m/n/o/p",
+            ],
+            "directories must be ordered by length then bytes, with duplicates removed"
         );
     }
 

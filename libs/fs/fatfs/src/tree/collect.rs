@@ -21,16 +21,13 @@ impl<'s> DirIndex<'s> {
             sub_owner,
         } = views;
 
-        let mut len = 1;
-        set_word(dir_file, 0, 0);
-        set_word(dir_file, 1, 0);
-        for (file_index, file) in files.iter().enumerate() {
-            register_ancestors(files, dir_file, &mut len, file_index, file.path);
-        }
-        debug_assert!(
-            len <= dir_file.len().saturating_div(2),
-            "the directory index overflows its arena"
-        );
+        let mut appended = 0_usize;
+        append_ancestors(files, dir_file, &mut appended);
+        debug_assert_eq!(appended, dir_file.len(), "dir_bound must be exact");
+
+        dir_file.sort_unstable_by(|left, right| compare(files, *left, *right));
+        let len = dedupe(files, dir_file, appended);
+        debug_assert_eq!(resolve(files, at(dir_file, 0)), "", "the root sorts first");
 
         zero(file_len, len);
         for file in files {
@@ -49,7 +46,7 @@ impl<'s> DirIndex<'s> {
         zero(cursor, len);
         set_word(parent, 0, 0);
         for index in 1..len {
-            let path = entry_path(files, dir_file, index);
+            let path = resolve(files, at(dir_file, index));
             let up = locate(files, dir_file, len, Self::parent_path(path)).unwrap_or(0);
             set_word(parent, index, u64::try_from(up).unwrap_or(u64::MAX));
             bump(sub_len, up);
@@ -79,69 +76,87 @@ impl<'s> DirIndex<'s> {
     }
 }
 
-fn locate(
-    files: &[FileMeta<'_>],
-    dir_file: &[u64],
-    len: usize,
-    path: &str,
-) -> Result<usize, usize> {
+fn locate(files: &[FileMeta<'_>], dir_file: &[u64], len: usize, path: &str) -> Option<usize> {
     let mut low = 0_usize;
     let mut high = len;
     while low < high {
         let mid = low.saturating_add(high.saturating_sub(low).saturating_div(2));
-        let other = entry_path(files, dir_file, mid);
+        let other = resolve(files, at(dir_file, mid));
         match (path.len(), path).cmp(&(other.len(), other)) {
             Ordering::Less => high = mid,
             Ordering::Greater => low = mid.saturating_add(1),
-            Ordering::Equal => return Ok(mid),
+            Ordering::Equal => return Some(mid),
         }
     }
 
-    Err(low)
+    None
 }
 
-// The sorted insert is O(d) memmove per ancestor, which is quadratic in directory count but
-// irrelevant for ESP-sized inputs (tens to hundreds of files).
-fn register_ancestors(
-    files: &[FileMeta<'_>],
-    dir_file: &mut [u64],
-    len: &mut usize,
-    file_index: usize,
-    path: &str,
-) {
-    let mut remaining = path;
-    while let Some(slash) = remaining.rfind('/') {
-        remaining = remaining.get(..slash).unwrap_or("");
-        if let Err(position) = locate(files, dir_file, *len, remaining) {
-            let owner = u64::try_from(file_index).unwrap_or(u64::MAX);
-            let prefix = u64::try_from(remaining.len()).unwrap_or(u64::MAX);
-            insert(dir_file, position, *len, owner, prefix);
-            *len = len.saturating_add(1);
+fn append_ancestors(files: &[FileMeta<'_>], dir_file: &mut [u64], appended: &mut usize) {
+    push_word(dir_file, appended, pack(0, 0));
+    for (file_index, file) in files.iter().enumerate() {
+        let mut remaining = file.path;
+        while let Some(slash) = remaining.rfind('/') {
+            remaining = remaining.get(..slash).unwrap_or("");
+            push_word(dir_file, appended, pack(file_index, remaining.len()));
         }
     }
 }
 
-fn entry_path<'f>(files: &'f [FileMeta<'f>], dir_file: &[u64], index: usize) -> &'f str {
-    let pair = index.saturating_mul(2);
-    let file_index = usize::try_from(at(dir_file, pair)).unwrap_or(usize::MAX);
-    let prefix = usize::try_from(at(dir_file, pair.saturating_add(1))).unwrap_or(usize::MAX);
+fn dedupe(files: &[FileMeta<'_>], dir_file: &mut [u64], appended: usize) -> usize {
+    let mut unique = 0_usize;
+    for read in 0..appended {
+        let candidate = at(dir_file, read);
+        let previous = at(dir_file, unique.saturating_sub(1));
+        let duplicate = unique != 0 && compare(files, candidate, previous) == Ordering::Equal;
+        if !duplicate {
+            set_word(dir_file, unique, candidate);
+            unique = unique.saturating_add(1);
+        }
+    }
 
+    unique
+}
+
+fn compare(files: &[FileMeta<'_>], left: u64, right: u64) -> Ordering {
+    let left = resolve(files, left);
+    let right = resolve(files, right);
+
+    (left.len(), left).cmp(&(right.len(), right))
+}
+
+fn resolve<'f>(files: &'f [FileMeta<'f>], word: u64) -> &'f str {
     files
-        .get(file_index)
-        .and_then(|file| file.path.get(..prefix))
+        .get(unpack_file(word))
+        .and_then(|file| file.path.get(..unpack_prefix(word)))
         .unwrap_or("")
 }
 
-fn insert(dir_file: &mut [u64], position: usize, len: usize, file_index: u64, prefix: u64) {
-    let from = position.saturating_mul(2);
-    let to = len.saturating_mul(2);
+fn pack(file: usize, prefix: usize) -> u64 {
     debug_assert!(
-        to.saturating_add(2) <= dir_file.len(),
-        "the directory index overflows its arena"
+        file <= usize::try_from(u32::MAX).unwrap_or(usize::MAX),
+        "a file index must fit in the packed word"
     );
-    dir_file.copy_within(from..to, from.saturating_add(2));
-    set_word(dir_file, from, file_index);
-    set_word(dir_file, from.saturating_add(1), prefix);
+    debug_assert!(
+        prefix <= usize::try_from(u32::MAX).unwrap_or(usize::MAX),
+        "a path prefix must fit in the packed word"
+    );
+    let file = u64::try_from(file).unwrap_or(u64::MAX) & 0xFFFF_FFFF;
+    let prefix = u64::try_from(prefix).unwrap_or(u64::MAX) & 0xFFFF_FFFF;
+    (file << 32) | prefix
+}
+
+pub(super) fn unpack_file(word: u64) -> usize {
+    usize::try_from(word >> 32).unwrap_or(usize::MAX)
+}
+
+pub(super) fn unpack_prefix(word: u64) -> usize {
+    usize::try_from(word & 0xFFFF_FFFF).unwrap_or(usize::MAX)
+}
+
+fn push_word(words: &mut [u64], len: &mut usize, value: u64) {
+    set_word(words, *len, value);
+    *len = len.saturating_add(1);
 }
 
 fn prefix_sum(lengths: &[u64], starts: &mut [u64], len: usize) {

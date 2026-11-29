@@ -122,7 +122,7 @@ pub fn build<R: Read, W: Write>(
 /// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
     // `format` writes an empty filesystem: one directory, no files.
-    const EMPTY_WORDS: usize = 15;
+    const EMPTY_WORDS: usize = 14;
     let mut words = [0_u64; EMPTY_WORDS];
     debug_assert_eq!(
         Scratch::words_for(&[]),

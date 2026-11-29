@@ -16,7 +16,7 @@ impl<'a> Scratch<'a> {
         let dirs = dir_bound(files);
         let files = files.len();
 
-        dirs.saturating_mul(14)
+        dirs.saturating_mul(13)
             .saturating_add(files.saturating_mul(5))
             .saturating_add(1)
     }
@@ -47,7 +47,7 @@ impl<'a> Scratch<'a> {
             return Err(FatError::ScratchTooSmall { needed, provided });
         }
 
-        let (dir_file, rest) = self.words.split_at_mut(dirs.saturating_mul(2));
+        let (dir_file, rest) = self.words.split_at_mut(dirs);
         let (parent, rest) = rest.split_at_mut(dirs);
         let (file_start, rest) = rest.split_at_mut(dirs);
         let (file_len, rest) = rest.split_at_mut(dirs);
@@ -65,7 +65,7 @@ impl<'a> Scratch<'a> {
         let (file_counts, _) = rest.split_at_mut(files.len());
 
         debug_assert_eq!(
-            dirs.saturating_mul(9)
+            dirs.saturating_mul(8)
                 .saturating_add(files.len())
                 .saturating_add(alias_starts.len())
                 .saturating_add(alias_names.len())
