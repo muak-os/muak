@@ -12,5 +12,8 @@ categories.workspace = true
 [dependencies]
 thiserror = { workspace = true }
 
+[dev-dependencies]
+crc32c = { workspace = true }
+
 [lints]
 workspace = true

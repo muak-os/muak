@@ -6,33 +6,11 @@ mod tests {
     use fatfs::types::MIN_IMAGE_SIZE;
 
     use crate::common::{
-        Volume, assert_chains, assert_conformant, assert_contents, assert_fsinfo, assert_label,
-        assert_lfn_checksums, assert_no_lost_clusters, assert_short_name_lookup, assert_timestamps,
-        assert_unique_short_names, build_image, short_alias,
+        RASPBERRY_PI_DTBS, Volume, assert_chains, assert_conformant, assert_contents,
+        assert_fsinfo, assert_label, assert_lfn_checksums, assert_no_lost_clusters,
+        assert_short_name_lookup, assert_timestamps, assert_unique_short_names, build_image,
+        short_alias,
     };
-
-    const RASPBERRY_PI_DTBS: [&str; 20] = [
-        "bcm2708-rpi-b.dtb",
-        "bcm2708-rpi-b-plus.dtb",
-        "bcm2708-rpi-b-rev1.dtb",
-        "bcm2708-rpi-cm.dtb",
-        "bcm2708-rpi-zero.dtb",
-        "bcm2708-rpi-zero-w.dtb",
-        "bcm2709-rpi-2-b.dtb",
-        "bcm2709-rpi-cm2.dtb",
-        "bcm2710-rpi-2-b.dtb",
-        "bcm2710-rpi-3-b.dtb",
-        "bcm2710-rpi-3-b-plus.dtb",
-        "bcm2710-rpi-cm0.dtb",
-        "bcm2710-rpi-cm3.dtb",
-        "bcm2710-rpi-zero-2.dtb",
-        "bcm2710-rpi-zero-2-w.dtb",
-        "bcm2711-rpi-400.dtb",
-        "bcm2711-rpi-4-b.dtb",
-        "bcm2711-rpi-cm4.dtb",
-        "bcm2711-rpi-cm4-io.dtb",
-        "bcm2711-rpi-cm4s.dtb",
-    ];
 
     #[test]
     fn empty_volume_is_conformant() {

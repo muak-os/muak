@@ -7,6 +7,30 @@ use std::collections::HashSet;
 use fatfs::builder::{self, image_size_for};
 use fatfs::types::FileMeta;
 
+/// Raspberry Pi device tree blob names used by the image fixtures.
+pub(crate) const RASPBERRY_PI_DTBS: [&str; 20] = [
+    "bcm2708-rpi-b.dtb",
+    "bcm2708-rpi-b-plus.dtb",
+    "bcm2708-rpi-b-rev1.dtb",
+    "bcm2708-rpi-cm.dtb",
+    "bcm2708-rpi-zero.dtb",
+    "bcm2708-rpi-zero-w.dtb",
+    "bcm2709-rpi-2-b.dtb",
+    "bcm2709-rpi-cm2.dtb",
+    "bcm2710-rpi-2-b.dtb",
+    "bcm2710-rpi-3-b.dtb",
+    "bcm2710-rpi-3-b-plus.dtb",
+    "bcm2710-rpi-cm0.dtb",
+    "bcm2710-rpi-cm3.dtb",
+    "bcm2710-rpi-zero-2.dtb",
+    "bcm2710-rpi-zero-2-w.dtb",
+    "bcm2711-rpi-400.dtb",
+    "bcm2711-rpi-4-b.dtb",
+    "bcm2711-rpi-cm4.dtb",
+    "bcm2711-rpi-cm4-io.dtb",
+    "bcm2711-rpi-cm4s.dtb",
+];
+
 /// Bytes in one FAT sector.
 pub(crate) const SECTOR_SIZE: usize = 512;
 /// Bytes in one directory entry.
