@@ -1,17 +1,16 @@
 //! Streams UKI section measurement records from a PE image byte source.
 
-mod header;
-
-use std::io::{self, Read};
+use std::io::Read;
 
 use sha2::{Digest as _, Sha256};
 
 use crate::error::{Result, UkiError};
+use crate::pe;
 use crate::section::{CANONICAL_ORDER, KERNEL, canonical_name};
 
 const PE_SIGNATURE: [u8; 4] = *b"PE\0\0";
 const MAX_SECTIONS: usize = 96;
-const TABLE_LEN: usize = MAX_SECTIONS * header::SECTION_HEADER_LEN;
+const TABLE_LEN: usize = MAX_SECTIONS * pe::SECTION_HEADER_LEN;
 const CHUNK_LEN: usize = 4096;
 const EMPTY_SECTION: MeasuredSection = MeasuredSection {
     name: "",
@@ -88,15 +87,15 @@ impl Measured {
 /// Returns an error when the image is not a valid PE file, a UKI section is
 /// duplicated or missing, or the source cannot be read.
 pub fn from_reader<R: Read + ?Sized>(source: &mut R) -> Result<Measured> {
-    let mut dos = [0; header::DOS_LEN];
+    let mut dos = [0; pe::DOS_LEN];
     source.read_exact(&mut dos)?;
-    let pe_offset = header::pe_offset(&dos)?;
+    let pe_offset = pe::nt_headers_offset(&dos)?;
     let dos_len =
         u64::try_from(dos.len()).map_err(|_source| UkiError::Overflow("DOS header length"))?;
     let header_offset = pe_offset
         .checked_sub(dos_len)
         .ok_or(UkiError::InvalidPe("PE header overlaps the DOS header"))?;
-    skip(source, header_offset)?;
+    pe::skip(source, header_offset)?;
     let mut position = pe_offset;
 
     let mut signature = [0; 4];
@@ -104,48 +103,48 @@ pub fn from_reader<R: Read + ?Sized>(source: &mut R) -> Result<Measured> {
     if signature != PE_SIGNATURE {
         return Err(UkiError::InvalidPe("missing PE signature"));
     }
-    position = advance(position, 4)?;
+    position = pe::advance(position, 4)?;
 
     let mut raw_coff = [0; 20];
     source.read_exact(&mut raw_coff)?;
-    position = advance(position, 20)?;
-    let coff = header::parse_coff(&raw_coff)?;
+    position = pe::advance(position, 20)?;
+    let coff = pe::parse_coff(&raw_coff)?;
     if coff.count > MAX_SECTIONS {
         return Err(UkiError::InvalidPe("too many PE sections for a UKI"));
     }
     let optional_len = coff.optional_len;
-    skip(source, optional_len)?;
-    position = advance(position, optional_len)?;
+    pe::skip(source, optional_len)?;
+    position = pe::advance(position, optional_len)?;
 
     let table_len = coff
         .count
-        .checked_mul(header::SECTION_HEADER_LEN)
+        .checked_mul(pe::SECTION_HEADER_LEN)
         .ok_or(UkiError::Overflow("section table length"))?;
     let mut table = [0; TABLE_LEN];
     let used = table
         .get_mut(..table_len)
         .ok_or(UkiError::Overflow("section table length"))?;
     source.read_exact(used)?;
-    position = advance(
+    position = pe::advance(
         position,
         u64::try_from(table_len).map_err(|_source| UkiError::Overflow("section table length"))?,
     )?;
 
     let mut records = Measured::new();
-    for raw_header in used.as_chunks::<{ header::SECTION_HEADER_LEN }>().0 {
-        let section = header::parse_section(raw_header)?;
-        let offset = u64::from(section.offset);
+    for raw_header in used.as_chunks::<{ pe::SECTION_HEADER_LEN }>().0 {
+        let section = pe::parse_section(raw_header)?;
+        let offset = u64::from(section.pointer_to_raw_data);
         let gap = offset.checked_sub(position).ok_or(UkiError::InvalidPe(
             "section data precedes the current position",
         ))?;
-        skip(source, gap)?;
+        pe::skip(source, gap)?;
         position = offset;
 
         if let Some(name) = canonical_name(section.name)?
-            && section.content > 0
+            && section.virtual_size > 0
         {
-            push_record(&mut records, source, name, section.content)?;
-            position = advance(position, u64::from(section.content))?;
+            push_record(&mut records, source, name, section.virtual_size)?;
+            position = pe::advance(position, u64::from(section.virtual_size))?;
         }
     }
 
@@ -195,20 +194,4 @@ fn hash_content<R: Read + ?Sized>(source: &mut R, size: u32) -> Result<[u8; 32]>
     hash.copy_from_slice(hasher.finalize().as_ref());
 
     Ok(hash)
-}
-
-fn skip<R: Read + ?Sized>(source: &mut R, bytes: u64) -> Result<()> {
-    let mut content = source.take(bytes);
-    let copied = io::copy(&mut content, &mut io::sink())?;
-    if copied != bytes {
-        return Err(UkiError::InvalidPe("truncated PE image"));
-    }
-
-    Ok(())
-}
-
-fn advance(position: u64, bytes: u64) -> Result<u64> {
-    position
-        .checked_add(bytes)
-        .ok_or(UkiError::Overflow("file position"))
 }

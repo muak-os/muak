@@ -22,6 +22,10 @@ pub(super) const SPC_INDIRECT_DATA_OBJID: const_oid::ObjectIdentifier =
     const_oid::ObjectIdentifier::new_unwrap("1.3.6.1.4.1.311.2.1.4");
 pub(super) const PE_ALIGNMENT: usize = 8;
 
+// Upper bound on the PE header bytes buffered before hashing, matching the
+// bound yuki::probe accepts for the EFI stub headers.
+const HEADER_CAPACITY: usize = 64 * 1024;
+
 /// Exact size of the `WIN_CERTIFICATE` table appended by [`sign`], aligned to
 /// 8 bytes.
 ///
@@ -46,8 +50,9 @@ pub fn sign<R: Read, W: Write>(
     certificate: &Certificate,
     writer: &mut W,
 ) -> Result<()> {
-    let (mut header_buf, meta) =
-        metadata::extract(reader).map_err(|e| SboltError::PeOperation(format!("{e}")))?;
+    let mut header = vec![0_u8; HEADER_CAPACITY];
+    let (header_buf, meta) = metadata::from_reader(reader, header.as_mut_slice())
+        .map_err(|e| SboltError::PeOperation(format!("{e}")))?;
     let size_of_headers = usize::try_from(meta.size_of_headers)
         .map_err(|e| SboltError::PeOperation(format!("SizeOfHeaders exceeds usize: {e}")))?;
 
@@ -74,13 +79,6 @@ pub fn sign<R: Read, W: Write>(
         .checked_add(cert_dir)
         .ok_or_else(|| SboltError::PeOperation("cert dir offset overflow".into()))?;
 
-    let overflow = if header_buf.len() > size_of_headers {
-        header_buf.split_off(size_of_headers)
-    } else {
-        Vec::new()
-    };
-    header_buf.truncate(size_of_headers);
-
     let pe_size = usize::try_from(meta.last_section_file_end)
         .map_err(|e| SboltError::PeOperation(format!("PE size exceeds usize: {e}")))?;
 
@@ -92,17 +90,17 @@ pub fn sign<R: Read, W: Write>(
         .map_err(|e| SboltError::PeOperation(format!("cert table VA exceeds u32: {e}")))?;
     let cert_size_u32 = u32::try_from(cert_size)
         .map_err(|e| SboltError::PeOperation(format!("cert size exceeds u32: {e}")))?;
-    put_u32_le(&mut header_buf, checksum_offset, 0_u32)?;
-    put_u32_le(&mut header_buf, cert_table_dd_offset, cert_table_va_u32)?;
+    put_u32_le(header_buf, checksum_offset, 0_u32)?;
+    put_u32_le(header_buf, cert_table_dd_offset, cert_table_va_u32)?;
     let cert_table_size_offset = cert_table_dd_offset
         .checked_add(CERT_TABLE_ENTRY_SIZE)
         .ok_or_else(|| SboltError::PeOperation("cert table size offset overflow".into()))?;
-    put_u32_le(&mut header_buf, cert_table_size_offset, cert_size_u32)?;
+    put_u32_le(header_buf, cert_table_size_offset, cert_size_u32)?;
 
     let mut hash_ctx = Sha256::new();
     hash_range_excluding(
         &mut hash_ctx,
-        header_buf.as_slice(),
+        header_buf,
         0,
         size_of_headers,
         &[
@@ -112,22 +110,11 @@ pub fn sign<R: Read, W: Write>(
     )?;
 
     writer
-        .write_all(header_buf.as_slice())
+        .write_all(header_buf)
         .map_err(|e| SboltError::Signing(format!("write headers: {e}")))?;
-    drop(header_buf);
 
-    let mut section_written = 0_usize;
-    if !overflow.is_empty() {
-        hash_ctx.update(overflow.as_slice());
-        writer
-            .write_all(overflow.as_slice())
-            .map_err(|e| SboltError::Signing(format!("write overflow: {e}")))?;
-        section_written = overflow.len();
-    }
-
-    let expected = pe_size.saturating_sub(size_of_headers.saturating_add(section_written));
-    let streamed = stream_sections(reader, writer, &mut hash_ctx, expected)?;
-    section_written = section_written.saturating_add(streamed);
+    let expected = pe_size.saturating_sub(size_of_headers);
+    let mut section_written = stream_sections(reader, writer, &mut hash_ctx, expected)?;
 
     let mut chunk = vec![0_u8; 4096];
     loop {
@@ -473,6 +460,24 @@ mod tests {
         assert_eq!(
             w_cert_type, 0x0002,
             "wCertificateType must be PKCS_SIGNED_DATA"
+        );
+    }
+
+    #[test]
+    fn sign_streams_the_section_bytes_unchanged() {
+        // ARRANGE
+        let pe = build_signable_pe();
+        let (signer, cert) = signer_and_cert();
+
+        // ACT
+        let mut signed_pe = Vec::new();
+        sign(&mut pe.as_slice(), &signer, &cert, &mut signed_pe).expect("sign should succeed");
+
+        // ASSERT
+        assert_eq!(
+            signed_pe.get(0x200..0x400).expect("signed section bytes"),
+            pe.get(0x200..).expect("section bytes"),
+            "the section bytes must follow the headers unchanged"
         );
     }
 
