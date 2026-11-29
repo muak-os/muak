@@ -2,97 +2,68 @@
 
 use std::io::Write;
 
+use crate::cluster::ClusterMap;
 use crate::error::Result;
-use crate::name::{self, entry};
+use crate::name::alias::Aliases;
+use crate::name::entry;
+use crate::sector::Sink;
 use crate::tree::{DirIndex, Kind};
-use crate::types::{
-    ATTR_ARCHIVE, ATTR_DIRECTORY, ClusterMap, FileMeta, ROOT_CLUSTER, VOLUME_LABEL,
-};
+use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VOLUME_LABEL};
 
 /// Index of the root directory in a `DirIndex`.
 const ROOT_DIR_INDEX: usize = 0;
 
-/// Predicted byte size of every directory, including the root volume label.
-pub(crate) fn sizes<'a>(
-    tree: &DirIndex<'a>,
+/// Streams the entry bytes of one directory and returns the byte count.
+pub(crate) fn emit<'a, W: Write>(
+    writer: &mut W,
     files: &'a [FileMeta<'a>],
-    aliases: &[Vec<[u8; name::short::NAME_LEN]>],
-) -> Vec<u64> {
-    (0..tree.len())
-        .map(|dir_index| size_of(tree, files, aliases, dir_index))
-        .collect()
-}
-
-/// Builds the entry bytes of one directory.
-pub(crate) fn build_data<'a>(
-    files: &'a [FileMeta<'a>],
-    tree: &DirIndex<'a>,
-    map: &ClusterMap,
-    aliases: &[Vec<[u8; name::short::NAME_LEN]>],
+    tree: &DirIndex<'_>,
+    map: &ClusterMap<'_>,
+    aliases: &Aliases<'_>,
     dir_index: usize,
-) -> Vec<u8> {
-    let own = *map.dir_starts.get(dir_index).unwrap_or(&ROOT_CLUSTER);
+) -> Result<u64> {
+    let own = map.dir_start(dir_index).unwrap_or(ROOT_CLUSTER);
     let parent = parent_cluster(tree, map, dir_index);
-    let mut data = Vec::new();
+    let mut sink = Sink::new(writer);
     if dir_index == ROOT_DIR_INDEX {
-        data.extend_from_slice(&entry::label_entry(&VOLUME_LABEL));
+        sink.push(&entry::label_entry(&VOLUME_LABEL))?;
     } else {
-        data.extend_from_slice(&entry::dot_entries(own, parent));
+        sink.push(&entry::dot_entries(own, parent))?;
     }
-    let shorts = aliases.get(dir_index).map_or(&[][..], Vec::as_slice);
+    let shorts = aliases.for_dir(dir_index);
     for ((name, kind), alias) in tree.entries(files, dir_index).zip(shorts) {
         let (attr, cluster, size) = match kind {
             Kind::Directory(index) => (
                 ATTR_DIRECTORY,
-                *map.dir_starts.get(index).unwrap_or(&ROOT_CLUSTER),
+                map.dir_start(index).unwrap_or(ROOT_CLUSTER),
                 0,
             ),
             Kind::File(index) => (
                 ATTR_ARCHIVE,
-                *map.file_starts.get(index).unwrap_or(&ROOT_CLUSTER),
+                map.file_start(index).unwrap_or(ROOT_CLUSTER),
                 u32::try_from(files.get(index).map_or(0, |file| file.size)).unwrap_or(u32::MAX),
             ),
         };
-        entry::append_entry(&mut data, name, alias, attr, cluster, size);
+        for encoded in entry::entries(name, &alias, attr, cluster, size) {
+            sink.push(&encoded)?;
+        }
     }
 
-    data
+    sink.finish()
 }
 
-pub(crate) fn write_zeros<W: Write>(writer: &mut W, count: u64) -> Result<()> {
-    const ZERO_BUF: [u8; 8192] = [0_u8; 8192];
-    let buf_len = u64::try_from(ZERO_BUF.len()).unwrap_or(u64::MAX);
-    let mut rem = count;
-    while rem > 0 {
-        let chunk = rem.min(buf_len);
-        let n = usize::try_from(chunk).unwrap_or(ZERO_BUF.len());
-        writer.write_all(ZERO_BUF.get(..n).unwrap_or(&[]))?;
-        rem = rem.saturating_sub(chunk);
-    }
-
-    Ok(())
-}
-
-fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap, dir_index: usize) -> u32 {
-    let parent = tree.parent_of(dir_index);
-    if parent == ROOT_DIR_INDEX {
-        return 0;
-    }
-
-    *map.dir_starts.get(parent).unwrap_or(&ROOT_CLUSTER)
-}
-
-fn size_of<'a>(
-    tree: &DirIndex<'a>,
+/// Predicted byte size of one directory, including the root volume label.
+pub(crate) fn size_of<'a>(
+    tree: &DirIndex<'_>,
     files: &'a [FileMeta<'a>],
-    aliases: &[Vec<[u8; name::short::NAME_LEN]>],
+    aliases: &Aliases<'_>,
     dir_index: usize,
 ) -> u64 {
-    let shorts = aliases.get(dir_index).map_or(&[][..], Vec::as_slice);
+    let shorts = aliases.for_dir(dir_index);
     let entries = tree
         .entries(files, dir_index)
         .zip(shorts)
-        .map(|((name, _), alias)| entry::entry_bytes_len(name, alias))
+        .map(|((name, _), alias)| entry::entry_bytes_len(name, &alias))
         .sum::<u64>();
     let header = if dir_index == ROOT_DIR_INDEX {
         entry::ENTRY_LEN
@@ -103,47 +74,65 @@ fn size_of<'a>(
     header.saturating_add(entries)
 }
 
+fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap<'_>, dir_index: usize) -> u32 {
+    let parent = tree.parent_of(dir_index);
+    if parent == ROOT_DIR_INDEX {
+        return 0;
+    }
+
+    map.dir_start(parent).unwrap_or(ROOT_CLUSTER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::name::short::ShortNames;
+    use crate::arena::{ClusterRegions, Scratch};
+    use crate::name::alias::assign;
 
-    fn aliases_for<'a>(
-        tree: &DirIndex<'a>,
+    fn sample<'a, 'w>(
         files: &'a [FileMeta<'a>],
-    ) -> Vec<Vec<[u8; name::short::NAME_LEN]>> {
-        (0..tree.len())
-            .map(|dir_index| {
-                let mut allocator = ShortNames::new();
-                tree.entries(files, dir_index)
-                    .map(|(name, _)| allocator.assign(name).expect("alias must be assigned"))
-                    .collect()
-            })
-            .collect()
-    }
-
-    fn sample<'a>(
-        files: &'a [FileMeta<'a>],
-    ) -> (
-        DirIndex<'a>,
-        Vec<Vec<[u8; name::short::NAME_LEN]>>,
-        Vec<u64>,
-    ) {
-        let tree = DirIndex::collect(files);
-        let aliases = aliases_for(&tree, files);
-        let sizes = sizes(&tree, files, &aliases);
+        words: &'w mut [u64],
+    ) -> (DirIndex<'w>, Aliases<'w>, Vec<u64>) {
+        let split = Scratch::new(words)
+            .split(files)
+            .expect("the arena must fit");
+        let tree = DirIndex::collect(files, split.views);
+        let aliases = assign(files, &tree, split.alias_names, split.alias_starts)
+            .expect("aliases must be assigned");
+        let sizes = (0..tree.len())
+            .map(|dir_index| size_of(&tree, files, &aliases, dir_index))
+            .collect();
 
         (tree, aliases, sizes)
     }
 
-    fn sample_map() -> ClusterMap {
-        ClusterMap {
-            dir_starts: vec![2, 5, 6],
-            dir_counts: vec![3, 1, 1],
-            file_starts: vec![7, 8, 9],
-            file_counts: vec![1, 1, 1],
-            file_sizes: vec![11, 6, 2],
-        }
+    fn sample_map<'a>(
+        store: &'a mut [u64],
+        dir_starts: &[u64],
+        dir_counts: &[u64],
+        file_starts: &[u64],
+        file_counts: &[u64],
+    ) -> ClusterMap<'a> {
+        let dirs = dir_starts.len();
+        let files = file_starts.len();
+        let (dir_start_region, rest) = store.split_at_mut(dirs);
+        let (dir_count_region, rest) = rest.split_at_mut(dirs);
+        let (file_start_region, file_count_region) = rest.split_at_mut(files);
+        dir_start_region.copy_from_slice(dir_starts);
+        dir_count_region.copy_from_slice(dir_counts);
+        file_start_region.copy_from_slice(file_starts);
+        file_count_region.copy_from_slice(file_counts);
+
+        ClusterMap::from_regions(
+            ClusterRegions {
+                dir_starts: dir_start_region,
+                dir_counts: dir_count_region,
+                file_starts: file_start_region,
+                file_counts: file_count_region,
+            },
+            dirs,
+            files,
+        )
     }
 
     #[test]
@@ -154,17 +143,28 @@ mod tests {
             FileMeta::new("config.txt", 6),
             FileMeta::new("act-led.dtbo", 2),
         ];
-        let (tree, aliases, sizes) = sample(files);
-        let map = sample_map();
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let (tree, aliases, sizes) = sample(files, &mut words);
+        let mut store = [0_u64; 12];
+        let map = sample_map(&mut store, &[2, 5, 6], &[3, 1, 1], &[7, 8, 9], &[1, 1, 1]);
 
         // ACT / ASSERT
         for dir_index in 0..tree.len() {
-            let data = build_data(files, &tree, &map, &aliases, dir_index);
+            let mut data = Vec::new();
+            let written = emit(&mut data, files, &tree, &map, &aliases, dir_index)
+                .expect("the directory must emit");
+            let expected = *sizes.get(dir_index).unwrap_or(&0);
             assert_eq!(
                 u64::try_from(data.len()).unwrap_or(u64::MAX),
-                *sizes.get(dir_index).unwrap_or(&0),
+                expected,
                 "size of {}",
-                tree.path(dir_index)
+                tree.path(files, dir_index)
+            );
+            assert_eq!(
+                written,
+                expected,
+                "count of {}",
+                tree.path(files, dir_index)
             );
         }
     }
@@ -173,17 +173,14 @@ mod tests {
     fn root_carries_the_volume_label() {
         // ARRANGE
         let files = &[FileMeta::new("config.txt", 6)];
-        let (tree, aliases, sizes) = sample(files);
-        let map = ClusterMap {
-            dir_starts: vec![2],
-            dir_counts: vec![1],
-            file_starts: vec![3],
-            file_counts: vec![1],
-            file_sizes: vec![6],
-        };
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let (tree, aliases, sizes) = sample(files, &mut words);
+        let mut store = [0_u64; 4];
+        let map = sample_map(&mut store, &[2], &[1], &[3], &[1]);
 
         // ACT
-        let data = build_data(files, &tree, &map, &aliases, 0);
+        let mut data = Vec::new();
+        emit(&mut data, files, &tree, &map, &aliases, 0).expect("the root must emit");
 
         // ASSERT
         assert_eq!(
@@ -206,17 +203,14 @@ mod tests {
     fn nested_directories_emit_dot_entries_first() {
         // ARRANGE
         let files = &[FileMeta::new("EFI/BOOT/BOOTAA64.EFI", 11)];
-        let (tree, aliases, _) = sample(files);
-        let map = ClusterMap {
-            dir_starts: vec![2, 3, 4],
-            dir_counts: vec![1, 1, 1],
-            file_starts: vec![5],
-            file_counts: vec![1],
-            file_sizes: vec![11],
-        };
+        let mut words = vec![0_u64; Scratch::words_for(files)];
+        let (tree, aliases, _) = sample(files, &mut words);
+        let mut store = [0_u64; 8];
+        let map = sample_map(&mut store, &[2, 3, 4], &[1, 1, 1], &[5], &[1]);
 
         // ACT
-        let data = build_data(files, &tree, &map, &aliases, 1);
+        let mut data = Vec::new();
+        emit(&mut data, files, &tree, &map, &aliases, 1).expect("the child must emit");
 
         // ASSERT
         assert_eq!(data.get(..3), Some(&b".  "[..]), "`.` first");

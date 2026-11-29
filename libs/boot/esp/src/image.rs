@@ -2,7 +2,7 @@
 
 use std::io::{Read, Write};
 
-use fatfs::builder::{build as fat_build, precompute};
+use fatfs::arena::Scratch;
 
 use crate::error::{EspError, Result};
 use crate::layout::Layout;
@@ -28,8 +28,10 @@ pub fn build<'data, W: Write>(
         });
     }
 
-    let precomputed = precompute(&layout.files, layout.total_size)?;
-    fat_build(&precomputed, readers, writer)?;
+    let mut words = vec![0_u64; Scratch::words_for(&layout.files)];
+    let precomputed =
+        fatfs::builder::precompute(&layout.files, layout.total_size, Scratch::new(&mut words))?;
+    fatfs::builder::build(&precomputed, readers, writer)?;
 
     Ok(())
 }

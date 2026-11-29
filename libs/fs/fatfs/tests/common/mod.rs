@@ -4,8 +4,33 @@
 
 use std::collections::HashSet;
 
+use fatfs::arena::Scratch;
 use fatfs::builder::{self, image_size_for};
 use fatfs::types::FileMeta;
+
+/// Raspberry Pi device tree blob names used by the image fixtures.
+pub(crate) const RASPBERRY_PI_DTBS: [&str; 20] = [
+    "bcm2708-rpi-b.dtb",
+    "bcm2708-rpi-b-plus.dtb",
+    "bcm2708-rpi-b-rev1.dtb",
+    "bcm2708-rpi-cm.dtb",
+    "bcm2708-rpi-zero.dtb",
+    "bcm2708-rpi-zero-w.dtb",
+    "bcm2709-rpi-2-b.dtb",
+    "bcm2709-rpi-cm2.dtb",
+    "bcm2710-rpi-2-b.dtb",
+    "bcm2710-rpi-3-b.dtb",
+    "bcm2710-rpi-3-b-plus.dtb",
+    "bcm2710-rpi-cm0.dtb",
+    "bcm2710-rpi-cm3.dtb",
+    "bcm2710-rpi-zero-2.dtb",
+    "bcm2710-rpi-zero-2-w.dtb",
+    "bcm2711-rpi-400.dtb",
+    "bcm2711-rpi-4-b.dtb",
+    "bcm2711-rpi-cm4.dtb",
+    "bcm2711-rpi-cm4-io.dtb",
+    "bcm2711-rpi-cm4s.dtb",
+];
 
 /// Bytes in one FAT sector.
 pub(crate) const SECTOR_SIZE: usize = 512;
@@ -227,24 +252,30 @@ impl<'a> Volume<'a> {
 
 /// Builds a volume from `(path, payload)` pairs, sized by the public API.
 pub(crate) fn build_image(files: &[(&str, &[u8])]) -> Vec<u8> {
+    build_image_with_fill(files, 0)
+}
+
+/// Builds a volume whose arena is pre-filled with `fill` before precomputation.
+pub(crate) fn build_image_with_fill(files: &[(&str, &[u8])], fill: u64) -> Vec<u8> {
     let total = files
         .iter()
         .map(|&(_, payload)| u64::try_from(payload.len()).unwrap_or(0))
         .sum::<u64>();
     let image_size = image_size_for(total).expect("image size must compute");
 
-    build_image_sized(files, image_size)
+    build_sized_with_fill(files, image_size, fill)
 }
 
-/// Builds a volume of an explicit size from `(path, payload)` pairs.
-pub(crate) fn build_image_sized(files: &[(&str, &[u8])], image_size: u64) -> Vec<u8> {
+fn build_sized_with_fill(files: &[(&str, &[u8])], image_size: u64, fill: u64) -> Vec<u8> {
     let metas: Vec<FileMeta<'_>> = files
         .iter()
         .map(|&(path, payload)| {
             FileMeta::new(path, u64::try_from(payload.len()).unwrap_or(u64::MAX))
         })
         .collect();
-    let precomputed = builder::precompute(&metas, image_size).expect("precompute must succeed");
+    let mut words = vec![fill; Scratch::words_for(&metas)];
+    let precomputed = builder::precompute(&metas, image_size, Scratch::new(&mut words))
+        .expect("precompute must succeed");
     let mut readers: Vec<&[u8]> = files.iter().map(|&(_, payload)| payload).collect();
     let mut out = Vec::new();
     builder::build(&precomputed, &mut readers, &mut out).expect("build must succeed");

@@ -1,5 +1,7 @@
 //! Core types and constants for FAT filesystem operations.
 
+use crate::cluster::ClusterMap;
+use crate::name::alias;
 use crate::tree;
 
 /// Sector size in bytes used for all FAT layouts.
@@ -88,12 +90,12 @@ impl<'a> FileMeta<'a> {
 
 /// Precomputed FAT filesystem metadata.
 #[derive(Debug)]
-pub struct Precomputed<'a> {
+pub struct Precomputed<'a, 's> {
     pub(crate) layout: FatLayout,
-    pub(crate) tree: tree::DirIndex<'a>,
-    pub(crate) cluster_map: ClusterMap,
-    pub(crate) fat_bytes: Vec<u8>,
-    pub(crate) dir_data: Vec<Vec<u8>>,
+    pub(crate) files: &'a [FileMeta<'a>],
+    pub(crate) tree: tree::DirIndex<'s>,
+    pub(crate) aliases: alias::Aliases<'s>,
+    pub(crate) cluster_map: ClusterMap<'s>,
     pub(crate) fs_info: FsInfo,
     pub(crate) image_size: u64,
 }
@@ -107,10 +109,8 @@ pub(crate) struct FsInfo {
 
 impl FsInfo {
     /// Derives the free space accounting from an allocated cluster map.
-    pub(crate) fn from_map(map: &ClusterMap, layout: &FatLayout) -> Self {
-        let dirs = map.dir_counts.iter().copied().map(u64::from).sum::<u64>();
-        let files = map.file_counts.iter().copied().sum::<u64>();
-        let used = dirs.saturating_add(files);
+    pub(crate) fn from_map(map: &ClusterMap<'_>, layout: &FatLayout) -> Self {
+        let used = map.used_clusters();
         let free = layout.data_cluster_count.saturating_sub(used);
         let next_free = if free == 0 {
             UNKNOWN_CLUSTER
@@ -132,15 +132,6 @@ pub(crate) struct FatLayout {
     pub fat_sectors: u64,
     pub spc: u64,
     pub data_cluster_count: u64,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct ClusterMap {
-    pub dir_starts: Vec<u32>,
-    pub dir_counts: Vec<u32>,
-    pub file_starts: Vec<u32>,
-    pub file_counts: Vec<u64>,
-    pub file_sizes: Vec<u64>,
 }
 
 /// Rounds `fat_sectors` up so the data region starts on a page boundary.

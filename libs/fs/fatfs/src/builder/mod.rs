@@ -8,11 +8,12 @@ use std::io::{Read, Write};
 use clusters::assign_clusters;
 use write::{pad_to_image, stream_reader, write_metadata};
 
+use crate::arena::Scratch;
 use crate::error::{FatError, Result};
-use crate::name::short::{NAME_LEN, ShortNames};
+use crate::name::alias;
 use crate::tree::DirIndex;
 use crate::types::{FileMeta, FsInfo, MAX_IMAGE_SIZE, MIN_IMAGE_SIZE, Precomputed, SECTOR_SIZE};
-use crate::{dir, layout, table};
+use crate::{dir, layout};
 
 /// Bytes reserved for directory clusters and FAT overhead when sizing a volume.
 const DIRECTORY_OVERHEAD: u64 = 1 << 20;
@@ -23,12 +24,18 @@ pub const FREE_SLACK: u64 = 4 << 20;
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when the volume would exceed the FAT32 ceiling.
+/// Returns [`FatError::VolumeTooLarge`] when the payload cannot fit in a FAT32 volume.
 pub fn image_size_for(total_data: u64) -> Result<u64> {
     let target = total_data
         .saturating_add(DIRECTORY_OVERHEAD)
         .saturating_add(FREE_SLACK);
-    let mut size = target.max(MIN_IMAGE_SIZE).next_multiple_of(SECTOR_SIZE);
+    if target > MAX_IMAGE_SIZE {
+        return Err(FatError::VolumeTooLarge);
+    }
+    let mut size = target
+        .max(MIN_IMAGE_SIZE)
+        .next_multiple_of(SECTOR_SIZE)
+        .min(MAX_IMAGE_SIZE);
     loop {
         let geometry = layout::compute(size)?;
         let capacity = geometry
@@ -39,9 +46,7 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
             return Ok(size);
         }
         if size >= MAX_IMAGE_SIZE {
-            return Err(FatError::Fat(
-                "volume would exceed the FAT32 ceiling".to_owned(),
-            ));
+            return Err(FatError::VolumeTooLarge);
         }
         size = size
             .saturating_add(FREE_SLACK)
@@ -54,25 +59,35 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when layout computation fails or files don't fit.
-pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Precomputed<'a>> {
+/// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
+/// the image size is invalid, [`FatError::ScratchTooSmall`] when the caller-provided scratch cannot
+/// hold the index, [`FatError::NoAlias`] when a directory entry cannot be named, or
+/// [`FatError::FileTooLarge`], [`FatError::NeedClusters`], [`FatError::ClusterIndexOutOfRange`],
+/// [`FatError::ClusterCountOverflow`] or [`FatError::ClusterOverflow`] when cluster assignment fails.
+pub fn precompute<'a, 's>(
+    files: &'a [FileMeta<'a>],
+    image_size: u64,
+    scratch: Scratch<'s>,
+) -> Result<Precomputed<'a, 's>> {
     let layout = layout::compute(image_size)?;
-    let tree = DirIndex::collect(files);
-    let aliases = assign_aliases(&tree, files)?;
-    let dir_sizes = dir::sizes(&tree, files, &aliases);
-    let cluster_map = assign_clusters(files, &layout, &dir_sizes)?;
-    let fat_bytes = table::make_fat(&cluster_map, &layout);
-    let dir_data = (0..tree.len())
-        .map(|dir_index| dir::build_data(files, &tree, &cluster_map, &aliases, dir_index))
-        .collect();
+    let split = scratch.split(files)?;
+    let tree = DirIndex::collect(files, split.views);
+    let aliases = alias::assign(files, &tree, split.alias_names, split.alias_starts)?;
+    let cluster_map = assign_clusters(
+        files,
+        &layout,
+        (0..tree.len()).map(|dir_index| dir::size_of(&tree, files, &aliases, dir_index)),
+        split.clusters,
+        tree.len(),
+    )?;
     let fs_info = FsInfo::from_map(&cluster_map, &layout);
 
     Ok(Precomputed {
         layout,
+        files,
         tree,
+        aliases,
         cluster_map,
-        fat_bytes,
-        dir_data,
         fs_info,
         image_size,
     })
@@ -82,22 +97,16 @@ pub fn precompute<'a>(files: &'a [FileMeta<'a>], image_size: u64) -> Result<Prec
 ///
 /// # Errors
 ///
-/// Returns `Error::Io` when writing fails, or `Error::Fat` when a reader
-/// returns EOF before its declared size.
+/// Returns [`FatError::Io`] when writing fails, or [`FatError::ShortRead`] when a reader returns EOF before its declared size.
 pub fn build<R: Read, W: Write>(
-    precomputed: &Precomputed<'_>,
+    precomputed: &Precomputed<'_, '_>,
     readers: &mut [R],
     writer: &mut W,
 ) -> Result<()> {
     let mut counted = write_metadata(writer, precomputed)?;
     let cluster_bytes = precomputed.layout.spc.wrapping_mul(SECTOR_SIZE);
     for (index, reader) in readers.iter_mut().enumerate() {
-        let size = precomputed
-            .cluster_map
-            .file_sizes
-            .get(index)
-            .copied()
-            .unwrap_or(0);
+        let size = precomputed.files.get(index).map_or(0, |file| file.size);
         stream_reader(&mut counted, reader, size, cluster_bytes)?;
     }
     pad_to_image(&mut counted, precomputed.image_size)?;
@@ -109,29 +118,22 @@ pub fn build<R: Read, W: Write>(
 ///
 /// # Errors
 ///
-/// Returns `Error::Fat` when layout computation fails, or `Error::Io`
-/// when writing the metadata fails.
+/// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
+/// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
-    let files: &[FileMeta<'_>] = &[];
-    let precomputed = precompute(files, size)?;
+    // `format` writes an empty filesystem: one directory, no files.
+    const EMPTY_WORDS: usize = 14;
+    let mut words = [0_u64; EMPTY_WORDS];
+    debug_assert_eq!(
+        Scratch::words_for(&[]),
+        EMPTY_WORDS,
+        "format's scratch must fit an empty index"
+    );
+    let precomputed = precompute(&[], size, Scratch::new(&mut words))?;
 
     write_metadata(writer, &precomputed)?;
 
     Ok(())
-}
-
-fn assign_aliases<'a>(
-    tree: &DirIndex<'a>,
-    files: &'a [FileMeta<'a>],
-) -> Result<Vec<Vec<[u8; NAME_LEN]>>> {
-    (0..tree.len())
-        .map(|dir_index| {
-            let mut names = ShortNames::new();
-            tree.entries(files, dir_index)
-                .map(|(name, _)| names.assign(name))
-                .collect()
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -183,29 +185,55 @@ mod tests {
 
     #[test]
     fn image_size_rejects_oversized_payloads() {
-        // ARRANGE / ACT
-        let result = image_size_for(MAX_IMAGE_SIZE);
+        // ARRANGE
+        let oversized = [MAX_IMAGE_SIZE, u64::MAX];
+
+        // ACT / ASSERT
+        for payload in oversized {
+            let result = image_size_for(payload);
+            assert!(
+                matches!(result, Err(FatError::VolumeTooLarge)),
+                "payload of {payload} bytes must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn image_size_at_the_ceiling_reports_volume_too_large() {
+        // ARRANGE
+        let payload = MAX_IMAGE_SIZE
+            .saturating_sub(DIRECTORY_OVERHEAD)
+            .saturating_sub(FREE_SLACK);
+
+        // ACT
+        let result = image_size_for(payload);
 
         // ASSERT
         assert!(
-            result.is_err(),
-            "payloads above the ceiling must be rejected"
+            matches!(result, Err(FatError::VolumeTooLarge)),
+            "the FAT32 data region must reject payloads it cannot hold"
         );
     }
 
     #[test]
     fn precompute_rejects_files_larger_than_a_fat32_entry() {
         // ARRANGE
-        let files = &[FileMeta::new(
-            "big.bin",
-            u64::from(u32::MAX).saturating_add(1),
-        )];
+        let entry_max = u64::from(u32::MAX);
+        let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
+        let mut words = vec![0_u64; Scratch::words_for(files)];
 
         // ACT
-        let result = precompute(files, 5_u64 * 1024 * 1024 * 1024);
+        let result = precompute(files, 5_u64 * 1024 * 1024 * 1024, Scratch::new(&mut words));
 
         // ASSERT
-        assert!(result.is_err(), "files over 4 GiB must not fit");
+        assert!(
+            matches!(
+                result,
+                Err(FatError::FileTooLarge { size, max })
+                    if size == entry_max.saturating_add(1) && max == entry_max
+            ),
+            "files over 4 GiB must not fit"
+        );
     }
 
     #[test]

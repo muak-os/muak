@@ -6,7 +6,7 @@ use crate::error::{FatError, Result};
 use crate::types::{
     BACKUP_BOOT_SECTOR, DATA_ALIGN_BYTES, FatLayout, FsInfo, Precomputed, SECTOR_SIZE,
 };
-use crate::{boot, dir};
+use crate::{boot, dir, sector, table};
 
 /// Writer that tracks how many bytes reached the sink.
 pub(crate) struct CountWriter<W: Write> {
@@ -32,15 +32,15 @@ impl<W: Write> Write for CountWriter<W> {
 /// Writes the boot sector, both FAT copies and the directory entries.
 pub(crate) fn write_metadata<'w, W: Write>(
     writer: &'w mut W,
-    precomputed: &Precomputed<'_>,
+    precomputed: &Precomputed<'_, '_>,
 ) -> Result<CountWriter<&'w mut W>> {
     let mut counted = CountWriter {
         inner: writer,
         written: 0,
     };
     write_boot_sector(&mut counted, &precomputed.layout, precomputed.fs_info)?;
-    counted.write_all(&precomputed.fat_bytes)?;
-    counted.write_all(&precomputed.fat_bytes)?;
+    table::emit(&mut counted, &precomputed.cluster_map, &precomputed.layout)?;
+    table::emit(&mut counted, &precomputed.cluster_map, &precomputed.layout)?;
     write_dir_entries(&mut counted, precomputed)?;
 
     Ok(counted)
@@ -56,12 +56,12 @@ pub(crate) fn write_boot_sector<W: Write>(
     writer.write_all(&boot)?;
     writer.write_all(&boot::fsinfo(info))?;
     let before_backup = u64::from(BACKUP_BOOT_SECTOR).saturating_sub(2);
-    dir::write_zeros(writer, before_backup.saturating_mul(SECTOR_SIZE))?;
+    sector::write_zeros(writer, before_backup.saturating_mul(SECTOR_SIZE))?;
     writer.write_all(&boot)?;
     let after_backup = layout
         .reserved_sectors
         .saturating_sub(u64::from(BACKUP_BOOT_SECTOR).saturating_add(1));
-    dir::write_zeros(writer, after_backup.saturating_mul(SECTOR_SIZE))?;
+    sector::write_zeros(writer, after_backup.saturating_mul(SECTOR_SIZE))?;
 
     Ok(())
 }
@@ -69,27 +69,26 @@ pub(crate) fn write_boot_sector<W: Write>(
 /// Writes every directory cluster, padded to its allocated cluster count.
 pub(crate) fn write_dir_entries<W: Write>(
     writer: &mut W,
-    precomputed: &Precomputed<'_>,
+    precomputed: &Precomputed<'_, '_>,
 ) -> Result<()> {
     let cluster_bytes = precomputed.layout.spc.wrapping_mul(SECTOR_SIZE);
     for dir_index in 0..precomputed.tree.len() {
-        let data = precomputed
-            .dir_data
-            .get(dir_index)
-            .map_or(&[][..], Vec::as_slice);
-        writer.write_all(data)?;
-        let len = u64::try_from(data.len()).unwrap_or(u64::MAX);
-        let clusters = u64::from(
-            precomputed
-                .cluster_map
-                .dir_counts
-                .get(dir_index)
-                .copied()
-                .unwrap_or(1),
+        let written = dir::emit(
+            writer,
+            precomputed.files,
+            &precomputed.tree,
+            &precomputed.cluster_map,
+            &precomputed.aliases,
+            dir_index,
+        )?;
+        let clusters = u64::from(precomputed.cluster_map.dir_count(dir_index).unwrap_or(1));
+        debug_assert!(
+            written <= clusters.wrapping_mul(cluster_bytes),
+            "directory data overflows its clusters"
         );
-        let pad = clusters.wrapping_mul(cluster_bytes).saturating_sub(len);
+        let pad = clusters.wrapping_mul(cluster_bytes).saturating_sub(written);
         if pad > 0 {
-            dir::write_zeros(writer, pad)?;
+            sector::write_zeros(writer, pad)?;
         }
     }
 
@@ -113,16 +112,17 @@ pub(crate) fn stream_reader<W: Write, R: Read>(
             .read(buf.get_mut(..wanted).unwrap_or(&mut []))
             .map_err(FatError::Io)?;
         if read == 0 {
-            return Err(FatError::Fat(format!(
-                "reader EOF before declared size: {size} bytes expected, {rem} remaining"
-            )));
+            return Err(FatError::ShortRead {
+                expected: size,
+                remaining: rem,
+            });
         }
         writer.write_all(buf.get(..read).unwrap_or(&[]))?;
         rem = rem.wrapping_sub(u64::try_from(read).unwrap_or(u64::MAX));
     }
     let pad = cluster_bytes.saturating_sub(size.rem_euclid(cluster_bytes));
     if pad != cluster_bytes {
-        dir::write_zeros(writer, pad)?;
+        sector::write_zeros(writer, pad)?;
     }
 
     Ok(())
@@ -137,11 +137,11 @@ pub(crate) fn pad_to_image<W: Write>(writer: &mut CountWriter<W>, image_size: u6
     let remaining = image_size.saturating_sub(writer.written);
     let aligned = writer.written.next_multiple_of(DATA_ALIGN_BYTES);
     let pad = aligned.saturating_sub(writer.written).min(remaining);
-    dir::write_zeros(writer, pad)?;
+    sector::write_zeros(writer, pad)?;
 
     let remaining = image_size.saturating_sub(writer.written);
     if remaining > 0 {
-        dir::write_zeros(writer, remaining)?;
+        sector::write_zeros(writer, remaining)?;
     }
 
     Ok(())
@@ -194,7 +194,16 @@ mod tests {
         let result = stream_reader(&mut out, &mut reader, 64, 8);
 
         // ASSERT
-        assert!(result.is_err(), "short readers must fail the build");
+        assert!(
+            matches!(
+                result,
+                Err(FatError::ShortRead {
+                    expected: 64,
+                    remaining: 59
+                })
+            ),
+            "short readers must fail the build"
+        );
     }
 
     #[test]

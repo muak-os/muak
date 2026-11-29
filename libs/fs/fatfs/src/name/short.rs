@@ -1,8 +1,4 @@
-//! Unique 8.3 short-name allocation.
-
-use std::collections::HashSet;
-
-use crate::error::{FatError, Result};
+//! 8.3 short-name encoding.
 
 /// Length in bytes of the 8.3 name field of a directory entry.
 pub(crate) const NAME_LEN: usize = 11;
@@ -13,47 +9,8 @@ const UPPER_CAP: usize = 512;
 const BASE_MAX: usize = 8;
 /// Longest extension kept in the 8.3 field.
 const EXT_MAX: usize = 3;
-/// Highest numeric tail the allocator tries before giving up.
-const MAX_TAIL: u32 = 999_999;
 /// Characters kept verbatim in an 8.3 name.
 const VALID: &[u8] = b"_^$~!#%&-@'(){}";
-
-/// Allocates the unique 8.3 aliases of one directory.
-pub(crate) struct ShortNames {
-    taken: HashSet<[u8; NAME_LEN]>,
-}
-
-impl ShortNames {
-    /// Creates an allocator for an empty directory.
-    pub(crate) fn new() -> Self {
-        Self {
-            taken: HashSet::new(),
-        }
-    }
-
-    /// Returns the 8.3 alias of `name`, adding a numeric tail when required.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Fat` when every numeric tail is already taken.
-    pub(crate) fn assign(&mut self, name: &str) -> Result<[u8; NAME_LEN]> {
-        let identity = identity(name).and_then(|alias| self.take(alias));
-        if let Some(alias) = identity {
-            return Ok(alias);
-        }
-        let candidate = (1..=MAX_TAIL)
-            .map(|tail| tailed(name, tail))
-            .find(|alias| !self.taken.contains(alias))
-            .ok_or_else(|| FatError::Fat(format!("no free 8.3 alias left for {name}")))?;
-        self.taken.insert(candidate);
-
-        Ok(candidate)
-    }
-
-    fn take(&mut self, alias: [u8; NAME_LEN]) -> Option<[u8; NAME_LEN]> {
-        self.taken.insert(alias).then_some(alias)
-    }
-}
 
 struct Split<'a> {
     root: &'a [u8],
@@ -65,7 +22,7 @@ pub(crate) fn fits(alias: &[u8; NAME_LEN], name: &str) -> bool {
     identity(name).is_some_and(|identity| identity == *alias)
 }
 
-fn identity(name: &str) -> Option<[u8; NAME_LEN]> {
+pub(crate) fn identity(name: &str) -> Option<[u8; NAME_LEN]> {
     let mut upper = [0_u8; UPPER_CAP];
     let len = uppercase(name, &mut upper)?;
     let split = split(upper.get(..len)?);
@@ -84,7 +41,7 @@ fn identity(name: &str) -> Option<[u8; NAME_LEN]> {
     Some(field(&split, BASE_MAX))
 }
 
-fn tailed(name: &str, tail: u32) -> [u8; NAME_LEN] {
+pub(crate) fn tailed(name: &str, tail: u32) -> [u8; NAME_LEN] {
     let mut upper = [0_u8; UPPER_CAP];
     let len = uppercase(name, &mut upper).unwrap_or(UPPER_CAP);
     let split = split(upper.get(..len).unwrap_or(&upper));
@@ -172,9 +129,11 @@ fn split(upper: &[u8]) -> Split<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::name::alias::AliasAllocator;
 
     fn assigned(names: &[&str]) -> Vec<String> {
-        let mut allocator = ShortNames::new();
+        let mut words = vec![0_u64; names.len().saturating_mul(2)];
+        let mut allocator = AliasAllocator::new(&mut words);
 
         names
             .iter()
@@ -183,6 +142,14 @@ mod tests {
                 String::from_utf8_lossy(&alias).into_owned()
             })
             .collect()
+    }
+
+    fn unique_count(aliases: &[String]) -> usize {
+        let mut sorted = aliases.to_vec();
+        sorted.sort();
+        sorted.dedup();
+
+        sorted.len()
     }
 
     #[test]
@@ -237,8 +204,11 @@ mod tests {
         let aliases = assigned(&borrowed);
 
         // ASSERT
-        let unique: HashSet<&String> = aliases.iter().collect();
-        assert_eq!(unique.len(), names.len(), "every alias must be distinct");
+        assert_eq!(
+            unique_count(&aliases),
+            names.len(),
+            "every alias must be distinct"
+        );
         assert_eq!(aliases.first().map(String::as_str), Some("BCM271~1DTB"));
         assert_eq!(aliases.get(1).map(String::as_str), Some("BCM271~2DTB"));
         assert_eq!(aliases.get(9).map(String::as_str), Some("BCM27~10DTB"));
@@ -293,7 +263,8 @@ mod tests {
     #[test]
     fn fits_accepts_only_the_identity_form() {
         // ARRANGE
-        let mut allocator = ShortNames::new();
+        let mut words = [0_u64; 4];
+        let mut allocator = AliasAllocator::new(&mut words);
         let identity = allocator.assign("CONFIG.TXT").expect("alias");
         let tailed = allocator.assign("config.txt").expect("alias");
 
@@ -314,7 +285,6 @@ mod tests {
 
         // ASSERT
         assert_eq!(first, second);
-        let unique: HashSet<&String> = first.iter().collect();
-        assert_eq!(unique.len(), names.len());
+        assert_eq!(unique_count(&first), names.len());
     }
 }

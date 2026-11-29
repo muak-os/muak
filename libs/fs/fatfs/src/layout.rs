@@ -2,20 +2,21 @@
 
 use crate::error::{FatError, Result};
 use crate::types::{
-    FAT_COUNT, FAT_ENTRY_SIZE, FAT32_MIN_CLUSTERS, FatLayout, MAX_IMAGE_SIZE, RESERVED_SECTORS,
-    SECTOR_SIZE, align_fat_sectors,
+    FAT_COUNT, FAT_ENTRY_SIZE, FAT32_MIN_CLUSTERS, FatLayout, MAX_IMAGE_SIZE, MIN_IMAGE_SIZE,
+    RESERVED_SECTORS, SECTOR_SIZE, align_fat_sectors,
 };
 
 pub(crate) fn compute(image_size: u64) -> Result<FatLayout> {
     if image_size > MAX_IMAGE_SIZE {
-        return Err(FatError::Fat(format!(
-            "image too large for FAT32: {image_size} bytes > {MAX_IMAGE_SIZE}"
-        )));
+        return Err(FatError::ImageTooLarge {
+            size: image_size,
+            max: MAX_IMAGE_SIZE,
+        });
+    }
+    if image_size < MIN_IMAGE_SIZE {
+        return Err(FatError::ImageTooSmall);
     }
     let total_sectors = image_size.div_euclid(SECTOR_SIZE);
-    if total_sectors < 2 {
-        return Err(FatError::Fat("image too small for reserved area".into()));
-    }
     let rsvd = RESERVED_SECTORS;
     let spc_values: &[u64] = &[64, 32, 16, 8, 4, 2, 1];
     for &spc in spc_values {
@@ -33,13 +34,11 @@ pub(crate) fn compute(image_size: u64) -> Result<FatLayout> {
         });
     }
 
-    Err(FatError::Fat(
-        "image size insufficient for any FAT type".into(),
-    ))
+    Err(FatError::NoGeometry)
 }
 
 fn test_spc(spc: u64, total_sectors: u64, rsvd: u64, root_secs: u64) -> Option<(u64, u64, u64)> {
-    let data_sectors = total_sectors.wrapping_sub(rsvd);
+    let data_sectors = total_sectors.saturating_sub(rsvd);
     let total_clusters = data_sectors.div_euclid(spc);
     if total_clusters == 0 {
         return None;
@@ -51,8 +50,8 @@ fn test_spc(spc: u64, total_sectors: u64, rsvd: u64, root_secs: u64) -> Option<(
         .div_euclid(SECTOR_SIZE);
     let fat_sectors = align_fat_sectors(fat_sectors, rsvd);
     let actual_data_sectors = data_sectors
-        .wrapping_sub(fat_sectors.wrapping_mul(FAT_COUNT))
-        .wrapping_sub(root_secs);
+        .saturating_sub(fat_sectors.saturating_mul(FAT_COUNT))
+        .saturating_sub(root_secs);
     let final_clusters = actual_data_sectors.div_euclid(spc);
     if final_clusters == 0 {
         return None;
@@ -136,20 +135,61 @@ mod tests {
 
         // ASSERT
         assert!(
-            result.is_err(),
+            matches!(
+                result,
+                Err(FatError::ImageTooLarge {
+                    size,
+                    max: MAX_IMAGE_SIZE
+                }) if size == oversized
+            ),
             "volumes above the FAT32 ceiling must be rejected"
         );
     }
 
     #[test]
-    fn compute_layout_rejects_the_smallest_image_below_the_floor() {
+    fn compute_layout_rejects_images_below_the_floor() {
         // ARRANGE
-        let undersized = MIN_IMAGE_SIZE.saturating_sub(1);
+        let undersized = [
+            SECTOR_SIZE,
+            1024,
+            2048,
+            4095,
+            MIN_IMAGE_SIZE.saturating_sub(1),
+        ];
+
+        // ACT / ASSERT
+        for size in undersized {
+            let result = compute(size);
+            assert!(
+                matches!(result, Err(FatError::ImageTooSmall)),
+                "image of {size} bytes must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn underflowing_subtractions_fail_closed() {
+        // ARRANGE
+        let no_data_sectors = (64, 4);
+        let no_data_after_fat = (1, RESERVED_SECTORS.saturating_add(4));
 
         // ACT
-        let result = compute(undersized);
+        let without_room = test_spc(no_data_sectors.0, no_data_sectors.1, RESERVED_SECTORS, 0);
+        let without_fat_room = test_spc(
+            no_data_after_fat.0,
+            no_data_after_fat.1,
+            RESERVED_SECTORS,
+            0,
+        );
 
         // ASSERT
-        assert!(result.is_err(), "too-small volumes must be rejected");
+        assert!(
+            without_room.is_none(),
+            "fewer sectors than the reserved area must not describe a layout"
+        );
+        assert!(
+            without_fat_room.is_none(),
+            "a data region smaller than both FAT copies must not describe a layout"
+        );
     }
 }
