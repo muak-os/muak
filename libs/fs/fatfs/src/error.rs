@@ -30,7 +30,7 @@ pub enum FatError {
     #[error("image size insufficient for any FAT type")]
     NoGeometry,
 
-    /// The requested volume would exceed the FAT32 ceiling.
+    /// The payload needs a volume larger than the FAT32 ceiling.
     #[error("volume would exceed the FAT32 ceiling")]
     VolumeTooLarge,
 

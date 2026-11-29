@@ -23,13 +23,18 @@ pub const FREE_SLACK: u64 = 4 << 20;
 ///
 /// # Errors
 ///
-/// Returns [`FatError::ImageTooLarge`] or [`FatError::NoGeometry`] when the computed size is
-/// invalid, or [`FatError::VolumeTooLarge`] when the volume would exceed the FAT32 ceiling.
+/// Returns [`FatError::VolumeTooLarge`] when the payload cannot fit in a FAT32 volume.
 pub fn image_size_for(total_data: u64) -> Result<u64> {
     let target = total_data
         .saturating_add(DIRECTORY_OVERHEAD)
         .saturating_add(FREE_SLACK);
-    let mut size = target.max(MIN_IMAGE_SIZE).next_multiple_of(SECTOR_SIZE);
+    if target > MAX_IMAGE_SIZE {
+        return Err(FatError::VolumeTooLarge);
+    }
+    let mut size = target
+        .max(MIN_IMAGE_SIZE)
+        .next_multiple_of(SECTOR_SIZE)
+        .min(MAX_IMAGE_SIZE);
     loop {
         let geometry = layout::compute(size)?;
         let capacity = geometry
@@ -186,18 +191,17 @@ mod tests {
     #[test]
     fn image_size_rejects_oversized_payloads() {
         // ARRANGE
-        let oversized = MAX_IMAGE_SIZE
-            .saturating_add(DIRECTORY_OVERHEAD)
-            .saturating_add(FREE_SLACK);
+        let oversized = [MAX_IMAGE_SIZE, u64::MAX];
 
-        // ACT
-        let result = image_size_for(MAX_IMAGE_SIZE);
-
-        // ASSERT
-        assert!(
-            matches!(result, Err(FatError::ImageTooLarge { size, max: MAX_IMAGE_SIZE }) if size == oversized),
-            "payloads above the ceiling must be rejected"
-        );
+        // ACT / ASSERT
+        // Both exceed the ceiling once the slack is added; u64::MAX also saturates it.
+        for payload in oversized {
+            let result = image_size_for(payload);
+            assert!(
+                matches!(result, Err(FatError::VolumeTooLarge)),
+                "payload of {payload} bytes must be rejected"
+            );
+        }
     }
 
     #[test]
@@ -211,7 +215,7 @@ mod tests {
         let result = image_size_for(payload);
 
         // ASSERT
-        // The payload fits the ceiling but the data region cannot hold it; one byte more reports ImageTooLarge instead.
+        // The payload fits the ceiling but the data region cannot hold it; the loop end reports VolumeTooLarge.
         assert!(
             matches!(result, Err(FatError::VolumeTooLarge)),
             "the FAT32 data region must reject payloads it cannot hold"
