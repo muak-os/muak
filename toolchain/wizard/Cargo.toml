@@ -52,7 +52,7 @@ default = ["cli"]
 cli = ["anyhow", "clap", "dep:tui"]
 
 [dev-dependencies]
-object = { workspace = true }
+object = { workspace = true, features = ["read"] }
 tempfile = { workspace = true }
 
 [lints]

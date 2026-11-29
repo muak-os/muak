@@ -88,6 +88,24 @@ pub(crate) struct Image<'a> {
     pub(crate) sections: &'a [u8],
 }
 
+impl Image<'_> {
+    /// Returns the first file offset that may hold section data.
+    ///
+    /// Everything below the end of the section table is PE header bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if the end of the section table is out of range.
+    pub(crate) fn section_data_offset(&self) -> Result<u64> {
+        let end = self
+            .section_table_offset
+            .checked_add(self.sections.len())
+            .ok_or(UkiError::Overflow("section table end"))?;
+
+        u64::try_from(end).map_err(|_source| UkiError::Overflow("section data offset"))
+    }
+}
+
 /// Returns the file offset of the NT headers recorded in the DOS header.
 pub(crate) fn nt_headers_offset(dos: &[u8]) -> Result<u64> {
     let offset = u32::from_le_bytes(word(dos, DOS_PE_POINTER_RANGE)?);
