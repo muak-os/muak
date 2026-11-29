@@ -1,3 +1,5 @@
+//! Error types for UKI and PE parsing.
+
 use thiserror::Error;
 
 /// Errors that can occur during UKI and PE parsing.

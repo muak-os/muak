@@ -1,6 +1,6 @@
 [package]
 name = "uki"
-description = "UKI and PE parsing utilities"
+description = "Allocation-free UKI and PE parsing utilities"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

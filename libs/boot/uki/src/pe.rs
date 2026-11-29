@@ -91,8 +91,6 @@ pub(crate) struct Image<'a> {
 impl Image<'_> {
     /// Returns the first file offset that may hold section data.
     ///
-    /// Everything below the end of the section table is PE header bytes.
-    ///
     /// # Errors
     ///
     /// Returns `Err` if the end of the section table is out of range.

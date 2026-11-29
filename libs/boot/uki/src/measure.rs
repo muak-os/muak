@@ -63,8 +63,6 @@ impl Measured {
     }
 
     pub(crate) fn push(&mut self, section: MeasuredSection) -> Result<()> {
-        // `MAX_UKI_SECTIONS` is the number of canonical names, `canonical_name` only
-        // yields those and duplicates are rejected first, so this guard is defensive.
         let slot = self
             .sections
             .get_mut(self.len)
@@ -78,14 +76,12 @@ impl Measured {
 
 /// Reads the measured UKI sections from `source`, in section-table order.
 ///
-/// On success `source` is advanced through the last measured section: it is
-/// neither rewound nor left at the end of the image, so a caller that also needs
-/// the image bytes has to reopen or rewind the source.
-///
 /// # Errors
 ///
-/// Returns an error when the image is not a valid PE file, a UKI section is
-/// duplicated or missing, or the source cannot be read.
+/// Returns [`UkiError::Io`] when the source cannot be read and
+/// [`UkiError::InvalidPe`] when the image is not a valid PE image, a UKI section
+/// is duplicated, the required `.kernel` section is missing, or the image
+/// declares more than 96 PE sections.
 pub fn from_reader<R: Read + ?Sized>(source: &mut R) -> Result<Measured> {
     let mut dos = [0; pe::DOS_LEN];
     source.read_exact(&mut dos)?;

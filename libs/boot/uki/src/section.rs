@@ -29,16 +29,12 @@ pub struct Locations {
 impl Locations {
     /// Locates the canonical sections in the PE header bytes.
     ///
-    /// `header` only needs to hold the PE headers, not the section contents.
-    ///
-    /// The returned ranges are not checked against the image bytes, [`data`]
-    /// reports the ranges that fall outside the image.
-    ///
     /// # Errors
     ///
-    /// Returns `Err` if the header bytes are not a valid PE64 image, a section
-    /// header is malformed, a canonical section is duplicated, or the required
-    /// `.kernel` section is missing. The section table only has to fit in
+    /// Returns `Err` if the header bytes are not a valid PE32+ image, a section
+    /// header is malformed, a canonical section is duplicated, the required
+    /// `.kernel` section is missing, or a canonical section's file data starts
+    /// before the end of the section table. The section table only has to fit in
     /// `header`, no section count cap is applied.
     pub fn locate(header: &[u8]) -> Result<Self> {
         let image = parse_header(header)?;

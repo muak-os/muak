@@ -190,7 +190,7 @@ fn section_count(data: &[u8]) -> u16 {
     u16::from_le_bytes(chunk)
 }
 
-fn write_bytes(buf: &mut [u8], offset: usize, data: &[u8]) {
+pub(crate) fn write_bytes(buf: &mut [u8], offset: usize, data: &[u8]) {
     let end = offset
         .checked_add(data.len())
         .expect("write_bytes offset overflow");
