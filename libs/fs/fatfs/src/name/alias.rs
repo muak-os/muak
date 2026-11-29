@@ -65,12 +65,10 @@ impl<'a> AliasAllocator<'a> {
         Ok(candidate)
     }
 
-    /// Scans the filled prefix. Quadratic in a directory's entry count, but directories hold few entries at ESP scale.
     fn contains(&self, alias: &[u8; short::NAME_LEN]) -> bool {
         (0..self.filled).any(|index| load(slot(self.slots, index)) == *alias)
     }
 
-    /// Claims `alias` when it is still free.
     fn take(&mut self, alias: [u8; short::NAME_LEN]) -> Option<[u8; short::NAME_LEN]> {
         if self.contains(&alias) {
             return None;

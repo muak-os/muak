@@ -189,7 +189,6 @@ mod tests {
         let oversized = [MAX_IMAGE_SIZE, u64::MAX];
 
         // ACT / ASSERT
-        // Both exceed the ceiling once the slack is added; u64::MAX also saturates it.
         for payload in oversized {
             let result = image_size_for(payload);
             assert!(

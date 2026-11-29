@@ -10,7 +10,6 @@ pub struct Scratch<'a> {
 
 impl<'a> Scratch<'a> {
     /// Returns an upper bound on the words [`crate::builder::precompute`] needs for `files`.
-    ///
     #[must_use = "the returned size determines the arena length"]
     pub fn words_for(files: &[FileMeta<'_>]) -> usize {
         let dirs = dir_bound(files);
