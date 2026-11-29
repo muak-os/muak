@@ -1,6 +1,6 @@
 [package]
 name = "fatfs"
-description = "FAT32 filesystem writer"
+description = "Allocation-free FAT32 filesystem writer"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -1,4 +1,4 @@
-//! FAT32 filesystem image builder.
+//! Allocation-free FAT32 filesystem image builder.
 
 #![warn(missing_docs)]
 
