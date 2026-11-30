@@ -5,11 +5,9 @@ pub mod host;
 pub mod network;
 pub mod vm;
 
-use std::io::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
 use crate::codec::{Codec as _, TomlCodec};
@@ -259,18 +257,6 @@ pub fn load_from_path(path: &Path) -> Result<Config> {
     } else {
         decode(DEFAULT_CONFIG)
     }
-}
-
-/// Atomically writes `contents` to `path`, so readers never observe a partially
-/// written file.
-///
-/// # Errors
-///
-/// Returns [`ConfigError::WriteError`] when the atomic write fails.
-pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
-    AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(contents))?;
-
-    Ok(())
 }
 
 fn join_path(prefix: &str, key: &str) -> String {
@@ -674,44 +660,6 @@ ntp = "pool.ntp.org"
 
         // ASSERT
         config.validate().unwrap();
-    }
-
-    #[test]
-    fn write_atomic_replaces_content_and_leaves_no_temporary() {
-        // ARRANGE
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, "old = true").unwrap();
-
-        // ACT
-        write_atomic(&path, b"new = 1").unwrap();
-
-        // ASSERT
-        let contents = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(contents, "new = 1");
-        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(core::result::Result::ok)
-            .map(|entry| entry.file_name())
-            .collect();
-        assert_eq!(leftovers.len(), 1, "no temporary file may remain");
-    }
-
-    #[test]
-    fn write_atomic_reports_missing_parent_as_write_error() {
-        // ARRANGE
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("missing/config.toml");
-
-        // ACT
-        let error = write_atomic(&path, b"new = 1").expect_err("missing parent must fail");
-
-        // ASSERT
-        assert!(matches!(error, ConfigError::WriteError(_)));
-        assert!(
-            !dir.path().join("missing").exists(),
-            "a failed write must not create the missing parent"
-        );
     }
 
     #[test]

@@ -429,7 +429,8 @@ fn add_user_to_auth(
     });
 
     let auth_str = config::auth::serialize(&auth)?;
-    config::system::write_atomic(Path::new(config::auth::AUTH_PATH), auth_str.as_bytes())?;
+    AtomicFile::new(Path::new(config::auth::AUTH_PATH), AllowOverwrite)
+        .write(|file| file.write_all(auth_str.as_bytes()))?;
 
     Ok(())
 }
@@ -451,7 +452,8 @@ fn revoke_user(fingerprint: &str) -> Result<()> {
     }
 
     let auth_str = config::auth::serialize(&auth)?;
-    config::system::write_atomic(Path::new(config::auth::AUTH_PATH), auth_str.as_bytes())?;
+    AtomicFile::new(Path::new(config::auth::AUTH_PATH), AllowOverwrite)
+        .write(|file| file.write_all(auth_str.as_bytes()))?;
 
     Ok(())
 }

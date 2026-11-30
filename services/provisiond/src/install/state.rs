@@ -34,8 +34,8 @@ pub(super) fn init(
         .context("Failed to mount STATE partition")?;
 
     let config_bytes = config::system::serialize(config).context("Failed to serialize config")?;
-    config::system::write_atomic(
-        Path::new(&format!("{MOUNT_POINT}/config.{CONFIG_EXTENSION}")),
+    write_file(
+        format!("{MOUNT_POINT}/config.{CONFIG_EXTENSION}"),
         config_bytes.as_bytes(),
     )
     .context("Failed to write config")?;
