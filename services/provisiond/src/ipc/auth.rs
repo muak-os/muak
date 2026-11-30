@@ -1,8 +1,10 @@
 //! `AuthService` implementation for mTLS certificate enrollment and management.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use fs_atomic_linux::{AllowOverwrite, AtomicError, AtomicFile, DisallowOverwrite};
 use pki::{csr, pem};
 use tokio::fs;
 use tonic::{Request, Response, Status};
@@ -47,9 +49,17 @@ impl AuthService for ServiceImpl {
             return Ok(Response::new(SubmitCsrResponse { fingerprint }));
         }
 
-        store_pending_csr(&fingerprint, &req.csr_pem)
-            .await
-            .map_err(|e| Status::internal(format!("Failed to store CSR: {e}")))?;
+        match store_pending_csr(&fingerprint, &req.csr_pem).await {
+            Ok(()) => {}
+            Err(error) if is_already_exists(&error) => {
+                return Err(Status::already_exists(
+                    "A CSR with this fingerprint is already pending",
+                ));
+            }
+            Err(error) => {
+                return Err(Status::internal(format!("Failed to store CSR: {error}")));
+            }
+        }
 
         println!(
             "CSR submitted: {}",
@@ -283,10 +293,31 @@ fn pending_csr_path(fingerprint: &str) -> PathBuf {
 
 /// Stores a pending CSR to disk.
 async fn store_pending_csr(fingerprint: &str, csr_pem: &str) -> Result<()> {
-    fs::create_dir_all(pending_dir()).await?;
+    let dir = pending_dir();
     let path = pending_csr_path(fingerprint);
-    fs::write(path, csr_pem).await?;
+    let csr = csr_pem.to_owned();
+
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        std::fs::create_dir_all(&dir)?;
+        AtomicFile::new(&path, DisallowOverwrite).write(|file| file.write_all(csr.as_bytes()))?;
+
+        Ok(())
+    })
+    .await??;
+
     Ok(())
+}
+
+fn is_already_exists(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<AtomicError<std::io::Error>>()
+        .is_some_and(|error| {
+            matches!(
+                error,
+                AtomicError::Io { source, .. }
+                    if source.kind() == std::io::ErrorKind::AlreadyExists
+            )
+        })
 }
 
 /// Lists all pending CSRs.
@@ -357,9 +388,18 @@ fn staging_cert_path(fingerprint: &str) -> PathBuf {
 
 /// Stores a certificate in staging for client pickup.
 async fn store_staging_cert(fingerprint: &str, cert_pem: &str) -> Result<()> {
-    fs::create_dir_all(staging_dir()).await?;
+    let dir = staging_dir();
     let path = staging_cert_path(fingerprint);
-    fs::write(path, cert_pem).await?;
+    let cert = cert_pem.to_owned();
+
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        std::fs::create_dir_all(&dir)?;
+        AtomicFile::new(&path, AllowOverwrite).write(|file| file.write_all(cert.as_bytes()))?;
+
+        Ok(())
+    })
+    .await??;
+
     Ok(())
 }
 

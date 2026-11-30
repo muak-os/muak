@@ -1995,6 +1995,7 @@ dependencies = [
  "esp",
  "fatfs",
  "firmware",
+ "fs-atomic-linux",
  "granola",
  "kmsg",
  "libc",

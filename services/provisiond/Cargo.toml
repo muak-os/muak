@@ -37,6 +37,7 @@ disk = { workspace = true }
 esp = { workspace = true }
 fatfs = { workspace = true }
 firmware = { workspace = true, features = ["linux"] }
+fs-atomic-linux = { workspace = true }
 granola = { workspace = true }
 kmsg = { workspace = true }
 luks2 = { workspace = true }

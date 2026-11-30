@@ -1,12 +1,12 @@
 //! STATE partition initialization: writes config, auth, PKI, and Secure Boot keys to disk.
 
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use config::auth::AUTH_EXTENSION;
 use config::system::CONFIG_EXTENSION;
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use rustix::fs::sync;
 use rustix::mount::{MountFlags, mount};
 use sbolt::keys::hierarchy;
@@ -42,13 +42,16 @@ pub(super) fn init(
 
     let auth_bytes =
         config::auth::serialize(auth_config).context("Failed to serialize auth config")?;
-    std::fs::write(format!("{MOUNT_POINT}/auth.{AUTH_EXTENSION}"), auth_bytes)
-        .context("Failed to write auth config")?;
+    write_file(
+        format!("{MOUNT_POINT}/auth.{AUTH_EXTENSION}"),
+        auth_bytes.as_bytes(),
+    )
+    .context("Failed to write auth config")?;
 
     let secrets_dir = format!("{MOUNT_POINT}/secrets");
     std::fs::create_dir_all(&secrets_dir).context("Failed to create secrets directory")?;
 
-    std::fs::write(format!("{secrets_dir}/ca.crt"), &server_pki.ca)
+    write_file(format!("{secrets_dir}/ca.crt"), server_pki.ca.as_bytes())
         .context("Failed to write CA certificate")?;
 
     write_secret(
@@ -57,8 +60,11 @@ pub(super) fn init(
     )
     .context("Failed to write CA key")?;
 
-    std::fs::write(format!("{secrets_dir}/server.crt"), &server_pki.cert)
-        .context("Failed to write server certificate")?;
+    write_file(
+        format!("{secrets_dir}/server.crt"),
+        server_pki.cert.as_bytes(),
+    )
+    .context("Failed to write server certificate")?;
 
     write_secret(
         format!("{secrets_dir}/server.key"),
@@ -83,15 +89,16 @@ pub(super) fn init(
     Ok(())
 }
 
-/// Writes data to a file with restrictive 0o600 permissions.
+fn write_file(path: impl AsRef<Path>, data: &[u8]) -> Result<()> {
+    AtomicFile::new(path.as_ref(), AllowOverwrite).write(|file| file.write_all(data))?;
+
+    Ok(())
+}
+
 fn write_secret(path: impl AsRef<Path>, data: &[u8]) -> Result<()> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
+    AtomicFile::new(path.as_ref(), AllowOverwrite)
         .mode(0o600)
-        .open(path)?
-        .write_all(data)?;
+        .write(|file| file.write_all(data))?;
 
     Ok(())
 }

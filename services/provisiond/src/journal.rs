@@ -1,8 +1,10 @@
 //! Journal of configuration changes.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
 /// Directory holding the journal entries.
@@ -158,9 +160,17 @@ pub(crate) fn append(entry: &Entry, config: &str) -> Result<()> {
 
     let dir = Path::new(JOURNAL_DIR).join(stem(stamped.timestamp, &stamped.update_id));
     std::fs::create_dir_all(&dir).context("Failed to create journal entry dir")?;
-    std::fs::write(dir.join("entry.toml"), stamped.to_toml()?)
+
+    let entry_toml = stamped.to_toml()?;
+    // The snapshot goes first: a crash between the two writes leaves a directory
+    // without `entry.toml`, which `list()` and `find()` skip, while `snapshot()`
+    // can still read the `config.toml` that is already there.
+    AtomicFile::new(&dir.join("config.toml"), AllowOverwrite)
+        .write(|file| file.write_all(config.as_bytes()))
+        .context("Failed to write config snapshot")?;
+    AtomicFile::new(&dir.join("entry.toml"), AllowOverwrite)
+        .write(|file| file.write_all(entry_toml.as_bytes()))
         .context("Failed to write journal entry")?;
-    std::fs::write(dir.join("config.toml"), config).context("Failed to write config snapshot")?;
 
     prune();
 
