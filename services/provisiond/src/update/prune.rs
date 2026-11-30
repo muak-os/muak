@@ -53,7 +53,7 @@ fn measured_policies() -> Result<Vec<[u8; 32]>> {
 
 fn bootable_files(root: &Path) -> Vec<PathBuf> {
     let boot_path = esp::arch::Arch::current().boot_path();
-    let backup = root.join(efi::backup_path(boot_path));
+    let backup = efi::backup_path(root, boot_path);
     let mut files = Vec::with_capacity(2);
     files.push(root.join(boot_path));
     if backup.exists() {
@@ -183,7 +183,7 @@ mod tests {
     fn write_boot_files(root: &Path, with_backup: bool) -> (PathBuf, PathBuf) {
         let boot_path = esp::arch::Arch::current().boot_path();
         let current = root.join(boot_path);
-        let backup = root.join(efi::backup_path(boot_path));
+        let backup = efi::backup_path(root, boot_path);
         fs::create_dir_all(current.parent().expect("the boot path has a parent"))
             .expect("the boot directory should be created");
         fs::write(&current, b"uki").expect("the boot image should be written");
