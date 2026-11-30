@@ -58,6 +58,7 @@ members = [
     "libs/fs/btrfs",
     "libs/fs/erofs",
     "libs/fs/fatfs",
+    "libs/fs/fs-atomic-linux",
 
     "libs/boot/esp",
     "libs/boot/firmware",
