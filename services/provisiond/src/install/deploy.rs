@@ -1,11 +1,10 @@
-//! UKI build and EFI deployment during installation.
-
 use std::fs::File;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use config::system::host;
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use luks2::key::Passphrase;
 use sbolt::keys::SigningPair;
 use sbolt::keys::hierarchy::Bundle;
@@ -62,8 +61,25 @@ fn deploy(
     sb_hierarchy: Option<Bundle>,
 ) -> Result<(Vec<MeasuredSection>, Option<Bundle>)> {
     let esp_root = PathBuf::from(efi::MOUNT_POINT);
-    let mut uki_file = efi::create(&esp_root, esp::arch::Arch::current().boot_path())?;
+    let dest = efi::prepare(&esp_root, esp::arch::Arch::current().boot_path())?;
 
+    let (metadata, sb_hierarchy) = AtomicFile::new(&dest, AllowOverwrite)
+        .write(|uki_file| write_uki(uki_file, &esp_root, install_profile, host, sb_hierarchy))?;
+
+    if !tpm_available {
+        efi::write_bytes(Path::new(efi::MOUNT_POINT), "luks", luks_key)?;
+    }
+
+    Ok((metadata.sections, sb_hierarchy))
+}
+
+fn write_uki(
+    uki_file: &mut File,
+    esp_root: &Path,
+    install_profile: &Profile,
+    host: &host::Config,
+    sb_hierarchy: Option<Bundle>,
+) -> Result<(wizard::metadata::Metadata, Option<Bundle>)> {
     let (overlay_r, mut overlay_w) = if install_profile.overlay().is_some() {
         let (reader, writer) = UnixStream::pair()?;
         (Some(reader), Some(writer))
@@ -71,12 +87,12 @@ fn deploy(
         (None, None)
     };
 
-    let (metadata, sb_hierarchy) = std::thread::scope(|scope| -> Result<_> {
+    std::thread::scope(|scope| -> Result<_> {
         let demux = overlay_r
-            .map(move |mut reader| scope.spawn(move || efi::extract_tar(&esp_root, &mut reader)));
+            .map(move |mut reader| scope.spawn(move || efi::extract_tar(esp_root, &mut reader)));
 
         let built = build(
-            &mut uki_file,
+            uki_file,
             install_profile,
             host,
             overlay_w.as_mut(),
@@ -92,13 +108,7 @@ fn deploy(
         }
 
         built
-    })?;
-
-    if !tpm_available {
-        efi::write_bytes(Path::new(efi::MOUNT_POINT), "luks", luks_key)?;
-    }
-
-    Ok((metadata.sections, sb_hierarchy))
+    })
 }
 
 fn build(

@@ -1,5 +1,3 @@
-//! EFI partition deployment of the Unified Kernel Image and overlay assets.
-
 use std::fs::File;
 use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -31,12 +29,17 @@ pub(crate) fn unmount() {
     disk::mount::try_unmount(MOUNT_POINT);
 }
 
-/// Opens a new file at `relative_path` under `esp_root` for writing.
-pub(crate) fn create(esp_root: &Path, relative_path: &str) -> Result<File> {
+/// Prepares the destination path for an atomic EFI write.
+///
+/// # Errors
+///
+/// Returns an error when `relative_path` is invalid or its parent directories
+/// cannot be created.
+pub(crate) fn prepare(esp_root: &Path, relative_path: &str) -> Result<PathBuf> {
     validate_relative(relative_path)?;
-    let dest = resolve(esp_root, relative_path);
-
-    File::create(&dest).with_context(|| format!("Failed to create {}", dest.display()))
+    let dest = esp_root.join(relative_path);
+    create_parents(&dest)?;
+    Ok(dest)
 }
 
 /// Atomically copies bytes from `reader` into a file at `relative_path` under `esp_root`.
@@ -125,13 +128,6 @@ fn create_parents(dest: &Path) -> Result<()> {
     }
 
     Ok(())
-}
-
-fn resolve(esp_root: &Path, relative_path: &str) -> PathBuf {
-    let dest = esp_root.join(relative_path);
-    let _created = create_parents(&dest);
-
-    dest
 }
 
 fn preflight(esp_root: &Path, required: u64) -> Result<()> {
@@ -418,19 +414,30 @@ mod tests {
     }
 
     #[test]
-    fn create_opens_writable_file() {
+    fn prepare_creates_parent_directories() {
         // ARRANGE
         let dir = tempfile::tempdir().expect("temp dir must be created");
 
         // ACT
-        let mut file = create(dir.path(), "EFI/BOOT/BOOTX64.EFI").expect("create must succeed");
-        file.write_all(b"payload").unwrap();
-        drop(file);
+        let dest = prepare(dir.path(), "EFI/BOOT/BOOTX64.EFI").expect("prepare must succeed");
 
         // ASSERT
-        assert_eq!(
-            std::fs::read(dir.path().join("EFI/BOOT/BOOTX64.EFI")).expect("file must exist"),
-            b"payload"
+        assert!(dest.starts_with(dir.path()));
+        assert!(
+            dest.parent().expect("dest must have a parent").is_dir(),
+            "parent directories must be created"
         );
+    }
+
+    #[test]
+    fn prepare_rejects_parent_traversal() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("temp dir must be created");
+
+        // ACT
+        let result = prepare(dir.path(), "../escape");
+
+        // ASSERT
+        assert!(result.is_err(), "parent traversal must be rejected");
     }
 }
