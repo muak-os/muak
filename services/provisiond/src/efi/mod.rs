@@ -41,10 +41,9 @@ pub(crate) fn create(esp_root: &Path, relative_path: &str) -> Result<File> {
 
 /// Atomically copies bytes from `reader` into a file at `relative_path` under `esp_root`.
 ///
-/// The EFI System Partition is vfat, so this requires a kernel whose vfat
-/// driver supports `renameat2(RENAME_EXCHANGE)`. Linux 6.0 and later support
-/// it. Older kernels fail with `AtomicError::Unsupported` without touching the
-/// live file.
+/// # Errors
+///
+/// Returns an error when the path is invalid, the ESP lacks free space, or the kernel does not support `renameat2(RENAME_EXCHANGE)` on vfat (Linux before 6.0).
 pub(crate) fn write_file(
     esp_root: &Path,
     relative_path: &str,

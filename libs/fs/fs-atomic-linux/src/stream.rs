@@ -1,5 +1,3 @@
-//! Fixed-buffer streaming copy used by the atomic writers.
-
 use std::fs::File;
 use std::io::{self, Read, Write as _};
 use std::path::Path;

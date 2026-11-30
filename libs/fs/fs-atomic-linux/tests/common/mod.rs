@@ -1,7 +1,5 @@
 #![cfg(test)]
 
-//! Shared fixtures for the integration tests.
-
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;

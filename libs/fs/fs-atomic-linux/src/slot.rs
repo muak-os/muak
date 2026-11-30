@@ -1,5 +1,3 @@
-//! Atomic replacement that keeps the previous version in a sibling file.
-
 use core::convert::Infallible;
 use std::fs::File;
 use std::io::{self, Read};
@@ -20,10 +18,8 @@ impl<'a> AtomicSlot<'a> {
         }
     }
 
-    /// Overrides the mode of the committed file.
-    ///
-    /// Without an override the mode of an existing destination is preserved,
-    /// and new files use `0o666` filtered by the process umask.
+    /// Overrides the mode of the committed file, preserving the mode of an
+    /// existing destination by default.
     #[must_use = "the builder returns the configured handle"]
     pub const fn mode(mut self, mode: u32) -> Self {
         self.mode = Some(mode);
@@ -37,12 +33,6 @@ impl<'a> AtomicSlot<'a> {
     }
 
     /// Writes the destination through the callback and commits it atomically.
-    ///
-    /// Any crash state left by a previous run is recovered first. If syncing
-    /// the parent directory fails after the final rename, the file may already
-    /// be replaced. If moving the new file to `.old` fails after a successful
-    /// exchange, the live file is already the new content and `.new` holds the
-    /// previous version as an orphan that the next recovery discards.
     ///
     /// # Errors
     ///
@@ -93,11 +83,8 @@ impl<'a> AtomicSlot<'a> {
 
     /// Restores the previous version to the live path.
     ///
-    /// After a crash between the exchange and the move to `.old`, `.new` holds
-    /// the true previous version while `.old` is one generation older, so this
-    /// call can roll back two generations at once. A failure while removing
-    /// `.old` or `.new` is reported after the live path has already been
-    /// swapped.
+    /// A crash between the exchange and the move to `.old` can make this roll
+    /// back one generation older than expected.
     ///
     /// # Errors
     ///

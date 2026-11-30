@@ -1,5 +1,3 @@
-//! Atomic replacement of a single file.
-
 use core::convert::Infallible;
 use std::fs::File;
 use std::io::Read;
@@ -9,14 +7,6 @@ use crate::{AtomicError, AtomicFile, Overwrite, stream, sys};
 
 impl<'a> AtomicFile<'a> {
     /// Creates a handle for `path` with the given overwrite policy.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use fs_atomic_linux::{AtomicFile, DisallowOverwrite};
-    ///
-    /// let _config = AtomicFile::new("config.toml", DisallowOverwrite);
-    /// ```
     #[must_use = "the handle has no effect until a write is started"]
     pub fn new<P: AsRef<Path> + ?Sized, O: Into<Overwrite>>(path: &'a P, overwrite: O) -> Self {
         Self {
@@ -26,10 +16,8 @@ impl<'a> AtomicFile<'a> {
         }
     }
 
-    /// Overrides the mode of the committed file.
-    ///
-    /// Without an override the mode of an existing destination is preserved,
-    /// and new files use `0o666` filtered by the process umask.
+    /// Overrides the mode of the committed file, preserving the mode of an
+    /// existing destination by default.
     #[must_use = "the builder returns the configured handle"]
     pub const fn mode(mut self, mode: u32) -> Self {
         self.mode = Some(mode);
@@ -38,11 +26,6 @@ impl<'a> AtomicFile<'a> {
 
     /// Writes the destination through the callback and commits it atomically.
     ///
-    /// A callback error leaves the destination untouched. The destination is
-    /// replaced as soon as the rename succeeds, so a failure while syncing the
-    /// parent directory afterwards reports [`AtomicError::Io`] even though the
-    /// new content is already visible.
-    ///
     /// # Errors
     ///
     /// Returns [`AtomicError::User`] when the callback fails,
@@ -50,7 +33,9 @@ impl<'a> AtomicFile<'a> {
     /// required atomic rename, and [`AtomicError::Io`] for any other filesystem
     /// failure. With [`Overwrite::Disallow`] an existing destination is
     /// reported as [`AtomicError::Io`] whose `source.kind()` is
-    /// [`std::io::ErrorKind::AlreadyExists`].
+    /// [`std::io::ErrorKind::AlreadyExists`]. A parent-sync failure after the
+    /// rename reports [`AtomicError::Io`] even though the destination may
+    /// already be replaced.
     pub fn write<T, E, Callback>(&self, callback: Callback) -> Result<T, AtomicError<E>>
     where
         Callback: FnOnce(&mut File) -> Result<T, E>,

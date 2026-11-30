@@ -30,7 +30,6 @@ pub fn save_hierarchy(hierarchy: &Bundle, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-// Save a single key pair to a directory.
 fn save_keypair(keypair: &KeyPair, dir: &Path) -> Result<()> {
     let prefix = keypair.key_type.file_prefix();
 
@@ -93,7 +92,6 @@ pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
     })
 }
 
-// Write a file with owner-read-write only permissions (0o600).
 fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
     AtomicFile::new(path, AllowOverwrite)
         .mode(0o600)
@@ -102,14 +100,12 @@ fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
     Ok(())
 }
 
-// Write a file atomically with the default permissions.
 fn write_file(path: &Path, content: &[u8]) -> Result<()> {
     AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(content))?;
 
     Ok(())
 }
 
-// Convert PKCS#8 DER to PEM format.
 fn pkcs8_to_pem(der: &[u8]) -> Result<String> {
     let doc = der::SecretDocument::try_from(der)?;
     let pem = doc.to_pem("PRIVATE KEY", LineEnding::LF)?;
@@ -124,7 +120,6 @@ pub(crate) fn pem_to_pkcs8_der(pem: &str) -> Result<Vec<u8>> {
     Ok(doc.as_bytes().to_vec())
 }
 
-// Convert certificate to PEM format.
 fn cert_to_pem(cert: &Certificate) -> Result<String> {
     let der = cert.to_der()?;
     let doc = der::Document::try_from(der)?;

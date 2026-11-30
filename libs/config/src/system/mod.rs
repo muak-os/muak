@@ -264,9 +264,6 @@ pub fn load_from_path(path: &Path) -> Result<Config> {
 /// Atomically writes `contents` to `path`, so readers never observe a partially
 /// written file.
 ///
-/// The temporary file is flushed and synced before the rename, and the parent
-/// directory is synced afterwards.
-///
 /// # Errors
 ///
 /// Returns [`ConfigError::WriteError`] when the atomic write fails.

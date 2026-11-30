@@ -1,5 +1,3 @@
-//! Integration tests for `AtomicError` formatting and error chaining.
-
 #[cfg(test)]
 mod tests {
     use core::convert::Infallible;

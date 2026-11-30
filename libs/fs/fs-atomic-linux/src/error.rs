@@ -1,5 +1,3 @@
-//! Formatting and `std::error::Error` implementation for `AtomicError`.
-
 use core::fmt;
 use std::error;
 
