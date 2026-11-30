@@ -9,6 +9,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
 use crate::codec::{Codec as _, TomlCodec};
@@ -260,20 +261,17 @@ pub fn load_from_path(path: &Path) -> Result<Config> {
     }
 }
 
-/// Atomically writes `contents` to `path` via a sibling temporary file and
-/// rename, so readers never observe a partially written file.
+/// Atomically writes `contents` to `path`, so readers never observe a partially
+/// written file.
+///
+/// The temporary file is flushed and synced before the rename, and the parent
+/// directory is synced afterwards.
 ///
 /// # Errors
 ///
-/// Returns [`ConfigError`] when writing or renaming fails.
+/// Returns [`ConfigError::WriteError`] when the atomic write fails.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    {
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)?;
+    AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(contents))?;
 
     Ok(())
 }
@@ -700,6 +698,23 @@ ntp = "pool.ntp.org"
             .map(|entry| entry.file_name())
             .collect();
         assert_eq!(leftovers.len(), 1, "no temporary file may remain");
+    }
+
+    #[test]
+    fn write_atomic_reports_missing_parent_as_write_error() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing/config.toml");
+
+        // ACT
+        let error = write_atomic(&path, b"new = 1").expect_err("missing parent must fail");
+
+        // ASSERT
+        assert!(matches!(error, ConfigError::WriteError(_)));
+        assert!(
+            !dir.path().join("missing").exists(),
+            "a failed write must not create the missing parent"
+        );
     }
 
     #[test]

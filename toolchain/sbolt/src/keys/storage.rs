@@ -1,11 +1,11 @@
 //! Key storage operations (PEM file read/write).
 
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use der::pem::LineEnding;
 use der::{Decode as _, Encode as _};
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use x509_cert::Certificate;
 
 use super::hierarchy::{Bundle, KeyPair, KeyType};
@@ -30,7 +30,7 @@ pub fn save_hierarchy(hierarchy: &Bundle, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Save a single key pair to a directory.
+// Save a single key pair to a directory.
 fn save_keypair(keypair: &KeyPair, dir: &Path) -> Result<()> {
     let prefix = keypair.key_type.file_prefix();
 
@@ -40,11 +40,11 @@ fn save_keypair(keypair: &KeyPair, dir: &Path) -> Result<()> {
 
     let cert_pem = cert_to_pem(&keypair.certificate)?;
     let cert_path = dir.join(format!("{prefix}.crt"));
-    std::fs::write(&cert_path, cert_pem)?;
+    write_file(&cert_path, cert_pem.as_bytes())?;
 
     let cert_der = keypair.certificate.to_der()?;
     let der_path = dir.join(format!("{prefix}.der"));
-    std::fs::write(&der_path, cert_der)?;
+    write_file(&der_path, &cert_der)?;
 
     Ok(())
 }
@@ -93,20 +93,23 @@ pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
     })
 }
 
-/// Write a file with owner-read-write only permissions (0o600).
+// Write a file with owner-read-write only permissions (0o600).
 fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
+    AtomicFile::new(path, AllowOverwrite)
         .mode(0o600)
-        .open(path)?;
-    file.write_all(content)?;
+        .write(|file| file.write_all(content))?;
 
     Ok(())
 }
 
-/// Convert PKCS#8 DER to PEM format.
+// Write a file atomically with the default permissions.
+fn write_file(path: &Path, content: &[u8]) -> Result<()> {
+    AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(content))?;
+
+    Ok(())
+}
+
+// Convert PKCS#8 DER to PEM format.
 fn pkcs8_to_pem(der: &[u8]) -> Result<String> {
     let doc = der::SecretDocument::try_from(der)?;
     let pem = doc.to_pem("PRIVATE KEY", LineEnding::LF)?;
@@ -121,7 +124,7 @@ pub(crate) fn pem_to_pkcs8_der(pem: &str) -> Result<Vec<u8>> {
     Ok(doc.as_bytes().to_vec())
 }
 
-/// Convert certificate to PEM format.
+// Convert certificate to PEM format.
 fn cert_to_pem(cert: &Certificate) -> Result<String> {
     let der = cert.to_der()?;
     let doc = der::Document::try_from(der)?;

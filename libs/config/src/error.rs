@@ -13,6 +13,10 @@ pub enum ConfigError {
     #[error("Failed to read config file: {0}")]
     ReadError(#[from] std::io::Error),
 
+    /// Failed to atomically write the config file to disk.
+    #[error("Failed to write config file: {0}")]
+    WriteError(#[from] fs_atomic_linux::AtomicError<std::io::Error>),
+
     /// Failed to parse the config file contents.
     #[error("Failed to parse config: {0}")]
     ParseError(#[from] toml::de::Error),

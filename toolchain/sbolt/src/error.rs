@@ -37,6 +37,10 @@ pub enum SboltError {
     #[error("key storage failed: {0}")]
     KeyStorage(String),
 
+    /// Storing key material atomically on disk failed.
+    #[error("atomic key write failed: {0}")]
+    Atomic(#[from] fs_atomic_linux::AtomicError<std::io::Error>),
+
     /// I/O error occurred.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
