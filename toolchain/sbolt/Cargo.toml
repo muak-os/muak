@@ -31,11 +31,9 @@ const-oid = { workspace = true }
 # Error handling
 thiserror = { workspace = true }
 
-# Filesystem
-fs-atomic-linux = { workspace = true }
-
 # Internal
 firmware = { workspace = true, default-features = false }
+fs-atomic-linux = { workspace = true }
 uki = { workspace = true }
 
 # System/platform APIs

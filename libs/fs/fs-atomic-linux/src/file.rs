@@ -16,11 +16,11 @@ impl<'a> AtomicFile<'a> {
         }
     }
 
-    /// Overrides the mode of the committed file, preserving the mode of an
-    /// existing destination by default.
+    /// Overrides the mode of the committed file, preserving the mode of an existing destination by default.
     #[must_use = "the builder returns the configured handle"]
     pub const fn mode(mut self, mode: u32) -> Self {
         self.mode = Some(mode);
+
         self
     }
 
@@ -28,14 +28,11 @@ impl<'a> AtomicFile<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`AtomicError::User`] when the callback fails,
-    /// [`AtomicError::Unsupported`] when the filesystem cannot perform the
-    /// required atomic rename, and [`AtomicError::Io`] for any other filesystem
-    /// failure. With [`Overwrite::Disallow`] an existing destination is
-    /// reported as [`AtomicError::Io`] whose `source.kind()` is
-    /// [`std::io::ErrorKind::AlreadyExists`]. A parent-sync failure after the
-    /// rename reports [`AtomicError::Io`] even though the destination may
-    /// already be replaced.
+    /// Returns [`AtomicError::User`] when the callback fails, [`AtomicError::Unsupported`] when the filesystem cannot
+    /// perform the required atomic rename, and [`AtomicError::Io`] for any other filesystem failure. With
+    /// [`Overwrite::Disallow`] an existing destination is reported as [`AtomicError::Io`] whose `source.kind()` is
+    /// [`std::io::ErrorKind::AlreadyExists`]. A parent-sync failure after the rename reports [`AtomicError::Io`] even
+    /// though the destination may already be replaced.
     pub fn write<T, E, Callback>(&self, callback: Callback) -> Result<T, AtomicError<E>>
     where
         Callback: FnOnce(&mut File) -> Result<T, E>,
@@ -53,6 +50,7 @@ impl<'a> AtomicFile<'a> {
         }
         guard.disarm();
         sys::sync_parent(self.path)?;
+
         Ok(value)
     }
 
@@ -60,15 +58,15 @@ impl<'a> AtomicFile<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`AtomicError::ShortRead`] when the reader ends early, leaving
-    /// the destination untouched, plus the errors documented on
-    /// [`AtomicFile::write`].
+    /// Returns [`AtomicError::ShortRead`] when the reader ends early, leaving the destination untouched, plus the
+    /// errors documented on [`AtomicFile::write`].
     pub fn write_stream(
         &self,
         size: u64,
         reader: &mut dyn Read,
     ) -> Result<(), AtomicError<Infallible>> {
         let path = self.path;
+
         self.write(|file| stream::copy(file, size, reader))
             .map_err(|error| error.map_user(|fault| fault.into_error(path, size)))
     }

@@ -10,8 +10,8 @@ use luks2::metadata::tokens::Tpm2Token;
 use crate::disk::roles;
 use crate::{efi, secrets};
 
-/// Drops the TPM2 tokens of the STATE and EPHEMERAL LUKS2 headers that no image
-/// on the ESP can unseal, so a boot stops trying the tokens of long gone images.
+/// Drops the TPM2 tokens of the STATE and EPHEMERAL LUKS2 headers that no image on the ESP can unseal, so a boot stops
+/// trying the tokens of long gone images.
 pub(crate) fn stale_tokens() {
     let Some(efi_device) = roles::device(Role::Esp) else {
         kmsg::warn!("Cannot prune the TPM2 tokens: EFI partition not found");

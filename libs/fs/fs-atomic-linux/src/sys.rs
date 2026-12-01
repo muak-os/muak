@@ -59,6 +59,7 @@ pub(crate) fn create_unique(dest: &Path, mode: Option<u32>) -> io::Result<(TempF
             Err(error) => return Err(error),
         }
     }
+
     Err(io::Error::from(io::ErrorKind::AlreadyExists))
 }
 
@@ -72,12 +73,14 @@ pub(crate) fn create_fixed(
     let file = create_new(&path, mode)?;
     let guard = TempFile { path, armed: true };
     apply_mode(&file, mode)?;
+
     Ok((guard, file))
 }
 
 pub(crate) fn finish<E>(file: &mut File, guard: &TempFile) -> Result<(), AtomicError<E>> {
     file.flush()
         .map_err(|source| io_error(guard.path(), source))?;
+
     file.sync_all()
         .map_err(|source| io_error(guard.path(), source))
 }
@@ -85,6 +88,7 @@ pub(crate) fn finish<E>(file: &mut File, guard: &TempFile) -> Result<(), AtomicE
 pub(crate) fn sibling(dest: &Path, suffix: &str) -> PathBuf {
     let mut name = dest.file_name().map_or_else(OsString::new, OsString::from);
     name.push(suffix);
+
     dest.with_file_name(name)
 }
 
@@ -127,6 +131,7 @@ pub(crate) fn exchange<E>(source: &Path, dest: &Path) -> Result<(), AtomicError<
 pub(crate) fn sync_parent<E>(path: &Path) -> Result<(), AtomicError<E>> {
     let dir = parent(path);
     let file = File::open(dir).map_err(|source| io_error(dir, source))?;
+
     file.sync_all().map_err(|source| io_error(dir, source))
 }
 
@@ -143,6 +148,7 @@ fn map_rename<E>(path: &Path, errno: rio::Errno) -> AtomicError<E> {
 
 fn resolve_mode(dest: &Path, mode: Option<u32>) -> io::Result<Option<u32>> {
     let existing = existing_mode(dest)?;
+
     Ok(mode.or(existing))
 }
 
@@ -175,6 +181,7 @@ fn unique_path(dest: &Path) -> PathBuf {
     let pid = std::process::id();
     let mut name = dest.file_name().map_or_else(OsString::new, OsString::from);
     name.push(format!(".tmp.{pid}.{sequence}"));
+
     dest.with_file_name(name)
 }
 

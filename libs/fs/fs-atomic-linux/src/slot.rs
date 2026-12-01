@@ -18,11 +18,11 @@ impl<'a> AtomicSlot<'a> {
         }
     }
 
-    /// Overrides the mode of the committed file, preserving the mode of an
-    /// existing destination by default.
+    /// Overrides the mode of the committed file, preserving the mode of an existing destination by default.
     #[must_use = "the builder returns the configured handle"]
     pub const fn mode(mut self, mode: u32) -> Self {
         self.mode = Some(mode);
+
         self
     }
 
@@ -36,10 +36,8 @@ impl<'a> AtomicSlot<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`AtomicError::User`] when the callback fails,
-    /// [`AtomicError::Unsupported`] when the filesystem cannot exchange two
-    /// files atomically, and [`AtomicError::Io`] for any other filesystem
-    /// failure.
+    /// Returns [`AtomicError::User`] when the callback fails, [`AtomicError::Unsupported`] when the filesystem cannot
+    /// exchange two files atomically, and [`AtomicError::Io`] for any other filesystem failure.
     pub fn write<T, E, Callback>(&self, callback: Callback) -> Result<T, AtomicError<E>>
     where
         Callback: FnOnce(&mut File) -> Result<T, E>,
@@ -61,6 +59,7 @@ impl<'a> AtomicSlot<'a> {
             Swap::Moved => guard.disarm(),
         }
         sys::sync_parent(self.path)?;
+
         Ok(value)
     }
 
@@ -68,29 +67,27 @@ impl<'a> AtomicSlot<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`AtomicError::ShortRead`] when the reader ends early, leaving
-    /// the live file and its previous version untouched, plus the errors
-    /// documented on [`AtomicSlot::write`].
+    /// Returns [`AtomicError::ShortRead`] when the reader ends early, leaving the live file and its previous version
+    /// untouched, plus the errors documented on [`AtomicSlot::write`].
     pub fn write_stream(
         &self,
         size: u64,
         reader: &mut dyn Read,
     ) -> Result<(), AtomicError<Infallible>> {
         let path = self.path;
+
         self.write(|file| stream::copy(file, size, reader))
             .map_err(|error| error.map_user(|fault| fault.into_error(path, size)))
     }
 
     /// Restores the previous version to the live path.
     ///
-    /// A crash between the exchange and the move to `.old` can make this roll
-    /// back one generation older than expected.
+    /// A crash between the exchange and the move to `.old` can make this roll back one generation older than expected.
     ///
     /// # Errors
     ///
-    /// Returns [`AtomicError::Unsupported`] when the filesystem cannot exchange
-    /// two files atomically, and [`AtomicError::Io`] for any filesystem
-    /// failure.
+    /// Returns [`AtomicError::Unsupported`] when the filesystem cannot exchange two files atomically, and
+    /// [`AtomicError::Io`] for any filesystem failure.
     pub fn restore_previous(&self) -> Result<Outcome, AtomicError<Infallible>> {
         let old = self.previous_path();
         if !sys::exists(&old)? {
@@ -107,6 +104,7 @@ impl<'a> AtomicSlot<'a> {
             }
         }
         sys::sync_parent(self.path)?;
+
         Ok(Outcome::Restored)
     }
 
@@ -114,8 +112,7 @@ impl<'a> AtomicSlot<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`AtomicError::Io`] when a file cannot be removed or the parent
-    /// directory cannot be synced.
+    /// Returns [`AtomicError::Io`] when a file cannot be removed or the parent directory cannot be synced.
     pub fn discard_previous(&self) -> Result<Outcome, AtomicError<Infallible>> {
         let removed_old = sys::remove(&self.previous_path())?;
         let removed_new = sys::remove(&sys::sibling(self.path, NEW_SUFFIX))?;
@@ -123,6 +120,7 @@ impl<'a> AtomicSlot<'a> {
             return Ok(Outcome::Nothing);
         }
         sys::sync_parent(self.path)?;
+
         Ok(Outcome::Discarded)
     }
 
@@ -144,6 +142,7 @@ impl<'a> AtomicSlot<'a> {
             sys::sync_parent(self.path)?;
             return Ok(Outcome::Discarded);
         }
+
         Ok(Outcome::Nothing)
     }
 }

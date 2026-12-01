@@ -14,8 +14,8 @@ use crate::journal;
 ///
 /// # Errors
 ///
-/// Returns an error when the current config cannot be read, the new document is
-/// rejected for an update, or either file cannot be written.
+/// Returns an error when the current config cannot be read, the new document is rejected for an update, or either file
+/// cannot be written.
 pub(super) fn config(
     update_id: &str,
     version: &str,

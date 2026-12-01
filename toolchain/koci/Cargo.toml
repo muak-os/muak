@@ -40,10 +40,10 @@ anyhow = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 # Filesystem
-fs-atomic-linux = { workspace = true, optional = true }
 rustix = { workspace = true, optional = true, features = ["fs"] }
 
 # Internal
+fs-atomic-linux = { workspace = true, optional = true }
 oci = { workspace = true }
 oci-client = { workspace = true }
 tui = { workspace = true, optional = true }

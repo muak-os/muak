@@ -19,10 +19,8 @@ toml = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 
-# Filesystem
-fs-atomic-linux = { workspace = true }
-
 # Internal
+fs-atomic-linux = { workspace = true }
 netmodel = { workspace = true, features = ["serde"] }
 
 # Utilities

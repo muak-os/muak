@@ -47,6 +47,7 @@ impl Fixture {
             .map(|entry| entry.expect("read fixture entry").file_name())
             .collect();
         names.sort();
+
         names
     }
 }

@@ -1,8 +1,7 @@
 //! Atomic file replacement for Linux.
 //!
-//! The crate exposes [`AtomicFile`] for atomic single-file replacement and
-//! [`AtomicSlot`] for atomic replacement that keeps the previous version. The
-//! parent directory must already exist.
+//! The crate exposes [`AtomicFile`] for atomic single-file replacement and [`AtomicSlot`] for atomic replacement that
+//! keeps the previous version. The parent directory must already exist.
 //!
 //! # Examples
 //!

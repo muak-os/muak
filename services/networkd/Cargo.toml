@@ -21,11 +21,9 @@ tokio = { workspace = true, features = ["net", "sync", "time", "signal", "fs", "
 # Error handling
 anyhow = { workspace = true }
 
-# Filesystem
-fs-atomic-linux = { workspace = true }
-
 # Internal
 config = { workspace = true }
+fs-atomic-linux = { workspace = true }
 granola = { workspace = true }
 kmsg = { workspace = true }
 net-loop = { workspace = true, default-features = false }

@@ -51,7 +51,7 @@ impl AuthService for ServiceImpl {
 
         match store_pending_csr(&fingerprint, &req.csr_pem).await {
             Ok(()) => {}
-            Err(error) if is_already_exists(&error) => {
+            Err(error) if is_duplicate_error(&error) => {
                 return Err(Status::already_exists(
                     "A CSR with this fingerprint is already pending",
                 ));
@@ -308,7 +308,7 @@ async fn store_pending_csr(fingerprint: &str, csr_pem: &str) -> Result<()> {
     Ok(())
 }
 
-fn is_already_exists(error: &anyhow::Error) -> bool {
+fn is_duplicate_error(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<AtomicError<std::io::Error>>()
         .is_some_and(|error| {

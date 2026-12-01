@@ -90,8 +90,7 @@ impl ClientConfig {
     ///
     /// # Errors
     ///
-    /// Returns an error when the config directory cannot be created, or the
-    /// config cannot be serialized or written.
+    /// Returns an error when the config directory cannot be created, or the config cannot be serialized or written.
     pub fn save(&self) -> Result<()> {
         let path = config_file_path()?;
 

@@ -88,8 +88,7 @@ impl Entry {
     ///
     /// # Errors
     ///
-    /// Returns an error when parsing fails or the entry uses an unknown
-    /// schema version.
+    /// Returns an error when parsing fails or the entry uses an unknown schema version.
     pub(crate) fn from_toml(bytes: &str) -> Result<Self> {
         let entry: Self = toml::from_str(bytes).context("Failed to parse journal entry")?;
 

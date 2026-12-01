@@ -33,12 +33,12 @@ pub(crate) fn unmount() {
 ///
 /// # Errors
 ///
-/// Returns an error when `relative_path` is invalid or its parent directories
-/// cannot be created.
+/// Returns an error when `relative_path` is invalid or its parent directories cannot be created.
 pub(crate) fn prepare(esp_root: &Path, relative_path: &str) -> Result<PathBuf> {
     validate_relative(relative_path)?;
     let dest = esp_root.join(relative_path);
     create_parents(&dest)?;
+
     Ok(dest)
 }
 
@@ -46,7 +46,8 @@ pub(crate) fn prepare(esp_root: &Path, relative_path: &str) -> Result<PathBuf> {
 ///
 /// # Errors
 ///
-/// Returns an error when the path is invalid, the ESP lacks free space, or the kernel does not support `renameat2(RENAME_EXCHANGE)` on vfat (Linux before 6.0).
+/// Returns an error when the path is invalid, the ESP lacks free space, or the kernel does not support
+/// `renameat2(RENAME_EXCHANGE)` on vfat (Linux before 6.0).
 pub(crate) fn write_file(
     esp_root: &Path,
     relative_path: &str,

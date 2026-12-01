@@ -42,5 +42,6 @@ pub(crate) fn copy(file: &mut File, size: u64, reader: &mut dyn Read) -> Result<
         file.write_all(written).map_err(Fault::Io)?;
         remaining = remaining.saturating_sub(u64::try_from(read).unwrap_or(u64::MAX));
     }
+
     Ok(())
 }

@@ -72,8 +72,7 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::ValidationError`] when a required field is
-    /// missing or has an unsupported value.
+    /// Returns [`ConfigError::ValidationError`] when a required field is missing or has an unsupported value.
     pub fn validate(&self) -> Result<()> {
         if self.host.name.is_empty() {
             return Err(ConfigError::ValidationError(
@@ -118,8 +117,8 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::ValidationError`] when the requested config
-    /// changes immutable fields or the base validation fails.
+    /// Returns [`ConfigError::ValidationError`] when the requested config changes immutable fields or the base
+    /// validation fails.
     pub fn validate_for_update(&self, installed: &Config) -> Result<()> {
         self.validate()?;
         if self.host.version.is_empty() {
@@ -137,8 +136,7 @@ impl Config {
 ///
 /// # Errors
 ///
-/// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been
-/// called.
+/// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn config() -> Result<&'static Config> {
     try_config().ok_or(ConfigError::NotInitialized)
 }
@@ -180,8 +178,8 @@ pub fn try_config() -> Option<&'static Config> {
 ///
 /// # Errors
 ///
-/// Returns an error when loading or validating the config from
-/// [`CONFIG_PATH`] fails, or when the config was already initialized.
+/// Returns an error when loading or validating the config from [`CONFIG_PATH`] fails, or when the config was already
+/// initialized.
 pub fn init() -> Result<()> {
     let config = load_from_path(Path::new(CONFIG_PATH))?;
     config.validate()?;

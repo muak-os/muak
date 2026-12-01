@@ -22,9 +22,6 @@ prost = { workspace = true }
 # Error handling
 anyhow = { workspace = true }
 
-# Filesystem
-fs-atomic-linux = { workspace = true }
-
 # gRPC
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
@@ -32,6 +29,7 @@ tonic-prost = { workspace = true }
 # Internal
 btrfs = { workspace = true }
 config = { workspace = true }
+fs-atomic-linux = { workspace = true }
 granola = { workspace = true }
 kmsg = { workspace = true }
 mac = { workspace = true, features = ["generate"] }

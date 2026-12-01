@@ -39,11 +39,12 @@ fn save_keypair(keypair: &KeyPair, dir: &Path) -> Result<()> {
 
     let cert_pem = cert_to_pem(&keypair.certificate)?;
     let cert_path = dir.join(format!("{prefix}.crt"));
-    write_file(&cert_path, cert_pem.as_bytes())?;
+    AtomicFile::new(&cert_path, AllowOverwrite)
+        .write(|file| file.write_all(cert_pem.as_bytes()))?;
 
     let cert_der = keypair.certificate.to_der()?;
     let der_path = dir.join(format!("{prefix}.der"));
-    write_file(&der_path, &cert_der)?;
+    AtomicFile::new(&der_path, AllowOverwrite).write(|file| file.write_all(&cert_der))?;
 
     Ok(())
 }
@@ -72,8 +73,7 @@ pub fn load_pair(key_path: &Path, cert_path: &Path, key_type: KeyType) -> Result
 ///
 /// # Errors
 ///
-/// Returns an error if any stored key material or the owner GUID cannot be read
-/// or decoded.
+/// Returns an error if any stored key material or the owner GUID cannot be read or decoded.
 pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
     let pk = load_pair(&dir.join("pk.key"), &dir.join("pk.crt"), KeyType::Pk)?;
     let kek = load_pair(&dir.join("kek.key"), &dir.join("kek.crt"), KeyType::Kek)?;
@@ -96,12 +96,6 @@ fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
     AtomicFile::new(path, AllowOverwrite)
         .mode(0o600)
         .write(|file| file.write_all(content))?;
-
-    Ok(())
-}
-
-fn write_file(path: &Path, content: &[u8]) -> Result<()> {
-    AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(content))?;
 
     Ok(())
 }
