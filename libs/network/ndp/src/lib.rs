@@ -1,6 +1,7 @@
-//! No std, sans-io, allocation-free RFC 4861 Neighbor Discovery message codec over RFC 4443 `ICMPv6` framing.
+//! No std, safe, sans-io, allocation-free RFC 4861 Neighbor Discovery message codec over RFC 4443 `ICMPv6` framing.
 
 #![no_std]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 pub mod build;

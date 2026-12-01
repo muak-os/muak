@@ -1,6 +1,6 @@
 [package]
 name = "ndp"
-description = "No std, sans-io, allocation-free RFC 4861 Neighbor Discovery message codec over RFC 4443 ICMPv6 framing"
+description = "No std, safe, sans-io, allocation-free RFC 4861 Neighbor Discovery message codec over RFC 4443 ICMPv6 framing"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

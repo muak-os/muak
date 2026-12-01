@@ -1,6 +1,6 @@
 [package]
 name = "netmodel"
-description = "No std, sans-io network domain vocabulary with an allocation-free core and configuration types behind the alloc feature"
+description = "No std, safe, sans-io network domain vocabulary with an allocation-free core and configuration types behind the alloc feature"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

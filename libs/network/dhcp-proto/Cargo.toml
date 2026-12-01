@@ -1,6 +1,6 @@
 [package]
 name = "dhcp-proto"
-description = "No std, sans-io, allocation-free RFC 2131/2132 DHCPv4 message codec"
+description = "No std, safe, sans-io, allocation-free RFC 2131/2132 DHCPv4 message codec"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

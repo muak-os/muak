@@ -1,6 +1,7 @@
-//! No std, sans-io, allocation-free IEEE 802 MAC address type, formatting and generation.
+//! No std, safe, sans-io, allocation-free IEEE 802 MAC address type, formatting and generation.
 
 #![no_std]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 use core::fmt;

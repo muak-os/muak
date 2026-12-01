@@ -1,6 +1,7 @@
-//! No std, sans-io, allocation-free RFC 2131/2132 `DHCPv4` message codec.
+//! No std, safe, sans-io, allocation-free RFC 2131/2132 `DHCPv4` message codec.
 
 #![no_std]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 pub mod builder;

@@ -1,6 +1,7 @@
-//! Sans-io network domain model vocabulary.
+//! No std, safe, sans-io network domain vocabulary with an allocation-free core and configuration types behind the `alloc` feature.
 
 #![no_std]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 #[cfg(feature = "alloc")]
