@@ -1,12 +1,14 @@
 //! OCI blob cache backed by the local filesystem.
 
 use core::hash::BuildHasher;
-use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU8, Ordering};
 use std::collections::HashSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use oci::digest::sha256_hex;
 use oci::reference::Image;
 use rustix::fs::XattrFlags;
@@ -29,8 +31,6 @@ const XATTR_UNSUPPORTED: u8 = 2;
 static XATTR_STATE: AtomicU8 = AtomicU8::new(XATTR_UNKNOWN);
 
 static CACHE_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-
-static TEMP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
 /// A local filesystem cache for OCI blobs and tag-to-manifest mappings.
 #[derive(Clone)]
@@ -277,13 +277,6 @@ pub(crate) fn touch(path: &Path) {
     drop(file.set_modified(SystemTime::now()));
 }
 
-/// Return a unique sibling path for an in-progress write.
-pub(crate) fn temp_sibling(path: &Path) -> PathBuf {
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-
-    path.with_file_name(format!(".{}.part.{seq}", std::process::id()))
-}
-
 fn ref_manifest_digests(dir: &Path, digests: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -326,20 +319,26 @@ fn subtree<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     relative.components().next()?.as_os_str().to_str()
 }
 
-/// Write `data` to `path` via a temp sibling, so a crash never leaves a partial file.
+/// Write `data` to `path` atomically, so a crash never leaves a partial file.
 pub(crate) fn atomic_write(path: &Path, data: &[u8]) {
     let Some(parent) = path.parent() else {
         return;
     };
-    if std::fs::create_dir_all(parent).is_err() {
+    if let Err(error) = std::fs::create_dir_all(parent) {
+        let _reported = writeln!(
+            std::io::stderr(),
+            "Failed to create {}: {error}",
+            parent.display()
+        );
         return;
     }
-    let tmp = temp_sibling(path);
-    if std::fs::write(&tmp, data).is_err() {
-        return;
+    if let Err(error) = AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(data)) {
+        let _reported = writeln!(
+            std::io::stderr(),
+            "Failed to write {}: {error}",
+            path.display()
+        );
     }
-
-    drop(std::fs::rename(&tmp, path));
 }
 
 #[cfg(test)]
@@ -463,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn atomic_write_cleans_up_tmp_file() {
+    fn atomic_write_leaves_only_the_target() {
         // ARRANGE
         let tmp = TempDir::new().expect("temp dir");
         let path = tmp.path().join("test-file");
@@ -473,7 +472,7 @@ mod tests {
 
         // ASSERT
         assert!(path.exists());
-        let leftovers: Vec<String> = tmp
+        let names: Vec<String> = tmp
             .path()
             .read_dir()
             .expect("read dir")
@@ -484,24 +483,55 @@ mod tests {
                     .to_string_lossy()
                     .into_owned()
             })
-            .filter(|name| name.contains(".part."))
             .collect();
-        assert_eq!(leftovers, Vec::<String>::new());
+        assert_eq!(names, vec!["test-file".to_owned()]);
     }
 
     #[test]
-    fn temp_sibling_names_are_unique() {
+    fn atomic_write_reports_parent_creation_failure() {
         // ARRANGE
-        let path = Path::new("/cache/blobs/sha256/abc");
+        let tmp = TempDir::new().expect("temp dir");
+        let parent = tmp.path().join("parent-file");
+        std::fs::write(&parent, b"not a directory").expect("write parent file");
+        let path = parent.join("child");
 
         // ACT
-        let first = temp_sibling(path);
-        let second = temp_sibling(path);
+        atomic_write(&path, b"hello");
 
         // ASSERT
-        assert_ne!(first, second);
-        assert_eq!(first.parent(), Some(Path::new("/cache/blobs/sha256")));
-        assert_eq!(second.parent(), Some(Path::new("/cache/blobs/sha256")));
+        let parent_contents = std::fs::read(&parent).expect("read parent file");
+        assert_eq!(parent_contents, b"not a directory");
+        assert!(!path.exists(), "the child must not be created");
+    }
+
+    #[test]
+    fn atomic_write_reports_destination_failure() {
+        // ARRANGE
+        let tmp = TempDir::new().expect("temp dir");
+        let path = tmp.path().join("destination-dir");
+        std::fs::create_dir_all(&path).expect("create destination dir");
+
+        // ACT
+        atomic_write(&path, b"hello");
+
+        // ASSERT
+        assert!(
+            std::fs::metadata(&path).expect("destination meta").is_dir(),
+            "the destination must stay a directory"
+        );
+        let names: Vec<String> = tmp
+            .path()
+            .read_dir()
+            .expect("read dir")
+            .map(|entry| {
+                entry
+                    .expect("dir entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(names, vec!["destination-dir".to_owned()]);
     }
 
     #[test]

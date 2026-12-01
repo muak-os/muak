@@ -1,9 +1,11 @@
 //! Stages the update payload: the swap config files.
 
+use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use config::system::{self, CONFIG_PATH};
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 
 use super::snapshot;
 use crate::journal;
@@ -12,8 +14,8 @@ use crate::journal;
 ///
 /// # Errors
 ///
-/// Returns an error when the current config cannot be read, the new document is
-/// rejected for an update, or either file cannot be written.
+/// Returns an error when the current config cannot be read, the new document is rejected for an update, or either file
+/// cannot be written.
 pub(super) fn config(
     update_id: &str,
     version: &str,
@@ -27,15 +29,18 @@ pub(super) fn config(
     };
     check_against_installed(&staged)?;
 
-    system::write_atomic(Path::new(snapshot::CONFIG_PREV_PATH), &current)
+    AtomicFile::new(Path::new(snapshot::CONFIG_PREV_PATH), AllowOverwrite)
+        .write(|file| file.write_all(&current))
         .context("Failed to keep the previous config")?;
-    system::write_atomic(Path::new(CONFIG_PATH), staged.as_bytes())
+    AtomicFile::new(Path::new(CONFIG_PATH), AllowOverwrite)
+        .write(|file| file.write_all(staged.as_bytes()))
         .context("Failed to write the updated config")?;
 
     let entry = journal::Entry::new(update_id, author, journal::ChangeKind::Update);
     journal::append(&entry, &staged).context("Failed to append config journal entry")?;
 
-    system::write_atomic(Path::new(snapshot::PENDING_ID_PATH), update_id.as_bytes())
+    AtomicFile::new(Path::new(snapshot::PENDING_ID_PATH), AllowOverwrite)
+        .write(|file| file.write_all(update_id.as_bytes()))
         .context("Failed to record the update id")
 }
 

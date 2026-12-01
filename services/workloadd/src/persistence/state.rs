@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::Result;
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
 use super::VMS_DIR;
@@ -70,7 +72,7 @@ fn load_vm_from_path(path: &Path) -> Result<VmPersisted> {
 pub(crate) fn save_vm(vm_id: &str, vm: &VmPersisted) -> Result<()> {
     let path = Path::new(VMS_DIR).join(format!("{vm_id}.json"));
     let json = serde_json::to_string_pretty(vm)?;
-    fs::write(path, json)?;
+    AtomicFile::new(&path, AllowOverwrite).write(|file| file.write_all(json.as_bytes()))?;
 
     Ok(())
 }

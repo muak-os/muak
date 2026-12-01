@@ -2,9 +2,11 @@
 
 use core::fmt::Write as _;
 use core::net::{Ipv4Addr, Ipv6Addr};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 
 pub const RESOLV_CONF_PATH: &str = "/run/resolv.conf";
 
@@ -14,7 +16,6 @@ pub struct Resolver {
     pub v4: Vec<Ipv4Addr>,
     pub v6: Vec<Ipv6Addr>,
     pub resolv_conf: PathBuf,
-    pub tmp_path: PathBuf,
 }
 
 impl Default for Resolver {
@@ -26,14 +27,11 @@ impl Default for Resolver {
 impl Resolver {
     /// Creates a `Resolver` that writes to `path` instead of the default.
     #[must_use = "dropping it discards the writer for the given path"]
-    pub fn with_path(path: PathBuf) -> Self {
-        let tmp_path = PathBuf::from(format!("{}.tmp", path.display()));
-
+    pub const fn with_path(path: PathBuf) -> Self {
         Self {
             v4: Vec::new(),
             v6: Vec::new(),
             resolv_conf: path,
-            tmp_path,
         }
     }
 
@@ -46,7 +44,7 @@ impl Resolver {
         self.v4 = v4;
         self.v6 = v6;
 
-        write_resolv_conf(&self.resolv_conf, &self.tmp_path, &self.v4, &self.v6)
+        write_resolv_conf(&self.resolv_conf, &self.v4, &self.v6)
     }
 
     /// Returns `true` if `v4` and `v6` are identical to the cached lists.
@@ -60,13 +58,8 @@ impl Resolver {
 ///
 /// # Errors
 ///
-/// Returns an error if the temporary or target file cannot be written.
-pub fn write_resolv_conf(
-    path: &Path,
-    tmp_path: &Path,
-    v4: &[Ipv4Addr],
-    v6: &[Ipv6Addr],
-) -> Result<()> {
+/// Returns an error if the target file cannot be written atomically.
+pub fn write_resolv_conf(path: &Path, v4: &[Ipv4Addr], v6: &[Ipv6Addr]) -> Result<()> {
     if v4.is_empty() && v6.is_empty() {
         println!("No DNS servers to configure");
         return Ok(());
@@ -82,8 +75,7 @@ pub fn write_resolv_conf(
         println!("DNS: nameserver {ns}");
     }
 
-    std::fs::write(tmp_path, &content)?;
-    std::fs::rename(tmp_path, path)?;
+    AtomicFile::new(path, AllowOverwrite).write(|file| file.write_all(content.as_bytes()))?;
 
     println!(
         "DNS configuration written to {} ({} v4, {} v6)",
@@ -147,8 +139,7 @@ mod tests {
     fn write_resolv_conf_skips_when_both_empty() {
         // ACT
         let path = Path::new(RESOLV_CONF_PATH);
-        let tmp_path = PathBuf::from(format!("{}.tmp", path.display()));
-        let result = write_resolv_conf(path, &tmp_path, &[], &[]);
+        let result = write_resolv_conf(path, &[], &[]);
 
         // ASSERT
         result.unwrap();
@@ -159,11 +150,10 @@ mod tests {
         // ARRANGE
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("resolv.conf");
-        let tmp_path = PathBuf::from(format!("{}.tmp", path.display()));
         let v4 = vec![Ipv4Addr::new(8, 8, 8, 8), Ipv4Addr::new(1, 1, 1, 1)];
 
         // ACT
-        write_resolv_conf(&path, &tmp_path, &v4, &[]).expect("write failed");
+        write_resolv_conf(&path, &v4, &[]).expect("write failed");
 
         // ASSERT
         let content = std::fs::read_to_string(&path).expect("read failed");
@@ -176,7 +166,6 @@ mod tests {
         // ARRANGE
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("resolv.conf");
-        let tmp_path = PathBuf::from(format!("{}.tmp", path.display()));
         let v6 = vec![
             "2001:4860:4860::8888"
                 .parse::<Ipv6Addr>()
@@ -187,7 +176,7 @@ mod tests {
         ];
 
         // ACT
-        write_resolv_conf(&path, &tmp_path, &[], &v6).expect("write failed");
+        write_resolv_conf(&path, &[], &v6).expect("write failed");
 
         // ASSERT
         let content = std::fs::read_to_string(&path).expect("read failed");
@@ -200,7 +189,6 @@ mod tests {
         // ARRANGE
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("resolv.conf");
-        let tmp_path = PathBuf::from(format!("{}.tmp", path.display()));
         let v4 = vec![Ipv4Addr::new(8, 8, 4, 4)];
         let v6 = vec![
             "2001:4860:4860::8844"
@@ -209,7 +197,7 @@ mod tests {
         ];
 
         // ACT
-        write_resolv_conf(&path, &tmp_path, &v4, &v6).expect("write failed");
+        write_resolv_conf(&path, &v4, &v6).expect("write failed");
 
         // ASSERT
         let content = std::fs::read_to_string(&path).expect("read failed");

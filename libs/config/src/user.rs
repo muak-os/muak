@@ -1,10 +1,12 @@
 //! Client configuration for managing multiple server contexts.
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 use base64ct::{Base64, Encoding as _};
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
 use crate::codec::{Codec as _, TomlCodec};
@@ -88,8 +90,7 @@ impl ClientConfig {
     ///
     /// # Errors
     ///
-    /// Returns an error when the config directory cannot be created, or the
-    /// config cannot be serialized or written.
+    /// Returns an error when the config directory cannot be created, or the config cannot be serialized or written.
     pub fn save(&self) -> Result<()> {
         let path = config_file_path()?;
 
@@ -100,7 +101,8 @@ impl ClientConfig {
 
         let contents = TomlCodec::encode(self).context("Failed to serialize config")?;
 
-        std::fs::write(&path, contents)
+        AtomicFile::new(&path, AllowOverwrite)
+            .write(|file| file.write_all(contents.as_bytes()))
             .with_context(|| format!("Failed to write config to {}", path.display()))
     }
 

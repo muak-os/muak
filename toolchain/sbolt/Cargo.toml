@@ -33,6 +33,7 @@ thiserror = { workspace = true }
 
 # Internal
 firmware = { workspace = true, default-features = false }
+fs-atomic-linux = { workspace = true }
 uki = { workspace = true }
 
 # System/platform APIs

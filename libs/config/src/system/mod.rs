@@ -5,7 +5,6 @@ pub mod host;
 pub mod network;
 pub mod vm;
 
-use std::io::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -73,8 +72,7 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::ValidationError`] when a required field is
-    /// missing or has an unsupported value.
+    /// Returns [`ConfigError::ValidationError`] when a required field is missing or has an unsupported value.
     pub fn validate(&self) -> Result<()> {
         if self.host.name.is_empty() {
             return Err(ConfigError::ValidationError(
@@ -119,8 +117,8 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::ValidationError`] when the requested config
-    /// changes immutable fields or the base validation fails.
+    /// Returns [`ConfigError::ValidationError`] when the requested config changes immutable fields or the base
+    /// validation fails.
     pub fn validate_for_update(&self, installed: &Config) -> Result<()> {
         self.validate()?;
         if self.host.version.is_empty() {
@@ -138,8 +136,7 @@ impl Config {
 ///
 /// # Errors
 ///
-/// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been
-/// called.
+/// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn config() -> Result<&'static Config> {
     try_config().ok_or(ConfigError::NotInitialized)
 }
@@ -181,8 +178,8 @@ pub fn try_config() -> Option<&'static Config> {
 ///
 /// # Errors
 ///
-/// Returns an error when loading or validating the config from
-/// [`CONFIG_PATH`] fails, or when the config was already initialized.
+/// Returns an error when loading or validating the config from [`CONFIG_PATH`] fails, or when the config was already
+/// initialized.
 pub fn init() -> Result<()> {
     let config = load_from_path(Path::new(CONFIG_PATH))?;
     config.validate()?;
@@ -258,24 +255,6 @@ pub fn load_from_path(path: &Path) -> Result<Config> {
     } else {
         decode(DEFAULT_CONFIG)
     }
-}
-
-/// Atomically writes `contents` to `path` via a sibling temporary file and
-/// rename, so readers never observe a partially written file.
-///
-/// # Errors
-///
-/// Returns [`ConfigError`] when writing or renaming fails.
-pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    {
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)?;
-
-    Ok(())
 }
 
 fn join_path(prefix: &str, key: &str) -> String {
@@ -679,27 +658,6 @@ ntp = "pool.ntp.org"
 
         // ASSERT
         config.validate().unwrap();
-    }
-
-    #[test]
-    fn write_atomic_replaces_content_and_leaves_no_temporary() {
-        // ARRANGE
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, "old = true").unwrap();
-
-        // ACT
-        write_atomic(&path, b"new = 1").unwrap();
-
-        // ASSERT
-        let contents = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(contents, "new = 1");
-        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(core::result::Result::ok)
-            .map(|entry| entry.file_name())
-            .collect();
-        assert_eq!(leftovers.len(), 1, "no temporary file may remain");
     }
 
     #[test]

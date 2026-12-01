@@ -58,6 +58,7 @@ members = [
     "libs/fs/btrfs",
     "libs/fs/erofs",
     "libs/fs/fatfs",
+    "libs/fs/fs-atomic-linux",
 
     "libs/boot/esp",
     "libs/boot/firmware",
@@ -136,6 +137,7 @@ parttable = { path = "libs/storage/parttable" }
 btrfs = { path = "libs/fs/btrfs" }
 erofs = { path = "libs/fs/erofs" }
 fatfs = { path = "libs/fs/fatfs" }
+fs-atomic-linux = { path = "libs/fs/fs-atomic-linux" }
 
 ## Boot
 esp = { path = "libs/boot/esp" }

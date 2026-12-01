@@ -1,11 +1,11 @@
 //! Key storage operations (PEM file read/write).
 
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use der::pem::LineEnding;
 use der::{Decode as _, Encode as _};
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use x509_cert::Certificate;
 
 use super::hierarchy::{Bundle, KeyPair, KeyType};
@@ -25,26 +25,30 @@ pub fn save_hierarchy(hierarchy: &Bundle, dir: &Path) -> Result<()> {
     save_keypair(&hierarchy.db, dir)?;
 
     let guid_path = dir.join("owner.guid");
-    write_private_file(&guid_path, format!("{}", hierarchy.owner_guid).as_bytes())?;
+    AtomicFile::new(&guid_path, AllowOverwrite)
+        .mode(0o600)
+        .write(|file| file.write_all(format!("{}", hierarchy.owner_guid).as_bytes()))?;
 
     Ok(())
 }
 
-/// Save a single key pair to a directory.
 fn save_keypair(keypair: &KeyPair, dir: &Path) -> Result<()> {
     let prefix = keypair.key_type.file_prefix();
 
     let key_pem = pkcs8_to_pem(&keypair.signer.to_pkcs8_der()?)?;
     let key_path = dir.join(format!("{prefix}.key"));
-    write_private_file(&key_path, key_pem.as_bytes())?;
+    AtomicFile::new(&key_path, AllowOverwrite)
+        .mode(0o600)
+        .write(|file| file.write_all(key_pem.as_bytes()))?;
 
     let cert_pem = cert_to_pem(&keypair.certificate)?;
     let cert_path = dir.join(format!("{prefix}.crt"));
-    std::fs::write(&cert_path, cert_pem)?;
+    AtomicFile::new(&cert_path, AllowOverwrite)
+        .write(|file| file.write_all(cert_pem.as_bytes()))?;
 
     let cert_der = keypair.certificate.to_der()?;
     let der_path = dir.join(format!("{prefix}.der"));
-    std::fs::write(&der_path, cert_der)?;
+    AtomicFile::new(&der_path, AllowOverwrite).write(|file| file.write_all(&cert_der))?;
 
     Ok(())
 }
@@ -73,8 +77,7 @@ pub fn load_pair(key_path: &Path, cert_path: &Path, key_type: KeyType) -> Result
 ///
 /// # Errors
 ///
-/// Returns an error if any stored key material or the owner GUID cannot be read
-/// or decoded.
+/// Returns an error if any stored key material or the owner GUID cannot be read or decoded.
 pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
     let pk = load_pair(&dir.join("pk.key"), &dir.join("pk.crt"), KeyType::Pk)?;
     let kek = load_pair(&dir.join("kek.key"), &dir.join("kek.crt"), KeyType::Kek)?;
@@ -93,20 +96,6 @@ pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
     })
 }
 
-/// Write a file with owner-read-write only permissions (0o600).
-fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(content)?;
-
-    Ok(())
-}
-
-/// Convert PKCS#8 DER to PEM format.
 fn pkcs8_to_pem(der: &[u8]) -> Result<String> {
     let doc = der::SecretDocument::try_from(der)?;
     let pem = doc.to_pem("PRIVATE KEY", LineEnding::LF)?;
@@ -121,7 +110,6 @@ pub(crate) fn pem_to_pkcs8_der(pem: &str) -> Result<Vec<u8>> {
     Ok(doc.as_bytes().to_vec())
 }
 
-/// Convert certificate to PEM format.
 fn cert_to_pem(cert: &Certificate) -> Result<String> {
     let der = cert.to_der()?;
     let doc = der::Document::try_from(der)?;

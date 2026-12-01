@@ -43,6 +43,7 @@ thiserror = { workspace = true }
 rustix = { workspace = true, optional = true, features = ["fs"] }
 
 # Internal
+fs-atomic-linux = { workspace = true, optional = true }
 oci = { workspace = true }
 oci-client = { workspace = true }
 tui = { workspace = true, optional = true }
@@ -65,6 +66,7 @@ merge = ["dep:bytes", "json", "registry"]
 pull = [
     "dep:base64ct",
     "dep:flate2",
+    "dep:fs-atomic-linux",
     "dep:p256",
     "dep:rustix",
     "dep:signature",

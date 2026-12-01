@@ -20,6 +20,7 @@ anyhow = { workspace = true }
 thiserror = { workspace = true }
 
 # Internal
+fs-atomic-linux = { workspace = true }
 netmodel = { workspace = true, features = ["serde"] }
 
 # Utilities

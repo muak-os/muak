@@ -373,6 +373,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64ct",
+ "fs-atomic-linux",
  "netmodel",
  "semver",
  "serde",
@@ -720,6 +721,14 @@ name = "foldhash"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
+
+[[package]]
+name = "fs-atomic-linux"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+]
 
 [[package]]
 name = "futures-channel"
@@ -1154,6 +1163,7 @@ dependencies = [
  "bytes",
  "clap",
  "flate2",
+ "fs-atomic-linux",
  "getrandom 0.4.3",
  "oci",
  "oci-client",
@@ -1589,6 +1599,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "config",
+ "fs-atomic-linux",
  "granola",
  "kmsg",
  "mac",
@@ -1984,6 +1995,7 @@ dependencies = [
  "esp",
  "fatfs",
  "firmware",
+ "fs-atomic-linux",
  "granola",
  "kmsg",
  "libc",
@@ -2212,6 +2224,7 @@ dependencies = [
  "const-oid",
  "der",
  "firmware",
+ "fs-atomic-linux",
  "getrandom 0.4.3",
  "object",
  "rsa",
@@ -3064,6 +3077,7 @@ dependencies = [
  "anyhow",
  "btrfs",
  "config",
+ "fs-atomic-linux",
  "granola",
  "kmsg",
  "mac",
