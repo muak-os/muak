@@ -1,3 +1,5 @@
+//! Display and source tests for `AtomicError`.
+
 #[cfg(test)]
 mod tests {
     use core::convert::Infallible;

@@ -1,3 +1,5 @@
+//! Integration tests for `AtomicFile`.
+
 mod common;
 
 #[cfg(test)]

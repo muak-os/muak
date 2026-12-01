@@ -1,3 +1,5 @@
+//! `AtomicSlot` construction, replacement, and recovery.
+
 use core::convert::Infallible;
 use std::fs::File;
 use std::io::{self, Read};

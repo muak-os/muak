@@ -1,3 +1,5 @@
+//! Buffered copying of a fixed number of bytes into a file.
+
 use std::fs::File;
 use std::io::{self, Read, Write as _};
 use std::path::Path;

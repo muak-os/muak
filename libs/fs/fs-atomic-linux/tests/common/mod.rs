@@ -1,3 +1,5 @@
+//! Shared fixtures for the atomic file and slot integration tests.
+
 #![cfg(test)]
 
 use std::ffi::OsString;

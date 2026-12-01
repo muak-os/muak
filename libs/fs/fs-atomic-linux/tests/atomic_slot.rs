@@ -1,3 +1,5 @@
+//! Integration tests for `AtomicSlot`.
+
 mod common;
 
 #[cfg(test)]

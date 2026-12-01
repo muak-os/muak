@@ -1,3 +1,5 @@
+//! `Display` and `Error` implementations for `AtomicError`.
+
 use core::fmt;
 use std::error;
 

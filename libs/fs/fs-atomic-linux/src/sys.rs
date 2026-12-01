@@ -1,3 +1,5 @@
+//! Linux filesystem primitives used by the atomic writers.
+
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};

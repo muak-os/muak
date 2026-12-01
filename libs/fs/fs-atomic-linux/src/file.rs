@@ -1,3 +1,5 @@
+//! `AtomicFile` construction and atomic write entry points.
+
 use core::convert::Infallible;
 use std::fs::File;
 use std::io::Read;

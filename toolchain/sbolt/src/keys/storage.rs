@@ -25,7 +25,9 @@ pub fn save_hierarchy(hierarchy: &Bundle, dir: &Path) -> Result<()> {
     save_keypair(&hierarchy.db, dir)?;
 
     let guid_path = dir.join("owner.guid");
-    write_private_file(&guid_path, format!("{}", hierarchy.owner_guid).as_bytes())?;
+    AtomicFile::new(&guid_path, AllowOverwrite)
+        .mode(0o600)
+        .write(|file| file.write_all(format!("{}", hierarchy.owner_guid).as_bytes()))?;
 
     Ok(())
 }
@@ -35,7 +37,9 @@ fn save_keypair(keypair: &KeyPair, dir: &Path) -> Result<()> {
 
     let key_pem = pkcs8_to_pem(&keypair.signer.to_pkcs8_der()?)?;
     let key_path = dir.join(format!("{prefix}.key"));
-    write_private_file(&key_path, key_pem.as_bytes())?;
+    AtomicFile::new(&key_path, AllowOverwrite)
+        .mode(0o600)
+        .write(|file| file.write_all(key_pem.as_bytes()))?;
 
     let cert_pem = cert_to_pem(&keypair.certificate)?;
     let cert_path = dir.join(format!("{prefix}.crt"));
@@ -90,14 +94,6 @@ pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
         db,
         owner_guid,
     })
-}
-
-fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
-    AtomicFile::new(path, AllowOverwrite)
-        .mode(0o600)
-        .write(|file| file.write_all(content))?;
-
-    Ok(())
 }
 
 fn pkcs8_to_pem(der: &[u8]) -> Result<String> {
