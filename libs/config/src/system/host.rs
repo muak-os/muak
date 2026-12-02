@@ -1,4 +1,4 @@
-//! Host-level settings (name, registry, version, ports, etc.).
+//! Host-level settings (name, ports, etc.).
 
 use serde::{Deserialize, Serialize};
 
@@ -8,10 +8,6 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     /// Hostname for this machine.
     pub name: String,
-    /// Registry serving the catalog (e.g. `ghcr.io/muak-os`).
-    pub registry: String,
-    /// Deployed catalog release (e.g. `v1.1.0`).
-    pub version: String,
     /// Additional system extension images.
     pub extensions: Vec<String>,
     /// Whether Secure Boot is enabled.

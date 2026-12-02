@@ -208,7 +208,7 @@ fn request_payload(
     let Some(path) = config_path else {
         let target = version
             .ok_or_else(|| anyhow::anyhow!("--version is required when --config is absent"))?;
-        config::version::check_no_downgrade(&target, &installed.host.version)
+        config::version::check_no_downgrade(&target, &installed.release.version)
             .with_context(|| format!("version check failed for '{target}'"))?;
 
         return Ok(Payload {
@@ -229,7 +229,7 @@ fn request_payload(
                 && explicit != doc_version
             {
                 bail!(
-                    "--version '{explicit}' does not match host.version '{doc_version}' in '{}'",
+                    "--version '{explicit}' does not match release.version '{doc_version}' in '{}'",
                     path.display()
                 );
             }
@@ -238,13 +238,13 @@ fn request_payload(
         }
         None => version.ok_or_else(|| {
             anyhow::anyhow!(
-                "no update target in '{}': set host.version in the config or pass --version",
+                "no update target in '{}': set release.version in the config or pass --version",
                 path.display()
             )
         })?,
     };
 
-    config::version::check_no_downgrade(&target, &installed.host.version)
+    config::version::check_no_downgrade(&target, &installed.release.version)
         .with_context(|| format!("version check failed for '{}'", path.display()))?;
 
     let warning = match config::system::parse_from_str(&raw) {
@@ -380,15 +380,15 @@ mod tests {
 
     fn document(version: &str) -> String {
         format!(
-            "api_version = \"{}\"\n\n[host]\nname = \"muak\"\nversion = \"{version}\"\n\
-             port = 50051\nntp = \"pool.ntp.org\"\n",
+            "api_version = \"{}\"\n\n[host]\nname = \"muak\"\n\
+             port = 50051\nntp = \"pool.ntp.org\"\n\n[release]\nversion = \"{version}\"\n",
             config::system::API_VERSION
         )
     }
 
     fn installed(version: &str) -> Config {
         let mut config = Config::default();
-        config.host.version = version.to_owned();
+        config.release.version = version.to_owned();
 
         config
     }
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn desired_version_tolerates_unknown_keys() {
         // ARRANGE
-        let raw = "[host]\nversion = \"v1.2.0\"\n\nfuture = { nested = true }\n";
+        let raw = "[release]\nversion = \"v1.2.0\"\n\nfuture = { nested = true }\n";
 
         // ACT
         let version = desired_version(raw).expect("unknown keys must not matter");
@@ -437,7 +437,7 @@ mod tests {
     fn desired_version_tolerates_future_api_version() {
         // ARRANGE
         let raw = "api_version = \"muak.dev/config/v9-experimental\"\n\
-                   [host]\nversion = \"v2.0.0\"\n";
+                   [release]\nversion = \"v2.0.0\"\n";
 
         // ACT
         let version = desired_version(raw).expect("the api_version must not matter");
@@ -450,7 +450,7 @@ mod tests {
     fn desired_version_ignores_a_missing_or_empty_version() {
         // ARRANGE
         let missing = "[host]\nname = \"muak\"\n";
-        let empty = "[host]\nversion = \"\"\n";
+        let empty = "[release]\nversion = \"\"\n";
 
         // ACT
         let versions = [
@@ -465,14 +465,14 @@ mod tests {
     #[test]
     fn desired_version_rejects_a_mistyped_version() {
         // ARRANGE
-        let raw = "[host]\nversion = 3\n";
+        let raw = "[release]\nversion = 3\n";
 
         // ACT
         let error = desired_version(raw).expect_err("a mistyped version must fail");
 
         // ASSERT
         let message = error.to_string();
-        assert!(message.contains("host.version"), "{message}");
+        assert!(message.contains("release.version"), "{message}");
         assert!(message.contains("integer"), "{message}");
     }
 
@@ -494,7 +494,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let raw = "api_version = \"muak.dev/config/v9-experimental\"\n\n\
-                   [host]\nname = \"muak\"\nregistry = \"ghcr.io/muak-os\"\n";
+                   [host]\nname = \"muak\"\n\n\
+                   [release]\nregistry = \"ghcr.io/muak-os\"\n";
         std::fs::write(&path, raw).unwrap();
 
         // ACT
@@ -519,7 +520,7 @@ mod tests {
 
         // ASSERT
         let message = error.to_string();
-        assert!(message.contains("host.version"), "{message}");
+        assert!(message.contains("release.version"), "{message}");
         assert!(message.contains("--version"), "{message}");
     }
 

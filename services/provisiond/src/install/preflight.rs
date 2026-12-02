@@ -46,8 +46,8 @@ pub(super) async fn verify_registry(
     send_progress(progress, "Checking registry").await;
 
     let profile = install_profile.clone();
-    let version = config.host.version.clone();
-    let registry = config.host.registry.clone();
+    let version = config.release.version.clone();
+    let registry = config.release.registry.clone();
 
     tokio::task::spawn_blocking(move || -> Result<()> {
         let request = Request::new(version, &registry);

@@ -9,9 +9,9 @@ pub struct Reachability {
     port: Option<String>,
 }
 
-/// Subset of host fields an update build needs from a config document.
+/// Release and host fields an update build needs from a config document.
 #[derive(Debug, PartialEq, Eq)]
-pub struct HostSpec {
+pub struct BuildSpec {
     /// Registry serving the catalog.
     pub registry: String,
     /// Resolved target catalog release.
@@ -27,14 +27,14 @@ pub struct HostSpec {
 /// # Errors
 ///
 /// Returns [`ConfigError::ParseError`] when the document is not TOML,
-/// [`ConfigError::ValidationError`] when `host.registry` is absent or empty or a
+/// [`ConfigError::ValidationError`] when `release.registry` is absent or empty or a
 /// lifted field is mistyped, and when no single target version can be resolved.
-pub fn host_spec(raw: &str, requested_version: Option<&str>) -> Result<HostSpec> {
+pub fn build_spec(raw: &str, requested_version: Option<&str>) -> Result<BuildSpec> {
     let declared = version(raw)?;
 
-    Ok(HostSpec {
+    Ok(BuildSpec {
         registry: registry(raw)?.ok_or_else(|| {
-            ConfigError::ValidationError("host.registry must be specified".to_owned())
+            ConfigError::ValidationError("release.registry must be specified".to_owned())
         })?,
         version: target_version(declared.as_deref(), requested_version)?,
         extensions: extensions(raw)?,
@@ -42,7 +42,7 @@ pub fn host_spec(raw: &str, requested_version: Option<&str>) -> Result<HostSpec>
     })
 }
 
-/// Returns `host.version`, or `None` when it is absent or empty.
+/// Returns `release.version`, or `None` when it is absent or empty.
 ///
 /// # Errors
 ///
@@ -51,10 +51,13 @@ pub fn host_spec(raw: &str, requested_version: Option<&str>) -> Result<HostSpec>
 pub fn version(raw: &str) -> Result<Option<String>> {
     let document = parse(raw)?;
 
-    text(host_field(&document, "version"), "host.version")
+    text(
+        table_field(&document, "release", "version"),
+        "release.version",
+    )
 }
 
-/// Returns `host.registry`, or `None` when it is absent or empty.
+/// Returns `release.registry`, or `None` when it is absent or empty.
 ///
 /// # Errors
 ///
@@ -63,7 +66,10 @@ pub fn version(raw: &str) -> Result<Option<String>> {
 pub fn registry(raw: &str) -> Result<Option<String>> {
     let document = parse(raw)?;
 
-    text(host_field(&document, "registry"), "host.registry")
+    text(
+        table_field(&document, "release", "registry"),
+        "release.registry",
+    )
 }
 
 /// Returns `host.secureboot`, or `None` when it is absent.
@@ -74,7 +80,7 @@ pub fn registry(raw: &str) -> Result<Option<String>> {
 /// [`ConfigError::ValidationError`] when the field is not a boolean.
 pub fn secureboot(raw: &str) -> Result<Option<bool>> {
     let document = parse(raw)?;
-    let Some(value) = host_field(&document, "secureboot") else {
+    let Some(value) = table_field(&document, "host", "secureboot") else {
         return Ok(None);
     };
 
@@ -94,7 +100,7 @@ pub fn secureboot(raw: &str) -> Result<Option<bool>> {
 /// [`ConfigError::ValidationError`] when the field is not an array of strings.
 pub fn extensions(raw: &str) -> Result<Vec<String>> {
     let document = parse(raw)?;
-    let Some(value) = host_field(&document, "extensions") else {
+    let Some(value) = table_field(&document, "host", "extensions") else {
         return Ok(Vec::new());
     };
     let items = value.as_array().ok_or_else(|| {
@@ -127,7 +133,7 @@ pub fn reachability(raw: &str) -> Result<Reachability> {
 
     Ok(Reachability {
         network: document.get("network").map(ToString::to_string),
-        port: host_field(&document, "port").map(ToString::to_string),
+        port: table_field(&document, "host", "port").map(ToString::to_string),
     })
 }
 
@@ -144,13 +150,13 @@ fn target_version(document: Option<&str>, requested: Option<&str>) -> Result<Str
     match (document, requested) {
         (Some(document), Some(requested)) if document != requested => {
             Err(ConfigError::ValidationError(format!(
-                "version '{requested}' does not match host.version '{document}' in the config"
+                "version '{requested}' does not match release.version '{document}' in the config"
             )))
         }
         (_, Some(requested)) => Ok(requested.to_owned()),
         (Some(document), None) => Ok(document.to_owned()),
         (None, None) => Err(ConfigError::ValidationError(
-            "host.version must be specified in the config or with --version".to_owned(),
+            "release.version must be specified in the config or with --version".to_owned(),
         )),
     }
 }
@@ -159,8 +165,8 @@ fn parse(raw: &str) -> Result<toml::Value> {
     Ok(toml::from_str(raw)?)
 }
 
-fn host_field<'a>(document: &'a toml::Value, field: &str) -> Option<&'a toml::Value> {
-    document.get("host")?.get(field)
+fn table_field<'a>(document: &'a toml::Value, table: &str, field: &str) -> Option<&'a toml::Value> {
+    document.get(table)?.get(field)
 }
 
 fn text(value: Option<&toml::Value>, field: &str) -> Result<Option<String>> {
@@ -180,16 +186,18 @@ fn text(value: Option<&toml::Value>, field: &str) -> Result<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        HostSpec, extensions, host_spec, isolates, reachability, registry, secureboot, version,
+        BuildSpec, build_spec, extensions, isolates, reachability, registry, secureboot, version,
     };
     use crate::error::ConfigError;
 
     const MINIMAL: &str = r#"
         [host]
-        registry = "ghcr.io/muak-os"
-        version = "v1.2.0"
         extensions = ["gpu"]
         secureboot = true
+
+        [release]
+        registry = "ghcr.io/muak-os"
+        version = "v1.2.0"
 
         [network]
         dns = ["1.1.1.1"]
@@ -214,17 +222,17 @@ mod tests {
     }
 
     #[test]
-    fn a_minimal_document_projects_the_host_spec() {
+    fn a_minimal_document_projects_the_build_spec() {
         // ARRANGE
         let raw = MINIMAL;
 
         // ACT
-        let spec = host_spec(raw, None).expect("a minimal document must project");
+        let spec = build_spec(raw, None).expect("a minimal document must project");
 
         // ASSERT
         assert_eq!(
             spec,
-            HostSpec {
+            BuildSpec {
                 registry: "ghcr.io/muak-os".to_owned(),
                 version: "v1.2.0".to_owned(),
                 extensions: vec!["gpu".to_owned()],
@@ -236,10 +244,10 @@ mod tests {
     #[test]
     fn a_requested_version_fills_a_document_without_one() {
         // ARRANGE
-        let raw = "[host]\nregistry = \"ghcr.io/muak-os\"\nversion = \"\"\n";
+        let raw = "[release]\nregistry = \"ghcr.io/muak-os\"\nversion = \"\"\n";
 
         // ACT
-        let spec = host_spec(raw, Some("v2.0.0")).expect("the request version must fill in");
+        let spec = build_spec(raw, Some("v2.0.0")).expect("the request version must fill in");
 
         // ASSERT
         assert_eq!(spec.version, "v2.0.0");
@@ -248,10 +256,10 @@ mod tests {
     #[test]
     fn a_requested_version_matching_the_document_is_accepted() {
         // ARRANGE
-        let raw = "[host]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v2.0.0\"\n";
+        let raw = "[release]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v2.0.0\"\n";
 
         // ACT
-        let spec = host_spec(raw, Some("v2.0.0")).expect("a matching version must be accepted");
+        let spec = build_spec(raw, Some("v2.0.0")).expect("a matching version must be accepted");
 
         // ASSERT
         assert_eq!(spec.version, "v2.0.0");
@@ -260,11 +268,11 @@ mod tests {
     #[test]
     fn disagreeing_versions_are_rejected_naming_both() {
         // ARRANGE
-        let raw = "[host]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v2.0.0\"\n";
+        let raw = "[release]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v2.0.0\"\n";
 
         // ACT
         let error =
-            host_spec(raw, Some("v2.1.0")).expect_err("a disagreeing version must be rejected");
+            build_spec(raw, Some("v2.1.0")).expect_err("a disagreeing version must be rejected");
 
         // ASSERT
         assert!(error.to_string().contains("v2.0.0"), "{error}");
@@ -274,57 +282,59 @@ mod tests {
     #[test]
     fn a_version_from_neither_source_is_rejected() {
         // ARRANGE
-        let raw = "[host]\nregistry = \"ghcr.io/muak-os\"\n";
+        let raw = "[release]\nregistry = \"ghcr.io/muak-os\"\n";
 
         // ACT
-        let error = host_spec(raw, None).expect_err("a missing version must be rejected");
+        let error = build_spec(raw, None).expect_err("a missing version must be rejected");
 
         // ASSERT
         let message = error.to_string();
-        assert!(message.contains("host.version"), "{message}");
+        assert!(message.contains("release.version"), "{message}");
         assert!(message.contains("--version"), "{message}");
     }
 
     #[test]
     fn missing_or_empty_registry_is_rejected() {
         // ARRANGE
-        let missing = "[host]\nversion = \"v1.2.0\"\n";
-        let empty = "[host]\nregistry = \"\"\nversion = \"v1.2.0\"\n";
+        let missing = "[release]\nversion = \"v1.2.0\"\n";
+        let empty = "[release]\nregistry = \"\"\nversion = \"v1.2.0\"\n";
 
         // ACT
-        let missing_error = host_spec(missing, None).expect_err("missing registry must fail");
-        let empty_error = host_spec(empty, None).expect_err("empty registry must fail");
+        let missing_error = build_spec(missing, None).expect_err("missing registry must fail");
+        let empty_error = build_spec(empty, None).expect_err("empty registry must fail");
 
         // ASSERT
         assert!(
-            missing_error.to_string().contains("host.registry"),
+            missing_error.to_string().contains("release.registry"),
             "{missing_error}"
         );
         assert!(
-            empty_error.to_string().contains("host.registry"),
+            empty_error.to_string().contains("release.registry"),
             "{empty_error}"
         );
     }
 
     #[test]
-    fn a_future_document_projects_the_host_spec() {
+    fn a_future_document_projects_the_build_spec() {
         // ARRANGE
         let raw = r#"
             api_version = "muak.dev/config/v9-future"
 
             [host]
-            registry = "ghcr.io/muak-os"
-            version = "v1.2.0"
             extensions = ["gpu", "debug"]
             secureboot = true
             unknown_field = "ignored"
+
+            [release]
+            registry = "ghcr.io/muak-os"
+            version = "v1.2.0"
 
             [future_section]
             mode = "turbo"
         "#;
 
         // ACT
-        let spec = host_spec(raw, None).expect("a future document must still project");
+        let spec = build_spec(raw, None).expect("a future document must still project");
 
         // ASSERT
         assert_eq!(spec.version, "v1.2.0");
@@ -335,11 +345,10 @@ mod tests {
     #[test]
     fn a_non_bool_secureboot_is_rejected() {
         // ARRANGE
-        let raw =
-            "[host]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v1.2.0\"\nsecureboot = \"yes\"\n";
+        let raw = "[host]\nsecureboot = \"yes\"\n[release]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v1.2.0\"\n";
 
         // ACT
-        let error = host_spec(raw, None).expect_err("non bool secureboot must fail");
+        let error = build_spec(raw, None).expect_err("non bool secureboot must fail");
 
         // ASSERT
         assert!(error.to_string().contains("host.secureboot"), "{error}");
@@ -348,10 +357,10 @@ mod tests {
     #[test]
     fn an_absent_secureboot_defaults_to_false() {
         // ARRANGE
-        let raw = "[host]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v1.2.0\"\n";
+        let raw = "[release]\nregistry = \"ghcr.io/muak-os\"\nversion = \"v1.2.0\"\n";
 
         // ACT
-        let spec = host_spec(raw, None).expect("an absent flag is not fatal");
+        let spec = build_spec(raw, None).expect("an absent flag is not fatal");
 
         // ASSERT
         assert!(!spec.secureboot);
@@ -364,6 +373,9 @@ mod tests {
             api_version = "muak.dev/config/v9-future"
 
             [host]
+            unknown_field = "ignored"
+
+            [release]
             version = "v2.0.0"
             registry = "ghcr.io/muak-os"
             unknown_field = "ignored"
@@ -402,7 +414,7 @@ mod tests {
     #[test]
     fn empty_text_fields_lift_to_none() {
         // ARRANGE
-        let raw = "[host]\nversion = \"\"\nregistry = \"\"\n";
+        let raw = "[release]\nversion = \"\"\nregistry = \"\"\n";
 
         // ACT
         let lifted_version = version(raw).expect("an empty version is tolerated");
@@ -416,8 +428,8 @@ mod tests {
     #[test]
     fn mistyped_fields_are_rejected_by_name() {
         // ARRANGE
-        let raw_version = "[host]\nversion = 3\n";
-        let raw_registry = "[host]\nregistry = 3\n";
+        let raw_version = "[release]\nversion = 3\n";
+        let raw_registry = "[release]\nregistry = 3\n";
         let raw_secureboot = "[host]\nsecureboot = \"yes\"\n";
         let raw_extensions = "[host]\nextensions = \"gpu\"\n";
         let raw_element = "[host]\nextensions = [\"gpu\", 3]\n";
@@ -431,7 +443,7 @@ mod tests {
 
         // ASSERT
         assert!(
-            version_error.to_string().contains("host.version"),
+            version_error.to_string().contains("release.version"),
             "{version_error}"
         );
         assert!(
@@ -439,7 +451,7 @@ mod tests {
             "{version_error}"
         );
         assert!(
-            registry_error.to_string().contains("host.registry"),
+            registry_error.to_string().contains("release.registry"),
             "{registry_error}"
         );
         assert!(
@@ -471,10 +483,12 @@ mod tests {
     #[test]
     fn reachability_ignores_unrelated_fields() {
         // ARRANGE
-        let previous = "[host]\nport = 50051\nname = \"old\"\nversion = \"v1.0.0\"\n\n\
+        let previous = "[host]\nport = 50051\nname = \"old\"\n\n\
+                        [release]\nversion = \"v1.0.0\"\n\n\
                         [network]\ndns = [\"1.1.1.1\"]\ninterfaces = [\"eth0\"]\n\n\
                         [vm]\ncpus = 2\n";
-        let next = "[host]\nport = 50051\nname = \"new\"\nversion = \"v2.0.0\"\n\n\
+        let next = "[host]\nport = 50051\nname = \"new\"\n\n\
+                    [release]\nversion = \"v2.0.0\"\n\n\
                     [network]\ninterfaces = [\"eth0\"]\ndns = [\"1.1.1.1\"]\n\n\
                     [vm]\ncpus = 4\n";
 
@@ -543,11 +557,13 @@ mod tests {
     #[test]
     fn unrelated_field_changes_do_not_isolate() {
         // ARRANGE
-        let previous = "[host]\nport = 50051\nname = \"old\"\nversion = \"v1.0.0\"\n\n\
+        let previous = "[host]\nport = 50051\nname = \"old\"\n\n\
+                        [release]\nversion = \"v1.0.0\"\n\n\
                         [network]\ndns = [\"1.1.1.1\"]\ninterfaces = [\"eth0\"]\n\n\
                         [vm]\ncpus = 2\n\n\
                         [disk]\ndevice = \"/dev/vda\"\n";
-        let next = "[host]\nport = 50051\nname = \"new\"\nversion = \"v2.0.0\"\n\n\
+        let next = "[host]\nport = 50051\nname = \"new\"\n\n\
+                    [release]\nversion = \"v2.0.0\"\n\n\
                     [network]\ninterfaces = [\"eth0\"]\ndns = [\"1.1.1.1\"]\n\n\
                     [vm]\ncpus = 4\n\n\
                     [disk]\ndevice = \"/dev/vdb\"\n";

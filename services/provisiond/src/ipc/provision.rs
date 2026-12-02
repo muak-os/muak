@@ -98,10 +98,10 @@ impl ProvisionService for ServiceImpl {
         let installed = config::system::config().map_err(|e| Status::internal(e.to_string()))?;
 
         let (inputs, new_config) = if req.config.is_empty() {
-            let version = update::resolve_target(&installed.host.version, &req.version)
+            let version = update::resolve_target(&installed.release.version, &req.version)
                 .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
-            let inputs = config::document::HostSpec {
-                registry: installed.host.registry.clone(),
+            let inputs = config::document::BuildSpec {
+                registry: installed.release.registry.clone(),
                 version,
                 extensions: installed.host.extensions.clone(),
                 secureboot: installed.host.secureboot,
@@ -113,12 +113,12 @@ impl ProvisionService for ServiceImpl {
                 .map_err(|e| Status::invalid_argument(format!("Config is not valid UTF-8: {e}")))?;
             let requested = (!req.version.is_empty()).then_some(req.version.as_str());
 
-            let inputs = config::document::host_spec(&raw, requested)
+            let inputs = config::document::build_spec(&raw, requested)
                 .map_err(|e| Status::invalid_argument(format!("Invalid config: {e:#}")))?;
 
             check_against_installed(&raw, installed)?;
 
-            config::version::check_no_downgrade(&inputs.version, &installed.host.version)
+            config::version::check_no_downgrade(&inputs.version, &installed.release.version)
                 .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
 
             (inputs, Some(raw.into_bytes()))
@@ -128,7 +128,7 @@ impl ProvisionService for ServiceImpl {
             .map_err(|e| Status::internal(format!("Failed to read the current config: {e}")))?;
 
         if update::already_current(
-            &installed.host.version,
+            &installed.release.version,
             &inputs.version,
             &current_config,
             new_config.as_deref(),
@@ -526,8 +526,9 @@ mod tests {
         // ARRANGE
         let installed = config::system::Config::default();
         let raw = format!(
-            "api_version = \"{}\"\n\n[host]\nname = \"muak\"\nversion = \"v2.0.0\"\nport = 50051\n\
-             ntp = \"pool.ntp.org\"\n\n[disk]\nwwid = \"eui.0025385b71a1c7d4\"\n",
+            "api_version = \"{}\"\n\n[host]\nname = \"muak\"\nport = 50051\n\
+             ntp = \"pool.ntp.org\"\n\n[release]\nversion = \"v2.0.0\"\n\n\
+             [disk]\nwwid = \"eui.0025385b71a1c7d4\"\n",
             config::system::API_VERSION
         );
 

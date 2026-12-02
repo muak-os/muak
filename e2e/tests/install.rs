@@ -79,10 +79,10 @@ mod tests {
 
         // ASSERT
         ensure!(
-            cfg.host.version == common::install_version(),
+            cfg.release.version == common::install_version(),
             "expected version {} prefilled, got: {}",
             common::install_version(),
-            cfg.host.version
+            cfg.release.version
         );
         ensure!(
             cfg.host.extensions.is_empty(),
@@ -91,7 +91,7 @@ mod tests {
         );
 
         cfg.disk = system_disk();
-        cfg.host.registry = common::install_registry();
+        cfg.release.registry = common::install_registry();
         let patched = config::system::serialize(&cfg).context("serialise generated config")?;
         let config_file = NamedTempFile::new().context("create config tempfile")?;
         std::fs::write(config_file.path(), patched).context("write config tempfile")?;
@@ -170,8 +170,8 @@ mod tests {
         let config_file = cli
             .generate_config(|cfg| {
                 cfg.disk = system_disk();
-                cfg.host.registry = registry;
-                cfg.host.version = version;
+                cfg.release.registry = registry;
+                cfg.release.version = version;
                 cfg.host.secureboot = false;
             })
             .await?;
@@ -216,8 +216,8 @@ mod tests {
         let config_file = cli
             .generate_config(|cfg| {
                 cfg.disk = system_disk();
-                cfg.host.registry = common::install_registry();
-                cfg.host.version = common::install_version();
+                cfg.release.registry = common::install_registry();
+                cfg.release.version = common::install_version();
                 cfg.host.secureboot = false;
             })
             .await?;

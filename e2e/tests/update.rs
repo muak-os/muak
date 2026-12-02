@@ -97,8 +97,8 @@ mod tests {
         let update_cfg = cli
             .generate_config(|cfg| {
                 cfg.disk = system_disk();
-                cfg.host.registry = registry;
-                cfg.host.version = version;
+                cfg.release.registry = registry;
+                cfg.release.version = version;
             })
             .await?;
 
@@ -158,8 +158,8 @@ mod tests {
         let update_cfg = cli
             .generate_config(|cfg| {
                 cfg.disk = system_disk();
-                cfg.host.registry = registry;
-                cfg.host.version = version;
+                cfg.release.registry = registry;
+                cfg.release.version = version;
                 cfg.host.secureboot = true;
             })
             .await?;
@@ -222,8 +222,8 @@ mod tests {
         let update_cfg = cli
             .generate_config(|cfg| {
                 cfg.disk = system_disk();
-                cfg.host.registry = registry;
-                cfg.host.version = version;
+                cfg.release.registry = registry;
+                cfg.release.version = version;
                 cfg.host.secureboot = false;
             })
             .await?;

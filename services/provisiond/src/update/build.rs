@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
 use blockdev::discover;
-use config::document::HostSpec;
+use config::document::BuildSpec;
 use config::system;
 use rustix::fs::sync;
 use tokio::sync::mpsc;
@@ -22,7 +22,7 @@ use crate::{cache, disk, medium, streaming};
 
 /// Prepares an update by staging the UKI components via the wizard.
 pub(crate) async fn prepare(
-    inputs: &HostSpec,
+    inputs: &BuildSpec,
     new_config: Option<Vec<u8>>,
     author: &str,
     strategy: Strategy,
@@ -38,7 +38,7 @@ pub(crate) async fn prepare(
 }
 
 async fn prepare_inner(
-    inputs: &HostSpec,
+    inputs: &BuildSpec,
     new_config: Option<Vec<u8>>,
     author: &str,
     strategy: Strategy,

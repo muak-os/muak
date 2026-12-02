@@ -3,6 +3,7 @@
 pub mod disk;
 pub mod host;
 pub mod network;
+pub mod release;
 pub mod vm;
 
 use std::path::Path;
@@ -31,9 +32,12 @@ const DEFAULT_CONFIG: &str = include_str!("../../default.toml");
 pub struct Config {
     /// Schema version of this document.
     pub api_version: String,
-    /// Host-level configuration (name, registry, version, ports, etc.).
+    /// Host-level configuration (name, ports, extensions, etc.).
     #[serde(default)]
     pub host: host::Config,
+    /// Release-level configuration (registry and catalog version).
+    #[serde(default)]
+    pub release: release::Config,
     /// Disk selector for the system disk.
     #[serde(default, skip_serializing_if = "disk::Selector::is_empty")]
     pub disk: disk::Selector,
@@ -50,6 +54,7 @@ impl Default for Config {
         toml::from_str(DEFAULT_CONFIG).unwrap_or_else(|_| Config {
             api_version: API_VERSION.to_owned(),
             host: host::Config::default(),
+            release: release::Config::default(),
             disk: disk::Selector::default(),
             network: network::Config::default(),
             vm: vm::Config::default(),
@@ -63,6 +68,7 @@ impl Config {
     pub fn same_as(&self, other: &Config) -> bool {
         self.api_version == other.api_version
             && self.host.same_as(&other.host)
+            && self.release == other.release
             && self.disk == other.disk
             && self.network == other.network
             && self.vm == other.vm
@@ -105,9 +111,9 @@ impl Config {
     /// Returns [`ConfigError::ValidationError`] when required installation fields are missing.
     pub fn validate_for_install(&self) -> Result<()> {
         self.validate()?;
-        if self.host.version.is_empty() {
+        if self.release.version.is_empty() {
             return Err(ConfigError::ValidationError(
-                "host.version must be set".to_owned(),
+                "release.version must be set".to_owned(),
             ));
         }
         disk::validate_for_install(&self.disk)
@@ -121,9 +127,9 @@ impl Config {
     /// validation fails.
     pub fn validate_for_update(&self, installed: &Config) -> Result<()> {
         self.validate()?;
-        if self.host.version.is_empty() {
+        if self.release.version.is_empty() {
             return Err(ConfigError::ValidationError(
-                "host.version must be set".to_owned(),
+                "release.version must be set".to_owned(),
             ));
         }
         disk::validate_immutable(&self.disk, &installed.disk)?;
@@ -148,6 +154,15 @@ pub fn config() -> Result<&'static Config> {
 /// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn host() -> Result<&'static host::Config> {
     config().map(|system| &system.host)
+}
+
+/// Returns the global release configuration.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
+pub fn release() -> Result<&'static release::Config> {
+    config().map(|system| &system.release)
 }
 
 /// Returns the global network configuration.
@@ -325,7 +340,7 @@ mod tests {
         // ARRANGE
         let mut config = Config::default();
         config.host.port = 8080;
-        config.host.version = "v1.0.0".to_owned();
+        config.release.version = "v1.0.0".to_owned();
         config.disk = disk::Selector::device("/dev/sda");
 
         // ACT & ASSERT
@@ -359,7 +374,7 @@ mod tests {
         // ARRANGE
         let mut config = Config::default();
         config.host.port = 8080;
-        config.host.version = "v1.0.0".to_owned();
+        config.release.version = "v1.0.0".to_owned();
         config.disk = disk::Selector::default();
 
         // ACT
@@ -396,7 +411,7 @@ mod tests {
         // ARRANGE
         let mut installed = Config::default();
         installed.host.port = 8080;
-        installed.host.version = "v1.0.0".to_owned();
+        installed.release.version = "v1.0.0".to_owned();
         installed.disk = disk::Selector::device("/dev/sda");
 
         let mut requested = installed.clone();
@@ -411,7 +426,7 @@ mod tests {
         // ARRANGE
         let mut installed = Config::default();
         installed.host.port = 8080;
-        installed.host.version = "v1.0.0".to_owned();
+        installed.release.version = "v1.0.0".to_owned();
         installed.host.secureboot = false;
 
         let mut requested = installed.clone();
@@ -426,7 +441,7 @@ mod tests {
         // ARRANGE
         let mut installed = Config::default();
         installed.host.port = 8080;
-        installed.host.version = "v1.0.0".to_owned();
+        installed.release.version = "v1.0.0".to_owned();
         installed.host.secureboot = true;
 
         let mut requested = installed.clone();
@@ -441,7 +456,7 @@ mod tests {
         // ARRANGE
         let mut installed = Config::default();
         installed.host.port = 8080;
-        installed.host.version = "v1.0.0".to_owned();
+        installed.release.version = "v1.0.0".to_owned();
         installed.host.secureboot = false;
 
         // ACT & ASSERT
@@ -453,7 +468,7 @@ mod tests {
         // ARRANGE
         let mut installed = Config::default();
         installed.host.port = 8080;
-        installed.host.version = "v1.0.0".to_owned();
+        installed.release.version = "v1.0.0".to_owned();
         installed.host.secureboot = true;
 
         // ACT & ASSERT
@@ -465,10 +480,10 @@ mod tests {
         // ARRANGE
         let mut installed = Config::default();
         installed.host.port = 8080;
-        installed.host.version = "v1.0.0".to_owned();
+        installed.release.version = "v1.0.0".to_owned();
 
         let mut requested = installed.clone();
-        requested.host.version = String::new();
+        requested.release.version = String::new();
 
         // ACT
         let result = requested.validate_for_update(&installed);
@@ -488,6 +503,25 @@ port = 50051
 
 [system]
 image = "10.0.2.2:5000/installer:dev"
+"#,
+        );
+
+        // ACT
+        let result = parse_from_str(&toml_str);
+
+        // ASSERT
+        result.unwrap_err();
+    }
+
+    #[test]
+    fn config_rejects_legacy_host_release_fields() {
+        // ARRANGE
+        let toml_str = with_version(
+            r#"[host]
+name = "muak"
+port = 50051
+registry = "ghcr.io/muak-os"
+version = "v1.0.0"
 "#,
         );
 
@@ -790,7 +824,6 @@ ntp = "pool.ntp.org"
     fn host_config_fields() {
         // ARRANGE
         let mut config = Config::default();
-        config.host.version = "v1.0.0".to_owned();
         config.host.extensions = vec!["ext1".to_owned()];
         config.host.ntp = "pool.ntp.org".to_owned();
         config.host.secureboot = true;
@@ -800,10 +833,25 @@ ntp = "pool.ntp.org"
         let restored: Config = TomlCodec::decode(&serialized).unwrap();
 
         // ASSERT
-        assert_eq!(restored.host.version, "v1.0.0");
         assert_eq!(restored.host.extensions, vec!["ext1"]);
         assert_eq!(restored.host.ntp, "pool.ntp.org");
         assert!(restored.host.secureboot);
+    }
+
+    #[test]
+    fn release_config_fields() {
+        // ARRANGE
+        let mut config = Config::default();
+        config.release.registry = "ghcr.io/muak-os".to_owned();
+        config.release.version = "v1.0.0".to_owned();
+
+        // ACT
+        let serialized = serialize(&config).unwrap();
+        let restored: Config = TomlCodec::decode(&serialized).unwrap();
+
+        // ASSERT
+        assert_eq!(restored.release.registry, "ghcr.io/muak-os");
+        assert_eq!(restored.release.version, "v1.0.0");
     }
 
     #[test]
@@ -902,7 +950,7 @@ ntp = "pool.ntp.org"
         // ARRANGE
         let installed = Config::default();
         let mut requested = installed.clone();
-        requested.host.version = "v2.0.0".to_owned();
+        requested.release.version = "v2.0.0".to_owned();
 
         // ACT
         let same = requested.same_as(&installed);

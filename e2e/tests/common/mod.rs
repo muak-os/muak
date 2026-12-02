@@ -53,8 +53,8 @@ pub(crate) async fn boot_and_install<F: FnOnce(&mut config::system::Config)>(
     let config_file = cli
         .generate_config(|cfg| {
             cfg.disk = system_disk();
-            cfg.host.registry = registry;
-            cfg.host.version = version;
+            cfg.release.registry = registry;
+            cfg.release.version = version;
             extra_config(cfg);
         })
         .await?;

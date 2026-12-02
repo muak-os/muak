@@ -17,11 +17,13 @@ mod tests {
 
     [host]
     name = "muak"
-    registry = "ghcr.io/muak-os"
-    version = "v1.0.0"
     extensions = ["ext1", "ext2"]
     port = 8080
     ntp = "pool.ntp.org"
+
+    [release]
+    registry = "ghcr.io/muak-os"
+    version = "v1.0.0"
 
     [disk]
     device = "test_disk"

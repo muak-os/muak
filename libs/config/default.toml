@@ -9,13 +9,15 @@ api_version = "muak.dev/config/v1-beta"
 
 [host]
 name = "muak"
-registry = "ghcr.io/muak-os"
-version = ""
 extensions = []
 secureboot = true
 port = 50051
 # clock = "auto"
 ntp = "pool.ntp.org"
+
+[release]
+registry = "ghcr.io/muak-os"
+version = ""
 
 # [disk]
 # device = "/dev/nvme0n1"

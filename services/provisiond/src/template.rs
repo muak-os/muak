@@ -14,7 +14,7 @@ use crate::medium;
 pub(crate) fn render(version: String, extensions: &[String]) -> Result<String> {
     let mut config: Config = config::system::parse_from_str(&config::system::serialize_default())
         .context("embedded default config is invalid")?;
-    config.host.version = version;
+    config.release.version = version;
     config.host.extensions = sorted(extensions);
 
     Ok(config::system::serialize(&config)?)
@@ -62,7 +62,7 @@ mod tests {
 
         // ASSERT
         let config: Config = config::system::parse_from_str(&rendered).expect("valid config");
-        assert_eq!(config.host.version, "v1.2.3");
+        assert_eq!(config.release.version, "v1.2.3");
         assert_eq!(config.host.extensions, ["qemu", "virtio"]);
     }
 

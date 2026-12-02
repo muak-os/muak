@@ -60,7 +60,7 @@ fn bumped(current: &[u8], version: &str) -> Result<String> {
     let text = core::str::from_utf8(current).context("Installed config is not valid UTF-8")?;
     let mut config: system::Config =
         system::parse_from_str(text).context("Failed to parse the installed config")?;
-    version.clone_into(&mut config.host.version);
+    version.clone_into(&mut config.release.version);
 
     system::serialize(&config).context("Failed to serialize the updated config")
 }

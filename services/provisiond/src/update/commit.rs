@@ -135,7 +135,7 @@ fn warn_on_version_mismatch() {
 
     if artifact != staged {
         kmsg::warn!(
-            "Booted artifact version {artifact} differs from staged config host.version {staged}"
+            "Booted artifact version {artifact} differs from staged config release.version {staged}"
         );
     }
 }

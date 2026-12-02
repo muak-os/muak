@@ -99,7 +99,7 @@ async fn install_volumes(
 
     let (sections, sb_hierarchy) = deploy::spawn(
         partitions.efi.clone(),
-        config.host.clone(),
+        config.release.clone(),
         install_profile,
         luks_key.clone(),
         tpm_available,
