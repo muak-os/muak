@@ -1,16 +1,4 @@
 //! No std, safe, allocation-free UEFI Secure Boot core.
-//!
-//! The crate owns the Secure Boot state vocabulary, the firmware variable
-//! readers, the EFI signature list codec, and the install assessment. It
-//! performs no platform access of its own, so callers supply a firmware
-//! variable store from [`firmware::variable`].
-//!
-//! - [`variables`] holds the firmware variable identifiers.
-//! - [`query`] reads the firmware state from a variable store.
-//! - [`siglist`] encodes and searches EFI signature lists.
-//! - [`assessment`] compares the firmware state with the requested intent.
-//! - the root holds the state vocabulary: [`State`], [`Status`], [`Mismatch`],
-//!   [`status`], and [`mismatch`].
 
 #![no_std]
 #![forbid(unsafe_code)]
