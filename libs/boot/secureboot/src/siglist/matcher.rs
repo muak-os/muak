@@ -11,7 +11,7 @@ pub(super) enum Phase {
     X509(Signature),
     // Skipping a list whose signature type is not X.509.
     Skip { end: u64 },
-    // Skipping the rest of the database after an unparseable header.
+    // Skipping the rest of the database after a malformed header.
     Done,
 }
 
