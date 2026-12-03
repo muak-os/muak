@@ -1,8 +1,8 @@
 //! BuildKit-compatible garbage collection for the koci pull cache.
 
-mod prune;
-
 use std::path::Path;
+
+use koci::pull::cache::gc;
 
 /// Base directory for the koci pull cache on the EPHEMERAL partition.
 pub(crate) const DIR: &str = "/run/ephemeral/koci";
@@ -41,8 +41,15 @@ pub(crate) fn enforce() {
         return;
     }
     let free = stat.f_bavail.saturating_mul(block);
+    let report = gc::enforce(&root, total, free);
 
-    prune::enforce(&root, total, free);
+    kmsg::info!(
+        "koci cache GC: used={} free={free} removed={} files ({} bytes) policy_fired={}",
+        report.used,
+        report.removed_files,
+        report.removed_bytes,
+        report.fired
+    );
 }
 
 fn host(root: Option<&Path>) -> &Path {

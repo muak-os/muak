@@ -40,6 +40,7 @@ firmware = { workspace = true, features = ["linux"] }
 fs-atomic-linux = { workspace = true }
 granola = { workspace = true }
 kmsg = { workspace = true }
+koci = { workspace = true, features = ["pull"] }
 luks2 = { workspace = true }
 partdev = { workspace = true, features = ["linux"] }
 parttable = { workspace = true }

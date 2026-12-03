@@ -51,10 +51,10 @@ impl Content {
 
     /// Atomically write a committed blob into the store, disabled stores ignore it.
     pub(crate) fn store(&self, digest: &str, bytes: &[u8]) {
-        let Some(path) = cache::blob_file_path(self.root.as_deref(), digest) else {
+        let Some(path) = cache::layout::blob(self.root.as_deref(), digest) else {
             return;
         };
-        cache::atomic_write(&path, bytes);
+        cache::write::atomic(&path, bytes);
     }
 
     /// The root directory backing the store, or `None` when disabled.
@@ -65,9 +65,9 @@ impl Content {
 
     /// The committed size of a blob, or `None` when it is not stored.
     pub(crate) fn has_blob(&self, digest: &str) -> Option<u64> {
-        let path = cache::blob_file_path(self.root.as_deref(), digest)?;
+        let path = cache::layout::blob(self.root.as_deref(), digest)?;
         let size = std::fs::metadata(&path).ok()?.len();
-        cache::touch(&path);
+        cache::usage::touch(&path);
 
         Some(size)
     }
@@ -78,7 +78,7 @@ impl Content {
     ///
     /// Returns an IO error when the blob is not stored.
     pub(crate) fn open_blob(&self, digest: &str) -> std::io::Result<File> {
-        let path = cache::blob_file_path(self.root.as_deref(), digest).ok_or_else(|| {
+        let path = cache::layout::blob(self.root.as_deref(), digest).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "digest without sha256 prefix",
@@ -94,12 +94,12 @@ impl Content {
     ///
     /// Returns an error when the store is disabled or the digest has no `sha256:` prefix.
     pub(crate) fn blob_writer(&self, digest: &str) -> Result<Ingest> {
-        let target = cache::blob_file_path(self.root.as_deref(), digest)
+        let target = cache::layout::blob(self.root.as_deref(), digest)
             .ok_or_else(|| KociError::Pull(format!("digest without sha256 prefix: {digest}")))?;
         let root = self.root.as_ref().ok_or_else(|| {
             KociError::Pull("no content store configured for blob ingest".to_owned())
         })?;
-        let staging_dir = root.join(cache::INGEST_DIR);
+        let staging_dir = root.join(cache::layout::INGEST_DIR);
         std::fs::create_dir_all(&staging_dir).map_err(KociError::IoError)?;
         let hash = digest.trim_prefix("sha256:");
         let canonical = staging_dir.join(format!("{hash}.part"));
@@ -146,7 +146,7 @@ impl Content {
 
     fn gc(&self) {
         let Some(ref root) = self.root else { return };
-        let Ok(entries) = std::fs::read_dir(root.join(cache::INGEST_DIR)) else {
+        let Ok(entries) = std::fs::read_dir(root.join(cache::layout::INGEST_DIR)) else {
             return;
         };
         for stale in entries

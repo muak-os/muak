@@ -6,12 +6,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use wizard::cache;
+use super::{layout, refs, usage};
 
 const KEEP_DURATION: Duration = Duration::from_hours(60 * 24);
 
 const MAX_RESERVED: u64 = 10 * 1024 * 1024 * 1024;
 const MAX_USED: u64 = 100 * 1024 * 1024 * 1024;
+
+/// The outcome of one eviction pass.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    /// Cache bytes still in use after the pass.
+    pub used: u64,
+    /// Number of files removed by the pass.
+    pub removed_files: u64,
+    /// Number of bytes removed by the pass.
+    pub removed_bytes: u64,
+    /// Whether any policy limit triggered an eviction.
+    pub fired: bool,
+}
 
 struct Limits {
     reserved: u64,
@@ -46,9 +59,10 @@ struct Stats {
 }
 
 /// Enforces the cache eviction policy.
-pub(crate) fn enforce(root: &Path, total: u64, free: u64) {
-    let ingest = root.join(cache::INGEST_DIR);
-    let shared = cache::shared_digests(root);
+#[must_use = "the eviction report must be acted on"]
+pub fn enforce(root: &Path, total: u64, free: u64) -> Report {
+    let ingest = root.join(layout::INGEST_DIR);
+    let shared = refs::shared_digests(root);
     let mut entries = Vec::new();
     collect(root, root, &ingest, &shared, &mut entries);
 
@@ -90,12 +104,12 @@ pub(crate) fn enforce(root: &Path, total: u64, free: u64) {
 
     remove_empty(root, &ingest);
 
-    kmsg::info!(
-        "koci cache GC: used={} free={free} removed={} files ({} bytes) policy_fired={fired}",
-        stats.used,
-        stats.removed_files,
-        stats.removed_bytes
-    );
+    Report {
+        used: stats.used,
+        removed_files: stats.removed_files,
+        removed_bytes: stats.removed_bytes,
+        fired,
+    }
 }
 
 fn keep_bytes(used: u64, free: u64, limits: &Limits) -> u64 {
@@ -167,9 +181,9 @@ fn collect(
         let Ok(modified) = meta.modified() else {
             continue;
         };
-        let shared = cache::is_shared(root, &path, shared);
-        let uses = cache::use_count(&path);
-        let metadata = cache::is_metadata(root, &path);
+        let shared = refs::is_shared(root, &path, shared);
+        let uses = usage::use_count(&path);
+        let metadata = refs::is_metadata(root, &path);
         entries.push(Entry {
             path,
             modified,
@@ -215,9 +229,9 @@ mod tests {
     use std::time::SystemTime;
 
     use tempfile::TempDir;
-    use wizard::cache;
 
-    use super::{Limits, enforce, keep_bytes};
+    use super::super::{layout, usage};
+    use super::{Limits, Report, enforce, keep_bytes};
 
     fn write(root: &Path, relative: &str, data: &[u8]) -> PathBuf {
         let path = root.join(relative);
@@ -241,12 +255,12 @@ mod tests {
     }
 
     fn ingest_path(name: &str) -> String {
-        format!("{}/{name}", cache::INGEST_DIR)
+        format!("{}/{name}", layout::INGEST_DIR)
     }
 
     fn shared_ref(root: &Path, relative: &str, manifest: &[u8]) -> String {
         write(root, relative, manifest);
-        let digest = cache::shared_digests(root)
+        let digest = super::refs::shared_digests(root)
             .into_iter()
             .next()
             .expect("ref manifest digest");
@@ -301,7 +315,7 @@ mod tests {
         set_modified(&shared, aged(Duration::from_hours(61 * 24)));
 
         // ACT
-        enforce(root, 100, 100);
+        let _report = enforce(root, 100, 100);
 
         // ASSERT
         assert!(!expired.exists());
@@ -322,7 +336,7 @@ mod tests {
         set_modified(&shared, aged(Duration::from_hours(2)));
 
         // ACT
-        enforce(root, 100, 50);
+        let _report = enforce(root, 100, 50);
 
         // ASSERT
         assert!(!older_unshared.exists(), "the oldest unshared entry goes");
@@ -341,11 +355,11 @@ mod tests {
         set_modified(&cold, instant);
         set_modified(&hot, instant);
         for _ in 0..3_u64 {
-            cache::bump_use_count(&hot);
+            usage::bump_use_count(&hot);
         }
 
         // ACT
-        enforce(root, 100, 50);
+        let _report = enforce(root, 100, 50);
 
         // ASSERT
         assert!(!cold.exists(), "the least used entry is evicted first");
@@ -367,7 +381,7 @@ mod tests {
         set_modified(&blob, aged(Duration::from_hours(1)));
 
         // ACT
-        enforce(root, 4000, 0);
+        let _report = enforce(root, 4000, 0);
 
         // ASSERT
         assert!(!blob.exists(), "the blob yields its bytes first");
@@ -386,11 +400,21 @@ mod tests {
         set_modified(&blob, aged(Duration::from_hours(2)));
 
         // ACT
-        enforce(root, 10, 0);
+        let report = enforce(root, 10, 0);
 
         // ASSERT
         assert!(staged.exists(), "in-progress ingests are never evicted");
         assert!(!blob.exists());
+        assert_eq!(
+            report,
+            Report {
+                used: 0,
+                removed_files: 1,
+                removed_bytes: 50,
+                fired: true,
+            },
+            "ingest staging bytes are never counted in used"
+        );
     }
 
     #[test]
@@ -403,15 +427,46 @@ mod tests {
         set_modified(&blob, aged(Duration::from_hours(2)));
 
         // ACT
-        enforce(root, 10, 0);
+        let report = enforce(root, 10, 0);
 
         // ASSERT
         assert!(!blob.exists());
         assert!(!root.join("blobs").exists(), "emptied dirs are removed");
         assert!(staged.exists());
         assert!(
-            root.join(cache::INGEST_DIR).exists(),
+            root.join(layout::INGEST_DIR).exists(),
             "ingest is never pruned"
+        );
+        assert_eq!(
+            report,
+            Report {
+                used: 0,
+                removed_files: 1,
+                removed_bytes: 50,
+                fired: true,
+            },
+            "the pruned blob was the only counted entry"
+        );
+    }
+
+    #[test]
+    fn empty_root_reports_a_no_op_pass() {
+        // ARRANGE
+        let tmp = TempDir::new().expect("temp dir");
+        let root = tmp.path();
+
+        // ACT
+        let report = enforce(root, 10, 0);
+
+        // ASSERT
+        assert_eq!(
+            report,
+            Report {
+                used: 0,
+                removed_files: 0,
+                removed_bytes: 0,
+                fired: false,
+            }
         );
     }
 }
