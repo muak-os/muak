@@ -29,6 +29,10 @@ pub enum SboltError {
     #[error("efivar operation failed: {0}")]
     EfiVar(String),
 
+    /// Secure Boot key lifecycle policy failed with a user-facing message.
+    #[error("{0}")]
+    Lifecycle(&'static str),
+
     /// Key storage operation failed.
     #[error("key storage failed: {0}")]
     KeyStorage(String),

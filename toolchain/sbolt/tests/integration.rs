@@ -69,6 +69,18 @@ mod tests {
     }
 
     #[test]
+    fn firmware_read_failure_propagates() {
+        // ARRANGE
+        let backend = Firmware::ready().failing_reads();
+
+        // ACT
+        let enabled = query::enabled(&backend);
+
+        // ASSERT
+        assert!(enabled.is_err(), "a read failure must propagate");
+    }
+
+    #[test]
     fn enroll_keys_writes_db_kek_and_pk_in_order() {
         // ARRANGE
         let store = Firmware::ready().with_variable(SETUP_MODE, vec![1]);

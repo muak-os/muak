@@ -13,6 +13,7 @@ pub(crate) struct Firmware {
     ready: bool,
     honors_deletes: bool,
     stores_writes: bool,
+    fails_reads: bool,
     ignored_write: Option<Id>,
     failing_write: Option<Id>,
     variables: RefCell<Vec<(Id, Vec<u8>)>>,
@@ -29,6 +30,7 @@ impl Firmware {
             ready: true,
             honors_deletes: true,
             stores_writes: true,
+            fails_reads: false,
             ignored_write: None,
             failing_write: None,
             variables: RefCell::new(Vec::new()),
@@ -66,6 +68,15 @@ impl Firmware {
     pub(crate) fn ignoring_writes_on(self, id: Id) -> Self {
         Self {
             ignored_write: Some(id),
+            ..self
+        }
+    }
+
+    /// Makes every firmware variable read fail.
+    #[must_use = "dropping it discards the injected read failure"]
+    pub(crate) fn failing_reads(self) -> Self {
+        Self {
+            fails_reads: true,
             ..self
         }
     }
@@ -115,6 +126,10 @@ impl Store for Firmware {
     }
 
     fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, SboltError> {
+        if self.fails_reads {
+            return Err(SboltError::EfiVar("injected read failure".into()));
+        }
+
         let payload = self
             .variables
             .borrow()
