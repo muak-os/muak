@@ -9,8 +9,6 @@ use crate::error::{Result, SboltError};
 
 /// Clears enrolled Secure Boot keys from firmware before a factory reset.
 ///
-/// Returns whether any enrolled key was cleared.
-///
 /// # Errors
 ///
 /// Returns an error if keys are enrolled while the signing material is missing,
