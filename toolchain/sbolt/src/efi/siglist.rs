@@ -1,14 +1,8 @@
 //! EFI signature list structures.
 
-use uefi::Guid;
+use secureboot::siglist::{build_x509, x509_size};
 
-use super::guid::EFI_CERT_X509_GUID;
 use crate::error::{Result, SboltError};
-
-/// Size of an EFI signature list header in bytes.
-pub const SIGNATURE_LIST_HEADER_SIZE: usize = 28;
-/// Size of an EFI signature data header in bytes.
-pub const SIGNATURE_DATA_HEADER_SIZE: usize = 16;
 
 /// A signature database containing multiple signature lists.
 #[derive(Default)]
@@ -23,25 +17,20 @@ impl SignatureDatabase {
         Self::default()
     }
 
-    /// Parse a signature database from raw bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any signature list header is truncated or contains an
-    /// invalid size.
-    pub fn from_bytes(data: &[u8]) -> Result<Self> {
-        let lists = parse_signature_lists(data)?;
-        Ok(Self { lists })
-    }
-
     /// Add an X.509 certificate to the database.
     ///
     /// # Errors
     ///
     /// Returns an error if the serialized signature list would exceed `u32`
     /// size limits.
-    pub fn add_x509(&mut self, owner: &Guid, cert_der: &[u8]) -> Result<()> {
-        self.lists.push(build_x509(owner, cert_der)?);
+    pub fn add_x509(&mut self, owner: &uefi::Guid, cert_der: &[u8]) -> Result<()> {
+        let size = x509_size(cert_der.len())
+            .ok_or_else(|| SboltError::EfiVar("signature list size exceeds u32".into()))?;
+        let mut list = vec![0_u8; size];
+        let firmware_owner = firmware::variable::Guid::from_bytes(owner.to_bytes());
+        build_x509(&firmware_owner, cert_der, &mut list)
+            .ok_or_else(|| SboltError::EfiVar("signature list does not fit its buffer".into()))?;
+        self.lists.push(list);
 
         Ok(())
     }
@@ -63,170 +52,17 @@ impl SignatureDatabase {
     pub const fn is_empty(&self) -> bool {
         self.lists.is_empty()
     }
-
-    /// Check whether the database contains the exact X.509 certificate bytes.
-    #[must_use = "callers must branch on whether the key is enrolled"]
-    pub fn contains_x509(&self, certificate: &[u8]) -> bool {
-        self.lists
-            .iter()
-            .any(|list| firmware::signature::contains_x509(list, certificate))
-    }
-}
-
-fn parse_signature_lists(data: &[u8]) -> Result<Vec<Vec<u8>>> {
-    let mut lists = Vec::new();
-    let mut offset = 0_usize;
-    while offset
-        .checked_add(SIGNATURE_LIST_HEADER_SIZE)
-        .ok_or_else(|| SboltError::EfiVar("signature list header overflow".into()))?
-        <= data.len()
-    {
-        let size_offset = offset
-            .checked_add(16)
-            .ok_or_else(|| SboltError::EfiVar("signature list size offset overflow".into()))?;
-        let list_size =
-            usize::try_from(read_u32_le(data, size_offset)?).map_err(|_size_error| {
-                SboltError::EfiVar("signature list size exceeds usize".into())
-            })?;
-        if list_size < SIGNATURE_LIST_HEADER_SIZE
-            || offset
-                .checked_add(list_size)
-                .ok_or_else(|| SboltError::EfiVar("signature list end overflow".into()))?
-                > data.len()
-        {
-            return Err(SboltError::EfiVar("invalid signature list size".into()));
-        }
-        let end = offset
-            .checked_add(list_size)
-            .ok_or_else(|| SboltError::EfiVar("signature list end overflow".into()))?;
-        let list_bytes = data
-            .get(offset..end)
-            .ok_or_else(|| SboltError::EfiVar("signature list exceeds buffer".into()))?;
-        lists.push(list_bytes.to_vec());
-        offset = end;
-    }
-    Ok(lists)
-}
-
-/// Build an `EFI_SIGNATURE_LIST` containing a single X.509 certificate.
-///
-/// # Errors
-///
-/// Returns an error if the serialized list would exceed `u32` size limits.
-pub fn build_x509(owner_guid: &Guid, cert_der: &[u8]) -> Result<Vec<u8>> {
-    let signature_size = SIGNATURE_DATA_HEADER_SIZE
-        .checked_add(cert_der.len())
-        .ok_or_else(|| SboltError::EfiVar("signature data size overflow".into()))?;
-    let list_size = SIGNATURE_LIST_HEADER_SIZE
-        .checked_add(signature_size)
-        .ok_or_else(|| SboltError::EfiVar("signature list size overflow".into()))?;
-    let list_size_u32 = u32::try_from(list_size)
-        .map_err(|_size_error| SboltError::EfiVar("signature list size exceeds u32".into()))?;
-    let signature_size_u32 = u32::try_from(signature_size)
-        .map_err(|_size_error| SboltError::EfiVar("signature data size exceeds u32".into()))?;
-
-    let mut buf = Vec::with_capacity(list_size);
-
-    buf.extend_from_slice(&EFI_CERT_X509_GUID.to_bytes());
-    buf.extend_from_slice(&list_size_u32.to_le_bytes());
-    buf.extend_from_slice(&0_u32.to_le_bytes());
-    buf.extend_from_slice(&signature_size_u32.to_le_bytes());
-
-    buf.extend_from_slice(&owner_guid.to_bytes());
-    buf.extend_from_slice(cert_der);
-
-    Ok(buf)
-}
-
-fn read_u32_le(data: &[u8], offset: usize) -> Result<u32> {
-    let end = offset
-        .checked_add(4)
-        .ok_or_else(|| SboltError::EfiVar("u32 read end overflow".into()))?;
-
-    data.get(offset..end)
-        .and_then(|bytes| bytes.try_into().ok())
-        .map(u32::from_le_bytes)
-        .ok_or_else(|| SboltError::EfiVar("read signature list size".into()))
 }
 
 #[cfg(test)]
 mod tests {
+    use secureboot::siglist::contains_x509;
     use uefi::guid;
 
     use super::*;
 
-    const TEST_OWNER: Guid = guid!("12345678-1234-1234-1234-123456789abc");
+    const TEST_OWNER: uefi::Guid = guid!("12345678-1234-1234-1234-123456789abc");
     const FAKE_CERT: &[u8] = b"fake-x509-cert-der-data";
-
-    #[test]
-    fn build_x509_siglist_layout() {
-        // ARRANGE & ACT
-        let siglist = build_x509(&TEST_OWNER, FAKE_CERT).expect("build siglist");
-
-        // ASSERT
-        let expected_sig_size = SIGNATURE_DATA_HEADER_SIZE + FAKE_CERT.len();
-        let expected_list_size = SIGNATURE_LIST_HEADER_SIZE + expected_sig_size;
-        assert_eq!(siglist.len(), expected_list_size);
-
-        assert_eq!(
-            siglist.get(0..16).expect("signature type GUID bytes"),
-            &EFI_CERT_X509_GUID.to_bytes()
-        );
-
-        let list_size = u32::from_le_bytes(
-            siglist
-                .get(16..20)
-                .expect("list size bytes")
-                .try_into()
-                .expect("4 bytes"),
-        );
-        assert_eq!(
-            usize::try_from(list_size).expect("list size fits usize"),
-            expected_list_size
-        );
-
-        let header_size = u32::from_le_bytes(
-            siglist
-                .get(20..24)
-                .expect("header size bytes")
-                .try_into()
-                .expect("4 bytes"),
-        );
-        assert_eq!(header_size, 0);
-
-        let sig_size = u32::from_le_bytes(
-            siglist
-                .get(24..28)
-                .expect("signature size bytes")
-                .try_into()
-                .expect("4 bytes"),
-        );
-        assert_eq!(
-            usize::try_from(sig_size).expect("sig size fits usize"),
-            expected_sig_size
-        );
-
-        assert_eq!(
-            siglist.get(28..44).expect("owner GUID bytes"),
-            &TEST_OWNER.to_bytes()
-        );
-
-        assert_eq!(siglist.get(44..).expect("certificate bytes"), FAKE_CERT);
-    }
-
-    #[test]
-    fn roundtrip_build_then_parse() {
-        // ARRANGE
-        let siglist = build_x509(&TEST_OWNER, FAKE_CERT).expect("build siglist");
-
-        // ACT
-        let db = SignatureDatabase::from_bytes(&siglist).expect("parse siglist");
-
-        // ASSERT
-        assert_eq!(db.len(), 1);
-        assert!(!db.is_empty());
-        assert_eq!(db.to_bytes(), siglist);
-    }
 
     #[test]
     fn empty_database() {
@@ -240,37 +76,6 @@ mod tests {
     }
 
     #[test]
-    fn contains_x509_matches_the_exact_certificate() {
-        // ARRANGE
-        let siglist = build_x509(&TEST_OWNER, FAKE_CERT).expect("build siglist");
-        let db = SignatureDatabase::from_bytes(&siglist).expect("parse siglist");
-
-        // ACT
-        let present = db.contains_x509(FAKE_CERT);
-        let other = db.contains_x509(b"other-cert");
-
-        // ASSERT
-        assert!(present, "the enrolled certificate must be found");
-        assert!(!other, "a different certificate must not match");
-    }
-
-    #[test]
-    fn contains_x509_skips_non_x509_lists() {
-        // ARRANGE
-        let mut list = build_x509(&TEST_OWNER, FAKE_CERT).expect("build siglist");
-        list.get_mut(..16)
-            .expect("signature type bytes")
-            .copy_from_slice(&[0_u8; 16]);
-        let db = SignatureDatabase::from_bytes(&list).expect("parse siglist");
-
-        // ACT
-        let present = db.contains_x509(FAKE_CERT);
-
-        // ASSERT
-        assert!(!present, "non-X509 lists must not count as certificates");
-    }
-
-    #[test]
     fn add_x509_increments_count() {
         // ARRANGE
         let mut db = SignatureDatabase::new();
@@ -280,6 +85,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(db.len(), 1);
+        assert!(!db.is_empty());
 
         // ACT
         db.add_x509(&TEST_OWNER, b"second-cert")
@@ -294,72 +100,21 @@ mod tests {
         // ARRANGE
         let cert_a = b"cert-alpha";
         let cert_b = b"cert-bravo";
-
         let mut db = SignatureDatabase::new();
         db.add_x509(&TEST_OWNER, cert_a).expect("add cert a");
         db.add_x509(&TEST_OWNER, cert_b).expect("add cert b");
 
         // ACT
         let bytes = db.to_bytes();
-        let db2 = SignatureDatabase::from_bytes(&bytes).expect("parse multi-cert db");
 
         // ASSERT
-        assert_eq!(db2.len(), 2);
-        assert_eq!(db2.to_bytes(), bytes);
-    }
-
-    #[test]
-    fn from_bytes_rejects_truncated_header() {
-        // ARRANGE
-        let short = vec![0_u8; SIGNATURE_LIST_HEADER_SIZE - 1];
-
-        // ACT
-        let db = SignatureDatabase::from_bytes(&short).expect("parse short data");
-
-        // ASSERT
-        assert!(db.is_empty());
-    }
-
-    #[test]
-    fn from_bytes_rejects_invalid_list_size_too_small() {
-        // ARRANGE
-        let mut data = vec![0_u8; SIGNATURE_LIST_HEADER_SIZE];
-        let bad_size = u32::try_from(SIGNATURE_LIST_HEADER_SIZE - 1).expect("size fits u32");
-        data.get_mut(16..20)
-            .expect("list size bytes")
-            .copy_from_slice(&bad_size.to_le_bytes());
-
-        // ACT
-        let result = SignatureDatabase::from_bytes(&data);
-
-        // ASSERT
-        result.err().expect("small list size should fail");
-    }
-
-    #[test]
-    fn from_bytes_rejects_list_size_exceeding_data() {
-        // ARRANGE
-        let mut data = vec![0_u8; SIGNATURE_LIST_HEADER_SIZE];
-        let bad_size = u32::try_from(SIGNATURE_LIST_HEADER_SIZE + 100).expect("size fits u32");
-        data.get_mut(16..20)
-            .expect("list size bytes")
-            .copy_from_slice(&bad_size.to_le_bytes());
-
-        // ACT
-        let result = SignatureDatabase::from_bytes(&data);
-
-        // ASSERT
-        result.err().expect("oversized list should fail");
-    }
-
-    #[test]
-    fn helper_bounds_checks_reject_invalid_inputs() {
-        // ARRANGE & ACT
-        let read_result = read_u32_le(&[1_u8, 2, 3], 0);
-        let add_result = usize::MAX.checked_add(1);
-
-        // ASSERT
-        read_result.expect_err("short u32 read should fail");
-        assert!(add_result.is_none(), "overflow should be None");
+        assert!(
+            contains_x509(&bytes, cert_a),
+            "the database must contain the first certificate"
+        );
+        assert!(
+            contains_x509(&bytes, cert_b),
+            "the database must contain the second certificate"
+        );
     }
 }

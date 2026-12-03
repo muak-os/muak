@@ -1,10 +1,10 @@
-use firmware::nvram::{Id, VariableStore};
+use firmware::variable::{Id, Store};
 
 use super::{SigningAuthority, write_signed_variable};
 use crate::error::Result;
 use crate::keys::hierarchy;
 
-pub(super) fn delete_signed_variable<S: VariableStore>(
+pub(super) fn delete_signed_variable<S: Store>(
     store: &S,
     id: Id,
     hierarchy: &hierarchy::Bundle,

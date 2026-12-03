@@ -1,7 +1,9 @@
 //! Firmware inventory.
 
-use crate::nvram::VariableStore;
+use alloc::vec::Vec;
+
 use crate::platform::Platform;
+use crate::variable::Store;
 use crate::{esrt, identity};
 
 /// Snapshot of platform firmware and its updatable components.
@@ -15,7 +17,7 @@ pub struct Inventory {
 
 /// Collects firmware inventory from a platform implementation.
 #[must_use = "dropping it discards the collected inventory"]
-pub fn collect<S: VariableStore + Platform>(system: &S) -> Inventory {
+pub fn collect<S: Store + Platform>(system: &S) -> Inventory {
     Inventory {
         platform: identity::collect(system, system),
         components: esrt::collect(system),

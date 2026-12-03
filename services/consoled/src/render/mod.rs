@@ -69,7 +69,7 @@ fn draw_separator<S: Screen>(screen: &mut S, row: u16, separator: &str) -> io::R
 
 #[cfg(test)]
 mod tests {
-    use firmware::secureboot::Status;
+    use secureboot::Status;
     use tui::screen::ansi::Ansi;
     use tui::size::Size;
 

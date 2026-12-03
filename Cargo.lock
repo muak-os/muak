@@ -392,6 +392,7 @@ dependencies = [
  "granola",
  "kmsg",
  "rustix",
+ "secureboot",
  "tempfile",
  "tokio",
  "tui",
@@ -684,7 +685,6 @@ dependencies = [
  "rustix",
  "tempfile",
  "thiserror",
- "uefi",
 ]
 
 [[package]]
@@ -2007,6 +2007,7 @@ dependencies = [
  "protox",
  "rustix",
  "sbolt",
+ "secureboot",
  "serde",
  "tar",
  "tempfile",
@@ -2228,6 +2229,7 @@ dependencies = [
  "getrandom 0.4.3",
  "object",
  "rsa",
+ "secureboot",
  "sha2",
  "signature",
  "spki",
@@ -2251,6 +2253,13 @@ dependencies = [
  "hybrid-array",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "secureboot"
+version = "0.0.0"
+dependencies = [
+ "firmware",
 ]
 
 [[package]]

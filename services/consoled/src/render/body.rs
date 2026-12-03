@@ -2,7 +2,7 @@
 
 use std::io;
 
-use firmware::secureboot::{Mismatch, Status};
+use secureboot::{Mismatch, Status};
 use tui::screen::Screen;
 use tui::style::{AnsiColor, bold_fg, fg};
 use tui::text::{Line, Span};

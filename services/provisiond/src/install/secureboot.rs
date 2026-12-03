@@ -1,7 +1,8 @@
 //! Secure Boot enforcement and key enrollment checks shared by the plan and installer.
 
-use firmware::nvram::VariableStore as _;
-use firmware::secureboot::{Mismatch, State};
+use ::firmware::variable::Store as _;
+use ::secureboot::State;
+use ::secureboot::assessment::{self, Intent, Outcome, Verdict};
 
 use crate::check::Check;
 
@@ -9,75 +10,69 @@ const ENFORCEMENT: &str = "secureboot_enforcement";
 const SETUP_MODE: &str = "secureboot_setup_mode";
 const FIRMWARE: &str = "secureboot_firmware";
 
-/// Checks the firmware posture against the configured Secure Boot intent.
+/// Checks the firmware state against the configured Secure Boot intent.
 pub(crate) fn system_checks(secureboot: bool) -> Vec<Check> {
     let store = firmware::system();
     if !store.is_boot() || !store.is_available() {
         return vec![unreadable()];
     }
 
-    let state = firmware::secureboot::state(&store).ok();
+    let state = ::secureboot::query::read(&store).ok();
 
     evaluate(secureboot, state.as_ref())
 }
 
 fn evaluate(secureboot: bool, state: Option<&State>) -> Vec<Check> {
-    let Some(state) = state else {
-        return vec![unreadable()];
+    match assessment::evaluate(Intent::from_enabled(secureboot), state) {
+        Verdict::Unreadable => vec![unreadable()],
+        Verdict::Evaluated {
+            enforcement,
+            setup_mode,
+        } => vec![
+            enforcement_check(secureboot, enforcement),
+            setup_mode_check(secureboot, setup_mode),
+        ],
+    }
+}
+
+fn enforcement_check(secureboot: bool, outcome: Outcome) -> Check {
+    if !outcome.passed() {
+        return Check::fail(
+            ENFORCEMENT,
+            "Firmware enforces Secure Boot but the config disables it, so the install would \
+             be unsigned and fail signature verification at boot. Either enable the \
+             `secureboot` option in the config to enroll keys, or disable Secure Boot \
+             enforcement in firmware setup."
+                .to_owned(),
+        );
+    }
+
+    let detail = if secureboot {
+        "Secure Boot key enrollment implies enforcement"
+    } else {
+        "Firmware does not enforce Secure Boot"
     };
 
-    vec![
-        enforcement(secureboot, *state),
-        setup_mode(secureboot, *state),
-    ]
+    Check::pass(ENFORCEMENT, detail.to_owned())
 }
 
-fn enforcement(secureboot: bool, state: State) -> Check {
-    if secureboot {
-        return Check::pass(
-            ENFORCEMENT,
-            "Secure Boot key enrollment implies enforcement".to_owned(),
-        );
-    }
-
-    if !matches!(
-        firmware::secureboot::mismatch(false, &state, false),
-        Some(Mismatch::EnforcingWhileDisabled)
-    ) {
-        return Check::pass(
-            ENFORCEMENT,
-            "Firmware does not enforce Secure Boot".to_owned(),
-        );
-    }
-
-    Check::fail(
-        ENFORCEMENT,
-        "Firmware enforces Secure Boot but the config disables it, so the install would \
-         be unsigned and fail signature verification at boot. Either enable the \
-         `secureboot` option in the config to enroll keys, or disable Secure Boot \
-         enforcement in firmware setup."
-            .to_owned(),
-    )
-}
-
-fn setup_mode(secureboot: bool, state: State) -> Check {
-    if !secureboot {
-        return Check::pass(
+fn setup_mode_check(secureboot: bool, outcome: Outcome) -> Check {
+    if !outcome.passed() {
+        return Check::fail(
             SETUP_MODE,
-            "Secure Boot key enrollment is not requested".to_owned(),
+            "Firmware is not in Setup Mode, cannot enroll Secure Boot keys. Reset your firmware to \
+             Setup Mode and try again or disable the secureboot option in the config."
+                .to_owned(),
         );
     }
 
-    if state.setup_mode {
-        return Check::pass(SETUP_MODE, "Firmware is in Setup Mode".to_owned());
-    }
+    let detail = if secureboot {
+        "Firmware is in Setup Mode"
+    } else {
+        "Secure Boot key enrollment is not requested"
+    };
 
-    Check::fail(
-        SETUP_MODE,
-        "Firmware is not in Setup Mode, cannot enroll Secure Boot keys. Reset your firmware to \
-         Setup Mode and try again or disable the secureboot option in the config."
-            .to_owned(),
-    )
+    Check::pass(SETUP_MODE, detail.to_owned())
 }
 
 fn unreadable() -> Check {

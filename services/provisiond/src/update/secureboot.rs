@@ -35,7 +35,9 @@ pub(super) fn hierarchy_for_removal() -> Result<Option<Bundle>> {
         None
     };
 
-    if hierarchy.is_none() && firmware::secureboot::system().is_ok_and(|state| state.pk_present) {
+    if hierarchy.is_none()
+        && ::secureboot::query::read(&firmware::system()).is_ok_and(|state| state.pk_present)
+    {
         bail!(
             "Cannot disable Secure Boot: the Platform Key is enrolled but the signing material \
              on STATE is missing, so it cannot be removed."
@@ -47,7 +49,7 @@ pub(super) fn hierarchy_for_removal() -> Result<Option<Bundle>> {
 
 // Enrolls the Platform Key when the firmware does not have one.
 pub(super) fn enroll_if_missing() -> Result<()> {
-    let pk_present = firmware::secureboot::system()
+    let pk_present = ::secureboot::query::read(&firmware::system())
         .context("Failed to read PK from firmware")?
         .pk_present;
     if pk_present {
@@ -63,7 +65,7 @@ pub(super) fn enroll_if_missing() -> Result<()> {
 
 // Removes the enrolled Platform Key using the persisted hierarchy.
 pub(super) fn unenroll_if_present() -> Result<()> {
-    let pk_present = firmware::secureboot::system()
+    let pk_present = ::secureboot::query::read(&firmware::system())
         .context("Failed to read PK from firmware")?
         .pk_present;
     if !pk_present {
@@ -79,7 +81,8 @@ pub(super) fn unenroll_if_present() -> Result<()> {
 
 // Re-enrolls the persisted hierarchy after a rollback returns to Secure Boot.
 pub(super) fn re_enroll_if_missing() -> Result<()> {
-    let state = firmware::secureboot::system().context("Failed to read Secure Boot state")?;
+    let state = ::secureboot::query::read(&firmware::system())
+        .context("Failed to read Secure Boot state")?;
     if state.pk_present {
         return Ok(());
     }

@@ -1,12 +1,16 @@
 //! Platform firmware identity from EFI variables, SMBIOS, and devicetree.
 
-use uefi::{Guid, guid};
+use alloc::borrow::ToOwned as _;
+use alloc::string::String;
+use alloc::vec::Vec;
 
-use crate::nvram::{self, Id, VariableStore};
 use crate::platform::{DevicetreeProperty, Platform, SmbiosAttribute};
+use crate::variable::{Guid, Id, Store};
 
 /// Vendor GUID of Systemd Boot Loader Interface.
-const LOADER_VENDOR: Guid = guid!("4a67b082-0a4c-41cf-b6c7-440b29bb8c4f");
+const LOADER_VENDOR: Guid = Guid::from_bytes([
+    0x82, 0xb0, 0x67, 0x4a, 0x4c, 0x0a, 0xcf, 0x41, 0xb6, 0xc7, 0x44, 0x0b, 0x29, 0xbb, 0x8c, 0x4f,
+]);
 
 /// `LoaderFirmwareInfo` variable, holding `<vendor> <major>.<minor>`.
 const LOADER_FIRMWARE_INFO: Id = Id::new("LoaderFirmwareInfo", LOADER_VENDOR);
@@ -55,7 +59,7 @@ pub struct Identity {
 
 /// Reads the platform firmware identity, preferring EFI variables.
 #[must_use = "callers must handle firmware that exposes no identity"]
-pub fn collect<S: VariableStore, P: Platform>(variables: &S, firmware: &P) -> Option<Identity> {
+pub fn collect<S: Store, P: Platform>(variables: &S, firmware: &P) -> Option<Identity> {
     let efi_boot = variables.is_boot();
 
     from_efi(variables, firmware, efi_boot)
@@ -63,12 +67,27 @@ pub fn collect<S: VariableStore, P: Platform>(variables: &S, firmware: &P) -> Op
         .or_else(|| from_devicetree(firmware))
 }
 
-fn from_efi<S: VariableStore, P: Platform>(
+/// Reads a firmware variable from `store` and decodes it as a UTF-16 string.
+///
+/// # Errors
+///
+/// Returns an error if the store cannot read the firmware variable.
+pub(crate) fn read_string<S: Store>(store: &S, id: &Id) -> Result<Option<String>, S::Error> {
+    let mut bytes = Vec::new();
+    let present = store.read(id, &mut |chunk| {
+        bytes.extend_from_slice(chunk);
+        true
+    })?;
+
+    Ok(present.then(|| decode_string(&bytes)))
+}
+
+fn from_efi<S: Store, P: Platform>(
     variables: &S,
     firmware: &P,
     efi_boot: bool,
 ) -> Option<Identity> {
-    let info = nvram::read_string(variables, &LOADER_FIRMWARE_INFO)
+    let info = read_string(variables, &LOADER_FIRMWARE_INFO)
         .ok()
         .flatten()?;
 
@@ -121,11 +140,8 @@ fn from_devicetree<P: Platform>(firmware: &P) -> Option<Identity> {
     })
 }
 
-fn firmware_kind<S: VariableStore>(variables: &S, efi_boot: bool) -> Kind {
-    match nvram::read_string(variables, &LOADER_FIRMWARE_TYPE)
-        .ok()
-        .flatten()
-    {
+fn firmware_kind<S: Store>(variables: &S, efi_boot: bool) -> Kind {
+    match read_string(variables, &LOADER_FIRMWARE_TYPE).ok().flatten() {
         Some(kind) if kind.starts_with("BIOS") => Kind::Bios,
         Some(_kind) => Kind::Uefi,
         None if efi_boot => Kind::Uefi,
@@ -133,12 +149,29 @@ fn firmware_kind<S: VariableStore>(variables: &S, efi_boot: bool) -> Kind {
     }
 }
 
+fn decode_string(bytes: &[u8]) -> String {
+    let mut units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|chunk| u16::from_le_bytes(*chunk))
+        .collect();
+
+    while units.last() == Some(&0) {
+        units.pop();
+    }
+
+    String::from_utf16_lossy(&units)
+}
+
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+    use core::convert::Infallible;
+
     use super::*;
-    use crate::error::Result;
     use crate::esrt::RawEntry;
-    use crate::nvram::Update;
+    use crate::variable::Update;
 
     #[derive(Default)]
     struct Fake {
@@ -172,32 +205,30 @@ mod tests {
         }
     }
 
-    impl VariableStore for Fake {
-        fn is_boot(&self) -> bool {
-            self.boot
+    impl Store for Fake {
+        type Error = Infallible;
+
+        fn exists(&self, id: &Id) -> bool {
+            self.variables.iter().any(|entry| entry.0 == *id)
         }
 
         fn is_available(&self) -> bool {
             true
         }
 
-        fn prepare(&self) -> Result<bool> {
+        fn is_boot(&self) -> bool {
+            self.boot
+        }
+
+        fn prepare(&self) -> Result<bool, Infallible> {
             Ok(true)
         }
 
-        fn exists(&self, id: &Id) -> bool {
-            self.variables.iter().any(|entry| entry.0 == *id)
+        fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, Infallible> {
+            Ok(visit_variable(&self.variables, id, visit))
         }
 
-        fn read(&self, id: &Id) -> Result<Option<Vec<u8>>> {
-            Ok(self
-                .variables
-                .iter()
-                .find(|entry| entry.0 == *id)
-                .map(|entry| entry.1.clone()))
-        }
-
-        fn write(&self, _update: Update<'_>) -> Result<()> {
+        fn write(&self, _update: Update<'_>) -> Result<(), Infallible> {
             Ok(())
         }
     }
@@ -220,6 +251,32 @@ mod tests {
         fn esrt(&self) -> Vec<RawEntry> {
             Vec::new()
         }
+    }
+
+    fn visit_variable(
+        variables: &[(Id, Vec<u8>)],
+        id: &Id,
+        visit: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> bool {
+        let found = variables.iter().find(|entry| entry.0 == *id);
+        let Some(entry) = found else {
+            return false;
+        };
+        visit(&entry.1);
+
+        true
+    }
+
+    #[test]
+    fn loader_vendor_guid_matches_the_specification() {
+        // ARRANGE & ACT
+        let text = format!("{LOADER_VENDOR}");
+
+        // ASSERT
+        assert_eq!(
+            text, "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f",
+            "Loader* variables must keep their efivarfs filename"
+        );
     }
 
     #[test]
@@ -290,5 +347,43 @@ mod tests {
 
         // ASSERT
         assert!(identity.is_none(), "no source must yield no identity");
+    }
+
+    #[test]
+    fn decode_string_trims_trailing_nul() {
+        // ARRANGE
+        let mut bytes: Vec<u8> = "Muak".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        bytes.extend_from_slice(&[0, 0]);
+
+        // ACT
+        let decoded = decode_string(&bytes);
+
+        // ASSERT
+        assert_eq!(decoded, "Muak");
+    }
+
+    #[test]
+    fn decode_string_ignores_trailing_partial_unit() {
+        // ARRANGE
+        let mut bytes: Vec<u8> = "Hi".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        bytes.push(0);
+
+        // ACT
+        let decoded = decode_string(&bytes);
+
+        // ASSERT
+        assert_eq!(decoded, "Hi");
+    }
+
+    #[test]
+    fn decode_string_of_empty_bytes_is_empty() {
+        // ARRANGE
+        let bytes: [u8; 0] = [];
+
+        // ACT
+        let decoded = decode_string(&bytes);
+
+        // ASSERT
+        assert!(decoded.is_empty(), "empty bytes decode to an empty string");
     }
 }

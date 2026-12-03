@@ -1,5 +1,7 @@
 //! Error type for firmware operations.
 
+use alloc::string::String;
+
 use thiserror::Error;
 
 /// Error type for firmware operations.

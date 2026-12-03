@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use firmware::secureboot;
+use ::secureboot::{Mismatch, State, mismatch, query, status};
 use tonic::{Request, Response, Status};
 
 use super::proto::security::security_service_server::{SecurityService, SecurityServiceServer};
@@ -21,7 +21,7 @@ impl SecurityService for ServiceImpl {
         _request: Request<GetSecurityStateRequest>,
     ) -> Result<Response<GetSecurityStateResponse>, Status> {
         let store = firmware::system();
-        let state = secureboot::state(&store)
+        let state = query::read(&store)
             .map_err(|e| Status::internal(format!("Failed to read Secure Boot state: {e}")))?;
         let config_enabled = config::system::host()
             .map_err(|e| Status::internal(e.to_string()))?
@@ -37,19 +37,15 @@ pub(crate) fn service() -> SecurityServiceServer<ServiceImpl> {
     SecurityServiceServer::new(ServiceImpl)
 }
 
-fn platform_key_matches<S: firmware::nvram::VariableStore>(store: &S) -> bool {
+fn platform_key_matches<S: ::firmware::variable::Store>(store: &S) -> bool {
     let Ok(certificate) = std::fs::read(Path::new(SECRETS_DIR).join("secureboot/pk.der")) else {
         return false;
     };
 
-    secureboot::platform_key_matches(store, &certificate).unwrap_or(false)
+    query::platform_key_matches(store, &certificate).unwrap_or(false)
 }
 
-fn response(
-    state: secureboot::State,
-    config_enabled: bool,
-    ours: bool,
-) -> GetSecurityStateResponse {
+fn response(state: State, config_enabled: bool, ours: bool) -> GetSecurityStateResponse {
     GetSecurityStateResponse {
         secure_boot: status_value(state, ours).into(),
         setup_mode: state.setup_mode,
@@ -58,26 +54,20 @@ fn response(
     }
 }
 
-const fn status_value(state: secureboot::State, ours: bool) -> SecureBootState {
-    match secureboot::status(&state, ours) {
-        secureboot::Status::Enabled => SecureBootState::Enabled,
-        secureboot::Status::Pending => SecureBootState::Pending,
-        secureboot::Status::Disabled => SecureBootState::Disabled,
+const fn status_value(state: State, ours: bool) -> SecureBootState {
+    match status(&state, ours) {
+        ::secureboot::Status::Enabled => SecureBootState::Enabled,
+        ::secureboot::Status::Pending => SecureBootState::Pending,
+        ::secureboot::Status::Disabled => SecureBootState::Disabled,
     }
 }
 
-const fn deviation_value(
-    config_enabled: bool,
-    state: secureboot::State,
-    ours: bool,
-) -> SecureBootDeviation {
-    match secureboot::mismatch(config_enabled, &state, ours) {
+const fn deviation_value(config_enabled: bool, state: State, ours: bool) -> SecureBootDeviation {
+    match mismatch(config_enabled, &state, ours) {
         None => SecureBootDeviation::None,
-        Some(secureboot::Mismatch::NotEnrolled) => SecureBootDeviation::ConfigEnabledNoKeys,
-        Some(secureboot::Mismatch::KeysRemain) => SecureBootDeviation::KeysRemain,
-        Some(secureboot::Mismatch::EnforcingWhileDisabled) => {
-            SecureBootDeviation::EnforcingWhileDisabled
-        }
+        Some(Mismatch::NotEnrolled) => SecureBootDeviation::ConfigEnabledNoKeys,
+        Some(Mismatch::KeysRemain) => SecureBootDeviation::KeysRemain,
+        Some(Mismatch::EnforcingWhileDisabled) => SecureBootDeviation::EnforcingWhileDisabled,
     }
 }
 
@@ -86,9 +76,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn response_reports_firmware_posture_and_intent() {
+    fn response_reports_firmware_state_and_intent() {
         // ARRANGE
-        let state = secureboot::State {
+        let state = State {
             enabled: false,
             setup_mode: true,
             pk_present: false,
@@ -110,7 +100,7 @@ mod tests {
     #[test]
     fn response_has_no_deviation_when_intent_matches() {
         // ARRANGE
-        let state = secureboot::State {
+        let state = State {
             enabled: true,
             setup_mode: false,
             pk_present: true,
@@ -127,7 +117,7 @@ mod tests {
     #[test]
     fn response_reports_pending_and_leftover_keys() {
         // ARRANGE
-        let state = secureboot::State {
+        let state = State {
             enabled: false,
             setup_mode: false,
             pk_present: true,
@@ -147,7 +137,7 @@ mod tests {
     #[test]
     fn response_ignores_foreign_pending_keys() {
         // ARRANGE
-        let state = secureboot::State {
+        let state = State {
             enabled: false,
             setup_mode: false,
             pk_present: true,

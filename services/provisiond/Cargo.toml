@@ -44,7 +44,8 @@ luks2 = { workspace = true }
 partdev = { workspace = true, features = ["linux"] }
 parttable = { workspace = true }
 pki = { workspace = true }
-sbolt = { workspace = true, features = ["linux"] }
+sbolt = { workspace = true }
+secureboot = { workspace = true }
 tpm2 = { workspace = true, features = ["linux"] }
 uki = { workspace = true }
 wizard = { workspace = true }

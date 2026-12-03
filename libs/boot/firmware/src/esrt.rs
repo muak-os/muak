@@ -1,5 +1,8 @@
 //! ESRT (EFI System Resource Table) components.
 
+use alloc::string::{String, ToString as _};
+use alloc::vec::Vec;
+
 use crate::platform::Platform;
 
 /// Raw ESRT entry as reported by a [`Platform`].
@@ -131,6 +134,9 @@ pub fn collect<P: Platform>(platform: &P) -> Vec<Component> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::borrow::ToOwned as _;
+    use alloc::vec;
+
     use super::*;
     use crate::platform::{DevicetreeProperty, SmbiosAttribute};
 

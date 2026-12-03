@@ -42,7 +42,7 @@ esp = { workspace = true }
 koci = { workspace = true, features = ["pull"] }
 miso = { workspace = true}
 ramune = { workspace = true }
-sbolt = { workspace = true, features = ["linux"] }
+sbolt = { workspace = true }
 tui = { workspace = true, optional = true, features = ["live", "size"] }
 uki = { workspace = true }
 yuki = { workspace = true }

@@ -24,6 +24,7 @@ firmware = { workspace = true, features = ["linux"] }
 granola = { workspace = true }
 kmsg = { workspace = true }
 config = { workspace = true }
+secureboot = { workspace = true }
 
 # System/Platform APIs
 rustix = { workspace = true }

@@ -1,6 +1,6 @@
 [package]
 name = "firmware"
-description = "Platform firmware identity, ESRT components, and Secure Boot state"
+description = "No std platform firmware identity, ESRT components, and UEFI variable storage"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,15 +11,15 @@ categories.workspace = true
 
 [features]
 default = ["linux"]
-linux = ["dep:rustix"]
+alloc = []
+linux = ["alloc", "dep:rustix", "dep:thiserror"]
 
 [dependencies]
 # Error handling
-thiserror = { workspace = true }
+thiserror = { workspace = true, optional = true }
 
 # System/platform APIs
 rustix = { workspace = true, optional = true }
-uefi = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
