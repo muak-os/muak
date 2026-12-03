@@ -11,5 +11,6 @@
 pub mod efi;
 pub mod error;
 pub mod keys;
+pub mod lifecycle;
 mod pkcs7;
 pub mod signature;

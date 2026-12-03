@@ -1,7 +1,5 @@
 //! gRPC service implementation for security queries.
 
-use std::path::Path;
-
 use ::secureboot::{Mismatch, State, mismatch, query, status};
 use tonic::{Request, Response, Status};
 
@@ -9,7 +7,7 @@ use super::proto::security::security_service_server::{SecurityService, SecurityS
 use super::proto::security::{
     GetSecurityStateRequest, GetSecurityStateResponse, SecureBootDeviation, SecureBootState,
 };
-use crate::secrets::SECRETS_DIR;
+use crate::secrets;
 
 /// Implementation of the `SecurityService` gRPC interface.
 pub(crate) struct ServiceImpl;
@@ -38,7 +36,7 @@ pub(crate) fn service() -> SecurityServiceServer<ServiceImpl> {
 }
 
 fn platform_key_matches<S: ::firmware::variable::Store>(store: &S) -> bool {
-    let Ok(certificate) = std::fs::read(Path::new(SECRETS_DIR).join("secureboot/pk.der")) else {
+    let Ok(certificate) = std::fs::read(secrets::secureboot_dir().join("pk.der")) else {
         return false;
     };
 
