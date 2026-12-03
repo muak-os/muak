@@ -1,47 +1,47 @@
 use der::Encode as _;
-use firmware::nvram::{Id, VariableStore};
-use firmware::secureboot;
+use secureboot::variable::{Id, Store};
+use secureboot::{posture, siglist};
 use x509_cert::Certificate;
 
-use crate::efi::siglist;
 use crate::error::{Result, SboltError};
 use crate::keys::hierarchy;
 
-pub(super) fn verify_database<S: VariableStore>(
-    store: &S,
-    hierarchy: &hierarchy::Bundle,
-) -> Result<()> {
+pub(super) fn verify_database<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
     verify_enrolled(
         store,
-        secureboot::DB,
+        posture::DB,
         &certificate_der(&hierarchy.db.certificate, "db")?,
         "db",
     )
 }
 
-pub(super) fn verify_key_exchange_key<S: VariableStore>(
+pub(super) fn verify_key_exchange_key<S: Store>(
     store: &S,
     hierarchy: &hierarchy::Bundle,
 ) -> Result<()> {
     verify_enrolled(
         store,
-        secureboot::KEK,
+        posture::KEK,
         &certificate_der(&hierarchy.kek.certificate, "KEK")?,
         "KEK",
     )
 }
 
-pub(super) fn verify_platform_key<S: VariableStore>(
+pub(super) fn verify_platform_key<S: Store>(
     store: &S,
     hierarchy: &hierarchy::Bundle,
 ) -> Result<()> {
-    if !secureboot::pk_present(store)? {
+    let present = posture::pk_present(store)
+        .map_err(|e| SboltError::EfiVar(format!("read PK presence: {e}")))?;
+    if !present {
         return Err(SboltError::EfiVar("PK is absent after enrollment".into()));
     }
 
     let certificate = certificate_der(&hierarchy.pk.certificate, "PK")?;
+    let matches = posture::platform_key_matches(store, &certificate)
+        .map_err(|e| SboltError::EfiVar(format!("read enrolled PK: {e}")))?;
 
-    if !secureboot::platform_key_matches(store, &certificate)? {
+    if !matches {
         return Err(SboltError::EfiVar(
             "enrolled PK does not contain the signing certificate".into(),
         ));
@@ -50,20 +50,22 @@ pub(super) fn verify_platform_key<S: VariableStore>(
     Ok(())
 }
 
-pub(super) fn verify_database_absent<S: VariableStore>(store: &S) -> Result<()> {
-    verify_absent(store, secureboot::DB, "db")
+pub(super) fn verify_database_absent<S: Store>(store: &S) -> Result<()> {
+    verify_absent(store, posture::DB, "db")
 }
 
-pub(super) fn verify_key_exchange_key_absent<S: VariableStore>(store: &S) -> Result<()> {
-    verify_absent(store, secureboot::KEK, "KEK")
+pub(super) fn verify_key_exchange_key_absent<S: Store>(store: &S) -> Result<()> {
+    verify_absent(store, posture::KEK, "KEK")
 }
 
-pub(super) fn verify_platform_key_absent<S: VariableStore>(store: &S) -> Result<()> {
-    verify_absent(store, secureboot::PK, "Platform Key")
+pub(super) fn verify_platform_key_absent<S: Store>(store: &S) -> Result<()> {
+    verify_absent(store, posture::PK, "Platform Key")
 }
 
-fn verify_absent<S: VariableStore>(store: &S, id: Id, label: &str) -> Result<()> {
-    if secureboot::present(store, &id)? {
+fn verify_absent<S: Store>(store: &S, id: Id, label: &str) -> Result<()> {
+    let present = posture::present(store, &id)
+        .map_err(|e| SboltError::EfiVar(format!("read {label}: {e}")))?;
+    if present {
         return Err(SboltError::EfiVar(format!(
             "firmware still reports an enrolled {label} after removal"
         )));
@@ -72,18 +74,22 @@ fn verify_absent<S: VariableStore>(store: &S, id: Id, label: &str) -> Result<()>
     Ok(())
 }
 
-fn verify_enrolled<S: VariableStore>(
-    store: &S,
-    id: Id,
-    certificate: &[u8],
-    label: &str,
-) -> Result<()> {
-    let payload = store
-        .read(&id)?
-        .ok_or_else(|| SboltError::EfiVar(format!("{label} is absent after enrollment")))?;
-    let database = siglist::SignatureDatabase::from_bytes(&payload)?;
+fn verify_enrolled<S: Store>(store: &S, id: Id, certificate: &[u8], label: &str) -> Result<()> {
+    let mut matcher = siglist::Matcher::new(certificate);
+    let present = store
+        .read(&id, &mut |chunk| {
+            matcher.feed(chunk);
+            !matcher.matched()
+        })
+        .map_err(|e| SboltError::EfiVar(format!("read {label}: {e}")))?;
 
-    if !database.contains_x509(certificate) {
+    if !present {
+        return Err(SboltError::EfiVar(format!(
+            "{label} is absent after enrollment"
+        )));
+    }
+
+    if !matcher.matched() {
         return Err(SboltError::EfiVar(format!(
             "enrolled {label} does not contain the signing certificate"
         )));

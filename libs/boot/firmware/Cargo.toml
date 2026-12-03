@@ -1,6 +1,6 @@
 [package]
 name = "firmware"
-description = "Platform firmware identity, ESRT components, and Secure Boot state"
+description = "Platform firmware identity, ESRT components, and variable reads"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,9 +17,11 @@ linux = ["dep:rustix"]
 # Error handling
 thiserror = { workspace = true }
 
+# Internal
+secureboot = { workspace = true }
+
 # System/platform APIs
 rustix = { workspace = true, optional = true }
-uefi = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

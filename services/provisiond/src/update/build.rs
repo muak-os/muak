@@ -65,7 +65,7 @@ async fn prepare_inner(
 
     let requested_secureboot = inputs.secureboot;
     if new_config.is_some() && requested_secureboot {
-        let state = firmware::secureboot::system().unwrap_or_default();
+        let state = ::secureboot::posture::read(&firmware::system()).unwrap_or_default();
         if !state.enabled && !state.setup_mode {
             bail!(
                 "Firmware is not in Setup Mode, cannot enroll Secure Boot keys. \

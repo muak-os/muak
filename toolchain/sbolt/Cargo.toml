@@ -9,10 +9,6 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
-[features]
-default = ["linux"]
-linux = ["firmware/linux"]
-
 [dependencies]
 # Cryptography
 cms = { workspace = true }
@@ -32,8 +28,8 @@ const-oid = { workspace = true }
 thiserror = { workspace = true }
 
 # Internal
-firmware = { workspace = true, default-features = false }
 fs-atomic-linux = { workspace = true }
+secureboot = { workspace = true }
 uki = { workspace = true }
 
 # System/platform APIs

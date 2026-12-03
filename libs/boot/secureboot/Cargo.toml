@@ -1,0 +1,15 @@
+[package]
+name = "secureboot"
+description = "No std, safe, allocation-free UEFI Secure Boot core"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

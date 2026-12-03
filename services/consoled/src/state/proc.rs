@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 
+use secureboot::posture;
+
 use super::{CpuTicks, CpuUsage, MemoryInfo, PollState, SystemStatus, Uptime};
 
 const CONFIG_PATH: &str = "/run/state/config.toml";
@@ -83,18 +85,15 @@ pub(super) fn read_system_status() -> SystemStatus {
 
 pub(super) fn read_secure_boot(
     poll: &mut PollState,
-) -> (
-    firmware::secureboot::Status,
-    Option<firmware::secureboot::Mismatch>,
-) {
+) -> (posture::Status, Option<posture::Mismatch>) {
     let store = firmware::system();
-    let state = firmware::secureboot::state(&store).unwrap_or_default();
+    let state = posture::read(&store).unwrap_or_default();
     let ours = fs::read(PLATFORM_KEY_PATH).is_ok_and(|certificate| {
-        firmware::secureboot::platform_key_matches(&store, &certificate).unwrap_or(false)
+        posture::platform_key_matches(&store, &certificate).unwrap_or(false)
     });
-    let mismatch = firmware::secureboot::mismatch(config_wants_secureboot(poll), &state, ours);
+    let mismatch = posture::mismatch(config_wants_secureboot(poll), &state, ours);
 
-    (firmware::secureboot::status(&state, ours), mismatch)
+    (posture::status(&state, ours), mismatch)
 }
 
 pub(super) fn read_ntp_server(poll: &mut PollState) -> Option<String> {

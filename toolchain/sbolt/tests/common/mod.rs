@@ -2,9 +2,9 @@
 
 use core::cell::RefCell;
 
-use firmware::error::Result as FwResult;
-use firmware::nvram::{Id, Update, VariableStore};
-use firmware::secureboot::{PK, SETUP_MODE};
+use sbolt::error::SboltError;
+use secureboot::posture::{PK, SETUP_MODE};
+use secureboot::variable::{Id, Store, Update};
 
 /// Fake firmware variable store with configurable persistence behaviour.
 pub(crate) struct Firmware {
@@ -95,33 +95,40 @@ impl Firmware {
     }
 }
 
-impl VariableStore for Firmware {
-    fn is_boot(&self) -> bool {
-        self.booted
+impl Store for Firmware {
+    type Error = SboltError;
+
+    fn exists(&self, id: &Id) -> bool {
+        self.variables.borrow().iter().any(|entry| entry.0 == *id)
     }
 
     fn is_available(&self) -> bool {
         self.available
     }
 
-    fn prepare(&self) -> FwResult<bool> {
+    fn is_boot(&self) -> bool {
+        self.booted
+    }
+
+    fn prepare(&self) -> Result<bool, SboltError> {
         Ok(self.ready)
     }
 
-    fn exists(&self, id: &Id) -> bool {
-        self.variables.borrow().iter().any(|entry| entry.0 == *id)
-    }
-
-    fn read(&self, id: &Id) -> FwResult<Option<Vec<u8>>> {
-        Ok(self
+    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, SboltError> {
+        let payload = self
             .variables
             .borrow()
             .iter()
             .find(|entry| entry.0 == *id)
-            .map(|entry| entry.1.clone()))
+            .map(|entry| entry.1.clone());
+
+        Ok(payload.is_some_and(|payload| {
+            visit(&payload);
+            true
+        }))
     }
 
-    fn write(&self, update: Update<'_>) -> FwResult<()> {
+    fn write(&self, update: Update<'_>) -> Result<(), SboltError> {
         let id = *update.id();
         self.writes.borrow_mut().push((id, update.data().to_vec()));
 
@@ -130,10 +137,7 @@ impl VariableStore for Firmware {
         }
 
         if self.failing_write == Some(id) {
-            return Err(firmware::error::FirmwareError::Variable(format!(
-                "write to {} failed",
-                id.name()
-            )));
+            return Err(SboltError::EfiVar(format!("write to {} failed", id.name())));
         }
 
         persist_variable(

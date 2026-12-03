@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use ::disk::role::Role;
+use ::secureboot::posture;
+use ::secureboot::variable::Store;
 use anyhow::{Context as _, Result, bail};
 use blockdev::discover;
-use firmware::nvram::VariableStore;
-use firmware::secureboot;
 use partdev::manage;
 use sbolt::efi::enrollment;
 use sbolt::keys::storage::load_hierarchy;
@@ -52,8 +52,8 @@ pub(crate) fn factory_reset() -> Result<()> {
     Ok(())
 }
 
-fn clear_secureboot<S: VariableStore>(store: &S, secrets_dir: &Path) -> Result<()> {
-    let keys_enrolled = [secureboot::PK, secureboot::KEK, secureboot::DB]
+fn clear_secureboot<S: Store>(store: &S, secrets_dir: &Path) -> Result<()> {
+    let keys_enrolled = [posture::PK, posture::KEK, posture::DB]
         .into_iter()
         .any(|id| store.exists(&id));
     if !keys_enrolled {
@@ -92,7 +92,7 @@ fn delete_role(disk: &str, role: Role) -> Result<()> {
 mod tests {
     use core::cell::RefCell;
 
-    use firmware::nvram::{Id, Update};
+    use ::secureboot::variable::{Id, Update};
     use sbolt::keys::hierarchy::Bundle;
     use sbolt::keys::storage::save_hierarchy;
 
@@ -115,39 +115,54 @@ mod tests {
         }
     }
 
-    impl VariableStore for FakeStore {
-        fn is_boot(&self) -> bool {
-            true
+    impl Store for FakeStore {
+        type Error = firmware::error::FirmwareError;
+
+        fn exists(&self, id: &Id) -> bool {
+            self.variables.borrow().iter().any(|entry| entry.0 == *id)
         }
 
         fn is_available(&self) -> bool {
             true
         }
 
-        fn prepare(&self) -> firmware::error::Result<bool> {
+        fn is_boot(&self) -> bool {
+            true
+        }
+
+        fn prepare(&self) -> Result<bool, Self::Error> {
             Ok(true)
         }
 
-        fn exists(&self, id: &Id) -> bool {
-            self.variables.borrow().iter().any(|entry| entry.0 == *id)
+        fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, Self::Error> {
+            Ok(visit_variable(&self.variables, id, visit))
         }
 
-        fn read(&self, id: &Id) -> firmware::error::Result<Option<Vec<u8>>> {
-            Ok(self
-                .variables
-                .borrow()
-                .iter()
-                .find(|entry| entry.0 == *id)
-                .map(|entry| entry.1.clone()))
-        }
-
-        fn write(&self, update: Update<'_>) -> firmware::error::Result<()> {
+        fn write(&self, update: Update<'_>) -> Result<(), Self::Error> {
             let id = *update.id();
             self.writes.borrow_mut().push(id);
             self.variables.borrow_mut().retain(|entry| entry.0 != id);
 
             Ok(())
         }
+    }
+
+    fn visit_variable(
+        variables: &RefCell<Vec<(Id, Vec<u8>)>>,
+        id: &Id,
+        visit: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> bool {
+        let payload = variables
+            .borrow()
+            .iter()
+            .find(|entry| entry.0 == *id)
+            .map(|entry| entry.1.clone());
+        let Some(payload) = payload else {
+            return false;
+        };
+        visit(&payload);
+
+        true
     }
 
     #[test]
@@ -157,17 +172,17 @@ mod tests {
         let hierarchy = Bundle::generate("Reset").expect("generate hierarchy");
         save_hierarchy(&hierarchy, &secrets_dir.path().join("secureboot")).expect("save hierarchy");
         let store = FakeStore::default()
-            .with(secureboot::PK, vec![1])
-            .with(secureboot::KEK, vec![1])
-            .with(secureboot::DB, vec![1]);
+            .with(posture::PK, vec![1])
+            .with(posture::KEK, vec![1])
+            .with(posture::DB, vec![1]);
 
         // ACT
         clear_secureboot(&store, secrets_dir.path()).expect("clear Secure Boot keys");
 
         // ASSERT
-        assert!(!store.exists(&secureboot::PK), "PK must be removed");
-        assert!(!store.exists(&secureboot::KEK), "KEK must be removed");
-        assert!(!store.exists(&secureboot::DB), "db must be removed");
+        assert!(!store.exists(&posture::PK), "PK must be removed");
+        assert!(!store.exists(&posture::KEK), "KEK must be removed");
+        assert!(!store.exists(&posture::DB), "db must be removed");
     }
 
     #[test]
@@ -177,23 +192,23 @@ mod tests {
         let hierarchy = Bundle::generate("Reset Leftovers").expect("generate hierarchy");
         save_hierarchy(&hierarchy, &secrets_dir.path().join("secureboot")).expect("save hierarchy");
         let store = FakeStore::default()
-            .with(secureboot::KEK, vec![1])
-            .with(secureboot::DB, vec![1]);
+            .with(posture::KEK, vec![1])
+            .with(posture::DB, vec![1]);
 
         // ACT
         let result = clear_secureboot(&store, secrets_dir.path());
 
         // ASSERT
         result.expect("leftover keys without a PK must be removed");
-        assert!(!store.exists(&secureboot::KEK), "KEK must be removed");
-        assert!(!store.exists(&secureboot::DB), "db must be removed");
+        assert!(!store.exists(&posture::KEK), "KEK must be removed");
+        assert!(!store.exists(&posture::DB), "db must be removed");
     }
 
     #[test]
     fn clear_secureboot_rejects_missing_signing_material() {
         // ARRANGE
         let secrets_dir = tempfile::tempdir().expect("temp dir");
-        let store = FakeStore::default().with(secureboot::PK, vec![1]);
+        let store = FakeStore::default().with(posture::PK, vec![1]);
 
         // ACT
         let result = clear_secureboot(&store, secrets_dir.path());

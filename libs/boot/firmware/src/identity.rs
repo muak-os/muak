@@ -1,12 +1,14 @@
 //! Platform firmware identity from EFI variables, SMBIOS, and devicetree.
 
-use uefi::{Guid, guid};
+use secureboot::variable::{Guid, Id, Store};
 
-use crate::nvram::{self, Id, VariableStore};
+use crate::nvram;
 use crate::platform::{DevicetreeProperty, Platform, SmbiosAttribute};
 
 /// Vendor GUID of Systemd Boot Loader Interface.
-const LOADER_VENDOR: Guid = guid!("4a67b082-0a4c-41cf-b6c7-440b29bb8c4f");
+const LOADER_VENDOR: Guid = Guid::from_bytes([
+    0x82, 0xb0, 0x67, 0x4a, 0x4c, 0x0a, 0xcf, 0x41, 0xb6, 0xc7, 0x44, 0x0b, 0x29, 0xbb, 0x8c, 0x4f,
+]);
 
 /// `LoaderFirmwareInfo` variable, holding `<vendor> <major>.<minor>`.
 const LOADER_FIRMWARE_INFO: Id = Id::new("LoaderFirmwareInfo", LOADER_VENDOR);
@@ -55,7 +57,7 @@ pub struct Identity {
 
 /// Reads the platform firmware identity, preferring EFI variables.
 #[must_use = "callers must handle firmware that exposes no identity"]
-pub fn collect<S: VariableStore, P: Platform>(variables: &S, firmware: &P) -> Option<Identity> {
+pub fn collect<S: Store, P: Platform>(variables: &S, firmware: &P) -> Option<Identity> {
     let efi_boot = variables.is_boot();
 
     from_efi(variables, firmware, efi_boot)
@@ -63,7 +65,7 @@ pub fn collect<S: VariableStore, P: Platform>(variables: &S, firmware: &P) -> Op
         .or_else(|| from_devicetree(firmware))
 }
 
-fn from_efi<S: VariableStore, P: Platform>(
+fn from_efi<S: Store, P: Platform>(
     variables: &S,
     firmware: &P,
     efi_boot: bool,
@@ -121,7 +123,7 @@ fn from_devicetree<P: Platform>(firmware: &P) -> Option<Identity> {
     })
 }
 
-fn firmware_kind<S: VariableStore>(variables: &S, efi_boot: bool) -> Kind {
+fn firmware_kind<S: Store>(variables: &S, efi_boot: bool) -> Kind {
     match nvram::read_string(variables, &LOADER_FIRMWARE_TYPE)
         .ok()
         .flatten()
@@ -135,10 +137,11 @@ fn firmware_kind<S: VariableStore>(variables: &S, efi_boot: bool) -> Kind {
 
 #[cfg(test)]
 mod tests {
+    use secureboot::variable::Update;
+
     use super::*;
-    use crate::error::Result;
+    use crate::error::FirmwareError;
     use crate::esrt::RawEntry;
-    use crate::nvram::Update;
 
     #[derive(Default)]
     struct Fake {
@@ -172,32 +175,34 @@ mod tests {
         }
     }
 
-    impl VariableStore for Fake {
-        fn is_boot(&self) -> bool {
-            self.boot
+    impl Store for Fake {
+        type Error = FirmwareError;
+
+        fn exists(&self, id: &Id) -> bool {
+            self.variables.iter().any(|entry| entry.0 == *id)
         }
 
         fn is_available(&self) -> bool {
             true
         }
 
-        fn prepare(&self) -> Result<bool> {
+        fn is_boot(&self) -> bool {
+            self.boot
+        }
+
+        fn prepare(&self) -> Result<bool, FirmwareError> {
             Ok(true)
         }
 
-        fn exists(&self, id: &Id) -> bool {
-            self.variables.iter().any(|entry| entry.0 == *id)
+        fn read(
+            &self,
+            id: &Id,
+            visit: &mut dyn FnMut(&[u8]) -> bool,
+        ) -> Result<bool, FirmwareError> {
+            Ok(visit_variable(&self.variables, id, visit))
         }
 
-        fn read(&self, id: &Id) -> Result<Option<Vec<u8>>> {
-            Ok(self
-                .variables
-                .iter()
-                .find(|entry| entry.0 == *id)
-                .map(|entry| entry.1.clone()))
-        }
-
-        fn write(&self, _update: Update<'_>) -> Result<()> {
+        fn write(&self, _update: Update<'_>) -> Result<(), FirmwareError> {
             Ok(())
         }
     }
@@ -220,6 +225,32 @@ mod tests {
         fn esrt(&self) -> Vec<RawEntry> {
             Vec::new()
         }
+    }
+
+    fn visit_variable(
+        variables: &[(Id, Vec<u8>)],
+        id: &Id,
+        visit: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> bool {
+        let found = variables.iter().find(|entry| entry.0 == *id);
+        let Some(entry) = found else {
+            return false;
+        };
+        visit(&entry.1);
+
+        true
+    }
+
+    #[test]
+    fn loader_vendor_guid_matches_the_specification() {
+        // ARRANGE & ACT
+        let text = format!("{LOADER_VENDOR}");
+
+        // ASSERT
+        assert_eq!(
+            text, "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f",
+            "Loader* variables must keep their efivarfs filename"
+        );
     }
 
     #[test]

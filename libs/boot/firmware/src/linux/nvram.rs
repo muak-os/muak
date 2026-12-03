@@ -1,21 +1,24 @@
 //! Linux `efivarfs` variable storage.
 
 use core::ffi::c_long;
-use std::fs::{self, OpenOptions};
-use std::io::{Error as IoError, Write as _};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Error as IoError, ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags, open};
 use rustix::ioctl::opcode::{read, write};
 use rustix::ioctl::{Getter, Setter, ioctl};
 use rustix::mount::{MountFlags, mount};
+use secureboot::variable::{Id, Store, Update};
 
 use super::Linux;
 use crate::error::{FirmwareError, Result};
-use crate::nvram::{Id, Update, VariableStore};
 
 /// Size of the Linux `efivarfs` attribute header written before variable data.
 const ATTRIBUTES_SIZE: usize = 4;
+
+// Size of the stack buffer used to stream variable payloads.
+const READ_BUFFER_SIZE: usize = 4096;
 
 /// Marker file indicating `efivarfs` is mounted and usable.
 const SECURE_BOOT_MARKER: &str = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
@@ -32,41 +35,33 @@ const FS_IOC_SETFLAGS: u32 = write::<c_long>(b'f', 2);
 /// Linux immutable inode flag.
 const FS_IMMUTABLE_FL: c_long = 0x0000_0010;
 
-impl VariableStore for Linux {
-    fn is_boot(&self) -> bool {
-        self.efi_firmware_path.exists()
+impl Store for Linux {
+    type Error = FirmwareError;
+
+    fn exists(&self, id: &Id) -> bool {
+        variable_path(self, id).exists()
     }
 
     fn is_available(&self) -> bool {
         self.efivarfs_path.exists()
     }
 
+    fn is_boot(&self) -> bool {
+        self.efi_firmware_path.exists()
+    }
+
     fn prepare(&self) -> Result<bool> {
         mount_efivarfs(self)
     }
 
-    fn exists(&self, id: &Id) -> bool {
-        variable_path(self, id).exists()
-    }
+    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool> {
+        let Some(mut file) = open_payload(self, id)? else {
+            return Ok(false);
+        };
+        let mut buffer = [0_u8; READ_BUFFER_SIZE];
+        stream(&mut file, &mut buffer, visit)?;
 
-    fn read(&self, id: &Id) -> Result<Option<Vec<u8>>> {
-        let path = variable_path(self, id);
-
-        if !path.exists() {
-            return Ok(None);
-        }
-
-        let data = fs::read(path)?;
-
-        if data.len() < ATTRIBUTES_SIZE {
-            return Ok(None);
-        }
-
-        let payload = data.get(ATTRIBUTES_SIZE..).ok_or_else(|| {
-            FirmwareError::Variable("efivar payload missing attributes header".to_owned())
-        })?;
-
-        Ok(Some(payload.to_vec()))
+        Ok(true)
     }
 
     fn write(&self, update: Update<'_>) -> Result<()> {
@@ -86,6 +81,44 @@ impl VariableStore for Linux {
         file.flush()?;
 
         Ok(())
+    }
+}
+
+fn stream(file: &mut File, buffer: &mut [u8], visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<()> {
+    loop {
+        let Some(chunk) = read_chunk(file, buffer)? else {
+            return Ok(());
+        };
+        if !visit(chunk) {
+            return Ok(());
+        }
+    }
+}
+
+fn read_chunk<'b>(file: &mut File, buffer: &'b mut [u8]) -> Result<Option<&'b [u8]>> {
+    loop {
+        match file.read(buffer) {
+            Ok(0) => return Ok(None),
+            Ok(read) => return Ok(buffer.get(..read)),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+// Opens a variable and consumes the `efivarfs` attributes header.
+fn open_payload(store: &Linux, id: &Id) -> Result<Option<File>> {
+    let mut file = match File::open(variable_path(store, id)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut attributes = [0_u8; ATTRIBUTES_SIZE];
+
+    match file.read_exact(&mut attributes) {
+        Ok(()) => Ok(Some(file)),
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(None),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -169,9 +202,10 @@ fn variable_filename(id: &Id) -> String {
 
 #[cfg(test)]
 mod tests {
+    use secureboot::variable::EFI_GLOBAL_VARIABLE;
+
     use super::*;
     use crate::nvram;
-    use crate::nvram::EFI_GLOBAL_VARIABLE;
 
     struct Context {
         root: tempfile::TempDir,
@@ -214,6 +248,18 @@ mod tests {
         Ok(())
     }
 
+    fn read_all(store: &Linux, id: &Id) -> (bool, Vec<u8>) {
+        let mut payload = Vec::new();
+        let present = store
+            .read(id, &mut |chunk| {
+                payload.extend_from_slice(chunk);
+                true
+            })
+            .expect("read variable");
+
+        (present, payload)
+    }
+
     #[test]
     fn prepare_returns_false_when_not_efi_boot() {
         // ARRANGE
@@ -247,16 +293,17 @@ mod tests {
     }
 
     #[test]
-    fn read_returns_none_when_file_is_missing() {
+    fn read_reports_a_missing_file() {
         // ARRANGE
         let context = Context::new("missing-read", true).expect("test context");
         fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
 
         // ACT
-        let payload = context.store.read(&sample()).expect("read");
+        let (present, payload) = read_all(&context.store, &sample());
 
         // ASSERT
-        assert!(payload.is_none(), "missing variables must read as none");
+        assert!(!present, "missing variables must read as absent");
+        assert!(payload.is_empty(), "missing variables must yield no chunks");
     }
 
     #[test]
@@ -327,28 +374,71 @@ mod tests {
         write_var(&context.store.efivarfs_path, &sample(), &[1]).expect("write variable");
 
         // ACT
-        let payload = context
-            .store
-            .read(&sample())
-            .expect("read")
-            .expect("missing variable");
+        let (present, payload) = read_all(&context.store, &sample());
 
         // ASSERT
-        assert_eq!(payload, vec![1]);
+        assert!(present, "the variable exists");
+        assert_eq!(payload, vec![1], "the attributes header is stripped");
     }
 
     #[test]
-    fn read_returns_none_for_short_payload() {
+    fn read_reports_a_short_payload_as_absent() {
         // ARRANGE
         let context = Context::new("short", true).expect("test context");
         fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
         fs::write(context.variable_path(&sample()), [1_u8, 2, 3]).expect("write variable");
 
         // ACT
-        let payload = context.store.read(&sample()).expect("read");
+        let (present, payload) = read_all(&context.store, &sample());
 
         // ASSERT
-        assert!(payload.is_none(), "short payloads must read as none");
+        assert!(!present, "short payloads must read as absent");
+        assert!(payload.is_empty(), "short payloads must yield no chunks");
+    }
+
+    #[test]
+    fn read_stops_streaming_when_the_visitor_returns_false() {
+        // ARRANGE
+        let context = Context::new("stop-early", true).expect("test context");
+        fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
+        let payload = vec![7_u8; READ_BUFFER_SIZE * 2];
+        write_var(&context.store.efivarfs_path, &sample(), &payload).expect("write variable");
+        let mut chunks = 0_usize;
+
+        // ACT
+        let present = context
+            .store
+            .read(&sample(), &mut |_chunk| {
+                chunks += 1;
+                false
+            })
+            .expect("read variable");
+
+        // ASSERT
+        assert!(present, "an existing variable must read as present");
+        assert_eq!(
+            chunks, 1,
+            "the visitor must stop the stream after one chunk"
+        );
+    }
+
+    #[test]
+    fn read_streams_a_large_payload_in_order() {
+        // ARRANGE
+        let context = Context::new("large", true).expect("test context");
+        fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
+        let payload: Vec<u8> = (0_u8..=255)
+            .cycle()
+            .take(READ_BUFFER_SIZE * 2 + 3)
+            .collect();
+        write_var(&context.store.efivarfs_path, &sample(), &payload).expect("write variable");
+
+        // ACT
+        let (present, streamed) = read_all(&context.store, &sample());
+
+        // ASSERT
+        assert!(present, "the variable exists");
+        assert_eq!(streamed, payload, "chunks must arrive in order");
     }
 
     #[test]

@@ -8,9 +8,9 @@ use checks::{
     verify_key_exchange_key_absent, verify_platform_key, verify_platform_key_absent,
 };
 use der::Encode as _;
-use firmware::nvram::{Id, Update, VariableStore};
-use firmware::secureboot;
 use removal::delete_signed_variable;
+use secureboot::posture;
+use secureboot::variable::{Id, Store, Update};
 use uefi::runtime::VariableAttributes;
 use x509_cert::Certificate;
 
@@ -31,12 +31,17 @@ pub(super) enum SigningAuthority {
 /// Returns an error if firmware variable storage is unavailable, the system is
 /// not in Setup Mode, certificate encoding fails, any variable write fails, or a
 /// written variable is not confirmed by reading it back.
-pub fn enroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
-    if !store.prepare()? {
+pub fn enroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
+    let ready = store
+        .prepare()
+        .map_err(|e| SboltError::EfiVar(format!("prepare efivarfs: {e}")))?;
+    if !ready {
         return Err(SboltError::EfiVar("efivarfs not available".into()));
     }
 
-    if !secureboot::setup_mode(store)? {
+    let setup_mode = posture::setup_mode(store)
+        .map_err(|e| SboltError::EfiVar(format!("read SetupMode: {e}")))?;
+    if !setup_mode {
         return Err(SboltError::EfiVar(
             "system is not in Setup Mode, cannot enroll keys".into(),
         ));
@@ -60,7 +65,7 @@ pub fn enroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Res
 
     write_signed_variable(
         store,
-        secureboot::DB,
+        posture::DB,
         &db_sigdb.to_bytes(),
         hierarchy,
         SigningAuthority::KeyExchangeKey,
@@ -69,7 +74,7 @@ pub fn enroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Res
     verify_database(store, hierarchy)?;
     write_signed_variable(
         store,
-        secureboot::KEK,
+        posture::KEK,
         &kek_sigdb.to_bytes(),
         hierarchy,
         SigningAuthority::PlatformKey,
@@ -78,7 +83,7 @@ pub fn enroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Res
     verify_key_exchange_key(store, hierarchy)?;
     write_signed_variable(
         store,
-        secureboot::PK,
+        posture::PK,
         &pk_sigdb.to_bytes(),
         hierarchy,
         SigningAuthority::PlatformKey,
@@ -94,18 +99,16 @@ pub fn enroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Res
 ///
 /// Returns an error if firmware variable storage is unavailable, the Platform Key cannot
 /// be deleted, or the firmware still reports an enrolled Platform Key after the removal.
-pub fn unenroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
-    if !store.prepare()? {
+pub fn unenroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
+    let ready = store
+        .prepare()
+        .map_err(|e| SboltError::EfiVar(format!("prepare efivarfs: {e}")))?;
+    if !ready {
         return Err(SboltError::EfiVar("efivarfs not available".into()));
     }
 
-    delete_signed_variable(
-        store,
-        secureboot::PK,
-        hierarchy,
-        SigningAuthority::PlatformKey,
-    )
-    .map_err(|e| SboltError::EfiVar(format!("failed to remove PK: {e}")))?;
+    delete_signed_variable(store, posture::PK, hierarchy, SigningAuthority::PlatformKey)
+        .map_err(|e| SboltError::EfiVar(format!("failed to remove PK: {e}")))?;
 
     verify_platform_key_absent(store)
 }
@@ -117,12 +120,12 @@ pub fn unenroll<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> R
 /// Returns an error if firmware variable storage is unavailable, the Platform
 /// Key, db, or KEK cannot be deleted, or the firmware still reports an enrolled
 /// Platform Key, db, or KEK after the removal.
-pub fn clear<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
+pub fn clear<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
     unenroll(store, hierarchy)?;
 
     delete_signed_variable(
         store,
-        secureboot::DB,
+        posture::DB,
         hierarchy,
         SigningAuthority::KeyExchangeKey,
     )
@@ -130,7 +133,7 @@ pub fn clear<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Resu
     verify_database_absent(store)?;
     delete_signed_variable(
         store,
-        secureboot::KEK,
+        posture::KEK,
         hierarchy,
         SigningAuthority::PlatformKey,
     )
@@ -139,7 +142,7 @@ pub fn clear<S: VariableStore>(store: &S, hierarchy: &hierarchy::Bundle) -> Resu
     verify_key_exchange_key_absent(store)
 }
 
-pub(super) fn write_signed_variable<S: VariableStore>(
+pub(super) fn write_signed_variable<S: Store>(
     store: &S,
     id: Id,
     content: &[u8],
@@ -148,16 +151,19 @@ pub(super) fn write_signed_variable<S: VariableStore>(
 ) -> Result<()> {
     let (signer, certificate) = signer_and_certificate(hierarchy, authority);
     let attributes = authenticated_variable_attributes();
+    let vendor_guid = uefi::Guid::from_bytes(id.vendor_guid().to_bytes());
     let payload = authvar::sign(
         id.name(),
-        id.vendor_guid(),
+        &vendor_guid,
         attributes,
         content,
         signer,
         certificate,
     )?;
 
-    Ok(store.write(Update::new(id, attributes.bits(), &payload))?)
+    store
+        .write(Update::new(id, attributes.bits(), &payload))
+        .map_err(|e| SboltError::EfiVar(format!("write {}: {e}", id.name())))
 }
 
 fn certificate_database(
@@ -195,7 +201,7 @@ const fn authenticated_variable_attributes() -> VariableAttributes {
 mod tests {
     use core::cell::RefCell;
 
-    use firmware::secureboot::{DB, PK};
+    use secureboot::posture::{DB, PK};
 
     use super::*;
 
@@ -210,28 +216,30 @@ mod tests {
         }
     }
 
-    impl VariableStore for RecordingWrites {
-        fn is_boot(&self) -> bool {
-            true
+    impl Store for RecordingWrites {
+        type Error = SboltError;
+
+        fn exists(&self, _id: &Id) -> bool {
+            false
         }
 
         fn is_available(&self) -> bool {
             true
         }
 
-        fn prepare(&self) -> firmware::error::Result<bool> {
+        fn is_boot(&self) -> bool {
+            true
+        }
+
+        fn prepare(&self) -> Result<bool> {
             Ok(true)
         }
 
-        fn exists(&self, _id: &Id) -> bool {
-            false
+        fn read(&self, _id: &Id, _visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool> {
+            Ok(false)
         }
 
-        fn read(&self, _id: &Id) -> firmware::error::Result<Option<Vec<u8>>> {
-            Ok(None)
-        }
-
-        fn write(&self, update: Update<'_>) -> firmware::error::Result<()> {
+        fn write(&self, update: Update<'_>) -> Result<()> {
             self.writes
                 .borrow_mut()
                 .push((*update.id(), update.data().to_vec()));

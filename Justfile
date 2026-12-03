@@ -487,16 +487,15 @@ _feature-check flags *pkgs:
         for pkg in {{ pkgs }}; do
             extra=""
             case "$pkg" in
-                firmware | sbolt | partdev) extra="--exclude-no-default-features" ;;
+                firmware | partdev) extra="--exclude-no-default-features" ;;
             esac
             cargo hack check {{ target }} --each-feature {{ flags }} --keep-going $extra -p "$pkg"
         done
     else
         cargo hack check {{ target }} --each-feature {{ flags }} --keep-going \
-            --workspace --exclude e2e --exclude firmware --exclude sbolt \
-            --exclude partdev
+            --workspace --exclude e2e --exclude firmware --exclude partdev
         cargo hack check {{ target }} --each-feature {{ flags }} --keep-going \
-            --exclude-no-default-features -p firmware -p sbolt -p partdev
+            --exclude-no-default-features -p firmware -p partdev
     fi
 
 [private]

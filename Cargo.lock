@@ -392,6 +392,7 @@ dependencies = [
  "granola",
  "kmsg",
  "rustix",
+ "secureboot",
  "tempfile",
  "tokio",
  "tui",
@@ -682,9 +683,9 @@ name = "firmware"
 version = "0.0.0"
 dependencies = [
  "rustix",
+ "secureboot",
  "tempfile",
  "thiserror",
- "uefi",
 ]
 
 [[package]]
@@ -2007,6 +2008,7 @@ dependencies = [
  "protox",
  "rustix",
  "sbolt",
+ "secureboot",
  "serde",
  "tar",
  "tempfile",
@@ -2223,11 +2225,11 @@ dependencies = [
  "cms",
  "const-oid",
  "der",
- "firmware",
  "fs-atomic-linux",
  "getrandom 0.4.3",
  "object",
  "rsa",
+ "secureboot",
  "sha2",
  "signature",
  "spki",
@@ -2252,6 +2254,10 @@ dependencies = [
  "subtle",
  "zeroize",
 ]
+
+[[package]]
+name = "secureboot"
+version = "0.0.0"
 
 [[package]]
 name = "semver"

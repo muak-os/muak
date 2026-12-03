@@ -62,6 +62,7 @@ members = [
 
     "libs/boot/esp",
     "libs/boot/firmware",
+    "libs/boot/secureboot",
     "libs/boot/uki",
 
     "libs/crypto/pki",
@@ -142,6 +143,7 @@ fs-atomic-linux = { path = "libs/fs/fs-atomic-linux" }
 ## Boot
 esp = { path = "libs/boot/esp" }
 firmware = { path = "libs/boot/firmware", default-features = false }
+secureboot = { path = "libs/boot/secureboot" }
 uki = { path = "libs/boot/uki" }
 
 ## Crypto
