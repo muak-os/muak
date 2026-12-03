@@ -4,7 +4,7 @@ use std::path::Path;
 
 use ::disk::role::Role;
 use ::firmware::variable::Store;
-use ::secureboot::posture;
+use ::secureboot::variables;
 use anyhow::{Context as _, Result, bail};
 use blockdev::discover;
 use partdev::manage;
@@ -53,7 +53,7 @@ pub(crate) fn factory_reset() -> Result<()> {
 }
 
 fn clear_secureboot<S: Store>(store: &S, secrets_dir: &Path) -> Result<()> {
-    let keys_enrolled = [posture::PK, posture::KEK, posture::DB]
+    let keys_enrolled = [variables::PK, variables::KEK, variables::DB]
         .into_iter()
         .any(|id| store.exists(&id));
     if !keys_enrolled {
@@ -172,17 +172,17 @@ mod tests {
         let hierarchy = Bundle::generate("Reset").expect("generate hierarchy");
         save_hierarchy(&hierarchy, &secrets_dir.path().join("secureboot")).expect("save hierarchy");
         let store = FakeStore::default()
-            .with(posture::PK, vec![1])
-            .with(posture::KEK, vec![1])
-            .with(posture::DB, vec![1]);
+            .with(variables::PK, vec![1])
+            .with(variables::KEK, vec![1])
+            .with(variables::DB, vec![1]);
 
         // ACT
         clear_secureboot(&store, secrets_dir.path()).expect("clear Secure Boot keys");
 
         // ASSERT
-        assert!(!store.exists(&posture::PK), "PK must be removed");
-        assert!(!store.exists(&posture::KEK), "KEK must be removed");
-        assert!(!store.exists(&posture::DB), "db must be removed");
+        assert!(!store.exists(&variables::PK), "PK must be removed");
+        assert!(!store.exists(&variables::KEK), "KEK must be removed");
+        assert!(!store.exists(&variables::DB), "db must be removed");
     }
 
     #[test]
@@ -192,23 +192,23 @@ mod tests {
         let hierarchy = Bundle::generate("Reset Leftovers").expect("generate hierarchy");
         save_hierarchy(&hierarchy, &secrets_dir.path().join("secureboot")).expect("save hierarchy");
         let store = FakeStore::default()
-            .with(posture::KEK, vec![1])
-            .with(posture::DB, vec![1]);
+            .with(variables::KEK, vec![1])
+            .with(variables::DB, vec![1]);
 
         // ACT
         let result = clear_secureboot(&store, secrets_dir.path());
 
         // ASSERT
         result.expect("leftover keys without a PK must be removed");
-        assert!(!store.exists(&posture::KEK), "KEK must be removed");
-        assert!(!store.exists(&posture::DB), "db must be removed");
+        assert!(!store.exists(&variables::KEK), "KEK must be removed");
+        assert!(!store.exists(&variables::DB), "db must be removed");
     }
 
     #[test]
     fn clear_secureboot_rejects_missing_signing_material() {
         // ARRANGE
         let secrets_dir = tempfile::tempdir().expect("temp dir");
-        let store = FakeStore::default().with(posture::PK, vec![1]);
+        let store = FakeStore::default().with(variables::PK, vec![1]);
 
         // ACT
         let result = clear_secureboot(&store, secrets_dir.path());

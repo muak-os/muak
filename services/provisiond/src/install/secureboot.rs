@@ -1,8 +1,8 @@
 //! Secure Boot enforcement and key enrollment checks shared by the plan and installer.
 
 use ::firmware::variable::Store as _;
-use ::secureboot::posture::State;
-use ::secureboot::{Assessment, Intent, Outcome, assess};
+use ::secureboot::State;
+use ::secureboot::assessment::{self, Intent, Outcome, Verdict};
 
 use crate::check::Check;
 
@@ -10,22 +10,22 @@ const ENFORCEMENT: &str = "secureboot_enforcement";
 const SETUP_MODE: &str = "secureboot_setup_mode";
 const FIRMWARE: &str = "secureboot_firmware";
 
-/// Checks the firmware posture against the configured Secure Boot intent.
+/// Checks the firmware state against the configured Secure Boot intent.
 pub(crate) fn system_checks(secureboot: bool) -> Vec<Check> {
     let store = firmware::system();
     if !store.is_boot() || !store.is_available() {
         return vec![unreadable()];
     }
 
-    let state = ::secureboot::posture::read(&store).ok();
+    let state = ::secureboot::query::read(&store).ok();
 
     evaluate(secureboot, state.as_ref())
 }
 
 fn evaluate(secureboot: bool, state: Option<&State>) -> Vec<Check> {
-    match assess(Intent::from_enabled(secureboot), state) {
-        Assessment::Unreadable => vec![unreadable()],
-        Assessment::Evaluated {
+    match assessment::evaluate(Intent::from_enabled(secureboot), state) {
+        Verdict::Unreadable => vec![unreadable()],
+        Verdict::Evaluated {
             enforcement,
             setup_mode,
         } => vec![

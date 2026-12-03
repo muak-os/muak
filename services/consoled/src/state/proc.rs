@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use secureboot::posture;
+use secureboot::{Mismatch, Status, mismatch, query, status};
 
 use super::{CpuTicks, CpuUsage, MemoryInfo, PollState, SystemStatus, Uptime};
 
@@ -83,17 +83,15 @@ pub(super) fn read_system_status() -> SystemStatus {
     }
 }
 
-pub(super) fn read_secure_boot(
-    poll: &mut PollState,
-) -> (posture::Status, Option<posture::Mismatch>) {
+pub(super) fn read_secure_boot(poll: &mut PollState) -> (Status, Option<Mismatch>) {
     let store = firmware::system();
-    let state = posture::read(&store).unwrap_or_default();
+    let state = query::read(&store).unwrap_or_default();
     let ours = fs::read(PLATFORM_KEY_PATH).is_ok_and(|certificate| {
-        posture::platform_key_matches(&store, &certificate).unwrap_or(false)
+        query::platform_key_matches(&store, &certificate).unwrap_or(false)
     });
-    let mismatch = posture::mismatch(config_wants_secureboot(poll), &state, ours);
+    let deviation = mismatch(config_wants_secureboot(poll), &state, ours);
 
-    (posture::status(&state, ours), mismatch)
+    (status(&state, ours), deviation)
 }
 
 pub(super) fn read_ntp_server(poll: &mut PollState) -> Option<String> {

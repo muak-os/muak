@@ -7,7 +7,8 @@ mod tests {
     use sbolt::efi::{enrollment, siglist};
     use sbolt::keys::hierarchy::{self, KeyType};
     use sbolt::keys::storage::{load_hierarchy, save_hierarchy};
-    use secureboot::posture::{self, DB, KEK, PK, SECURE_BOOT, SETUP_MODE};
+    use secureboot::query;
+    use secureboot::variables::{DB, KEK, PK, SECURE_BOOT, SETUP_MODE};
     use x509_cert::Certificate;
 
     use crate::common::Firmware;
@@ -38,8 +39,8 @@ mod tests {
         let booted = backend.is_boot();
         let available = backend.is_available();
         let ready = backend.prepare().expect("mount fake backend");
-        let secure_boot = posture::enabled(&backend).expect("read SecureBoot");
-        let setup_mode = posture::setup_mode(&backend).expect("read SetupMode");
+        let secure_boot = query::enabled(&backend).expect("read SecureBoot");
+        let setup_mode = query::setup_mode(&backend).expect("read SetupMode");
 
         // ASSERT
         assert!(booted, "fake backend must report EFI boot");
@@ -125,7 +126,7 @@ mod tests {
             "PK must never be written when a prior write fails"
         );
         assert!(
-            posture::setup_mode(&store).expect("read SetupMode"),
+            query::setup_mode(&store).expect("read SetupMode"),
             "platform must remain in Setup Mode after a failure before PK"
         );
 
@@ -182,7 +183,7 @@ mod tests {
             "PK must never be written when the KEK write is not persisted"
         );
         assert!(
-            posture::setup_mode(&store).expect("read SetupMode"),
+            query::setup_mode(&store).expect("read SetupMode"),
             "platform must remain in Setup Mode when the KEK is not persisted"
         );
     }
@@ -206,7 +207,7 @@ mod tests {
             "error must name the missing PK: {error}"
         );
         assert!(
-            posture::setup_mode(&store).expect("read SetupMode"),
+            query::setup_mode(&store).expect("read SetupMode"),
             "platform must remain in Setup Mode when the PK is not persisted"
         );
     }
@@ -333,7 +334,7 @@ mod tests {
             "PK must already be removed when the db deletion is attempted"
         );
         assert!(
-            posture::setup_mode(&store).expect("read SetupMode"),
+            query::setup_mode(&store).expect("read SetupMode"),
             "a failure after the PK removal must leave the platform in Setup Mode"
         );
     }

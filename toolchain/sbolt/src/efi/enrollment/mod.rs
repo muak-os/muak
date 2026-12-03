@@ -10,7 +10,7 @@ use checks::{
 use der::Encode as _;
 use firmware::variable::{Id, Store, Update};
 use removal::delete_signed_variable;
-use secureboot::posture;
+use secureboot::{query, variables};
 use uefi::runtime::VariableAttributes;
 use x509_cert::Certificate;
 
@@ -39,8 +39,8 @@ pub fn enroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> 
         return Err(SboltError::EfiVar("efivarfs not available".into()));
     }
 
-    let setup_mode = posture::setup_mode(store)
-        .map_err(|e| SboltError::EfiVar(format!("read SetupMode: {e}")))?;
+    let setup_mode =
+        query::setup_mode(store).map_err(|e| SboltError::EfiVar(format!("read SetupMode: {e}")))?;
     if !setup_mode {
         return Err(SboltError::EfiVar(
             "system is not in Setup Mode, cannot enroll keys".into(),
@@ -65,7 +65,7 @@ pub fn enroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> 
 
     write_signed_variable(
         store,
-        posture::DB,
+        variables::DB,
         &db_sigdb.to_bytes(),
         hierarchy,
         SigningAuthority::KeyExchangeKey,
@@ -74,7 +74,7 @@ pub fn enroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> 
     verify_database(store, hierarchy)?;
     write_signed_variable(
         store,
-        posture::KEK,
+        variables::KEK,
         &kek_sigdb.to_bytes(),
         hierarchy,
         SigningAuthority::PlatformKey,
@@ -83,7 +83,7 @@ pub fn enroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> 
     verify_key_exchange_key(store, hierarchy)?;
     write_signed_variable(
         store,
-        posture::PK,
+        variables::PK,
         &pk_sigdb.to_bytes(),
         hierarchy,
         SigningAuthority::PlatformKey,
@@ -107,8 +107,13 @@ pub fn unenroll<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()
         return Err(SboltError::EfiVar("efivarfs not available".into()));
     }
 
-    delete_signed_variable(store, posture::PK, hierarchy, SigningAuthority::PlatformKey)
-        .map_err(|e| SboltError::EfiVar(format!("failed to remove PK: {e}")))?;
+    delete_signed_variable(
+        store,
+        variables::PK,
+        hierarchy,
+        SigningAuthority::PlatformKey,
+    )
+    .map_err(|e| SboltError::EfiVar(format!("failed to remove PK: {e}")))?;
 
     verify_platform_key_absent(store)
 }
@@ -125,7 +130,7 @@ pub fn clear<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
 
     delete_signed_variable(
         store,
-        posture::DB,
+        variables::DB,
         hierarchy,
         SigningAuthority::KeyExchangeKey,
     )
@@ -133,7 +138,7 @@ pub fn clear<S: Store>(store: &S, hierarchy: &hierarchy::Bundle) -> Result<()> {
     verify_database_absent(store)?;
     delete_signed_variable(
         store,
-        posture::KEK,
+        variables::KEK,
         hierarchy,
         SigningAuthority::PlatformKey,
     )
@@ -201,7 +206,7 @@ const fn authenticated_variable_attributes() -> VariableAttributes {
 mod tests {
     use core::cell::RefCell;
 
-    use secureboot::posture::{DB, PK};
+    use secureboot::variables::{DB, PK};
 
     use super::*;
 
