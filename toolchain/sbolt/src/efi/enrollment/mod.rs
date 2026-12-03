@@ -8,9 +8,9 @@ use checks::{
     verify_key_exchange_key_absent, verify_platform_key, verify_platform_key_absent,
 };
 use der::Encode as _;
+use firmware::variable::{Id, Store, Update};
 use removal::delete_signed_variable;
 use secureboot::posture;
-use secureboot::variable::{Id, Store, Update};
 use uefi::runtime::VariableAttributes;
 use x509_cert::Certificate;
 

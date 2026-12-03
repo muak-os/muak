@@ -683,7 +683,6 @@ name = "firmware"
 version = "0.0.0"
 dependencies = [
  "rustix",
- "secureboot",
  "tempfile",
  "thiserror",
 ]
@@ -2225,6 +2224,7 @@ dependencies = [
  "cms",
  "const-oid",
  "der",
+ "firmware",
  "fs-atomic-linux",
  "getrandom 0.4.3",
  "object",
@@ -2258,6 +2258,9 @@ dependencies = [
 [[package]]
 name = "secureboot"
 version = "0.0.0"
+dependencies = [
+ "firmware",
+]
 
 [[package]]
 name = "semver"

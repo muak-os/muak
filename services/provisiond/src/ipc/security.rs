@@ -37,7 +37,7 @@ pub(crate) fn service() -> SecurityServiceServer<ServiceImpl> {
     SecurityServiceServer::new(ServiceImpl)
 }
 
-fn platform_key_matches<S: ::secureboot::variable::Store>(store: &S) -> bool {
+fn platform_key_matches<S: ::firmware::variable::Store>(store: &S) -> bool {
     let Ok(certificate) = std::fs::read(Path::new(SECRETS_DIR).join("secureboot/pk.der")) else {
         return false;
     };

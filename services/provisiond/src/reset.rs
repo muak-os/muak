@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use ::disk::role::Role;
+use ::firmware::variable::Store;
 use ::secureboot::posture;
-use ::secureboot::variable::Store;
 use anyhow::{Context as _, Result, bail};
 use blockdev::discover;
 use partdev::manage;
@@ -92,7 +92,7 @@ fn delete_role(disk: &str, role: Role) -> Result<()> {
 mod tests {
     use core::cell::RefCell;
 
-    use ::secureboot::variable::{Id, Update};
+    use ::firmware::variable::{Id, Update};
     use sbolt::keys::hierarchy::Bundle;
     use sbolt::keys::storage::save_hierarchy;
 

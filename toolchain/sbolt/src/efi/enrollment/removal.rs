@@ -1,4 +1,4 @@
-use secureboot::variable::{Id, Store};
+use firmware::variable::{Id, Store};
 
 use super::{SigningAuthority, write_signed_variable};
 use crate::error::Result;

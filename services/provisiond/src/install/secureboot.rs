@@ -1,7 +1,7 @@
 //! Secure Boot enforcement and key enrollment checks shared by the plan and installer.
 
+use ::firmware::variable::Store as _;
 use ::secureboot::posture::State;
-use ::secureboot::variable::Store as _;
 use ::secureboot::{Assessment, Intent, Outcome, assess};
 
 use crate::check::Check;

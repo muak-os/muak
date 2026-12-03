@@ -2,9 +2,8 @@
 
 mod matcher;
 
+use firmware::variable::Guid;
 use matcher::Phase;
-
-use crate::variable::Guid;
 
 /// Size of an EFI signature list header in bytes.
 pub const HEADER_SIZE: usize = 28;

@@ -1,5 +1,9 @@
 //! Linux `efivarfs` variable storage.
 
+use alloc::borrow::ToOwned as _;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::ffi::c_long;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Error as IoError, ErrorKind, Read as _, Write as _};
@@ -9,37 +13,37 @@ use rustix::fs::{Mode, OFlags, open};
 use rustix::ioctl::opcode::{read, write};
 use rustix::ioctl::{Getter, Setter, ioctl};
 use rustix::mount::{MountFlags, mount};
-use secureboot::variable::{Id, Store, Update};
 
 use super::Linux;
 use crate::error::{FirmwareError, Result};
+use crate::variable::{Id, Store, Update};
 
-/// Size of the Linux `efivarfs` attribute header written before variable data.
+// Size of the Linux `efivarfs` attribute header written before variable data.
 const ATTRIBUTES_SIZE: usize = 4;
 
 // Size of the stack buffer used to stream variable payloads.
 const READ_BUFFER_SIZE: usize = 4096;
 
-/// Marker file indicating `efivarfs` is mounted and usable.
+// Marker file indicating `efivarfs` is mounted and usable.
 const SECURE_BOOT_MARKER: &str = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
 
-/// Linux `efivarfs` filesystem type name.
+// Linux `efivarfs` filesystem type name.
 const EFIVARFS_TYPE: &str = "efivarfs";
 
-/// `FS_IOC_GETFLAGS` opcode for Linux inode flags.
+// `FS_IOC_GETFLAGS` opcode for Linux inode flags.
 const FS_IOC_GETFLAGS: u32 = read::<c_long>(b'f', 1);
 
-/// `FS_IOC_SETFLAGS` opcode for Linux inode flags.
+// `FS_IOC_SETFLAGS` opcode for Linux inode flags.
 const FS_IOC_SETFLAGS: u32 = write::<c_long>(b'f', 2);
 
-/// Linux immutable inode flag.
+// Linux immutable inode flag.
 const FS_IMMUTABLE_FL: c_long = 0x0000_0010;
 
 impl Store for Linux {
     type Error = FirmwareError;
 
     fn exists(&self, id: &Id) -> bool {
-        variable_path(self, id).exists()
+        path(self, id).exists()
     }
 
     fn is_available(&self) -> bool {
@@ -65,17 +69,17 @@ impl Store for Linux {
     }
 
     fn write(&self, update: Update<'_>) -> Result<()> {
-        let path = variable_path(self, update.id());
+        let file_path = path(self, update.id());
 
-        if path.exists() {
-            unset_immutable(&path)?;
+        if file_path.exists() {
+            unset_immutable(&file_path)?;
         }
 
         let mut file = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(path)?;
+            .open(file_path)?;
 
         file.write_all(&encode_update(&update)?)?;
         file.flush()?;
@@ -108,7 +112,7 @@ fn read_chunk<'b>(file: &mut File, buffer: &'b mut [u8]) -> Result<Option<&'b [u
 
 // Opens a variable and consumes the `efivarfs` attributes header.
 fn open_payload(store: &Linux, id: &Id) -> Result<Option<File>> {
-    let mut file = match File::open(variable_path(store, id)) {
+    let mut file = match File::open(path(store, id)) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
@@ -133,8 +137,8 @@ fn encode_update(update: &Update<'_>) -> Result<Vec<u8>> {
     Ok(payload)
 }
 
-fn variable_path(store: &Linux, id: &Id) -> PathBuf {
-    store.efivarfs_path.join(variable_filename(id))
+fn path(store: &Linux, id: &Id) -> PathBuf {
+    store.efivarfs_path.join(filename(id))
 }
 
 fn mount_efivarfs(store: &Linux) -> Result<bool> {
@@ -196,16 +200,16 @@ fn create_efivarfs_dir(path: &Path) -> Result<()> {
         .map_err(|e| FirmwareError::Variable(format!("failed to create efivarfs mount point: {e}")))
 }
 
-fn variable_filename(id: &Id) -> String {
+fn filename(id: &Id) -> String {
     format!("{}-{}", id.name(), id.vendor_guid())
 }
 
 #[cfg(test)]
 mod tests {
-    use secureboot::variable::EFI_GLOBAL_VARIABLE;
+    use alloc::vec;
 
     use super::*;
-    use crate::nvram;
+    use crate::variable::EFI_GLOBAL_VARIABLE;
 
     struct Context {
         root: tempfile::TempDir,
@@ -226,8 +230,8 @@ mod tests {
             Ok(Self { root, store })
         }
 
-        fn variable_path(&self, id: &Id) -> PathBuf {
-            variable_path(&self.store, id)
+        fn path(&self, id: &Id) -> PathBuf {
+            path(&self.store, id)
         }
     }
 
@@ -236,7 +240,7 @@ mod tests {
     }
 
     fn write_var(efivarfs_path: &Path, id: &Id, payload: &[u8]) -> Result<()> {
-        let path = efivarfs_path.join(variable_filename(id));
+        let path = efivarfs_path.join(filename(id));
         let capacity = ATTRIBUTES_SIZE
             .checked_add(payload.len())
             .expect("test variable size overflow");
@@ -312,10 +316,10 @@ mod tests {
         let id = sample();
 
         // ACT
-        let filename = variable_filename(&id);
+        let name = filename(&id);
 
         // ASSERT
-        assert_eq!(filename, format!("PK-{EFI_GLOBAL_VARIABLE}"));
+        assert_eq!(name, format!("PK-{EFI_GLOBAL_VARIABLE}"));
     }
 
     #[test]
@@ -386,7 +390,7 @@ mod tests {
         // ARRANGE
         let context = Context::new("short", true).expect("test context");
         fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
-        fs::write(context.variable_path(&sample()), [1_u8, 2, 3]).expect("write variable");
+        fs::write(context.path(&sample()), [1_u8, 2, 3]).expect("write variable");
 
         // ACT
         let (present, payload) = read_all(&context.store, &sample());
@@ -472,7 +476,7 @@ mod tests {
             .store
             .write(Update::new(sample(), attributes, data))
             .expect("write variable");
-        let stored = fs::read(context.variable_path(&sample())).expect("read variable");
+        let stored = fs::read(context.path(&sample())).expect("read variable");
 
         // ASSERT
         assert_eq!(stored, expected, "efivarfs header must precede data");
@@ -488,7 +492,7 @@ mod tests {
         write_var(&context.store.efivarfs_path, &sample(), &payload).expect("write variable");
 
         // ACT
-        let decoded = nvram::read_string(&context.store, &sample())
+        let decoded = crate::identity::read_string(&context.store, &sample())
             .expect("read string")
             .expect("missing variable");
 

@@ -1,5 +1,8 @@
 //! Linux sysfs platform data.
 
+use alloc::borrow::ToOwned as _;
+use alloc::string::String;
+use alloc::vec::Vec;
 use std::fs;
 use std::path::Path;
 
@@ -87,6 +90,8 @@ fn read_number(path: &Path) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+
     use super::*;
 
     fn rooted(name: &str) -> (tempfile::TempDir, Linux) {

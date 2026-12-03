@@ -1,7 +1,7 @@
 //! Linux firmware implementation over sysfs and efivarfs.
 
-mod nvram;
 mod platform;
+mod variable;
 
 use std::path::{Path, PathBuf};
 

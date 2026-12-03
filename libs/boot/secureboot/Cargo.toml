@@ -10,6 +10,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+# Internal
+firmware = { workspace = true, default-features = false }
 
 [lints]
 workspace = true

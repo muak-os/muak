@@ -1,5 +1,8 @@
 //! Platform firmware data.
 
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use crate::esrt::RawEntry;
 
 /// Platform firmware data beyond firmware variables.

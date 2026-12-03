@@ -1,5 +1,5 @@
 use der::Encode as _;
-use secureboot::variable::{Id, Store};
+use firmware::variable::{Id, Store};
 use secureboot::{posture, siglist};
 use x509_cert::Certificate;
 

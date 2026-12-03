@@ -1,8 +1,9 @@
 //! Firmware inventory.
 
-use secureboot::variable::Store;
+use alloc::vec::Vec;
 
 use crate::platform::Platform;
+use crate::variable::Store;
 use crate::{esrt, identity};
 
 /// Snapshot of platform firmware and its updatable components.

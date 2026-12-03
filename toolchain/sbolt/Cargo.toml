@@ -28,6 +28,7 @@ const-oid = { workspace = true }
 thiserror = { workspace = true }
 
 # Internal
+firmware = { workspace = true, default-features = false }
 fs-atomic-linux = { workspace = true }
 secureboot = { workspace = true }
 uki = { workspace = true }

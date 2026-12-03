@@ -1,8 +1,9 @@
 //! No std, safe, allocation-free UEFI Secure Boot core.
 //!
-//! The crate owns the firmware variable port, the Secure Boot posture readers,
-//! the EFI signature list codec, and the install assessment. It performs no
-//! platform access of its own, so callers supply a [`variable::Store`].
+//! The crate owns the Secure Boot posture readers, the EFI signature list
+//! codec, and the install assessment. It performs no platform access of its
+//! own, so callers supply a firmware variable store from
+//! [`firmware::variable`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -10,7 +11,6 @@
 
 pub mod posture;
 pub mod siglist;
-pub mod variable;
 
 use posture::State;
 

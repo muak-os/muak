@@ -4,9 +4,9 @@ mod common;
 
 #[cfg(test)]
 mod tests {
+    use firmware::variable::{EFI_GLOBAL_VARIABLE, EFI_IMAGE_SECURITY_DATABASE, Guid};
     use secureboot::posture::{self, DB, Mismatch, PK, SECURE_BOOT, SETUP_MODE, State, Status};
     use secureboot::siglist;
-    use secureboot::variable::{EFI_GLOBAL_VARIABLE, EFI_IMAGE_SECURITY_DATABASE, Guid};
 
     use crate::common::Fake;
 

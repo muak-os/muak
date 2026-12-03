@@ -3,11 +3,11 @@ mod common;
 #[cfg(test)]
 mod tests {
     use der::Encode as _;
+    use firmware::variable::{Id, Store as _};
     use sbolt::efi::{enrollment, siglist};
     use sbolt::keys::hierarchy::{self, KeyType};
     use sbolt::keys::storage::{load_hierarchy, save_hierarchy};
     use secureboot::posture::{self, DB, KEK, PK, SECURE_BOOT, SETUP_MODE};
-    use secureboot::variable::{Id, Store as _};
     use x509_cert::Certificate;
 
     use crate::common::Firmware;

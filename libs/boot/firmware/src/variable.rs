@@ -166,8 +166,6 @@ pub trait Store {
 
 #[cfg(test)]
 mod tests {
-    extern crate alloc;
-
     use alloc::format;
 
     use super::*;

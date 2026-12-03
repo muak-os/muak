@@ -3,7 +3,7 @@
 use core::cell::RefCell;
 use core::convert::Infallible;
 
-use secureboot::variable::{Id, Store, Update};
+use firmware::variable::{Id, Store, Update};
 
 // Payload chunk size used to exercise streaming reads.
 const CHUNK_SIZE: usize = 3;

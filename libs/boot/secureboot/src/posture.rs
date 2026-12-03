@@ -1,7 +1,8 @@
 //! Secure Boot firmware posture.
 
+use firmware::variable::{EFI_GLOBAL_VARIABLE, EFI_IMAGE_SECURITY_DATABASE, Id, Store};
+
 use crate::siglist;
-use crate::variable::{EFI_GLOBAL_VARIABLE, EFI_IMAGE_SECURITY_DATABASE, Id, Store};
 
 /// Secure Boot enabled flag variable.
 pub const SECURE_BOOT: Id = Id::new("SecureBoot", EFI_GLOBAL_VARIABLE);

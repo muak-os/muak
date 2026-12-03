@@ -2,9 +2,9 @@
 
 use core::cell::RefCell;
 
+use firmware::variable::{Id, Store, Update};
 use sbolt::error::SboltError;
 use secureboot::posture::{PK, SETUP_MODE};
-use secureboot::variable::{Id, Store, Update};
 
 /// Fake firmware variable store with configurable persistence behaviour.
 pub(crate) struct Firmware {
