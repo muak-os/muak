@@ -1,7 +1,5 @@
 //! Factory reset functionality for removing STATE and EPHEMERAL partitions.
 
-use std::path::Path;
-
 use ::disk::role::Role;
 use ::firmware::variable::Store;
 use anyhow::{Context as _, Result};
@@ -10,9 +8,8 @@ use partdev::manage;
 use sbolt::lifecycle::material::Directory;
 use sbolt::lifecycle::reset;
 
-use crate::disk;
 use crate::disk::roles;
-use crate::secrets::SECRETS_DIR;
+use crate::{disk, secrets};
 
 /// Performs a factory reset by deleting the STATE and EPHEMERAL partitions.
 ///
@@ -23,7 +20,7 @@ use crate::secrets::SECRETS_DIR;
 pub(crate) fn factory_reset() -> Result<()> {
     kmsg::info!("Starting factory reset...");
 
-    clear_secureboot(&firmware::system(), Path::new(SECRETS_DIR))?;
+    clear_secureboot(&firmware::system())?;
 
     disk::mount::unmount("/run/state")?;
     disk::mount::unmount("/run/ephemeral")?;
@@ -51,8 +48,8 @@ pub(crate) fn factory_reset() -> Result<()> {
     Ok(())
 }
 
-fn clear_secureboot<S: Store>(store: &S, secrets_dir: &Path) -> Result<()> {
-    let directory = Directory::new(secrets_dir.join("secureboot"));
+fn clear_secureboot<S: Store>(store: &S) -> Result<()> {
+    let directory = Directory::new(secrets::secureboot_dir());
 
     if reset::clear(store, &directory).context("Failed to remove Secure Boot keys")? {
         kmsg::info!("Secure Boot keys removed from firmware");

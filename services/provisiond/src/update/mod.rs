@@ -9,7 +9,6 @@ mod prune;
 mod readiness;
 mod recovery;
 pub(crate) mod rollback;
-mod secureboot;
 pub(super) mod snapshot;
 mod stage;
 mod validation;
@@ -25,9 +24,6 @@ use crate::medium;
 
 /// Staging directory for update operations.
 pub(crate) const UPDATE_DIR: &str = "/run/state/update";
-
-/// Base directory for secrets on the mounted STATE partition.
-pub(crate) const SECRETS_DIR: &str = "/run/state/secrets";
 
 /// Status of a system update.
 #[derive(Debug, Clone, PartialEq, Eq)]

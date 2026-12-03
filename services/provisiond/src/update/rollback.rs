@@ -7,10 +7,12 @@ use ::disk::role::Role;
 use anyhow::{Context as _, Result};
 use rustix::fs::sync;
 use rustix::system::{RebootCommand, reboot};
+use sbolt::lifecycle::material::Directory;
+use sbolt::lifecycle::reconcile;
 
-use super::{UPDATE_DIR, secureboot, snapshot};
+use super::{UPDATE_DIR, snapshot};
 use crate::disk::roles;
-use crate::{efi, medium};
+use crate::{efi, medium, secrets};
 
 /// Restores the committed config and reboots into the old kernel.
 ///
@@ -39,7 +41,11 @@ pub(crate) fn apply(update_id: &str, snapshot_path: &Path, reason: &str) -> Resu
         kmsg::warn!("Rollback of {update_id} untracked. Snapshot kept for next-boot retry");
     }
 
-    if secureboot_enabled && let Err(error) = secureboot::re_enroll_if_missing() {
+    let directory = Directory::new(secrets::secureboot_dir());
+    if secureboot_enabled
+        && let Err(error) = reconcile::re_enroll_if_missing(&firmware::system(), &directory)
+            .context("Failed to re-enroll Secure Boot keys")
+    {
         kmsg::warn!("Failed to re-enroll Secure Boot keys during rollback: {error:#}");
     }
 

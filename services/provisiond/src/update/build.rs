@@ -9,16 +9,17 @@ use blockdev::discover;
 use config::document::BuildSpec;
 use config::system;
 use rustix::fs::sync;
+use sbolt::lifecycle::material::{self, Directory};
 use tokio::sync::mpsc;
 use wizard::artifact::Artifact;
 use wizard::cache::Strategy;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 use wizard::request::Request;
 
-use super::{UPDATE_DIR, failure, progress, secureboot, snapshot, stage};
+use super::{UPDATE_DIR, failure, progress, snapshot, stage};
 use crate::disk::roles;
 use crate::ipc::proto::provision::PrepareUpdateProgress;
-use crate::{cache, disk, medium, streaming};
+use crate::{cache, disk, medium, secrets, streaming};
 
 /// Prepares an update by staging the UKI components via the wizard.
 pub(crate) async fn prepare(
@@ -76,10 +77,12 @@ async fn prepare_inner(
 
     let installed_secureboot = system::host()?.secureboot;
 
+    let directory = Directory::new(secrets::secureboot_dir());
     let sb_hierarchy = if installed_secureboot && !requested_secureboot {
-        secureboot::hierarchy_for_removal()?
+        material::for_removal(&firmware::system(), &directory)
+            .context("Failed to load Secure Boot keys for removal")?
     } else if installed_secureboot || requested_secureboot {
-        Some(secureboot::resolve_hierarchy()?)
+        Some(material::resolve(&directory, "Muak").context("Failed to resolve Secure Boot keys")?)
     } else {
         None
     };

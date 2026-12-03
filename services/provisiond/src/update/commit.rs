@@ -5,9 +5,11 @@ use std::path::Path;
 use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
 use luks2::key::Passphrase;
+use sbolt::lifecycle::material::{self, Directory};
+use sbolt::lifecycle::reconcile;
 use uki::measure::{self, MeasuredSection};
 
-use super::{UPDATE_DIR, secureboot, snapshot};
+use super::{UPDATE_DIR, snapshot};
 use crate::disk::roles;
 use crate::{cache, efi, medium, secrets};
 
@@ -60,12 +62,15 @@ pub(super) async fn apply() -> Result<()> {
     kmsg::info!("Reading the staged system config");
     let secureboot_enabled = config::system::host()?.secureboot;
 
+    let directory = Directory::new(secrets::secureboot_dir());
     if secureboot_enabled {
         kmsg::info!("Secure Boot enabled, enrolling keys");
-        secureboot::enroll_if_missing()?;
+        reconcile::enroll_if_missing(&firmware::system(), &directory)
+            .context("Failed to enroll Secure Boot keys into firmware")?;
     } else {
         kmsg::info!("Secure Boot disabled, unenrolling keys");
-        secureboot::unenroll_if_present()?;
+        reconcile::unenroll_if_present(&firmware::system(), &directory)
+            .context("Failed to remove the Secure Boot Platform Key")?;
     }
 
     kmsg::info!("Opening the staged UKI {}", staged.display());
@@ -103,8 +108,8 @@ pub(super) async fn apply() -> Result<()> {
 
     cache::enforce();
 
-    if !secureboot_enabled {
-        secureboot::remove_hierarchy();
+    if !secureboot_enabled && let Err(e) = material::remove(&directory) {
+        kmsg::warn!("Failed to remove stale Secure Boot keys: {e}");
     }
 
     if let Err(e) = std::fs::remove_dir_all(update_dir) {

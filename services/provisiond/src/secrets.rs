@@ -1,6 +1,6 @@
 //! LUKS key protection: TPM2 sealing, token management, and the ESP key file.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use luks2::key::Passphrase;
@@ -26,6 +26,11 @@ pub(crate) enum LuksKey {
     Tpm(Passphrase),
     /// Plaintext key read from the ESP key file, only produced when no TPM2 is available.
     Esp(Passphrase),
+}
+
+/// Directory holding the Secure Boot signing hierarchy.
+pub(crate) fn secureboot_dir() -> PathBuf {
+    Path::new(SECRETS_DIR).join("secureboot")
 }
 
 /// Seals a LUKS key to TPM2 or signals writing it to the ESP when the TPM is unavailable.
