@@ -146,11 +146,6 @@ pub trait Store {
 
     /// Streams a firmware variable payload without platform storage metadata.
     ///
-    /// `visit` receives the payload in chunks and returns false to stop early.
-    /// `visit` may be called with empty chunks, so presence must be taken from
-    /// the `Ok(bool)` return, not from whether `visit` ran. Returns `Ok(true)`
-    /// when the variable exists, `Ok(false)` when it is absent.
-    ///
     /// # Errors
     ///
     /// Returns an error if the store cannot read the firmware variable.

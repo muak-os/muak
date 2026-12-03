@@ -110,7 +110,6 @@ fn read_chunk<'b>(file: &mut File, buffer: &'b mut [u8]) -> Result<Option<&'b [u
     }
 }
 
-// Opens a variable and consumes the `efivarfs` attributes header.
 fn open_payload(store: &Linux, id: &Id) -> Result<Option<File>> {
     let mut file = match File::open(path(store, id)) {
         Ok(file) => file,

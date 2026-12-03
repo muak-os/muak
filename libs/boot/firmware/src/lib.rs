@@ -1,9 +1,4 @@
 //! No std platform firmware identity, ESRT components, and UEFI variable storage.
-//!
-//! The crate has three faces. The [`variable`] port is always available and
-//! allocation-free. `identity`, `esrt`, `inventory`, and `platform` need the
-//! `alloc` feature. The `linux` and `error` modules need the `linux` feature,
-//! which enables `alloc` and is the default.
 
 #![no_std]
 #![warn(missing_docs)]
