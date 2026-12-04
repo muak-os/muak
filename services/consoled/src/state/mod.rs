@@ -1,8 +1,7 @@
-//! System state collection from /proc and /sys.
+//! System state collection from /proc, /sys and the booted medium.
 
 mod netinfo;
 mod proc;
-mod version;
 
 use std::time::SystemTime;
 
@@ -97,7 +96,7 @@ pub(crate) fn collect(poll: &mut PollState) -> SystemState {
     let gateway = netinfo::read_gateway(&mut poll.scratch);
     let dns_servers = read_dns(&mut poll.scratch);
     let (secure_boot, secure_boot_mismatch) = read_secure_boot(poll);
-    let version = version::read(poll);
+    let version = read_version(poll);
 
     SystemState {
         hostname,
@@ -113,6 +112,17 @@ pub(crate) fn collect(poll: &mut PollState) -> SystemState {
         gateway,
         dns_servers,
     }
+}
+
+fn read_version(poll: &mut PollState) -> String {
+    if let Some(version) = poll.version_cache.as_ref() {
+        return version.clone();
+    }
+
+    let version = medium::version().unwrap_or_default();
+    poll.version_cache = Some(version.clone());
+
+    version
 }
 
 #[cfg(test)]

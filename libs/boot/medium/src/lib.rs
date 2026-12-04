@@ -1,7 +1,4 @@
 //! Boot medium metadata contract for the `/run/boot` directory.
-//!
-//! The boot medium carries the metadata the initramfs and the wizard agree on:
-//! the release version, the profile and the disk plan.
 
 #![warn(missing_docs)]
 
