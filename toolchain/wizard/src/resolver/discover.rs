@@ -1,8 +1,8 @@
 //! Discovery of registry-backed details for a resolution.
 
 use disk::layout::Layout;
-use koci::pull;
 
+use crate::Strategy;
 use crate::domain::overlay;
 use crate::domain::resolution::Resolution;
 use crate::error::Result;
@@ -15,7 +15,7 @@ use crate::nodes::{disk_layout_annotation, measured_sizes};
 ///
 /// Returns an error when the overlay image cannot be measured or an entry
 /// references a malformed placement.
-pub(crate) fn assets(resolution: &mut Resolution, strategy: pull::Strategy) -> Result<()> {
+pub(crate) fn assets(resolution: &mut Resolution, strategy: Strategy) -> Result<()> {
     let Some(overlay) = resolution.build().overlay() else {
         return Ok(());
     };
@@ -32,7 +32,7 @@ pub(crate) fn assets(resolution: &mut Resolution, strategy: pull::Strategy) -> R
 ///
 /// Returns an error when the annotations cannot be fetched or name an unknown
 /// layout.
-pub fn layout(resolution: &mut Resolution, strategy: pull::Strategy) -> Result<()> {
+pub fn layout(resolution: &mut Resolution, strategy: Strategy) -> Result<()> {
     let layout = match resolution.build().overlay() {
         Some(overlay) => match disk_layout_annotation(&overlay.source, overlay.arch, strategy)? {
             Some(name) => Layout::by_name(&name)?,

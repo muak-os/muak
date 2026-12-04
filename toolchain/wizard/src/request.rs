@@ -4,7 +4,6 @@ use core::fmt;
 use std::io::Write;
 
 use koci::arch::Arch;
-use koci::pull;
 use sbolt::keys::SigningPair;
 
 use crate::artifact::Artifact;
@@ -18,7 +17,7 @@ use crate::pipeline::context::{BuildContext, TargetWriters};
 use crate::pipeline::execute::execute;
 use crate::pipeline::plan::plan;
 use crate::progress::{Event, NOOP, Reporter, resolution};
-use crate::resolver;
+use crate::{Strategy, resolver};
 
 /// A build request expressing what to build and where to write each artifact.
 pub struct Request<'a> {
@@ -28,7 +27,7 @@ pub struct Request<'a> {
     codec: Option<Codec>,
     signing: Option<&'a SigningPair<'a>>,
     progress: Option<&'a dyn Reporter>,
-    pub(crate) strategy: pull::Strategy,
+    pub(crate) strategy: Strategy,
     targets: Vec<(Artifact, &'a mut (dyn Write + Send))>,
 }
 
@@ -59,7 +58,7 @@ impl<'a> Request<'a> {
             codec: None,
             signing: None,
             progress: None,
-            strategy: pull::Strategy::Network,
+            strategy: Strategy::Network,
             targets: Vec::new(),
         }
     }
@@ -135,7 +134,7 @@ impl<'a> Request<'a> {
 
     /// Sets the cache access strategy for every pull performed by the build (default `Network`).
     #[must_use = "dropping it discards the cache strategy"]
-    pub const fn strategy(mut self, strategy: pull::Strategy) -> Self {
+    pub const fn strategy(mut self, strategy: Strategy) -> Self {
         self.strategy = strategy;
 
         self
@@ -339,11 +338,11 @@ mod tests {
         let default = request.strategy;
 
         // ACT
-        request = request.strategy(pull::Strategy::CacheOnly);
+        request = request.strategy(Strategy::CacheOnly);
 
         // ASSERT
-        assert_eq!(default, pull::Strategy::Network);
-        assert_eq!(request.strategy, pull::Strategy::CacheOnly);
+        assert_eq!(default, Strategy::Network);
+        assert_eq!(request.strategy, Strategy::CacheOnly);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use koci::pull::cache::gc;
+use koci::pull;
 
 /// Base directory for the koci pull cache on the EPHEMERAL partition.
 pub(crate) const DIR: &str = "/run/ephemeral/koci";
@@ -19,14 +19,14 @@ pub(crate) fn init() {
 
 /// Whether the filesystem hosting the koci pull cache supports it.
 pub(crate) fn available() -> bool {
-    let root = wizard::cache::root();
+    let root = pull::cache::root();
 
     rustix::fs::statfs(host(root.as_deref())).is_ok_and(|stat| stat.f_type == BTRFS_MAGIC)
 }
 
 /// Enforces the BuildKit-compatible cache eviction policy.
 pub(crate) fn enforce() {
-    let Some(root) = wizard::cache::root() else {
+    let Some(root) = pull::cache::root() else {
         return;
     };
     let Ok(stat) = rustix::fs::statfs(root.as_path()) else {
@@ -41,7 +41,7 @@ pub(crate) fn enforce() {
         return;
     }
     let free = stat.f_bavail.saturating_mul(block);
-    let report = gc::enforce(&root, total, free);
+    let report = pull::cache::gc::enforce(&root, total, free);
 
     kmsg::info!(
         "koci cache GC: used={} free={free} removed={} files ({} bytes) policy_fired={}",

@@ -17,7 +17,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 pub(crate) use recovery::resolve_pending_config;
-use wizard::cache::Strategy;
+use wizard::Strategy;
 
 use crate::journal::{self, ChangeKind, Entry};
 use crate::medium;
@@ -159,7 +159,7 @@ fn cleanup_stale() {
 
 #[cfg(test)]
 mod tests {
-    use wizard::cache::Strategy;
+    use wizard::Strategy;
 
     use super::{UpdateStatus, already_current, resolve_status, resolve_target, strategy};
     use crate::journal::{ChangeKind, Entry};

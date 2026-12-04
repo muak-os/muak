@@ -11,8 +11,8 @@ use config::system;
 use rustix::fs::sync;
 use sbolt::lifecycle::material::{self, Directory};
 use tokio::sync::mpsc;
+use wizard::Strategy;
 use wizard::artifact::Artifact;
-use wizard::cache::Strategy;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 use wizard::request::Request;
 
