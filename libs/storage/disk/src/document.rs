@@ -1,5 +1,7 @@
 //! The serialized disk document (`disk.toml`) authored at build time.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::DiskError;
@@ -88,13 +90,23 @@ impl Document {
         toml::to_string(self).map_err(|e| DiskError::Toml(e.to_string()))
     }
 
+    /// Loads the disk document carried by the booted medium.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DiskError`] when the booted document is unreadable, malformed,
+    /// or uses an unknown schema version.
+    pub fn load_from_medium() -> Result<Self, DiskError> {
+        Self::read(Path::new(medium::DISK_PATH))
+    }
+
     /// Reads and validates a plan document from `path`.
     ///
     /// # Errors
     ///
-    /// Returns [`DiskError`] when reading or validation fails.
-    pub fn read(path: &std::path::Path) -> Result<Self, DiskError> {
-        Self::from_toml(&std::fs::read_to_string(path)?)
+    /// Returns [`DiskError`] when the document is unreadable, malformed, or uses an unknown schema version.
+    pub fn read(path: &Path) -> Result<Self, DiskError> {
+        Self::from_toml(&medium::read(path)?)
     }
 }
 

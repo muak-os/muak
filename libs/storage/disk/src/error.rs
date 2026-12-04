@@ -23,9 +23,9 @@ pub enum DiskError {
     #[error("invalid plan conversion: {0}")]
     Plan(String),
 
-    /// The document could not be read from or written to disk.
-    #[error("disk plan io error")]
-    Io(#[from] std::io::Error),
+    /// A file carried by the booted medium could not be read.
+    #[error(transparent)]
+    Medium(#[from] medium::error::MediumError),
 
     /// A layout annotation named an unknown layout.
     #[error("unknown disk layout '{name}' (known: {known})")]

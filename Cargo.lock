@@ -545,6 +545,7 @@ dependencies = [
 name = "disk"
 version = "0.0.0"
 dependencies = [
+ "medium",
  "parttable",
  "serde",
  "tempfile",

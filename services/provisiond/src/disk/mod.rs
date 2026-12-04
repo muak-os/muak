@@ -15,8 +15,6 @@ pub(crate) mod target;
 pub(crate) mod validate;
 pub(crate) mod wipe;
 
-use std::path::Path;
-
 use ::disk::document::Document;
 use anyhow::{Context as _, Result};
 use blockdev::inventory;
@@ -47,10 +45,14 @@ pub(crate) fn listed<'a>(inventory: &'a [Disk], device: &str, role: &str) -> Res
 }
 
 /// Loads the disk document carried by the booted image.
+///
+/// # Errors
+///
+/// Returns an error when the booted image carries no readable disk document.
 pub(crate) fn load_document() -> Result<Document> {
-    Document::read(Path::new(medium::DISK_PATH)).with_context(|| {
+    Document::load_from_medium().with_context(|| {
         format!(
-            "failed to read the boot disk document {}",
+            "failed to load the boot disk document {}",
             medium::DISK_PATH
         )
     })

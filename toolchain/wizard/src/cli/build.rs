@@ -69,9 +69,7 @@ pub(super) fn run(args: &Args, console: &Console) -> Result<()> {
         config::init_cache(dir);
     }
 
-    let bytes = std::fs::read(&args.profile)
-        .with_context(|| format!("read profile {}", args.profile.display()))?;
-    let profile = Profile::from_toml(&bytes)?;
+    let profile = Profile::read(&args.profile)?;
 
     let owned_pair = match (args.signing_key.as_ref(), args.signing_cert.as_ref()) {
         (Some(key_path), Some(cert_path)) => Some((

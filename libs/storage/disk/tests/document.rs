@@ -101,6 +101,34 @@ mod tests {
     }
 
     #[test]
+    fn read_names_the_path_it_could_not_read() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("disk.toml");
+
+        // ACT
+        let error = Document::read(&path).expect_err("missing document must be an error");
+
+        // ASSERT
+        let message = error.to_string();
+        assert!(message.contains(&path.display().to_string()), "{message}");
+    }
+
+    #[test]
+    fn read_rejects_an_empty_document() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("disk.toml");
+        std::fs::write(&path, "").expect("write empty");
+
+        // ACT
+        let result = Document::read(&path);
+
+        // ASSERT
+        assert!(result.is_err(), "empty disk document must be an error");
+    }
+
+    #[test]
     fn read_parses_document_from_the_filesystem() {
         // ARRANGE
         let dir = tempfile::tempdir().expect("tempdir");

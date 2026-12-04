@@ -1,5 +1,7 @@
 //! The version-neutral, content-addressed customization spec.
 
+use std::path::Path;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::domain::identity::ProfileId;
@@ -41,6 +43,26 @@ impl Profile {
             WizardError::ProfileValidation("profile is not valid UTF-8".into())
         })?)
         .map_err(|e| WizardError::ProfileValidation(format!("failed to parse profile TOML: {e}")))
+    }
+
+    /// Loads the profile carried by the booted medium.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the booted medium carries no readable profile or
+    /// the profile fails validation.
+    pub fn load_from_medium() -> Result<Self> {
+        Self::read(Path::new(medium::PROFILE_PATH))
+    }
+
+    /// Reads and validates a profile from `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file is unreadable, is not valid UTF-8, or
+    /// fails validation.
+    pub fn read(path: &Path) -> Result<Self> {
+        Self::from_toml(medium::read(path)?.as_bytes())
     }
 
     /// Returns the optional overlay spec.
@@ -258,6 +280,65 @@ source = "muak-os/linux"
 [customization]
 extensions = []
 "#
+    }
+
+    #[test]
+    fn read_parses_the_profile_file() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("profile.toml");
+        std::fs::write(&path, minimal_toml()).expect("write profile");
+
+        // ACT
+        let profile = Profile::read(&path).expect("read");
+
+        // ASSERT
+        assert_eq!(profile.kernel().source(), "muak-os/linux");
+    }
+
+    #[test]
+    fn read_rejects_a_missing_profile_file() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("profile.toml");
+
+        // ACT
+        let error = Profile::read(&missing).expect_err("missing profile must be an error");
+
+        // ASSERT
+        let message = error.to_string();
+        assert!(
+            message.contains(&missing.display().to_string()),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn read_rejects_an_empty_profile_file() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("profile.toml");
+        std::fs::write(&path, "").expect("write empty");
+
+        // ACT
+        let result = Profile::read(&path);
+
+        // ASSERT
+        assert!(result.is_err(), "empty profile content must be an error");
+    }
+
+    #[test]
+    fn read_rejects_invalid_profile_content() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let broken = dir.path().join("profile.toml");
+        std::fs::write(&broken, b"not a profile").expect("write broken");
+
+        // ACT
+        let result = Profile::read(&broken);
+
+        // ASSERT
+        assert!(result.is_err(), "invalid profile content must be an error");
     }
 
     fn overlay_toml() -> &'static str {

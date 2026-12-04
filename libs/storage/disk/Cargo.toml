@@ -18,6 +18,7 @@ toml = { workspace = true }
 thiserror = { workspace = true }
 
 # Internal
+medium = { workspace = true }
 parttable = { workspace = true }
 
 # Utilities

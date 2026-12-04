@@ -7,7 +7,7 @@ mod tracked;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use clap::{Parser, Subcommand};
 use koci::arch::Arch;
 use koci::pull;
@@ -122,8 +122,7 @@ fn run_command(command: Command, console: &Console) -> Result<()> {
 }
 
 fn run_profile_id(profile_path: &Path, console: &Console) -> Result<()> {
-    let bytes = std::fs::read(profile_path)?;
-    let spec = Profile::from_toml(&bytes)?;
+    let spec = Profile::read(profile_path)?;
     console.write(&format!("{}\n", spec.profile_id()?))?;
 
     Ok(())
@@ -136,9 +135,7 @@ fn run_resolve(
     arch: Arch,
     console: &Console,
 ) -> Result<()> {
-    let bytes = std::fs::read(profile_path)
-        .with_context(|| format!("read profile {}", profile_path.display()))?;
-    let profile = Profile::from_toml(&bytes)?;
+    let profile = Profile::read(profile_path)?;
     let request = Request::new(version, registry).arch(arch);
     let mut resolved = resolver::plan(&request, &profile)?;
     discover::layout(&mut resolved, pull::Strategy::Network)?;

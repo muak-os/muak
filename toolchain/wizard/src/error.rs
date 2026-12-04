@@ -33,6 +33,10 @@ pub enum WizardError {
     #[error("disk: {0}")]
     Disk(#[from] disk::error::DiskError),
 
+    /// A file carried by the booted medium could not be read.
+    #[error(transparent)]
+    Medium(#[from] medium::error::MediumError),
+
     /// Build process failed.
     #[error("build failure: {0}")]
     BuildError(String),

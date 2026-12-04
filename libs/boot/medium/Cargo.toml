@@ -1,6 +1,6 @@
 [package]
 name = "medium"
-description = "Boot medium metadata contract for /run/boot"
+description = "Boot medium layout and release version"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
