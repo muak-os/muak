@@ -1,11 +1,10 @@
 //! Reconciliation of firmware Secure Boot variables with stored key material.
 
 use firmware::variable::Store;
-use secureboot::query;
 
-use super::material::HierarchyStore;
+use super::material::{HierarchyStore, pk_present};
 use crate::efi::enrollment;
-use crate::error::{Result, SboltError};
+use crate::error::Result;
 
 /// Enrolls the stored hierarchy when firmware has no Platform Key.
 ///
@@ -53,8 +52,4 @@ pub fn re_enroll_if_missing<S: Store, H: HierarchyStore>(store: &S, hierarchy: &
     let bundle = hierarchy.load()?;
 
     enrollment::enroll(store, &bundle)
-}
-
-fn pk_present<S: Store>(store: &S) -> Result<bool> {
-    query::pk_present(store).map_err(|e| SboltError::EfiVar(format!("read PK presence: {e}")))
 }

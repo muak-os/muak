@@ -92,8 +92,9 @@ pub fn resolve<H: HierarchyStore>(hierarchy: &H, owner: &str) -> Result<Bundle> 
 ///
 /// # Errors
 ///
-/// Returns an error if the stored hierarchy cannot be loaded, or if a Platform
-/// Key is enrolled while the signing material is missing.
+/// Returns an error if Platform Key presence cannot be read, if the stored
+/// hierarchy cannot be loaded, or if a Platform Key is enrolled while the
+/// signing material is missing.
 pub fn for_removal<S: Store, H: HierarchyStore>(
     store: &S,
     hierarchy: &H,
@@ -102,8 +103,7 @@ pub fn for_removal<S: Store, H: HierarchyStore>(
         return Ok(Some(hierarchy.load()?));
     }
 
-    // A store read error is treated as "no Platform Key", matching the previous policy.
-    if query::pk_present(store).unwrap_or(false) {
+    if pk_present(store)? {
         return Err(SboltError::Lifecycle(
             "Cannot disable Secure Boot: the Platform Key is enrolled but the signing material \
              on STATE is missing, so it cannot be removed.",
@@ -124,4 +124,13 @@ pub fn remove<H: HierarchyStore>(hierarchy: &H) -> Result<()> {
     }
 
     hierarchy.remove()
+}
+
+/// Returns whether firmware holds a Platform Key.
+///
+/// # Errors
+///
+/// Returns an error if the Platform Key presence cannot be read from firmware.
+pub(crate) fn pk_present<S: Store>(store: &S) -> Result<bool> {
+    query::pk_present(store).map_err(|e| SboltError::EfiVar(format!("read PK presence: {e}")))
 }

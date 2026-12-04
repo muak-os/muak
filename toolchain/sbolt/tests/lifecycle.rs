@@ -82,11 +82,11 @@ mod tests {
     }
 
     #[test]
-    fn for_removal_returns_stored_hierarchy() {
+    fn for_removal_returns_stored_hierarchy_without_reading_firmware() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
         let (directory, bundle) = seeded_directory(&temp, "Removal");
-        let store = Firmware::ready();
+        let store = Firmware::ready().with_variable(PK, vec![1]).failing_reads();
 
         // ACT
         let hierarchy = material::for_removal(&store, &directory).expect("resolve for removal");
@@ -114,24 +114,45 @@ mod tests {
     }
 
     #[test]
-    fn for_removal_swallows_read_errors() {
+    fn for_removal_fails_closed_on_read_errors() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
         let directory = Directory::new(temp.path().join("secureboot"));
         let store = Firmware::ready().failing_reads();
 
         // ACT
-        let hierarchy = material::for_removal(&store, &directory);
+        let result = material::for_removal(&store, &directory);
+
+        // ASSERT
+        let Err(error) = result else {
+            panic!("an unreadable store must fail closed");
+        };
+        assert!(
+            matches!(error, SboltError::EfiVar(_)),
+            "an unreadable store must fail closed"
+        );
+        assert!(
+            error.to_string().contains("read PK presence"),
+            "the failure must pin the PK presence read: {error}"
+        );
+    }
+
+    #[test]
+    fn enroll_if_missing_propagates_read_errors() {
+        // ARRANGE
+        let temp = tempfile::tempdir().expect("temp dir");
+        let (directory, _bundle) = seeded_directory(&temp, "Enroll Failing Reads");
+        let store = Firmware::ready().failing_reads();
+
+        // ACT
+        let result = reconcile::enroll_if_missing(&store, &directory);
 
         // ASSERT
         assert!(
-            matches!(hierarchy, Ok(None)),
-            "a read error must yield none"
+            matches!(result, Err(SboltError::EfiVar(_))),
+            "reconciliation must propagate the read error"
         );
-        assert!(
-            reconcile::enroll_if_missing(&store, &directory).is_err(),
-            "reconciliation must still propagate the read error"
-        );
+        assert!(store.writes().is_empty(), "no firmware write may happen");
     }
 
     #[test]
