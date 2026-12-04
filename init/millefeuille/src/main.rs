@@ -51,7 +51,7 @@ fn run() -> Result<()> {
     }
 
     mount::bridge();
-    kmsg::info!("Boot metadata bridged to {}", mount::BOOT_DIR);
+    kmsg::info!("Boot metadata bridged to {}", medium::DIR);
 
     kmsg::info!("Switching to new root");
     switchroot::new_root(NEWROOT)?;

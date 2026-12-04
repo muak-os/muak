@@ -11,6 +11,12 @@ use crate::error::MediumError;
 /// Directory where the initramfs bridges the booted image metadata.
 pub const DIR: &str = "/run/boot";
 
+/// Directory of the boot-image metadata inside the initramfs.
+pub const METADATA_DIR: &str = "metadata";
+
+/// Absolute path of the initramfs metadata directory in the stage-1 root.
+pub const METADATA_PATH: &str = "/metadata";
+
 /// File name of the profile document inside [`DIR`].
 pub const PROFILE_FILE: &str = "profile.toml";
 
@@ -112,5 +118,6 @@ mod tests {
         for (path, file) in pairs {
             assert_eq!(path, format!("{DIR}/{file}"));
         }
+        assert_eq!(METADATA_PATH, format!("/{METADATA_DIR}"));
     }
 }

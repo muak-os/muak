@@ -40,6 +40,7 @@ kata = { workspace = true, default-features = false }
 mumi = { workspace = true }
 esp = { workspace = true }
 koci = { workspace = true, features = ["pull"] }
+medium = { workspace = true }
 miso = { workspace = true}
 ramune = { workspace = true }
 sbolt = { workspace = true }

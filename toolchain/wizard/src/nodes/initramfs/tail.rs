@@ -20,9 +20,6 @@ use crate::pipeline::runtime::NodePorts;
 pub(crate) const TAIL_OUTPUT: PortId = PortId(0);
 pub(crate) const TAIL_INPUTS_FIRST: PortId = PortId(1);
 
-/// Initramfs directory carrying boot-image metadata exposed on running system.
-pub(crate) const METADATA_DIR: &str = "metadata/";
-
 pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     dependencies,
     produces,
@@ -186,19 +183,19 @@ fn metadata_files<'data>(ctx: &BuildContext<'data, '_>) -> Result<Vec<MetadataFi
     let mut files = Vec::new();
     if !ctx.profile.is_empty() {
         files.push(MetadataFile {
-            name: "profile.toml",
+            name: medium::PROFILE_FILE,
             bytes: Cow::Borrowed(ctx.profile),
         });
     }
 
     files.push(MetadataFile {
-        name: "version",
+        name: medium::VERSION_FILE,
         bytes: Cow::Borrowed(ctx.build.version().as_bytes()),
     });
 
     let doc = convert::from_plan(&ctx.build.layout().plan())?;
     files.push(MetadataFile {
-        name: "disk.toml",
+        name: medium::DISK_FILE,
         bytes: Cow::Owned(doc.to_toml()?.into_bytes()),
     });
 
@@ -208,7 +205,7 @@ fn metadata_files<'data>(ctx: &BuildContext<'data, '_>) -> Result<Vec<MetadataFi
 #[must_use = "callers need the entry to append the metadata directory"]
 fn metadata_dir_entry() -> Entry {
     Entry {
-        path: METADATA_DIR.to_owned(),
+        path: format!("{}/", medium::METADATA_DIR),
         mode: 0o040_755,
         len: 0,
     }
@@ -217,7 +214,7 @@ fn metadata_dir_entry() -> Entry {
 #[must_use = "callers need the entry to append the metadata file"]
 fn metadata_file_entry(name: &str, len: u64) -> Entry {
     Entry {
-        path: format!("{METADATA_DIR}{name}"),
+        path: format!("{}/{name}", medium::METADATA_DIR),
         mode: 0o100_644,
         len,
     }

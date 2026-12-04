@@ -4,15 +4,9 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
-/// Initramfs directory holding boot-image metadata.
-pub(crate) const METADATA_DIR: &str = "/metadata";
-
-/// Mount-independent home of booted-image metadata.
-pub(crate) const BOOT_DIR: &str = "/run/boot";
-
 /// Exposes the initramfs `metadata/` directory at `/run/boot`.
 pub(crate) fn bridge() {
-    if let Err(error) = bridge_from(Path::new(METADATA_DIR), Path::new(BOOT_DIR)) {
+    if let Err(error) = bridge_from(Path::new(medium::METADATA_PATH), Path::new(medium::DIR)) {
         kmsg::warn!("Failed to bridge boot metadata: {error:#}");
     }
 }
