@@ -12,7 +12,7 @@ use sbolt::lifecycle::reconcile;
 
 use super::{UPDATE_DIR, snapshot};
 use crate::disk::roles;
-use crate::{efi, medium, secrets};
+use crate::{efi, secrets};
 
 /// Restores the committed config and reboots into the old kernel.
 ///

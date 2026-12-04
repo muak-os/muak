@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 
 use crate::ipc::proto::provision::InstallProgress;
-use crate::{cache, check, disk, medium, streaming};
+use crate::{cache, check, disk, profile, streaming};
 
 /// Installs Muak to the disks assigned in `config`, with the given configuration.
 pub(crate) async fn run(
@@ -44,7 +44,7 @@ pub(crate) async fn run(
     )
     .await?;
     let enroll_secureboot = verify_secureboot(config)?;
-    let booted_profile = medium::profile().context("failed to load booted profile")?;
+    let booted_profile = profile::load().context("failed to load booted profile")?;
     let install_profile = derive_install_profile(&booted_profile, &config.host.extensions)?;
     preflight::verify_registry(&install_profile, config, &progress).await?;
     let (luks_key, pki_result) = keys::generate_keys(admin_csr_pem, &progress).await?;

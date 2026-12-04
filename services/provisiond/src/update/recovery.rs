@@ -5,7 +5,6 @@ use std::path::Path;
 use rustix::system::RebootCommand;
 
 use super::snapshot;
-use crate::medium;
 
 // Outcome of comparing the installed config version with the booted artifact.
 #[derive(Debug, PartialEq, Eq)]

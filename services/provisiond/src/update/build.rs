@@ -19,7 +19,7 @@ use wizard::request::Request;
 use super::{UPDATE_DIR, failure, progress, snapshot, stage};
 use crate::disk::roles;
 use crate::ipc::proto::provision::PrepareUpdateProgress;
-use crate::{cache, disk, medium, secrets, streaming};
+use crate::{cache, disk, profile, secrets, streaming};
 
 /// Prepares an update by staging the UKI components via the wizard.
 pub(crate) async fn prepare(
@@ -183,7 +183,7 @@ fn verify_system_disk(configured: &str) -> Result<()> {
 }
 
 fn derive_install_profile(extensions: &[String]) -> Result<Profile> {
-    let booted = medium::profile().context("failed to load booted profile")?;
+    let booted = profile::load().context("failed to load booted profile")?;
     let customization =
         CustomizationSpec::new(extensions.to_vec()).context("invalid extensions")?;
 

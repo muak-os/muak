@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use config::system::Config;
 use tokio::task;
 
-use crate::medium;
+use crate::profile;
 
 /// Renders the default config with the medium's release and extension selection prefilled.
 ///
@@ -29,7 +29,7 @@ pub(crate) async fn generate() -> Result<String> {
     let (version, extensions) = task::spawn_blocking(|| -> Result<(String, Vec<String>)> {
         let version = medium::version()?;
         let extensions =
-            medium::profile().map_or_default(|booted| booted.customization().extensions().to_vec());
+            profile::load().map_or_default(|booted| booted.customization().extensions().to_vec());
 
         Ok((version, extensions))
     })

@@ -22,9 +22,6 @@ use anyhow::{Context as _, Result};
 use blockdev::inventory;
 use blockdev::types::Disk;
 
-/// Path of the disk document on a booted, installed system.
-pub(crate) const PLAN_BOOT_PATH: &str = "/run/boot/disk.toml";
-
 /// Lists the disks reported by the kernel without blocking the async runtime.
 pub(crate) async fn list_disks() -> Result<Vec<Disk>> {
     tokio::task::spawn_blocking(inventory::list)
@@ -51,6 +48,10 @@ pub(crate) fn listed<'a>(inventory: &'a [Disk], device: &str, role: &str) -> Res
 
 /// Loads the disk document carried by the booted image.
 pub(crate) fn load_document() -> Result<Document> {
-    Document::read(Path::new(PLAN_BOOT_PATH))
-        .with_context(|| format!("failed to read the boot disk document {PLAN_BOOT_PATH}"))
+    Document::read(Path::new(medium::DISK_PATH)).with_context(|| {
+        format!(
+            "failed to read the boot disk document {}",
+            medium::DISK_PATH
+        )
+    })
 }

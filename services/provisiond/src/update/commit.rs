@@ -11,7 +11,7 @@ use uki::measure::{self, MeasuredSection};
 
 use super::{UPDATE_DIR, snapshot};
 use crate::disk::roles;
-use crate::{cache, efi, medium, secrets};
+use crate::{cache, efi, secrets};
 
 /// Applies a staged update by deploying the UKI and resealing the LUKS key.
 pub(super) async fn apply() -> Result<()> {

@@ -4,7 +4,6 @@ use tonic::{Request, Response, Status};
 
 use super::proto::version::version_service_server::{VersionService, VersionServiceServer};
 use super::proto::version::{GetVersionRequest, GetVersionResponse};
-use crate::medium;
 
 /// Implementation of the `VersionService` gRPC interface.
 pub(crate) struct ServiceImpl;

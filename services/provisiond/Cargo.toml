@@ -42,6 +42,7 @@ granola = { workspace = true }
 kmsg = { workspace = true }
 koci = { workspace = true, features = ["pull"] }
 luks2 = { workspace = true }
+medium = { workspace = true }
 partdev = { workspace = true, features = ["linux"] }
 parttable = { workspace = true }
 pki = { workspace = true }

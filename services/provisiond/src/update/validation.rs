@@ -7,7 +7,6 @@ use anyhow::{Context as _, Result, bail};
 use tokio::sync::Notify;
 
 use super::{UPDATE_DIR, commit, readiness, rollback};
-use crate::medium;
 
 static CLI_CONTACT: Notify = Notify::const_new();
 const CONFIRMATION_WINDOW: Duration = Duration::from_mins(5);

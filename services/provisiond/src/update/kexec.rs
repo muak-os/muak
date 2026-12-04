@@ -12,7 +12,6 @@ use rustix::fs::sync;
 use rustix::system::{RebootCommand, reboot};
 
 use super::{UPDATE_DIR, snapshot};
-use crate::medium;
 
 #[cfg(target_arch = "x86_64")]
 const SYS_KEXEC_FILE_LOAD: libc::c_long = 320;

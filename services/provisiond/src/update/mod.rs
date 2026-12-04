@@ -20,7 +20,6 @@ pub(crate) use recovery::resolve_pending_config;
 use wizard::Strategy;
 
 use crate::journal::{self, ChangeKind, Entry};
-use crate::medium;
 
 /// Staging directory for update operations.
 pub(crate) const UPDATE_DIR: &str = "/run/state/update";
