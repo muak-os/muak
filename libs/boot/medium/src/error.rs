@@ -2,13 +2,15 @@
 
 use std::path::Path;
 
+use thiserror::Error;
+
 /// Failure to read the booted release version.
+#[derive(Debug, Error)]
 #[expect(
-    clippy::error_impl_error,
-    reason = "Error is the canonical error type of the medium crate"
+    clippy::module_name_repetitions,
+    reason = "MediumError is the canonical error type"
 )]
-#[derive(Debug, thiserror::Error)]
-pub enum Error<'a> {
+pub enum MediumError<'a> {
     /// The version file could not be read.
     #[error("failed to read the booted version {}: {cause}", path.display())]
     Read {

@@ -1,4 +1,7 @@
 //! Boot medium metadata contract for the `/run/boot` directory.
+//!
+//! The boot medium carries the metadata the initramfs and the wizard agree on:
+//! the release version, the profile and the disk plan.
 
 #![warn(missing_docs)]
 
@@ -6,7 +9,7 @@ pub mod error;
 
 use std::path::Path;
 
-use crate::error::Error;
+use crate::error::MediumError;
 
 /// Directory where the initramfs bridges the booted image metadata.
 pub const DIR: &str = "/run/boot";
@@ -34,15 +37,15 @@ pub const DISK_PATH: &str = "/run/boot/disk.toml";
 /// # Errors
 ///
 /// Returns an error when the version file is unreadable or holds no content.
-pub fn version() -> Result<String, Error<'static>> {
+pub fn version() -> Result<String, MediumError<'static>> {
     version_from(Path::new(VERSION_PATH))
 }
 
-fn version_from(path: &Path) -> Result<String, Error<'_>> {
-    let raw = std::fs::read_to_string(path).map_err(|cause| Error::Read { path, cause })?;
+fn version_from(path: &Path) -> Result<String, MediumError<'_>> {
+    let raw = std::fs::read_to_string(path).map_err(|cause| MediumError::Read { path, cause })?;
     let version = raw.trim();
     if version.is_empty() {
-        return Err(Error::Empty { path });
+        return Err(MediumError::Empty { path });
     }
 
     Ok(version.to_owned())
