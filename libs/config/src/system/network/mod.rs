@@ -252,6 +252,12 @@ pub struct BondConfig {
     /// Policy for the MAC address the bond presents.
     #[serde(default)]
     pub fail_over_mac: netmodel::bond::FailOverMac,
+    /// Port that must be active whenever it is available.
+    #[serde(default)]
+    pub primary: Option<netmodel::Name>,
+    /// Policy for when the primary port wins back the active role.
+    #[serde(default)]
+    pub primary_reselect: netmodel::bond::PrimaryReselect,
 }
 
 /// VLAN-specific configuration.

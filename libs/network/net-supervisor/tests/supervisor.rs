@@ -2614,6 +2614,82 @@ fn lacp_bond_does_not_report_an_active_port() {
 }
 
 #[test]
+fn bond_primary_is_kept_in_the_link_spec() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut interface = bond(
+        "bond0",
+        &["eno1", "eno2"],
+        netmodel::bond::Mode::ActiveBackup,
+    );
+    interface.bond.as_mut().expect("bond block").primary = Some(name("eno2"));
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        interface,
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert!(seen.contains(&Seen::Link {
+        name: name("bond0"),
+        spec: LinkSpec::Bond {
+            options: netmodel::bond::Options {
+                primary: Some(name("eno2")),
+                ..netmodel::bond::Options::default()
+            },
+        },
+    }));
+}
+
+#[test]
+fn bond_primary_is_kept_when_its_port_is_not_discovered() {
+    // ARRANGE
+    let links = [link("eno1", 2, LinkState::Up)];
+    let mut interface = bond(
+        "bond0",
+        &["eno1", "eno2"],
+        netmodel::bond::Mode::ActiveBackup,
+    );
+    interface.bond.as_mut().expect("bond block").primary = Some(name("eno2"));
+    let mut supervisor = Supervisor::new(config(vec![ethernet("eno1", true), interface]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert!(seen.contains(&Seen::Link {
+        name: name("bond0"),
+        spec: LinkSpec::Bond {
+            options: netmodel::bond::Options {
+                primary: Some(name("eno2")),
+                ..netmodel::bond::Options::default()
+            },
+        },
+    }));
+    assert!(seen.contains(&Seen::Enslave {
+        port: name("eno1"),
+        master: name("bond0"),
+    }));
+    assert!(
+        !seen
+            .iter()
+            .any(|effect| matches!(effect, Seen::Enslave { port, .. } if *port == name("eno2")))
+    );
+}
+
+#[test]
 fn bond_without_an_active_port_is_journaled_once() {
     // ARRANGE
     let inventory = bond_active_inventory(None);

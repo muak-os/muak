@@ -5,8 +5,10 @@ mod tests {
     #[cfg(feature = "alloc")]
     use netmodel::LinkSpec;
     #[cfg(feature = "alloc")]
+    use netmodel::Name;
+    #[cfg(feature = "alloc")]
     use netmodel::bond::Config;
-    use netmodel::bond::{FailOverMac, Mode, Options};
+    use netmodel::bond::{FailOverMac, Mode, Options, PrimaryReselect};
 
     #[test]
     fn bond_mode_defaults_to_active_backup() {
@@ -30,6 +32,30 @@ mod tests {
 
         // ASSERT
         assert_eq!(policy, expected);
+    }
+
+    #[test]
+    fn primary_reselect_defaults_to_always() {
+        // ARRANGE
+        let expected = PrimaryReselect::Always;
+
+        // ACT
+        let policy = PrimaryReselect::default();
+
+        // ASSERT
+        assert_eq!(policy, expected);
+    }
+
+    #[test]
+    fn options_default_has_no_primary() {
+        // ARRANGE
+        let expected = (None, PrimaryReselect::Always);
+
+        // ACT
+        let options = Options::default();
+
+        // ASSERT
+        assert_eq!((options.primary, options.primary_reselect), expected);
     }
 
     #[test]
@@ -60,6 +86,8 @@ mod tests {
         assert_eq!(config.miimon, options.miimon);
         assert_eq!(config.mode, options.mode);
         assert_eq!(config.fail_over_mac, options.fail_over_mac);
+        assert_eq!(config.primary, options.primary);
+        assert_eq!(config.primary_reselect, options.primary_reselect);
     }
 
     #[cfg(feature = "alloc")]
@@ -73,6 +101,8 @@ mod tests {
             updelay: 200,
             downdelay: 300,
             fail_over_mac: FailOverMac::Follow,
+            primary: Some(Name::new("eno2").expect("valid name")),
+            primary_reselect: PrimaryReselect::Better,
         };
 
         // ACT
@@ -87,6 +117,8 @@ mod tests {
                 updelay: 200,
                 downdelay: 300,
                 fail_over_mac: FailOverMac::Follow,
+                primary: Some(Name::new("eno2").expect("valid name")),
+                primary_reselect: PrimaryReselect::Better,
             }
         );
     }
@@ -102,6 +134,7 @@ mod tests {
             updelay: 200,
             downdelay: 300,
             fail_over_mac: FailOverMac::Active,
+            ..Config::default()
         };
 
         // ACT
@@ -117,6 +150,7 @@ mod tests {
                     updelay: 200,
                     downdelay: 300,
                     fail_over_mac: FailOverMac::Active,
+                    ..Options::default()
                 },
             }
         );

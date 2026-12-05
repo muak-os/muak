@@ -5,8 +5,8 @@ use core::net::{IpAddr, Ipv4Addr};
 use netlink_packet_core::{NLM_F_ACK, NLM_F_CREATE, NLM_F_EXCL, NLM_F_REQUEST};
 use netlink_packet_route::address::AddressAttribute;
 use netlink_packet_route::link::{
-    BondFailOverMac, BondMode, InfoBond, InfoData, InfoKind, LinkAttribute, LinkFlags, LinkHeader,
-    LinkInfo, LinkMessage,
+    BondFailOverMac, BondMode, BondPrimaryReselect, InfoBond, InfoData, InfoKind, LinkAttribute,
+    LinkFlags, LinkHeader, LinkInfo, LinkMessage,
 };
 use netlink_packet_route::route::{
     RouteAddress, RouteAttribute, RouteHeader, RouteMessage, RouteProtocol, RouteScope, RouteType,
@@ -46,7 +46,7 @@ pub(crate) fn create(name: &Name, parent: Option<u32>, kind: InfoKind, data: Inf
     request(RouteNetlinkMessage::NewLink(link), modify_flags())
 }
 
-pub(crate) fn bond(params: &netmodel::bond::Options) -> Vec<InfoBond> {
+pub(crate) fn bond(params: &netmodel::bond::Options, primary: Option<u32>) -> Vec<InfoBond> {
     let mut infos = vec![
         InfoBond::Mode(mode(params.mode)),
         InfoBond::MiiMon(params.miimon),
@@ -60,6 +60,12 @@ pub(crate) fn bond(params: &netmodel::bond::Options) -> Vec<InfoBond> {
         infos.push(InfoBond::DownDelay(downdelay));
     }
     infos.push(InfoBond::FailOverMac(fail_over_mac(params.fail_over_mac)));
+    if let Some(index) = primary {
+        infos.push(InfoBond::Primary(index));
+    }
+    infos.push(InfoBond::PrimaryReselect(primary_reselect(
+        params.primary_reselect,
+    )));
 
     infos
 }
@@ -136,5 +142,13 @@ const fn fail_over_mac(policy: netmodel::bond::FailOverMac) -> BondFailOverMac {
         netmodel::bond::FailOverMac::None => BondFailOverMac::None,
         netmodel::bond::FailOverMac::Active => BondFailOverMac::Active,
         netmodel::bond::FailOverMac::Follow => BondFailOverMac::Follow,
+    }
+}
+
+const fn primary_reselect(policy: netmodel::bond::PrimaryReselect) -> BondPrimaryReselect {
+    match policy {
+        netmodel::bond::PrimaryReselect::Always => BondPrimaryReselect::Always,
+        netmodel::bond::PrimaryReselect::Better => BondPrimaryReselect::Better,
+        netmodel::bond::PrimaryReselect::Failure => BondPrimaryReselect::Failure,
     }
 }

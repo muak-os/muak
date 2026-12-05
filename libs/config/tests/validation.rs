@@ -3,7 +3,7 @@ mod tests {
     use config::system::Config;
     use config::system::network::InterfaceKind;
     use netmodel::Name;
-    use netmodel::bond::{FailOverMac, Mode};
+    use netmodel::bond::{FailOverMac, Mode, PrimaryReselect};
 
     const API_VERSION: &str = "muak.dev/config/v1-beta";
 
@@ -344,6 +344,21 @@ mod tests {
     }
 
     #[test]
+    fn bond_primary_reselect_spelling_is_case_sensitive() {
+        // ARRANGE
+        let document = format!(
+            "api_version = \"{API_VERSION}\"\n{}bond.primary_reselect = \"Always\"\n",
+            bond("bond0", &["eno1"], "active-backup")
+        );
+
+        // ACT
+        let error = toml::from_str::<Config>(&document).unwrap_err();
+
+        // ASSERT
+        assert!(error.to_string().contains("unknown variant"), "{error}");
+    }
+
+    #[test]
     fn bond_without_a_bond_block_is_rejected() {
         // ARRANGE
         let config = decoded("\n[[network.interfaces]]\nname = \"bond0\"\ntype = \"bond\"\n");
@@ -540,6 +555,91 @@ mod tests {
 
         // ASSERT
         result.unwrap();
+    }
+
+    #[test]
+    fn bond_primary_must_be_a_port() {
+        // ARRANGE
+        let config = decoded(&format!(
+            "{}bond.primary = \"eno2\"\n",
+            bond("bond0", &["eno1"], "active-backup")
+        ));
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Config validation failed: interface 'bond0' sets primary 'eno2' but it is not a bond port"
+        );
+    }
+
+    #[test]
+    fn bond_primary_with_lacp_is_rejected() {
+        // ARRANGE
+        let config = decoded(&format!(
+            "{}bond.primary = \"eno2\"\n",
+            bond("bond0", &["eno1", "eno2"], "802.3ad")
+        ));
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Config validation failed: interface 'bond0' cannot set primary 'eno2' with mode '802.3ad', use active-backup"
+        );
+    }
+
+    #[test]
+    fn bond_primary_reselect_without_primary_is_rejected() {
+        // ARRANGE
+        let config = decoded(&format!(
+            "{}bond.primary_reselect = \"failure\"\n",
+            bond("bond0", &["eno1"], "active-backup")
+        ));
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Config validation failed: interface 'bond0' sets primary_reselect 'failure' without a primary"
+        );
+    }
+
+    #[test]
+    fn bond_with_primary_and_failure_policy_validates() {
+        // ARRANGE
+        let config = decoded(&format!(
+            "{}bond.primary = \"eno2\"\nbond.primary_reselect = \"failure\"\n",
+            bond("bond0", &["eno1", "eno2"], "active-backup")
+        ));
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        result.unwrap();
+    }
+
+    #[test]
+    fn bond_primary_reselect_defaults_to_always() {
+        // ARRANGE
+        let config = decoded(&bond("bond0", &["eno1"], "active-backup"));
+
+        // ACT
+        let bond = config.network.interfaces[0]
+            .bond
+            .as_ref()
+            .expect("bond block");
+
+        // ASSERT
+        assert_eq!(bond.primary, None);
+        assert_eq!(bond.primary_reselect, PrimaryReselect::Always);
     }
 
     #[test]

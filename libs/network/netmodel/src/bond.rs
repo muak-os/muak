@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 #[cfg(feature = "alloc")]
-use crate::{LinkSpec, Name};
+use crate::LinkSpec;
+use crate::Name;
 
 /// Kernel-visible state of a bond link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,30 @@ impl fmt::Display for FailOverMac {
     }
 }
 
+/// Policy for when the primary port wins back the active role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "kebab-case"))]
+pub enum PrimaryReselect {
+    /// The primary takes over whenever it comes up.
+    #[default]
+    Always,
+    /// The primary takes over only when its speed and duplex beat the active port.
+    Better,
+    /// The primary takes over only when the active port fails.
+    Failure,
+}
+
+impl fmt::Display for PrimaryReselect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match *self {
+            Self::Always => "always",
+            Self::Better => "better",
+            Self::Failure => "failure",
+        })
+    }
+}
+
 /// Allocation-free parameters of an aggregated link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
@@ -76,6 +101,10 @@ pub struct Options {
     pub downdelay: u32,
     /// Policy for the MAC address the bond presents.
     pub fail_over_mac: FailOverMac,
+    /// Port that must be active whenever it is available.
+    pub primary: Option<Name>,
+    /// Policy for when the primary port wins back the active role.
+    pub primary_reselect: PrimaryReselect,
 }
 
 /// Bond-specific configuration.
@@ -94,6 +123,10 @@ pub struct Config {
     pub downdelay: u32,
     /// Policy for the MAC address the bond presents.
     pub fail_over_mac: FailOverMac,
+    /// Port that must be active whenever it is available.
+    pub primary: Option<Name>,
+    /// Policy for when the primary port wins back the active role.
+    pub primary_reselect: PrimaryReselect,
 }
 
 impl Default for Options {
@@ -104,6 +137,8 @@ impl Default for Options {
             updelay: 0,
             downdelay: 0,
             fail_over_mac: FailOverMac::default(),
+            primary: None,
+            primary_reselect: PrimaryReselect::default(),
         }
     }
 }
@@ -118,6 +153,8 @@ impl Default for Config {
             updelay: 0,
             downdelay: 0,
             fail_over_mac: FailOverMac::default(),
+            primary: None,
+            primary_reselect: PrimaryReselect::default(),
         }
     }
 }
@@ -131,6 +168,8 @@ impl From<&Config> for Options {
             updelay: config.updelay,
             downdelay: config.downdelay,
             fail_over_mac: config.fail_over_mac,
+            primary: config.primary,
+            primary_reselect: config.primary_reselect,
         }
     }
 }

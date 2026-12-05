@@ -81,6 +81,8 @@ fn bond_config(config: &network::BondConfig) -> netmodel::bond::Config {
         updelay: config.updelay,
         downdelay: config.downdelay,
         fail_over_mac: config.fail_over_mac,
+        primary: config.primary,
+        primary_reselect: config.primary_reselect,
     }
 }
 
@@ -324,6 +326,8 @@ mod tests {
             updelay: 500,
             downdelay: 750,
             fail_over_mac: netmodel::bond::FailOverMac::Follow,
+            primary: Some(netmodel::Name::new("eno2").expect("valid name")),
+            primary_reselect: netmodel::bond::PrimaryReselect::Failure,
         });
         let source = network::Config {
             ipv6: false,
@@ -349,6 +353,14 @@ mod tests {
         assert_eq!(bond.updelay, 500);
         assert_eq!(bond.downdelay, 750);
         assert_eq!(bond.fail_over_mac, netmodel::bond::FailOverMac::Follow);
+        assert_eq!(
+            bond.primary,
+            Some(netmodel::Name::new("eno2").expect("valid name"))
+        );
+        assert_eq!(
+            bond.primary_reselect,
+            netmodel::bond::PrimaryReselect::Failure
+        );
     }
 
     #[test]

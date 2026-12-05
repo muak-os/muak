@@ -574,6 +574,8 @@ mod tests {
             updelay: 200,
             downdelay: 300,
             fail_over_mac: netmodel::bond::FailOverMac::Follow,
+            primary: Some(netmodel::Name::new("eno2").expect("valid name")),
+            primary_reselect: netmodel::bond::PrimaryReselect::Failure,
         };
         mock.set_link(link(&parent, 2));
 

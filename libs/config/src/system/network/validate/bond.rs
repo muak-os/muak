@@ -1,6 +1,6 @@
 //! Validation of bond interfaces and their slave ports.
 
-use netmodel::bond::{FailOverMac, Mode};
+use netmodel::bond::{FailOverMac, Mode, PrimaryReselect};
 
 use super::{Config, InterfaceConfig, InterfaceKind, ports};
 use crate::error::{ConfigError, Result};
@@ -10,7 +10,8 @@ use crate::error::{ConfigError, Result};
 /// # Errors
 ///
 /// Returns [`ConfigError::ValidationError`] when a bond has no ports, monitors no link, lists an
-/// invalid port, gives addresses to a slave, or uses a MAC policy its mode rejects.
+/// invalid port, gives addresses to a slave, uses a MAC policy its mode rejects, names a primary
+/// that is not a port or is invalid for the mode, or resets the primary policy without a primary.
 pub(super) fn interface(config: &Config, interface: &InterfaceConfig) -> Result<()> {
     let Some(bond) = interface.bond.as_ref() else {
         return Ok(());
@@ -51,6 +52,25 @@ pub(super) fn interface(config: &Config, interface: &InterfaceConfig) -> Result<
             "interface '{name}' cannot use fail_over_mac '{policy}' with mode '{mode}', use active-backup or fail_over_mac = \"none\"",
             policy = bond.fail_over_mac,
             mode = bond.mode
+        )));
+    }
+    if let Some(primary) = bond.primary {
+        if bond.mode != Mode::ActiveBackup {
+            return Err(ConfigError::ValidationError(format!(
+                "interface '{name}' cannot set primary '{primary}' with mode '{mode}', use active-backup",
+                mode = bond.mode
+            )));
+        }
+        if !bond.port.contains(&primary) {
+            return Err(ConfigError::ValidationError(format!(
+                "interface '{name}' sets primary '{primary}' but it is not a bond port"
+            )));
+        }
+    }
+    if bond.primary.is_none() && bond.primary_reselect != PrimaryReselect::Always {
+        return Err(ConfigError::ValidationError(format!(
+            "interface '{name}' sets primary_reselect '{policy}' without a primary",
+            policy = bond.primary_reselect
         )));
     }
     if let Some((port, kind)) = foreign_port(config, &bond.port) {

@@ -48,6 +48,8 @@ ipv6.autoconf = true
 # bond.port = ["eth1", "eth2"]
 # bond.mode = "active-backup"
 # bond.miimon = 100
+# bond.primary = "eth1"
+# bond.primary_reselect = "failure"
 #
 # [[network.interfaces]]
 # name = "br0"
