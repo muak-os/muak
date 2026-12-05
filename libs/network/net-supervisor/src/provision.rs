@@ -123,7 +123,7 @@ pub(crate) fn queue_reapply(supervisor: &mut Supervisor, index: usize, target: N
 
 /// Returns the bridge that owns `name` as a port, or `name` itself.
 pub(crate) fn resolve_owner(supervisor: &Supervisor, name: &Name) -> Name {
-    let Some(primary) = supervisor.state.primary.as_ref() else {
+    let Some(uplink) = supervisor.state.uplink.as_ref() else {
         return *name;
     };
 
@@ -134,7 +134,7 @@ pub(crate) fn resolve_owner(supervisor: &Supervisor, name: &Name) -> Name {
         .enumerate()
         .find(|&(index, config)| {
             config.kind == InterfaceKind::Bridge
-                && topology::bridge_port_for(supervisor, index, primary).as_ref() == Some(name)
+                && topology::bridge_port_for(supervisor, index, uplink).as_ref() == Some(name)
         })
         .map_or(*name, |(_, config)| config.name)
 }

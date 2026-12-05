@@ -16,18 +16,13 @@ impl fmt::Display for Line<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self.0 {
             Event::StateChanged { from, to } => write!(f, "Network state: {from} -> {to}"),
-            Event::PrimaryChanged {
-                ref primary,
-                ref backups,
-            } => {
-                f.write_str("Selected primary: ")?;
-                primary_name(f, primary.as_ref())?;
-                f.write_str(", backups: ")?;
-                name_list(f, backups)
-            }
+            Event::UplinkChanged {
+                uplink: Some(ref uplink),
+            } => write!(f, "Selected uplink: {uplink}"),
+            Event::UplinkChanged { uplink: None } => f.write_str("No uplink available"),
             Event::OwnerChanged { ref owner, link } => {
                 f.write_str("Layer 3 owner: ")?;
-                primary_name(f, owner.as_ref())?;
+                optional_name(f, owner.as_ref())?;
                 f.write_str(", link: ")?;
                 match link {
                     Some(state) => write!(f, "{state}"),
@@ -119,23 +114,11 @@ fn discovered(formatter: &mut fmt::Formatter<'_>, links: &[LinkSnapshot]) -> fmt
     Ok(())
 }
 
-fn primary_name(formatter: &mut fmt::Formatter<'_>, name: Option<&netmodel::Name>) -> fmt::Result {
+fn optional_name(formatter: &mut fmt::Formatter<'_>, name: Option<&netmodel::Name>) -> fmt::Result {
     match name {
         Some(name) => write!(formatter, "{name}"),
         None => formatter.write_str("none"),
     }
-}
-
-fn name_list(formatter: &mut fmt::Formatter<'_>, names: &[netmodel::Name]) -> fmt::Result {
-    formatter.write_str("[")?;
-    for (position, name) in names.iter().enumerate() {
-        if position > 0 {
-            formatter.write_str(", ")?;
-        }
-        write!(formatter, "{name}")?;
-    }
-
-    formatter.write_str("]")
 }
 
 fn link_event(formatter: &mut fmt::Formatter<'_>, event: &netmodel::LinkEvent) -> fmt::Result {
@@ -252,18 +235,29 @@ mod tests {
     }
 
     #[test]
-    fn primary_change_lists_the_backups() {
+    fn uplink_change_names_the_selected_link() {
         // ARRANGE
-        let event = Event::PrimaryChanged {
-            primary: Some(name("eth0")),
-            backups: vec![name("eth1")],
+        let event = Event::UplinkChanged {
+            uplink: Some(name("eth0")),
         };
 
         // ACT
         let text = render(&event);
 
         // ASSERT
-        assert_eq!(text, "Selected primary: eth0, backups: [eth1]");
+        assert_eq!(text, "Selected uplink: eth0");
+    }
+
+    #[test]
+    fn no_uplink_renders_an_actionable_line() {
+        // ARRANGE
+        let event = Event::UplinkChanged { uplink: None };
+
+        // ACT
+        let text = render(&event);
+
+        // ASSERT
+        assert_eq!(text, "No uplink available");
     }
 
     #[test]

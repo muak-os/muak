@@ -38,14 +38,8 @@ impl From<EffectKind> for net_observe::EffectKind {
 
 /// Records the status differences a dispatch produced.
 pub(crate) fn record(journal: &mut Journal, before: &StatusKey, after: &StatusKey) {
-    if before.1 != after.1 || before.4 != after.4 {
-        journal.record(
-            Level::Info,
-            Event::PrimaryChanged {
-                primary: after.1,
-                backups: after.4.clone(),
-            },
-        );
+    if before.1 != after.1 {
+        journal.record(Level::Info, Event::UplinkChanged { uplink: after.1 });
     }
 
     let transient = after.2.is_some() && after.3.is_none();
@@ -125,7 +119,7 @@ mod tests {
     #[test]
     fn unchanged_status_records_nothing() {
         // ARRANGE
-        let key = (State::Ready, None, None, None, Vec::new());
+        let key = (State::Ready, None, None, None);
         let mut journal = Journal::new();
 
         // ACT

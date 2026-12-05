@@ -152,12 +152,10 @@ pub enum Event {
         /// New readiness.
         to: SupervisorState,
     },
-    /// Elected primary or backup order changed.
-    PrimaryChanged {
-        /// Elected uplink, i.e. the interface `auto` resolves to.
-        primary: Option<Name>,
-        /// Uplink candidates in failover preference order.
-        backups: Vec<Name>,
+    /// Uplink the `auto` alias resolves to changed.
+    UplinkChanged {
+        /// Uplink, i.e. the interface `auto` resolves to.
+        uplink: Option<Name>,
     },
     /// Layer 3 owner or owner link state changed.
     OwnerChanged {

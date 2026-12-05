@@ -4,17 +4,15 @@ use netmodel::Name;
 
 use crate::State;
 
-/// Readiness plus the elected primary, backups, and layer 3 owner.
+/// Readiness plus the uplink and layer 3 owner.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Snapshot {
     /// Global readiness.
     pub(crate) state: State,
-    /// Elected uplink that `auto` resolves to.
-    pub(crate) primary: Option<Name>,
+    /// Uplink the `auto` alias resolves to.
+    pub(crate) uplink: Option<Name>,
     /// Interface that owns layer 3.
     pub(crate) l3_owner: Option<Name>,
-    /// Uplink candidates in failover preference order.
-    pub(crate) backups: Vec<Name>,
     /// State transitions recorded since the last drain, in order.
     pub(crate) transitions: Vec<(State, State)>,
 }

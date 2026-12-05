@@ -14,7 +14,6 @@ pub(crate) type StatusKey = (
     Option<netmodel::Name>,
     Option<netmodel::Name>,
     Option<netmodel::LinkState>,
-    Vec<netmodel::Name>,
 );
 
 impl Supervisor {
@@ -38,7 +37,7 @@ impl Supervisor {
             reconcile_at: None,
             retry_at: None,
             retry_attempts: 0,
-            published: (State::Uninitialized, None, None, None, Vec::new()),
+            published: (State::Uninitialized, None, None, None),
         }
     }
 
@@ -101,10 +100,9 @@ impl Supervisor {
 
         Status {
             state: self.state.state,
-            primary: self.state.primary,
+            uplink: self.state.uplink,
             owner,
             owner_link,
-            backups: self.state.backups.clone(),
             processed_events: self.processed_events,
         }
     }
@@ -118,7 +116,7 @@ impl Supervisor {
     /// Resolves a configured interface name, expanding the `auto` alias.
     pub(crate) fn resolve_name(&self, name: netmodel::Name) -> Option<netmodel::Name> {
         if name == "auto" {
-            return self.state.primary;
+            return self.state.uplink;
         }
 
         Some(name)
@@ -131,13 +129,7 @@ impl Supervisor {
             .and_then(|owner| self.snapshots.get(owner))
             .map(|snapshot| snapshot.link);
 
-        (
-            self.state.state,
-            self.state.primary,
-            owner,
-            owner_link,
-            self.state.backups.clone(),
-        )
+        (self.state.state, self.state.uplink, owner, owner_link)
     }
 
     fn render(&self, action: &Action) -> Step<'_> {

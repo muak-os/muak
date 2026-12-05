@@ -1,4 +1,4 @@
-//! Layer 3 ownership of the interface that carries the elected primary.
+//! Layer 3 ownership of the interface that carries the uplink.
 
 use netmodel::Name;
 
@@ -12,17 +12,17 @@ pub(crate) fn owner(supervisor: &Supervisor) -> Option<&Name> {
         return Some(owner);
     }
 
-    let primary = supervisor.state.primary.as_ref()?;
-    if !supervisor.known.contains(primary) {
+    let uplink = supervisor.state.uplink.as_ref()?;
+    if !supervisor.known.contains(uplink) {
         return None;
     }
 
-    let owner = supervisor.owners.get(primary).unwrap_or(primary);
+    let owner = supervisor.owners.get(uplink).unwrap_or(uplink);
 
     if supervisor.known.contains(owner) {
         Some(owner)
     } else {
-        Some(primary)
+        Some(uplink)
     }
 }
 

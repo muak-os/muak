@@ -1,6 +1,8 @@
 //! Validation of the declarative network interface list.
 
 mod bond;
+mod names;
+mod uplink;
 
 use super::{Config, InterfaceConfig, InterfaceKind};
 use crate::error::{ConfigError, Result};
@@ -129,9 +131,10 @@ impl InterfaceConfig {
 ///
 /// # Errors
 ///
-/// Returns [`ConfigError::ValidationError`] when any interface rule is violated.
+/// Returns [`ConfigError::ValidationError`] when any interface rule is violated, including a
+/// declared Ethernet that is neither the only Ethernet nor a port of the configured bond.
 pub(crate) fn interfaces(config: &Config) -> Result<()> {
-    if let Some(name) = duplicate_name(config) {
+    if let Some(name) = names::duplicate_name(config) {
         return Err(ConfigError::ValidationError(format!(
             "interface '{name}' is declared more than once"
         )));
@@ -148,6 +151,7 @@ pub(crate) fn interfaces(config: &Config) -> Result<()> {
         bond::interface(config, interface)?;
     }
     bond::interfaces(config)?;
+    uplink::interfaces(config)?;
 
     Ok(())
 }
@@ -160,21 +164,6 @@ fn ports(interface: &InterfaceConfig) -> &[netmodel::Name] {
         Some(bridge) => &bridge.port,
         None => &[],
     }
-}
-
-fn duplicate_name(config: &Config) -> Option<&netmodel::Name> {
-    config
-        .interfaces
-        .iter()
-        .enumerate()
-        .find(|&(index, interface)| {
-            config
-                .interfaces
-                .iter()
-                .take(index)
-                .any(|other| other.name == interface.name)
-        })
-        .map(|(_, interface)| &interface.name)
 }
 
 fn is_stacked_on(

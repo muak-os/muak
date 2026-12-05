@@ -3,7 +3,7 @@
 use netmodel::{Link, LinkEvent, Name};
 
 use crate::actions::Action;
-use crate::{State, Supervisor, dns, failover, owner, reconcile, topology};
+use crate::{State, Supervisor, dns, owner, reconcile, topology};
 
 /// Records the bond active port changes of a full link inventory.
 pub(crate) fn observe_bonds(
@@ -70,7 +70,7 @@ fn on_up(supervisor: &mut Supervisor, name: &Name) {
     if matches!(
         supervisor.state.state,
         State::Initializing | State::Degraded
-    ) && supervisor.state.primary.is_none()
+    ) && supervisor.state.uplink.is_none()
     {
         supervisor.queue.push_back(Action::Discover);
         return;
@@ -80,12 +80,8 @@ fn on_up(supervisor: &mut Supervisor, name: &Name) {
         topology::queue_bond_discovery(supervisor);
         return;
     }
-    if supervisor.state.primary.as_ref() == Some(name) {
-        failover::handle_primary_recovery(supervisor, name);
-        return;
-    }
-    if supervisor.state.backups.contains(name) {
-        failover::handle_backup_recovery(supervisor, name);
+    if supervisor.state.uplink.as_ref() == Some(name) || owner::owner(supervisor) == Some(name) {
+        supervisor.state.ensure_operational();
     }
 }
 
@@ -95,8 +91,8 @@ fn on_down(supervisor: &mut Supervisor, name: &Name) {
         topology::queue_bond_discovery(supervisor);
         return;
     }
-    if supervisor.state.primary.as_ref() == Some(name) {
-        failover::handle_primary_failure(supervisor, name);
+    if supervisor.state.uplink.as_ref() == Some(name) || owner::owner(supervisor) == Some(name) {
+        supervisor.state.ensure_degraded();
     }
 }
 
@@ -106,6 +102,8 @@ fn on_added(supervisor: &mut Supervisor, _name: &Name, _index: u32, _mac: mac::M
 
 fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
     let registered = supervisor.known.contains(name);
+    let affected =
+        supervisor.state.uplink.as_ref() == Some(name) || owner::owner(supervisor) == Some(name);
     forget(supervisor, name);
     if registered {
         supervisor
@@ -113,10 +111,9 @@ fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
             .push_back(Action::ShutdownInterface { name: *name });
     }
 
-    if supervisor.state.primary.as_ref() == Some(name) {
-        failover::handle_primary_removed(supervisor, name);
-    } else {
-        supervisor.state.backups.retain(|backup| backup != name);
+    if affected {
+        supervisor.state.uplink = None;
+        supervisor.state.ensure_degraded();
     }
 
     refresh_owner(supervisor);

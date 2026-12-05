@@ -8,7 +8,6 @@ mod actions;
 mod discovery;
 mod dispatch;
 mod dns;
-mod failover;
 mod feedback;
 mod links;
 mod observe;
@@ -19,6 +18,7 @@ mod retry;
 mod state;
 mod supervisor;
 mod topology;
+mod uplink;
 mod view;
 
 use alloc::collections::VecDeque;
@@ -46,14 +46,12 @@ pub enum State {
 pub struct Status {
     /// Global readiness.
     pub state: State,
-    /// Elected uplink, i.e. the interface `auto` resolves to.
-    pub primary: Option<netmodel::Name>,
+    /// Uplink the `auto` alias resolves to.
+    pub uplink: Option<netmodel::Name>,
     /// Interface that currently owns layer 3.
     pub owner: Option<netmodel::Name>,
     /// Link state reported by the interface that owns layer 3.
     pub owner_link: Option<netmodel::LinkState>,
-    /// Uplink candidates in failover preference order.
-    pub backups: Vec<netmodel::Name>,
     /// Netlink events dispatched since the supervisor started.
     pub processed_events: u64,
 }

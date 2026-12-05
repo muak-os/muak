@@ -1,6 +1,6 @@
 //! Feedback from interface controllers, links, and bridge topology.
 
-use crate::{Supervisor, dns, failover, owner, provision};
+use crate::{Supervisor, dns, owner, provision, view};
 
 /// Stores a controller snapshot and reacts to an owner change.
 pub(crate) fn on_snapshot(
@@ -13,8 +13,13 @@ pub(crate) fn on_snapshot(
         return;
     }
 
-    failover::switch_if_needed(supervisor);
-    failover::recover_if_possible(supervisor);
+    let failed = view::is_failed(snapshot);
+    if failed {
+        supervisor.state.ensure_degraded();
+    }
+    if !failed && view::is_configured(snapshot) && snapshot.link.has_carrier() {
+        supervisor.state.ensure_operational();
+    }
     dns::flush(supervisor);
 }
 

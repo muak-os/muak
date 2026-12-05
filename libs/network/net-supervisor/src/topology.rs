@@ -101,16 +101,16 @@ pub(crate) fn queue_vlan(supervisor: &mut Supervisor, index: usize) {
 
 /// Resolves the port a bridge should attach to, expanding the `auto` alias.
 pub(crate) fn bridge_port(supervisor: &Supervisor, index: usize) -> Option<Name> {
-    let primary = supervisor.state.primary.as_ref()?;
+    let uplink = supervisor.state.uplink.as_ref()?;
 
-    bridge_port_for(supervisor, index, primary)
+    bridge_port_for(supervisor, index, uplink)
 }
 
-/// Resolves the port of the bridge at `index` against `primary`.
+/// Resolves the port of the bridge at `index` against `uplink`.
 pub(crate) fn bridge_port_for(
     supervisor: &Supervisor,
     index: usize,
-    primary: &Name,
+    uplink: &Name,
 ) -> Option<Name> {
     let port = supervisor
         .config
@@ -121,9 +121,9 @@ pub(crate) fn bridge_port_for(
         .and_then(|bridge| bridge.port.first());
 
     match port {
-        Some(port) if *port == "auto" => Some(*primary),
+        Some(port) if *port == "auto" => Some(*uplink),
         Some(port) => Some(*port),
-        None => Some(*primary),
+        None => Some(*uplink),
     }
 }
 
