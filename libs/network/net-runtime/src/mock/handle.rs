@@ -22,6 +22,7 @@ impl Mock {
                 links: Vec::new(),
                 bridges: Vec::new(),
                 vlans: Vec::new(),
+                bonds: Vec::new(),
                 addresses: Vec::new(),
                 default_routes: Vec::new(),
                 events: VecDeque::new(),
@@ -51,6 +52,11 @@ impl Mock {
         );
     }
 
+    /// Sets the active port index the mock reports for a bond link.
+    pub fn set_bond_active(&self, name: &netmodel::Name, active: Option<u32>) {
+        self.write(|state| set_bond(state, name, active));
+    }
+
     /// Returns the spanning tree setting recorded for a bridge, if known.
     #[must_use = "callers must inspect the recorded bridge setting"]
     pub fn bridge_stp(&self, name: &netmodel::Name) -> Option<bool> {
@@ -72,6 +78,18 @@ impl Mock {
                 .iter()
                 .find(|entry| &entry.0 == name)
                 .map(|entry| (entry.1, entry.2))
+        })
+    }
+
+    /// Returns the parameters recorded for a bond link, if known.
+    #[must_use = "callers must inspect the recorded bond parameters"]
+    pub fn bond(&self, name: &netmodel::Name) -> Option<netmodel::bond::Options> {
+        self.read(|state| {
+            state
+                .bonds
+                .iter()
+                .find(|entry| &entry.0 == name)
+                .map(|entry| entry.1)
         })
     }
 
@@ -190,5 +208,17 @@ impl Mock {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn set_bond(state: &mut State, name: &netmodel::Name, active: Option<u32>) {
+    assert!(
+        state.links.iter().any(|link| &link.name == name),
+        "unknown bond link {name}"
+    );
+    for link in &mut state.links {
+        if &link.name == name {
+            link.bond = Some(netmodel::bond::State { active });
+        }
     }
 }

@@ -46,6 +46,7 @@ fn interface_config(
             .and_then(|ipv6| ipv6_config(ipv6_enabled, &dns.v6, ipv6)),
         bridge: source.bridge.as_ref().map(bridge_config),
         vlan: source.vlan.as_ref().map(vlan_config),
+        bond: source.bond.as_ref().map(bond_config),
     }
 }
 
@@ -54,6 +55,7 @@ const fn kind(kind: &network::InterfaceKind) -> netmodel::InterfaceKind {
         network::InterfaceKind::Bridge => netmodel::InterfaceKind::Bridge,
         network::InterfaceKind::Ethernet => netmodel::InterfaceKind::Ethernet,
         network::InterfaceKind::Vlan => netmodel::InterfaceKind::Vlan,
+        network::InterfaceKind::Bond => netmodel::InterfaceKind::Bond,
     }
 }
 
@@ -68,6 +70,19 @@ const fn vlan_config(config: &network::VlanConfig) -> netmodel::VlanConfig {
     netmodel::VlanConfig {
         parent: config.parent,
         id: config.id,
+    }
+}
+
+fn bond_config(config: &network::BondConfig) -> netmodel::bond::Config {
+    netmodel::bond::Config {
+        port: Vec::from_iter(config.port.iter().copied()),
+        mode: config.mode,
+        miimon: config.miimon,
+        updelay: config.updelay,
+        downdelay: config.downdelay,
+        fail_over_mac: config.fail_over_mac,
+        primary: config.primary,
+        primary_reselect: config.primary_reselect,
     }
 }
 
@@ -163,6 +178,7 @@ mod tests {
             ipv6: None,
             bridge: None,
             vlan: None,
+            bond: None,
         }
     }
 
@@ -294,6 +310,101 @@ mod tests {
 
         // ASSERT
         assert!(config.interfaces[0].vlan.is_none());
+    }
+
+    #[test]
+    fn convert_maps_bond_config() {
+        // ARRANGE
+        let mut iface = interface("bond0", network::InterfaceKind::Bond);
+        iface.bond = Some(network::BondConfig {
+            port: vec![
+                netmodel::Name::new("eno1").expect("valid name"),
+                netmodel::Name::new("eno2").expect("valid name"),
+            ],
+            mode: netmodel::bond::Mode::Lacp,
+            miimon: 250,
+            updelay: 500,
+            downdelay: 750,
+            fail_over_mac: netmodel::bond::FailOverMac::Follow,
+            primary: Some(netmodel::Name::new("eno2").expect("valid name")),
+            primary_reselect: netmodel::bond::PrimaryReselect::Failure,
+        });
+        let source = network::Config {
+            ipv6: false,
+            dns: Vec::new(),
+            interfaces: vec![iface],
+        };
+
+        // ACT
+        let config = convert(&source);
+
+        // ASSERT
+        assert_eq!(config.interfaces[0].kind, netmodel::InterfaceKind::Bond);
+        let bond = config.interfaces[0].bond.as_ref().expect("bond config");
+        assert_eq!(
+            bond.port,
+            vec![
+                netmodel::Name::new("eno1").expect("valid name"),
+                netmodel::Name::new("eno2").expect("valid name"),
+            ]
+        );
+        assert_eq!(bond.mode, netmodel::bond::Mode::Lacp);
+        assert_eq!(bond.miimon, 250);
+        assert_eq!(bond.updelay, 500);
+        assert_eq!(bond.downdelay, 750);
+        assert_eq!(bond.fail_over_mac, netmodel::bond::FailOverMac::Follow);
+        assert_eq!(
+            bond.primary,
+            Some(netmodel::Name::new("eno2").expect("valid name"))
+        );
+        assert_eq!(
+            bond.primary_reselect,
+            netmodel::bond::PrimaryReselect::Failure
+        );
+    }
+
+    #[test]
+    fn convert_bond_defaults_match_netmodel_defaults() {
+        // ARRANGE
+        let document = concat!(
+            "api_version = \"muak.dev/config/v1-beta\"\n",
+            "\n[host]\nname = \"muak\"\nport = 50051\nntp = \"pool.ntp.org\"\n",
+            "\n[[network.interfaces]]\nname = \"bond0\"\ntype = \"bond\"\n",
+            "bond.port = [\"eno1\", \"eno2\"]\nbond.mode = \"active-backup\"\n",
+        );
+        let source = config::system::parse_from_str(document)
+            .expect("valid config")
+            .network;
+
+        // ACT
+        let config = convert(&source);
+
+        // ASSERT
+        let expected = netmodel::bond::Config {
+            port: vec![
+                netmodel::Name::new("eno1").expect("valid name"),
+                netmodel::Name::new("eno2").expect("valid name"),
+            ],
+            mode: netmodel::bond::Mode::ActiveBackup,
+            ..netmodel::bond::Config::default()
+        };
+        assert_eq!(config.interfaces[0].bond.as_ref(), Some(&expected));
+    }
+
+    #[test]
+    fn convert_bond_without_a_bond_block_is_none() {
+        // ARRANGE
+        let source = network::Config {
+            ipv6: false,
+            dns: Vec::new(),
+            interfaces: vec![interface("bond0", network::InterfaceKind::Bond)],
+        };
+
+        // ACT
+        let config = convert(&source);
+
+        // ASSERT
+        assert!(config.interfaces[0].bond.is_none());
     }
 
     #[cfg(feature = "ipv4")]

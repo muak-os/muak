@@ -1,5 +1,7 @@
 //! Validation of the declarative network interface list.
 
+mod bond;
+
 use super::{Config, InterfaceConfig, InterfaceKind};
 use crate::error::{ConfigError, Result};
 
@@ -9,14 +11,24 @@ impl InterfaceConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::ValidationError`] when a bridge interface carries a VLAN block, when
-    /// a VLAN interface carries a bridge block, when a bridge or VLAN interface lacks the block its
-    /// type needs, when an Ethernet interface carries either block, or when a VLAN names itself as
-    /// parent.
+    /// Returns [`ConfigError::ValidationError`] when an interface carries a block of another kind,
+    /// when a bridge, bond or VLAN interface lacks the block its type needs, when an Ethernet
+    /// interface carries any block, when a bridge lists more than one port, or when a VLAN names
+    /// itself as parent.
     pub(crate) fn validate(&self) -> Result<()> {
         if let Some(problem) = self.block_problem() {
             return Err(ConfigError::ValidationError(format!(
                 "interface '{name}' {problem}",
+                name = self.name
+            )));
+        }
+        if self
+            .bridge
+            .as_ref()
+            .is_some_and(|bridge| bridge.port.len() > 1)
+        {
+            return Err(ConfigError::ValidationError(format!(
+                "interface '{name}' is a bridge but lists more than one port, a bridge accepts one port",
                 name = self.name
             )));
         }
@@ -36,20 +48,35 @@ impl InterfaceConfig {
 
     const fn block_problem(&self) -> Option<&'static str> {
         match self.kind {
+            InterfaceKind::Bond if self.bridge.is_some() => {
+                Some("is a bond but has a bridge block")
+            }
+            InterfaceKind::Bond if self.vlan.is_some() => Some("is a bond but has a vlan block"),
+            InterfaceKind::Bond if self.bond.is_none() => Some("is a bond but has no bond block"),
+            InterfaceKind::Bridge if self.bond.is_some() => {
+                Some("is a bridge but has a bond block")
+            }
             InterfaceKind::Bridge if self.vlan.is_some() => {
                 Some("is a bridge but has a vlan block")
             }
             InterfaceKind::Bridge if self.bridge.is_none() => {
                 Some("is a bridge but has no bridge block")
             }
+            InterfaceKind::Vlan if self.bond.is_some() => Some("is a vlan but has a bond block"),
             InterfaceKind::Vlan if self.bridge.is_some() => {
                 Some("is a vlan but has a bridge block")
             }
             InterfaceKind::Vlan if self.vlan.is_none() => Some("is a vlan but has no vlan block"),
+            InterfaceKind::Ethernet if self.bond.is_some() => {
+                Some("is an ethernet but has a bond block")
+            }
             InterfaceKind::Ethernet if self.bridge.is_some() || self.vlan.is_some() => {
                 Some("is an ethernet but has a bridge or vlan block")
             }
-            InterfaceKind::Bridge | InterfaceKind::Vlan | InterfaceKind::Ethernet => None,
+            InterfaceKind::Bond
+            | InterfaceKind::Bridge
+            | InterfaceKind::Vlan
+            | InterfaceKind::Ethernet => None,
         }
     }
 
@@ -67,13 +94,23 @@ impl InterfaceConfig {
         Ok(())
     }
 
-    fn stacked_port(&self, config: &Config) -> Option<&netmodel::Name> {
-        let bridge = self.bridge.as_ref()?;
+    fn stacked_port(&self, config: &Config) -> Option<(&'static str, &netmodel::Name)> {
+        let role = self.master_role()?;
 
-        bridge
-            .port
+        ports(self)
             .iter()
             .find(|port| is_stacked_on(&config.interfaces, **port, self.name))
+            .map(|port| (role, port))
+    }
+
+    const fn master_role(&self) -> Option<&'static str> {
+        if self.bond.is_some() {
+            Some("bond")
+        } else if self.bridge.is_some() {
+            Some("bridge")
+        } else {
+            None
+        }
     }
 
     fn parent_chain_cycles(&self, config: &Config, parent: netmodel::Name, hops: usize) -> bool {
@@ -102,15 +139,27 @@ pub(crate) fn interfaces(config: &Config) -> Result<()> {
     for interface in &config.interfaces {
         interface.validate()?;
         interface.validate_parent_chain(config)?;
-        if let Some(port) = interface.stacked_port(config) {
+        if let Some((role, port)) = interface.stacked_port(config) {
             return Err(ConfigError::ValidationError(format!(
-                "bridge '{bridge}' enslaves '{port}' which is stacked on it",
-                bridge = interface.name
+                "{role} '{master}' enslaves '{port}' which is stacked on it",
+                master = interface.name
             )));
         }
+        bond::interface(config, interface)?;
     }
+    bond::interfaces(config)?;
 
     Ok(())
+}
+
+fn ports(interface: &InterfaceConfig) -> &[netmodel::Name] {
+    if let Some(bond) = interface.bond.as_ref() {
+        return &bond.port;
+    }
+    match interface.bridge.as_ref() {
+        Some(bridge) => &bridge.port,
+        None => &[],
+    }
 }
 
 fn duplicate_name(config: &Config) -> Option<&netmodel::Name> {
@@ -131,7 +180,7 @@ fn duplicate_name(config: &Config) -> Option<&netmodel::Name> {
 fn is_stacked_on(
     interfaces: &[InterfaceConfig],
     port: netmodel::Name,
-    bridge: netmodel::Name,
+    master: netmodel::Name,
 ) -> bool {
     interfaces.iter().any(|interface| {
         interface.name == port
@@ -139,7 +188,7 @@ fn is_stacked_on(
             && interface
                 .vlan
                 .as_ref()
-                .is_some_and(|vlan| vlan.parent == bridge)
+                .is_some_and(|vlan| vlan.parent == master)
     })
 }
 

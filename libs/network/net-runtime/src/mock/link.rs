@@ -63,21 +63,29 @@ fn ensure(state: &mut State, name: &netmodel::Name, spec: netmodel::LinkSpec) ->
         return Ok(());
     }
 
-    match spec {
-        netmodel::LinkSpec::Bridge { stp } => state.bridges.push((*name, stp)),
+    let bond = match spec {
+        netmodel::LinkSpec::Bridge { stp } => {
+            state.bridges.push((*name, stp));
+            None
+        }
         netmodel::LinkSpec::Vlan { parent, id } => {
             if !state.links.iter().any(|link| link.name == parent) {
                 return Err(super::not_found());
             }
             state.vlans.push((*name, parent, id));
+            None
         }
-    }
-    create_virtual(state, name);
+        netmodel::LinkSpec::Bond { options } => {
+            state.bonds.push((*name, options));
+            Some(netmodel::bond::State { active: None })
+        }
+    };
+    create_virtual(state, name, bond);
 
     Ok(())
 }
 
-fn create_virtual(state: &mut State, name: &netmodel::Name) {
+fn create_virtual(state: &mut State, name: &netmodel::Name, bond: Option<netmodel::bond::State>) {
     let index = state.next_link_index;
     state.next_link_index = state.next_link_index.wrapping_add(1);
     let link_state = netmodel::LinkState::Down;
@@ -89,6 +97,7 @@ fn create_virtual(state: &mut State, name: &netmodel::Name) {
         carrier: link_state.carrier(),
         is_virtual: true,
         master: None,
+        bond,
     });
 }
 

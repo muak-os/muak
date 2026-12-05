@@ -29,6 +29,10 @@ impl net_runtime::Link for super::Tokio {
                 let parent = net_sys_linux::index::resolve(&parent).map_err(TokioError::from)?;
                 netlink_linux::create_vlan(name, parent, id)
             }
+            netmodel::LinkSpec::Bond { options } => {
+                let primary = resolve_primary(options.primary)?;
+                netlink_linux::create_bond(name, options, primary)
+            }
         };
 
         Ok(control::execute(&self.link, message).await?)
@@ -72,5 +76,16 @@ impl net_runtime::Link for super::Tokio {
         let index = net_sys_linux::index::resolve(name).map_err(TokioError::from)?;
 
         Ok(control::execute(&self.link, netlink_linux::set_link_up(index)).await?)
+    }
+}
+
+fn resolve_primary(primary: Option<Name>) -> net_runtime::error::Result<Option<u32>> {
+    let Some(primary) = primary else {
+        return Ok(None);
+    };
+    match net_sys_linux::index::resolve(&primary) {
+        Ok(index) => Ok(Some(index)),
+        Err(net_sys_linux::error::NetSysError::NotFound(_)) => Ok(None),
+        Err(error) => Err(TokioError::from(error).into()),
     }
 }

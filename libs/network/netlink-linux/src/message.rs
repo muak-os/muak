@@ -4,11 +4,15 @@ use core::net::{IpAddr, Ipv4Addr};
 
 use netlink_packet_core::{NLM_F_ACK, NLM_F_CREATE, NLM_F_EXCL, NLM_F_REQUEST};
 use netlink_packet_route::address::AddressAttribute;
-use netlink_packet_route::link::{LinkHeader, LinkMessage};
+use netlink_packet_route::link::{
+    BondFailOverMac, BondMode, BondPrimaryReselect, InfoBond, InfoData, InfoKind, LinkAttribute,
+    LinkFlags, LinkHeader, LinkInfo, LinkMessage,
+};
 use netlink_packet_route::route::{
     RouteAddress, RouteAttribute, RouteHeader, RouteMessage, RouteProtocol, RouteScope, RouteType,
 };
 use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
+use netmodel::Name;
 
 use crate::Message;
 
@@ -22,6 +26,48 @@ pub(crate) fn request(payload: RouteNetlinkMessage, flags: u16) -> Message {
 
 pub(crate) const fn modify_flags() -> u16 {
     NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
+}
+
+/// Builds a create request that sets the link up and carries one `LinkInfo` kind.
+pub(crate) fn create(name: &Name, parent: Option<u32>, kind: InfoKind, data: InfoData) -> Message {
+    let mut link = LinkMessage::default();
+    link.header.flags = LinkFlags::Up;
+    link.header.change_mask = LinkFlags::Up;
+    link.attributes
+        .push(LinkAttribute::IfName(name.as_str().to_owned()));
+    if let Some(parent) = parent {
+        link.attributes.push(LinkAttribute::Link(parent));
+    }
+    link.attributes.push(LinkAttribute::LinkInfo(vec![
+        LinkInfo::Kind(kind),
+        LinkInfo::Data(data),
+    ]));
+
+    request(RouteNetlinkMessage::NewLink(link), modify_flags())
+}
+
+pub(crate) fn bond(params: &netmodel::bond::Options, primary: Option<u32>) -> Vec<InfoBond> {
+    let mut infos = vec![
+        InfoBond::Mode(mode(params.mode)),
+        InfoBond::MiiMon(params.miimon),
+    ];
+    let updelay = round_delay(params.updelay, params.miimon);
+    if params.miimon > 0 && updelay > 0 {
+        infos.push(InfoBond::UpDelay(updelay));
+    }
+    let downdelay = round_delay(params.downdelay, params.miimon);
+    if params.miimon > 0 && downdelay > 0 {
+        infos.push(InfoBond::DownDelay(downdelay));
+    }
+    infos.push(InfoBond::FailOverMac(fail_over_mac(params.fail_over_mac)));
+    if let Some(index) = primary {
+        infos.push(InfoBond::Primary(index));
+    }
+    infos.push(InfoBond::PrimaryReselect(primary_reselect(
+        params.primary_reselect,
+    )));
+
+    infos
 }
 
 pub(crate) fn push_ipv4_address(
@@ -75,4 +121,34 @@ pub(crate) fn route(index: u32, gateway: IpAddr) -> RouteMessage {
     message.attributes.push(RouteAttribute::Oif(index));
 
     message
+}
+
+const fn round_delay(delay: u32, miimon: u32) -> u32 {
+    match delay.checked_rem(miimon) {
+        Some(remainder) => delay.saturating_sub(remainder),
+        None => delay,
+    }
+}
+
+const fn mode(value: netmodel::bond::Mode) -> BondMode {
+    match value {
+        netmodel::bond::Mode::ActiveBackup => BondMode::ActiveBackup,
+        netmodel::bond::Mode::Lacp => BondMode::Ieee8023Ad,
+    }
+}
+
+const fn fail_over_mac(policy: netmodel::bond::FailOverMac) -> BondFailOverMac {
+    match policy {
+        netmodel::bond::FailOverMac::None => BondFailOverMac::None,
+        netmodel::bond::FailOverMac::Active => BondFailOverMac::Active,
+        netmodel::bond::FailOverMac::Follow => BondFailOverMac::Follow,
+    }
+}
+
+const fn primary_reselect(policy: netmodel::bond::PrimaryReselect) -> BondPrimaryReselect {
+    match policy {
+        netmodel::bond::PrimaryReselect::Always => BondPrimaryReselect::Always,
+        netmodel::bond::PrimaryReselect::Better => BondPrimaryReselect::Better,
+        netmodel::bond::PrimaryReselect::Failure => BondPrimaryReselect::Failure,
+    }
 }

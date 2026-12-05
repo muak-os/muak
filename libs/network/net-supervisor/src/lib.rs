@@ -267,6 +267,7 @@ pub struct Supervisor {
     pub(crate) snapshots: HashMap<netmodel::Name, iface::Snapshot>,
     pub(crate) owners: HashMap<netmodel::Name, netmodel::Name>,
     pub(crate) enslaved: HashMap<netmodel::Name, netmodel::Name>,
+    pub(crate) bond_active: HashMap<netmodel::Name, Option<u32>>,
     pub(crate) queue: VecDeque<actions::Action>,
     pub(crate) resolver_v4: Vec<Ipv4Addr>,
     pub(crate) resolver_v6: Vec<Ipv6Addr>,
