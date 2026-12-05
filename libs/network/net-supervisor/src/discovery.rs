@@ -3,12 +3,12 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use netmodel::{AdminState, CarrierState, Link, Name, Selector};
+use netmodel::{AdminState, CarrierState, Link, Name};
 
 use crate::actions::Action;
-use crate::{State, Supervisor, dns, links, provision, retry, topology};
+use crate::{State, Supervisor, dns, links, provision, retry, uplink};
 
-/// Applies a full link inventory and re-elects the primary.
+/// Applies a full link inventory and re-resolves the uplink.
 pub(crate) fn on_links(
     supervisor: &mut Supervisor,
     now: Instant,
@@ -26,8 +26,10 @@ pub(crate) fn on_links(
         .collect();
 
     if supervisor.state.is_operational() {
-        refresh(supervisor, links, physical, journal);
-        retry::succeeded(supervisor);
+        refresh(supervisor, now, links, physical, journal);
+        if supervisor.state.is_operational() {
+            retry::succeeded(supervisor);
+        }
         dns::flush(supervisor);
         return;
     }
@@ -54,9 +56,8 @@ pub(crate) fn on_links(
     if supervisor.state.state == State::Degraded {
         supervisor.state.transition(State::Initializing);
     }
-    supervisor.state.primary = None;
+    supervisor.state.uplink = None;
     supervisor.state.l3_owner = None;
-    supervisor.state.backups.clear();
 
     if physical.is_empty() {
         supervisor.state.ensure_degraded();
@@ -77,7 +78,7 @@ pub(crate) fn on_links(
     supervisor.queue.push_back(Action::ProbeCarriers);
 }
 
-/// Applies carrier state and provisions the elected interfaces.
+/// Applies carrier state and provisions the resolved uplink.
 pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Link]) {
     if supervisor.state.is_operational() || supervisor.state.state == State::Uninitialized {
         return;
@@ -93,30 +94,19 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
         }
     }
 
-    if !usable(supervisor) {
+    let Some(resolved) = uplink::resolve(supervisor) else {
+        supervisor.state.ensure_degraded();
+        retry::schedule(supervisor, now);
+        dns::flush(supervisor);
+        return;
+    };
+    if !uplink::has_carrier(supervisor, &resolved) {
         supervisor.state.ensure_degraded();
         retry::schedule(supervisor, now);
         dns::flush(supervisor);
         return;
     }
-
-    let bond = topology::bond_name(supervisor);
-    let Some(primary) = bond.or_else(|| Selector::primary(&supervisor.links).map(|link| link.name))
-    else {
-        supervisor.state.ensure_degraded();
-        retry::schedule(supervisor, now);
-        return;
-    };
-    let backups: Vec<Name> = if bond.is_some() {
-        Vec::new()
-    } else {
-        Selector::backups(&supervisor.links, &primary)
-            .iter()
-            .map(|link| link.name)
-            .collect()
-    };
-    supervisor.state.primary = Some(primary);
-    supervisor.state.backups = backups;
+    supervisor.state.uplink = Some(resolved);
 
     supervisor.state.ensure_operational();
     retry::clear(supervisor);
@@ -127,11 +117,11 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
 
 fn refresh(
     supervisor: &mut Supervisor,
+    now: Instant,
     inventory: &[Link],
     physical: Vec<Link>,
     journal: &mut net_observe::journal::Journal,
 ) {
-    let bonded = topology::bond_name(supervisor).is_some();
     let present: HashSet<Name> = physical.iter().map(|link| link.name).collect();
     let vanished: Vec<Name> = supervisor
         .physical
@@ -141,7 +131,6 @@ fn refresh(
         .collect();
     for name in vanished {
         links::forget(supervisor, &name);
-        supervisor.state.backups.retain(|backup| backup != &name);
     }
 
     for link in physical {
@@ -156,25 +145,14 @@ fn refresh(
         }
         supervisor.physical.insert(name);
         supervisor.known.insert(name);
-        if !bonded
-            && supervisor.state.primary.as_ref() != Some(&name)
-            && !supervisor.state.backups.contains(&name)
-        {
-            supervisor.state.backups.push(name);
-        }
+    }
+
+    let resolved = uplink::resolve(supervisor);
+    if resolved != supervisor.state.uplink {
+        supervisor.state.uplink = resolved;
+        supervisor.state.ensure_degraded();
+        retry::schedule(supervisor, now);
     }
 
     links::observe_bonds(supervisor, inventory, journal);
-}
-
-fn usable(supervisor: &Supervisor) -> bool {
-    let Some(bond) = topology::bond_name(supervisor) else {
-        return supervisor.links.iter().any(Link::has_carrier);
-    };
-    let ports = topology::bond_ports(supervisor, &bond);
-
-    supervisor
-        .links
-        .iter()
-        .any(|link| ports.contains(&link.name) && link.has_carrier())
 }

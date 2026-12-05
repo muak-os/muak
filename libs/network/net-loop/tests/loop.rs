@@ -533,7 +533,7 @@ fn down_link_is_activated_before_the_carrier_probe() {
 
     // ASSERT
     assert_eq!(driver.status().state, net_supervisor::State::Ready);
-    assert_eq!(driver.status().primary, Some(name("eth0")));
+    assert_eq!(driver.status().uplink, Some(name("eth0")));
     assert_eq!(
         driver.interfaces()[0].snapshot().link,
         netmodel::LinkState::Up
@@ -553,7 +553,7 @@ fn bridge_setup_enslaves_the_port_and_takes_ownership() {
 
     // ASSERT
     let status = driver.status();
-    assert_eq!(status.primary, Some(name("eth0")));
+    assert_eq!(status.uplink, Some(name("eth0")));
     assert_eq!(status.owner, Some(name("br0")));
     assert_eq!(driver.runtime().bridge_stp(&name("br0")), Some(false));
     let names: Vec<netmodel::Name> = driver
@@ -729,7 +729,7 @@ fn degraded_probe_recovers_when_the_link_comes_up_on_retry() {
     // ASSERT
     assert_eq!(degraded, net_supervisor::State::Degraded);
     assert_eq!(driver.status().state, net_supervisor::State::Ready);
-    assert_eq!(driver.status().primary, Some(name("eth0")));
+    assert_eq!(driver.status().uplink, Some(name("eth0")));
 }
 
 #[test]
@@ -758,7 +758,7 @@ fn slow_phy_link_up_event_recovers_the_supervisor() {
     // ASSERT
     assert_eq!(degraded, net_supervisor::State::Degraded);
     assert_eq!(driver.status().state, net_supervisor::State::Ready);
-    assert_eq!(driver.status().primary, Some(name("eth0")));
+    assert_eq!(driver.status().uplink, Some(name("eth0")));
 }
 
 #[test]

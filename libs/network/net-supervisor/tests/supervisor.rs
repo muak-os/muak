@@ -331,7 +331,7 @@ fn initialize_discovers_then_probes_then_provisions() {
     // ASSERT
     assert_eq!(discover.first(), Some(&Seen::Discover));
     assert_eq!(probe, vec![Seen::Probe]);
-    assert_eq!(supervisor.status().primary, Some(name("eth0")));
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
     assert_eq!(supervisor.status().state, State::Ready);
     assert_eq!(supervisor.status().owner, Some(name("eth0")));
     assert_eq!(
@@ -372,7 +372,7 @@ fn initialize_discovers_then_probes_then_provisions() {
 }
 
 #[test]
-fn missing_link_in_carrier_probe_degrades_without_a_primary() {
+fn missing_link_in_carrier_probe_degrades_without_an_uplink() {
     // ARRANGE
     let mut supervisor = Supervisor::new(config(vec![ethernet("auto", true)]));
     let now = Instant::now();
@@ -388,7 +388,7 @@ fn missing_link_in_carrier_probe_degrades_without_a_primary() {
 
     // ASSERT
     assert_eq!(supervisor.status().state, State::Degraded);
-    assert_eq!(supervisor.status().primary, None);
+    assert_eq!(supervisor.status().uplink, None);
 }
 
 #[test]
@@ -432,7 +432,7 @@ fn down_links_are_activated_before_the_carrier_probe() {
         now,
         Input::Carriers(&[
             link("eth0", 2, LinkState::Up),
-            link("eth1", 3, LinkState::Up),
+            link("eth1", 3, LinkState::Down),
         ]),
     );
 
@@ -446,7 +446,7 @@ fn down_links_are_activated_before_the_carrier_probe() {
         ]
     );
     assert_eq!(supervisor.status().state, State::Ready);
-    assert_eq!(supervisor.status().primary, Some(name("eth0")));
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
     assert!(provisioned.contains(&Seen::Configure {
         name: name("eth0"),
         v4: true,
@@ -480,7 +480,7 @@ fn degraded_link_event_up_requeues_discovery() {
 
     // ASSERT
     assert_eq!(supervisor.status().state, State::Degraded);
-    assert!(supervisor.status().primary.is_none());
+    assert!(supervisor.status().uplink.is_none());
     assert!(!degraded.iter().any(|effect| matches!(
         effect,
         Seen::Configure { .. } | Seen::Link { .. } | Seen::Enslave { .. }
@@ -665,216 +665,6 @@ fn active_bridge_owner_reconciles_when_configured() {
     assert!(!second.iter().any(
         |effect| matches!(effect, Seen::Configure { name: target, .. } if target == &name("br0"))
     ));
-}
-
-#[test]
-fn primary_loss_promotes_a_configured_backup() {
-    // ARRANGE
-    let links = [
-        link("eth0", 2, LinkState::Up),
-        link("eth1", 3, LinkState::Up),
-    ];
-    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-    run(
-        &mut supervisor,
-        now,
-        Input::InterfaceSnapshot {
-            name: name("eth0"),
-            snapshot: &configured(LinkState::Up),
-        },
-    );
-
-    // ACT
-    let seen = run(
-        &mut supervisor,
-        now,
-        Input::LinkEvent(netmodel::LinkEvent::Down {
-            name: name("eth0"),
-            index: 2,
-        }),
-    );
-
-    // ASSERT
-    assert_eq!(supervisor.status().primary, Some(name("eth1")));
-    assert_eq!(supervisor.status().backups, vec![name("eth0")]);
-    assert_eq!(supervisor.status().state, State::Operational);
-    assert!(seen.contains(&Seen::Configure {
-        name: name("eth1"),
-        v4: true,
-        v6: false,
-    }));
-}
-
-#[test]
-fn primary_loss_without_a_backup_degrades() {
-    // ARRANGE
-    let links = [link("eth0", 2, LinkState::Up)];
-    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-
-    // ACT
-    run(
-        &mut supervisor,
-        now,
-        Input::LinkEvent(netmodel::LinkEvent::Down {
-            name: name("eth0"),
-            index: 2,
-        }),
-    );
-
-    // ASSERT
-    assert_eq!(supervisor.status().state, State::Degraded);
-    assert_eq!(supervisor.status().primary, Some(name("eth0")));
-}
-
-#[test]
-fn enslaved_owner_failure_rebridges_to_the_backup() {
-    // ARRANGE
-    let links = [
-        link("eth0", 2, LinkState::Up),
-        link("eth1", 3, LinkState::Up),
-    ];
-    let mut supervisor = boot(vec![bridge(), ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-    run(
-        &mut supervisor,
-        now,
-        Input::Enslaved {
-            port: name("eth0"),
-            master: name("br0"),
-        },
-    );
-    run(
-        &mut supervisor,
-        now,
-        Input::InterfaceSnapshot {
-            name: name("br0"),
-            snapshot: &configured(LinkState::Up),
-        },
-    );
-
-    // ACT
-    let seen = run(
-        &mut supervisor,
-        now,
-        Input::InterfaceSnapshot {
-            name: name("br0"),
-            snapshot: &failed(),
-        },
-    );
-
-    // ASSERT
-    assert_eq!(supervisor.status().primary, Some(name("eth1")));
-    assert!(seen.contains(&Seen::Enslave {
-        port: name("eth1"),
-        master: name("br0"),
-    }));
-    assert!(seen.contains(&Seen::Detach(name("eth0"))));
-}
-
-#[test]
-fn owner_no_carrier_fails_over_to_the_backup() {
-    // ARRANGE
-    let links = [
-        link("eth0", 2, LinkState::Up),
-        link("eth1", 3, LinkState::Up),
-    ];
-    let mut supervisor = boot(vec![bridge(), ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-    run(
-        &mut supervisor,
-        now,
-        Input::Enslaved {
-            port: name("eth0"),
-            master: name("br0"),
-        },
-    );
-    run(
-        &mut supervisor,
-        now,
-        Input::InterfaceSnapshot {
-            name: name("br0"),
-            snapshot: &configured(LinkState::Up),
-        },
-    );
-
-    // ACT
-    let seen = run(
-        &mut supervisor,
-        now,
-        Input::InterfaceSnapshot {
-            name: name("br0"),
-            snapshot: &configured(LinkState::NoCarrier),
-        },
-    );
-
-    // ASSERT
-    assert_eq!(supervisor.status().primary, Some(name("eth1")));
-    assert!(seen.contains(&Seen::Enslave {
-        port: name("eth1"),
-        master: name("br0"),
-    }));
-    assert!(seen.contains(&Seen::Detach(name("eth0"))));
-}
-
-#[test]
-fn primary_removal_promotes_the_first_eligible_backup() {
-    // ARRANGE
-    let links = [
-        link("eth0", 2, LinkState::Up),
-        link("eth1", 3, LinkState::Up),
-    ];
-    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-
-    // ACT
-    run(
-        &mut supervisor,
-        now,
-        Input::LinkEvent(netmodel::LinkEvent::Deleted {
-            name: name("eth0"),
-            index: 2,
-        }),
-    );
-
-    // ASSERT
-    assert_eq!(supervisor.status().primary, Some(name("eth1")));
-    assert_eq!(supervisor.status().backups.len(), 0);
-}
-
-#[test]
-fn backup_recovery_restores_the_primary() {
-    // ARRANGE
-    let links = [
-        link("eth0", 2, LinkState::Up),
-        link("eth1", 3, LinkState::Up),
-    ];
-    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-    run(
-        &mut supervisor,
-        now,
-        Input::LinkEvent(netmodel::LinkEvent::Down {
-            name: name("eth0"),
-            index: 2,
-        }),
-    );
-    assert_eq!(supervisor.status().primary, Some(name("eth1")));
-
-    // ACT
-    run(
-        &mut supervisor,
-        now,
-        Input::LinkEvent(netmodel::LinkEvent::Up {
-            name: name("eth0"),
-            index: 2,
-        }),
-    );
-
-    // ASSERT
-    assert_eq!(supervisor.status().primary, Some(name("eth0")));
-    assert_eq!(supervisor.status().backups, vec![name("eth1")]);
 }
 
 #[test]
@@ -1211,7 +1001,7 @@ fn shutdown_queues_every_known_interface_and_resets() {
     assert!(seen.contains(&Seen::Shutdown(name("eth0"))));
     assert!(seen.contains(&Seen::Shutdown(name("eth1"))));
     assert_eq!(supervisor.status().state, State::Uninitialized);
-    assert!(supervisor.status().primary.is_none());
+    assert!(supervisor.status().uplink.is_none());
     assert!(supervisor.next_wake(now).is_none());
 }
 
@@ -1317,7 +1107,7 @@ fn added_link_is_queued_for_discovery() {
 
     // ASSERT
     assert_eq!(seen.first(), Some(&Seen::Discover));
-    assert_eq!(supervisor.status().primary, None);
+    assert_eq!(supervisor.status().uplink, None);
 }
 
 #[test]
@@ -1341,7 +1131,7 @@ fn next_wake_reports_queue_and_reconcile_deadline() {
 }
 
 #[test]
-fn loopback_is_not_elected_and_no_carrier_degrades() {
+fn loopback_up_and_no_carrier_degrades() {
     // ARRANGE
     let links = [
         link("lo", 1, LinkState::Up),
@@ -1364,7 +1154,7 @@ fn loopback_is_not_elected_and_no_carrier_degrades() {
 
     // ASSERT
     assert_eq!(supervisor.status().state, State::Degraded);
-    assert_ne!(supervisor.status().primary, Some(name("lo")));
+    assert_ne!(supervisor.status().uplink, Some(name("lo")));
     assert!(
         !seen
             .iter()
@@ -1391,7 +1181,7 @@ fn existing_bridge_inventory_reaches_ready_after_feedback() {
     run(&mut supervisor, now, Input::Links(&links));
     run(&mut supervisor, now, Input::Carriers(&links));
     assert_eq!(supervisor.status().state, State::Ready);
-    assert_eq!(supervisor.status().primary, Some(name("eth0")));
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
 
     // ACT
     let seen = run(
@@ -1413,7 +1203,7 @@ fn existing_bridge_inventory_reaches_ready_after_feedback() {
 }
 
 #[test]
-fn failed_ensure_link_keeps_the_primary_as_owner() {
+fn failed_ensure_link_keeps_the_uplink_as_owner() {
     // ARRANGE
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = Supervisor::new(config(vec![bridge()]));
@@ -1470,7 +1260,7 @@ fn deleted_unknown_link_does_not_shutdown() {
             .iter()
             .any(|effect| matches!(effect, Seen::Shutdown(_)))
     );
-    assert_eq!(supervisor.status().primary, Some(name("eth0")));
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
 }
 
 #[test]
@@ -1586,7 +1376,7 @@ fn discovery_records_the_link_inventory_once() {
 }
 
 #[test]
-fn carrier_probe_records_the_primary_change() {
+fn carrier_probe_records_the_uplink_change() {
     // ARRANGE
     let mut supervisor = Supervisor::new(config(vec![ethernet("auto", true)]));
     let now = Instant::now();
@@ -1600,9 +1390,8 @@ fn carrier_probe_records_the_primary_change() {
     // ASSERT
     assert!(observations.contains(&net_observe::Observation {
         level: net_observe::Level::Info,
-        event: net_observe::Event::PrimaryChanged {
-            primary: Some(name("eth0")),
-            backups: Vec::new(),
+        event: net_observe::Event::UplinkChanged {
+            uplink: Some(name("eth0")),
         },
     }));
 }
@@ -1636,7 +1425,7 @@ fn carrier_probe_records_both_transitions_in_order() {
 }
 
 #[test]
-fn carrier_probe_records_the_primary_before_the_state_transitions() {
+fn carrier_probe_records_the_uplink_before_the_state_transitions() {
     // ARRANGE
     let mut supervisor = Supervisor::new(config(vec![ethernet("auto", true)]));
     let now = Instant::now();
@@ -1648,12 +1437,12 @@ fn carrier_probe_records_the_primary_before_the_state_transitions() {
     let observations = observed(&mut supervisor, now, Input::Carriers(&links));
 
     // ASSERT
-    let primary = observations
+    let uplink = observations
         .iter()
         .position(|observation| {
-            matches!(observation.event, net_observe::Event::PrimaryChanged { .. })
+            matches!(observation.event, net_observe::Event::UplinkChanged { .. })
         })
-        .expect("the carrier probe should elect a primary");
+        .expect("the carrier probe should resolve an uplink");
     let changed = observations
         .iter()
         .position(|observation| {
@@ -1661,8 +1450,8 @@ fn carrier_probe_records_the_primary_before_the_state_transitions() {
         })
         .expect("the carrier probe should change the supervisor state");
     assert!(
-        primary < changed,
-        "primary change at {primary} should precede its state change at {changed}"
+        uplink < changed,
+        "uplink change at {uplink} should precede its state change at {changed}"
     );
 }
 
@@ -1728,42 +1517,6 @@ fn shutdown_from_ready_records_the_reset() {
             to: net_observe::SupervisorState::Uninitialized,
         },
     }));
-}
-
-#[test]
-fn failover_flap_records_degraded_and_recovery() {
-    // ARRANGE
-    let links = [
-        link("eth0", 2, LinkState::Up),
-        link("eth1", 3, LinkState::Up),
-    ];
-    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
-    let now = Instant::now();
-
-    // ACT
-    let observations = observed(
-        &mut supervisor,
-        now,
-        Input::LinkEvent(netmodel::LinkEvent::Down {
-            name: name("eth0"),
-            index: 2,
-        }),
-    );
-
-    // ASSERT
-    assert_eq!(
-        transitions(&observations),
-        vec![
-            (
-                net_observe::SupervisorState::Ready,
-                net_observe::SupervisorState::Degraded,
-            ),
-            (
-                net_observe::SupervisorState::Degraded,
-                net_observe::SupervisorState::Operational,
-            ),
-        ]
-    );
 }
 
 #[test]
@@ -2437,7 +2190,7 @@ fn bond_is_created_and_enslaves_its_ports() {
 }
 
 #[test]
-fn bond_is_the_primary_when_configured() {
+fn bond_is_the_uplink_when_configured() {
     // ARRANGE
     let links = [
         link("eno1", 2, LinkState::Up),
@@ -2461,8 +2214,7 @@ fn bond_is_the_primary_when_configured() {
     let status = supervisor.status();
 
     // ASSERT
-    assert_eq!(status.primary, Some(name("bond0")));
-    assert!(status.backups.is_empty(), "a bond has no backup uplinks");
+    assert_eq!(status.uplink, Some(name("bond0")));
     assert_eq!(status.state, State::Ready);
 }
 
@@ -2928,7 +2680,7 @@ fn bond_with_one_port_up_is_operational() {
     let status = supervisor.status();
 
     // ASSERT
-    assert_eq!(status.primary, Some(name("bond0")));
+    assert_eq!(status.uplink, Some(name("bond0")));
     assert_eq!(
         status.state,
         State::Ready,
@@ -3111,4 +2863,154 @@ fn vlan_on_the_bond_resolves_auto() {
         bond_link < vlan_link,
         "the bond must be ensured before the vlan stacked on it"
     );
+}
+
+#[test]
+fn declared_ethernet_is_the_uplink() {
+    // ARRANGE
+    let links = [
+        link("eth0", 2, LinkState::Up),
+        link("eth1", 3, LinkState::Up),
+    ];
+
+    // ACT
+    let supervisor = boot(vec![ethernet("eth1", true)], &links, &links);
+
+    // ASSERT
+    assert_eq!(supervisor.status().uplink, Some(name("eth1")));
+    assert_eq!(supervisor.status().state, State::Ready);
+}
+
+#[test]
+fn auto_ethernet_resolves_to_the_single_carrier_link() {
+    // ARRANGE
+    let links = [
+        link("eth0", 2, LinkState::Up),
+        link("eth1", 3, LinkState::NoCarrier),
+    ];
+
+    // ACT
+    let supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+
+    // ASSERT
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
+    assert_eq!(supervisor.status().state, State::Ready);
+}
+
+#[test]
+fn two_unbonded_carrier_links_degrade() {
+    // ARRANGE
+    let links = [
+        link("eth0", 2, LinkState::Up),
+        link("eth1", 3, LinkState::Up),
+    ];
+
+    // ACT
+    let supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+    assert_eq!(supervisor.status().uplink, None);
+}
+
+#[test]
+fn deleted_uplink_degrades() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("eth0"),
+            index: 2,
+        }),
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+    assert_eq!(supervisor.status().uplink, None);
+}
+
+#[test]
+fn deleted_uplink_does_not_adopt_another_link() {
+    // ARRANGE
+    let links = [
+        link("eth0", 2, LinkState::Up),
+        link("eth1", 3, LinkState::Up),
+    ];
+    let mut supervisor = boot(vec![ethernet("eth0", true)], &links, &links);
+    let now = Instant::now();
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("eth0"),
+            index: 2,
+        }),
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+    assert_eq!(supervisor.status().uplink, None);
+}
+
+#[test]
+fn uplink_change_while_ready_degrades() {
+    // ARRANGE
+    let initial = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &initial, &initial);
+    let now = Instant::now();
+    assert_eq!(supervisor.status().state, State::Ready);
+    let inventory = [
+        link("eth0", 2, LinkState::Up),
+        link("eth1", 3, LinkState::Up),
+    ];
+
+    // ACT
+    run(&mut supervisor, now, Input::Links(&inventory));
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+    assert_eq!(supervisor.status().uplink, None);
+}
+
+#[test]
+fn owner_snapshot_failure_degrades_and_recovery_restores() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &failed(),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Operational);
 }

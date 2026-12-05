@@ -953,4 +953,66 @@ mod tests {
         // ASSERT
         result.unwrap();
     }
+
+    #[test]
+    fn two_uplinks_without_a_bond_are_rejected() {
+        // ARRANGE
+        let config = decoded(
+            "\n[[network.interfaces]]\nname = \"eth0\"\ntype = \"ethernet\"\n\n[[network.interfaces]]\nname = \"eth1\"\ntype = \"ethernet\"\n",
+        );
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Config validation failed: interface 'eth1' is a second uplink, aggregate the ports with a bond"
+        );
+    }
+
+    #[test]
+    fn ethernet_outside_the_bond_is_rejected() {
+        // ARRANGE
+        let config = decoded(&format!(
+            "\n[[network.interfaces]]\nname = \"eth0\"\ntype = \"ethernet\"\n\n[[network.interfaces]]\nname = \"eth1\"\ntype = \"ethernet\"\n{}",
+            bond("bond0", &["eth0"], "active-backup")
+        ));
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Config validation failed: interface 'eth1' is not a port of bond 'bond0', add it to the bond or remove it"
+        );
+    }
+
+    #[test]
+    fn two_uplinks_with_a_bond_validate() {
+        // ARRANGE
+        let config = decoded(&format!(
+            "\n[[network.interfaces]]\nname = \"eth0\"\ntype = \"ethernet\"\n\n[[network.interfaces]]\nname = \"eth1\"\ntype = \"ethernet\"\n{}",
+            bond("bond0", &["eth0", "eth1"], "active-backup")
+        ));
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        result.unwrap();
+    }
+
+    #[test]
+    fn one_uplink_without_a_bond_validates() {
+        // ARRANGE
+        let config = decoded("\n[[network.interfaces]]\nname = \"eth0\"\ntype = \"ethernet\"\n");
+
+        // ACT
+        let result = config.network.validate();
+
+        // ASSERT
+        result.unwrap();
+    }
 }

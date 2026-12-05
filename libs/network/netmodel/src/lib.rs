@@ -12,7 +12,6 @@ pub mod error;
 mod interface;
 mod link;
 mod name;
-mod selection;
 mod state;
 mod vlan;
 
@@ -273,9 +272,6 @@ pub struct Ipv6Config {
     /// Whether stateless autoconfiguration is enabled.
     pub autoconf: bool,
 }
-
-/// Link selection logic for choosing the best primary and backup links.
-pub struct Selector;
 
 /// A link lifecycle event.
 #[derive(Debug, Clone, PartialEq, Eq)]
