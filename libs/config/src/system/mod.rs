@@ -591,6 +591,7 @@ version = "v1.0.0"
             ipv6: None,
             bridge: None,
             vlan: None,
+            bond: None,
         });
 
         // ACT

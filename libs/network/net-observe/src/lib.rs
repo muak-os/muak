@@ -176,6 +176,13 @@ pub enum Event {
         /// Event reported by the monitor.
         event: LinkEvent,
     },
+    /// A bond reported a new active port, including the first observation.
+    BondActivePortChanged {
+        /// Bond whose active port changed.
+        bond: Name,
+        /// Port that is now active, or none when the bond has no active port.
+        active: Option<Name>,
+    },
     /// A link created by the runtime reported itself ready.
     LinkReady {
         /// Link name.
@@ -314,6 +321,7 @@ mod tests {
             carrier: netmodel::CarrierState::Down,
             is_virtual: false,
             master: None,
+            bond: None,
         };
 
         // ACT

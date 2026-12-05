@@ -254,6 +254,7 @@ fn model_link(text: &str, index: u32, state: netmodel::LinkState) -> netmodel::L
         carrier: state.carrier(),
         is_virtual: false,
         master: None,
+        bond: None,
     }
 }
 
@@ -281,6 +282,7 @@ fn ethernet() -> netmodel::InterfaceConfig {
         ipv6: None,
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 
@@ -295,6 +297,7 @@ fn bridge() -> netmodel::InterfaceConfig {
             stp: false,
         }),
         vlan: None,
+        bond: None,
     }
 }
 
@@ -308,6 +311,35 @@ fn vlan() -> netmodel::InterfaceConfig {
         vlan: Some(netmodel::VlanConfig {
             parent: name("br0"),
             id: netmodel::VlanId::try_from(100).expect("valid vlan id"),
+        }),
+        bond: None,
+    }
+}
+
+fn uplink(label: &str) -> netmodel::InterfaceConfig {
+    netmodel::InterfaceConfig {
+        name: name(label),
+        kind: netmodel::InterfaceKind::Ethernet,
+        ipv4: None,
+        ipv6: None,
+        bridge: None,
+        vlan: None,
+        bond: None,
+    }
+}
+
+fn bond(label: &str, ports: &[&str]) -> netmodel::InterfaceConfig {
+    netmodel::InterfaceConfig {
+        name: name(label),
+        kind: netmodel::InterfaceKind::Bond,
+        ipv4: Some(address()),
+        ipv6: None,
+        bridge: None,
+        vlan: None,
+        bond: Some(netmodel::bond::Config {
+            port: ports.iter().copied().map(name).collect(),
+            mode: netmodel::bond::Mode::ActiveBackup,
+            ..netmodel::bond::Config::default()
         }),
     }
 }
@@ -560,6 +592,72 @@ fn vlan_interface_receives_its_static_address() {
             netmodel::VlanId::try_from(100).expect("valid vlan id")
         ))
     );
+}
+
+#[test]
+fn bond_interface_receives_its_static_address() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mock = Mock::new(now, wall);
+    mock.set_link(model_link("eno1", 2, netmodel::LinkState::Up));
+    mock.set_link(model_link("eno2", 3, netmodel::LinkState::Up));
+    let options = netmodel::bond::Options {
+        mode: netmodel::bond::Mode::ActiveBackup,
+        ..netmodel::bond::Options::default()
+    };
+    let mut driver: Loop<Mock> = Loop::new(
+        mock,
+        config(vec![
+            uplink("eno1"),
+            uplink("eno2"),
+            bond("bond0", &["eno1", "eno2"]),
+        ]),
+    );
+
+    // ACT
+    block_on(boot(&mut driver, now, wall));
+
+    // ASSERT
+    assert_eq!(addresses(&driver, &name("bond0")), vec![assigned()]);
+    assert_eq!(driver.runtime().bond(&name("bond0")), Some(options));
+}
+
+#[test]
+fn bond_failover_is_journaled_end_to_end() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mock = Mock::new(now, wall);
+    mock.set_link(model_link("eno1", 2, netmodel::LinkState::Up));
+    mock.set_link(model_link("eno2", 3, netmodel::LinkState::Up));
+    let mut driver: Loop<Mock> = Loop::new(
+        mock,
+        config(vec![
+            uplink("eno1"),
+            uplink("eno2"),
+            bond("bond0", &["eno1", "eno2"]),
+        ]),
+    );
+    block_on(boot(&mut driver, now, wall));
+    driver.drain_observations().for_each(drop);
+
+    // ACT
+    driver.runtime().set_bond_active(&name("bond0"), Some(3));
+    driver.runtime().push_event(netmodel::LinkEvent::Down {
+        name: name("eno1"),
+        index: 2,
+    });
+    block_on(driver.wait_event()).expect("wait event");
+    block_on(settle(&mut driver, now, wall));
+    let observations: Vec<net_observe::Observation> = driver.drain_observations().collect();
+
+    // ASSERT
+    assert!(observations.iter().any(|observation| matches!(
+        &observation.event,
+        net_observe::Event::BondActivePortChanged { bond, active }
+            if *bond == name("bond0") && *active == Some(name("eno2"))
+    )));
 }
 
 #[test]
@@ -1037,6 +1135,7 @@ fn dhcp_interface() -> netmodel::InterfaceConfig {
         ipv6: None,
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 
@@ -1052,6 +1151,7 @@ fn slaac_interface() -> netmodel::InterfaceConfig {
         }),
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 

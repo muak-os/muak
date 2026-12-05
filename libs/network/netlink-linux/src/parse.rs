@@ -5,8 +5,8 @@ use core::net::IpAddr;
 use mac::Mac;
 use netlink_packet_route::RouteNetlinkMessage;
 use netlink_packet_route::address::AddressAttribute;
-use netlink_packet_route::link::{LinkAttribute, LinkInfo, LinkMessage};
-use netmodel::{Address, Link, LinkEvent, LinkState, Name};
+use netlink_packet_route::link::{InfoBond, InfoData, LinkAttribute, LinkInfo, LinkMessage};
+use netmodel::{Address, Link, LinkEvent, LinkState, Name, bond};
 
 use crate::carrier;
 
@@ -27,6 +27,7 @@ pub(crate) fn link(message: &RouteNetlinkMessage) -> Option<Link> {
         carrier,
         is_virtual: is_virtual_link(message),
         master: link_master(message),
+        bond: link_bond(message),
     })
 }
 
@@ -127,6 +128,36 @@ fn link_master(message: &LinkMessage) -> Option<u32> {
     })
 }
 
+fn link_bond(message: &LinkMessage) -> Option<bond::State> {
+    let entries = message.attributes.iter().find_map(bond_entries)?;
+
+    Some(bond::State {
+        active: active_port(entries),
+    })
+}
+
+fn bond_entries(attribute: &LinkAttribute) -> Option<&[InfoBond]> {
+    let LinkAttribute::LinkInfo(ref infos) = *attribute else {
+        return None;
+    };
+
+    infos.iter().find_map(|info| {
+        let LinkInfo::Data(InfoData::Bond(ref entries)) = *info else {
+            return None;
+        };
+        Some(entries.as_slice())
+    })
+}
+
+fn active_port(entries: &[InfoBond]) -> Option<u32> {
+    entries.iter().find_map(|entry| {
+        let InfoBond::ActivePort(index) = *entry else {
+            return None;
+        };
+        (index != 0).then_some(index)
+    })
+}
+
 const fn address_attribute(attribute: &AddressAttribute) -> Option<IpAddr> {
     let AddressAttribute::Address(ref address) = *attribute else {
         return None;
@@ -142,7 +173,8 @@ mod tests {
     use mac::Mac;
     use netlink_packet_route::address::{AddressAttribute, AddressMessage};
     use netlink_packet_route::link::{
-        InfoKind, LinkAttribute, LinkFlags, LinkInfo, LinkMessage, State as OperState,
+        InfoBond, InfoData, InfoKind, LinkAttribute, LinkFlags, LinkInfo, LinkMessage,
+        State as OperState,
     };
     use netlink_packet_route::route::RouteMessage;
     use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
@@ -236,8 +268,87 @@ mod tests {
                 carrier: CarrierState::Up,
                 is_virtual: true,
                 master: Some(3),
+                bond: None,
             })
         );
+    }
+
+    #[test]
+    fn parse_link_reports_the_bond_active_port() {
+        // ARRANGE
+        let mut message = link_message(4, "bond0", LinkFlags::Up, LinkFlags::empty());
+        message.attributes.push(LinkAttribute::LinkInfo(vec![
+            LinkInfo::Kind(InfoKind::Bond),
+            LinkInfo::Data(InfoData::Bond(vec![InfoBond::ActivePort(7)])),
+        ]));
+        let message = RouteNetlinkMessage::NewLink(message);
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(
+            parsed.and_then(|link| link.bond),
+            Some(bond::State { active: Some(7) })
+        );
+    }
+
+    #[test]
+    fn parse_link_reports_a_bond_without_an_active_port() {
+        // ARRANGE
+        let mut message = link_message(4, "bond0", LinkFlags::Up, LinkFlags::empty());
+        message.attributes.push(LinkAttribute::LinkInfo(vec![
+            LinkInfo::Kind(InfoKind::Bond),
+            LinkInfo::Data(InfoData::Bond(Vec::new())),
+        ]));
+        let message = RouteNetlinkMessage::NewLink(message);
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(
+            parsed.and_then(|link| link.bond),
+            Some(bond::State { active: None })
+        );
+    }
+
+    #[test]
+    fn parse_link_treats_a_zero_active_port_as_none() {
+        // ARRANGE
+        let mut message = link_message(4, "bond0", LinkFlags::Up, LinkFlags::empty());
+        message.attributes.push(LinkAttribute::LinkInfo(vec![
+            LinkInfo::Kind(InfoKind::Bond),
+            LinkInfo::Data(InfoData::Bond(vec![InfoBond::ActivePort(0)])),
+        ]));
+        let message = RouteNetlinkMessage::NewLink(message);
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(
+            parsed.and_then(|link| link.bond),
+            Some(bond::State { active: None })
+        );
+    }
+
+    #[test]
+    fn parse_link_ignores_bond_state_for_other_links() {
+        // ARRANGE
+        let mut message = link_message(5, "eth0", LinkFlags::Up, LinkFlags::empty());
+        message
+            .attributes
+            .push(LinkAttribute::LinkInfo(vec![LinkInfo::Kind(
+                InfoKind::Veth,
+            )]));
+        let message = RouteNetlinkMessage::NewLink(message);
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(parsed.and_then(|link| link.bond), None);
     }
 
     #[test]

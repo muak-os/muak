@@ -82,5 +82,6 @@ fn upsert_link(
         carrier: state.carrier(),
         is_virtual: false,
         master: None,
+        bond: None,
     });
 }

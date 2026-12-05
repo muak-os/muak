@@ -55,7 +55,33 @@ fn link(label: &str, index: u32, state: LinkState) -> Link {
         carrier: state.carrier(),
         is_virtual: false,
         master: None,
+        bond: None,
     }
+}
+
+fn bond_active_inventory(active: Option<u32>) -> [Link; 3] {
+    [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+        Link {
+            is_virtual: true,
+            bond: Some(netmodel::bond::State { active }),
+            ..link("bond0", 4, LinkState::Up)
+        },
+    ]
+}
+
+fn bond_changes(observations: &[net_observe::Observation]) -> Vec<(Name, Option<Name>)> {
+    observations
+        .iter()
+        .filter_map(|observation| {
+            let net_observe::Event::BondActivePortChanged { bond, active } = observation.event
+            else {
+                return None;
+            };
+            Some((bond, active))
+        })
+        .collect()
 }
 
 fn ethernet(label: &str, dhcp: bool) -> InterfaceConfig {
@@ -69,6 +95,7 @@ fn ethernet(label: &str, dhcp: bool) -> InterfaceConfig {
         ipv6: None,
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 
@@ -86,6 +113,7 @@ fn bridge() -> InterfaceConfig {
             stp: false,
         }),
         vlan: None,
+        bond: None,
     }
 }
 
@@ -103,6 +131,7 @@ fn bridge_on(port: &str) -> InterfaceConfig {
             stp: false,
         }),
         vlan: None,
+        bond: None,
     }
 }
 
@@ -120,6 +149,35 @@ fn vlan(label: &str, parent: &str, id: u16) -> InterfaceConfig {
             parent: name(parent),
             id: VlanId::try_from(id).expect("valid vlan id"),
         }),
+        bond: None,
+    }
+}
+
+fn bond(label: &str, ports: &[&str], mode: netmodel::bond::Mode) -> InterfaceConfig {
+    InterfaceConfig {
+        name: name(label),
+        kind: InterfaceKind::Bond,
+        ipv4: Some(netmodel::Ipv4Config {
+            addresses: vec![(Ipv4Addr::new(10, 0, 0, 2), 24)],
+            ..netmodel::Ipv4Config::default()
+        }),
+        ipv6: None,
+        bridge: None,
+        vlan: None,
+        bond: Some(netmodel::bond::Config {
+            port: ports.iter().map(|port| name(port)).collect(),
+            mode,
+            ..netmodel::bond::Config::default()
+        }),
+    }
+}
+
+fn bond_spec(mode: netmodel::bond::Mode) -> LinkSpec {
+    LinkSpec::Bond {
+        options: netmodel::bond::Options {
+            mode,
+            ..netmodel::bond::Options::default()
+        },
     }
 }
 
@@ -1099,6 +1157,7 @@ fn configure_renders_only_enabled_families() {
         }),
         bridge: None,
         vlan: None,
+        bond: None,
     };
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![dual], &links, &links);
@@ -2327,5 +2386,729 @@ fn bridge_stays_the_layer_three_owner_when_a_vlan_becomes_ready() {
         supervisor.status().owner,
         Some(name("br0")),
         "the ready vlan must not steal layer 3 from the bridge"
+    );
+}
+
+#[test]
+fn bond_is_created_and_enslaves_its_ports() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        bond(
+            "bond0",
+            &["eno1", "eno2"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    let ensured = seen
+        .iter()
+        .filter(
+            |effect| matches!(effect, Seen::Link { name: target, .. } if *target == name("bond0")),
+        )
+        .count();
+    assert_eq!(ensured, 1, "the bond must be ensured exactly once");
+    assert!(seen.contains(&Seen::Link {
+        name: name("bond0"),
+        spec: bond_spec(netmodel::bond::Mode::ActiveBackup),
+    }));
+    for port in ["eno1", "eno2"] {
+        assert!(seen.contains(&Seen::Enslave {
+            port: name(port),
+            master: name("bond0"),
+        }));
+    }
+    assert!(!seen.iter().any(|effect| matches!(
+        effect,
+        Seen::Enslave { master, .. } if *master != name("bond0")
+    )));
+}
+
+#[test]
+fn bond_is_the_primary_when_configured() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &links,
+        &links,
+    );
+
+    // ACT
+    let status = supervisor.status();
+
+    // ASSERT
+    assert_eq!(status.primary, Some(name("bond0")));
+    assert!(status.backups.is_empty(), "a bond has no backup uplinks");
+    assert_eq!(status.state, State::Ready);
+}
+
+#[test]
+fn bridge_over_bond_is_created_at_boot() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        bond(
+            "bond0",
+            &["eno1", "eno2"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+        bridge(),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    let bond_link = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link { name: target, spec: LinkSpec::Bond { .. } } if *target == name("bond0")
+        )
+    });
+    let bridge_link = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link { name: target, spec: LinkSpec::Bridge { .. } } if *target == name("br0")
+        )
+    });
+    assert!(bond_link.is_some(), "the bond must be ensured");
+    assert!(
+        bridge_link.is_some(),
+        "the bridge over the bond must be ensured"
+    );
+    assert!(
+        bond_link < bridge_link,
+        "the bond must be ensured before the bridge stacked on it"
+    );
+    assert!(seen.contains(&Seen::Enslave {
+        port: name("bond0"),
+        master: name("br0"),
+    }));
+}
+
+#[test]
+fn bond_active_port_change_is_journaled() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+
+    // ACT
+    let initial = observed(&mut supervisor, now, Input::Links(&inventory));
+    let moved = observed(
+        &mut supervisor,
+        now,
+        Input::Links(&bond_active_inventory(Some(3))),
+    );
+
+    // ASSERT
+    assert_eq!(
+        bond_changes(&initial),
+        vec![(name("bond0"), Some(name("eno1")))]
+    );
+    assert_eq!(
+        bond_changes(&moved),
+        vec![(name("bond0"), Some(name("eno2")))]
+    );
+}
+
+#[test]
+fn unchanged_bond_active_port_is_not_journaled() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+    let mut journal = net_observe::journal::Journal::new();
+
+    // ACT
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let observations: Vec<net_observe::Observation> = journal.drain().collect();
+
+    // ASSERT
+    assert_eq!(
+        count(&observations, |event| matches!(
+            event,
+            net_observe::Event::BondActivePortChanged { .. }
+        )),
+        1
+    );
+}
+
+#[test]
+fn lacp_bond_does_not_report_an_active_port() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond("bond0", &["eno1", "eno2"], netmodel::bond::Mode::Lacp),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+
+    // ACT
+    let observations = observed(&mut supervisor, now, Input::Links(&inventory));
+
+    // ASSERT
+    assert_eq!(bond_changes(&observations), Vec::new());
+}
+
+#[test]
+fn bond_primary_is_kept_in_the_link_spec() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut interface = bond(
+        "bond0",
+        &["eno1", "eno2"],
+        netmodel::bond::Mode::ActiveBackup,
+    );
+    interface.bond.as_mut().expect("bond block").primary = Some(name("eno2"));
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        interface,
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert!(seen.contains(&Seen::Link {
+        name: name("bond0"),
+        spec: LinkSpec::Bond {
+            options: netmodel::bond::Options {
+                primary: Some(name("eno2")),
+                ..netmodel::bond::Options::default()
+            },
+        },
+    }));
+}
+
+#[test]
+fn bond_primary_is_kept_when_its_port_is_not_discovered() {
+    // ARRANGE
+    let links = [link("eno1", 2, LinkState::Up)];
+    let mut interface = bond(
+        "bond0",
+        &["eno1", "eno2"],
+        netmodel::bond::Mode::ActiveBackup,
+    );
+    interface.bond.as_mut().expect("bond block").primary = Some(name("eno2"));
+    let mut supervisor = Supervisor::new(config(vec![ethernet("eno1", true), interface]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert!(seen.contains(&Seen::Link {
+        name: name("bond0"),
+        spec: LinkSpec::Bond {
+            options: netmodel::bond::Options {
+                primary: Some(name("eno2")),
+                ..netmodel::bond::Options::default()
+            },
+        },
+    }));
+    assert!(seen.contains(&Seen::Enslave {
+        port: name("eno1"),
+        master: name("bond0"),
+    }));
+    assert!(
+        !seen
+            .iter()
+            .any(|effect| matches!(effect, Seen::Enslave { port, .. } if *port == name("eno2")))
+    );
+}
+
+#[test]
+fn bond_without_an_active_port_is_journaled_once() {
+    // ARRANGE
+    let inventory = bond_active_inventory(None);
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+    let mut journal = net_observe::journal::Journal::new();
+
+    // ACT
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let observations: Vec<net_observe::Observation> = journal.drain().collect();
+
+    // ASSERT
+    assert_eq!(bond_changes(&observations), vec![(name("bond0"), None)]);
+}
+
+#[test]
+fn recreated_bond_reports_its_active_port_again() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+    let initial = observed(&mut supervisor, now, Input::Links(&inventory));
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("bond0"),
+            index: 4,
+        }),
+    );
+    run(&mut supervisor, now, Input::Links(&inventory));
+    run(&mut supervisor, now, Input::Carriers(&inventory));
+
+    // ACT
+    let recreated = observed(&mut supervisor, now, Input::Links(&inventory));
+
+    // ASSERT
+    assert_eq!(
+        bond_changes(&initial),
+        vec![(name("bond0"), Some(name("eno1")))]
+    );
+    assert_eq!(
+        bond_changes(&recreated),
+        vec![(name("bond0"), Some(name("eno1")))]
+    );
+}
+
+#[test]
+fn reconcile_ensures_the_bond_again_when_it_is_gone() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &links,
+        &links,
+    );
+    let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("bond0"),
+            index: 4,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+    for port in ["eno1", "eno2"] {
+        run(
+            &mut supervisor,
+            now,
+            Input::Enslaved {
+                port: name(port),
+                master: name("bond0"),
+            },
+        );
+    }
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("bond0"),
+            index: 4,
+        }),
+    );
+    run(&mut supervisor, now, Input::Links(&links));
+    run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Command(Command::Reconcile));
+
+    // ASSERT
+    assert!(
+        seen.contains(&Seen::Link {
+            name: name("bond0"),
+            spec: bond_spec(netmodel::bond::Mode::ActiveBackup),
+        }),
+        "a bond absent from the inventory must be ensured again"
+    );
+}
+
+#[test]
+fn bond_with_a_missing_port_enslaves_only_the_present_one() {
+    // ARRANGE
+    let links = [link("eno1", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        bond(
+            "bond0",
+            &["eno1", "eno9"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert!(seen.contains(&Seen::Link {
+        name: name("bond0"),
+        spec: bond_spec(netmodel::bond::Mode::ActiveBackup),
+    }));
+    assert!(seen.contains(&Seen::Enslave {
+        port: name("eno1"),
+        master: name("bond0"),
+    }));
+    assert!(
+        !seen.iter().any(|effect| {
+            matches!(effect, Seen::Enslave { port, .. } if *port == name("eno9"))
+        })
+    );
+}
+
+#[test]
+fn bond_with_no_port_carrier_is_degraded() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::NoCarrier),
+        link("eno2", 3, LinkState::NoCarrier),
+        link("eno9", 9, LinkState::Up),
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        bond(
+            "bond0",
+            &["eno1", "eno2"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+    assert!(
+        !seen.iter().any(
+            |effect| matches!(effect, Seen::Link { name: target, .. } if *target == name("bond0"))
+        ),
+        "a bond without a live port must not be ensured"
+    );
+    assert!(
+        !seen.iter().any(|effect| matches!(
+            effect,
+            Seen::Configure { name: target, .. } if *target == name("bond0")
+        )),
+        "a bond without a live port must not own layer 3"
+    );
+}
+
+#[test]
+fn bond_with_one_port_up_is_operational() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::NoCarrier),
+    ];
+    let supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &links,
+        &links,
+    );
+
+    // ACT
+    let status = supervisor.status();
+
+    // ASSERT
+    assert_eq!(status.primary, Some(name("bond0")));
+    assert_eq!(
+        status.state,
+        State::Ready,
+        "a single live port keeps the bond usable"
+    );
+}
+
+#[test]
+fn bond_ports_are_not_configured() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        bond(
+            "bond0",
+            &["eno1", "eno2"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let mut seen = run(&mut supervisor, now, Input::Carriers(&links));
+    seen.extend(run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("bond0"),
+            index: 4,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    ));
+
+    // ASSERT
+    assert!(
+        seen.iter().any(|effect| matches!(
+            effect,
+            Seen::Configure {
+                name: target,
+                v4: true,
+                ..
+            } if *target == name("bond0")
+        )),
+        "the bond must own layer 3"
+    );
+    for port in ["eno1", "eno2"] {
+        assert!(
+            !seen.iter().any(|effect| matches!(
+                effect,
+                Seen::Configure { name: target, .. } if *target == name(port)
+            )),
+            "a bond port must not receive layer 3"
+        );
+    }
+}
+
+#[test]
+fn deleted_bond_re_enslaves_its_ports_on_recovery() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        bond(
+            "bond0",
+            &["eno1", "eno2"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+    run(&mut supervisor, now, Input::Carriers(&links));
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("bond0"),
+            index: 4,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+    for port in ["eno1", "eno2"] {
+        run(
+            &mut supervisor,
+            now,
+            Input::Enslaved {
+                port: name(port),
+                master: name("bond0"),
+            },
+        );
+    }
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("bond0"),
+            index: 4,
+        }),
+    );
+
+    // ACT
+    let mut seen = run(&mut supervisor, now, Input::Links(&links));
+    seen.extend(run(&mut supervisor, now, Input::Carriers(&links)));
+
+    // ASSERT
+    for port in ["eno1", "eno2"] {
+        assert!(
+            seen.contains(&Seen::Enslave {
+                port: name(port),
+                master: name("bond0"),
+            }),
+            "the recreated bond must enslave its port again"
+        );
+    }
+}
+
+#[test]
+fn vlan_on_the_bond_resolves_auto() {
+    // ARRANGE
+    let links = [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("eno1", true),
+        ethernet("eno2", true),
+        bond(
+            "bond0",
+            &["eno1", "eno2"],
+            netmodel::bond::Mode::ActiveBackup,
+        ),
+        vlan("vlan100", "auto", 100),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    let bond_link = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Bond { .. }
+            } if *target == name("bond0")
+        )
+    });
+    let vlan_link = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { parent, id }
+            } if *target == name("vlan100")
+                && *parent == name("bond0")
+                && *id == VlanId::try_from(100).expect("valid vlan id")
+        )
+    });
+    assert!(bond_link.is_some(), "the bond must be ensured");
+    assert!(
+        vlan_link.is_some(),
+        "the vlan parent alias must resolve to the bond"
+    );
+    assert!(
+        bond_link < vlan_link,
+        "the bond must be ensured before the vlan stacked on it"
     );
 }

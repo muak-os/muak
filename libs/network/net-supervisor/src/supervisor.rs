@@ -30,6 +30,7 @@ impl Supervisor {
             snapshots: HashMap::new(),
             owners: HashMap::new(),
             enslaved: HashMap::new(),
+            bond_active: HashMap::new(),
             queue: VecDeque::new(),
             resolver_v4: Vec::new(),
             resolver_v6: Vec::new(),

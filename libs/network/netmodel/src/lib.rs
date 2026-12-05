@@ -7,6 +7,7 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+pub mod bond;
 pub mod error;
 mod interface;
 mod link;
@@ -25,10 +26,11 @@ use mac::Mac;
 
 use crate::error::LinkError;
 
-// Maximum interface name payload length in bytes, excluding the NUL terminator.
 const MAX_LEN: usize = 15;
 
 /// A validated Linux network interface name.
+///
+/// The payload is at most 15 bytes, the `IFNAMSIZ` bound without the NUL terminator.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Name {
     bytes: [u8; MAX_LEN],
@@ -117,6 +119,8 @@ pub struct Link {
     pub is_virtual: bool,
     /// Index of the master (bridge/bond) this device is enslaved to, if any.
     pub master: Option<u32>,
+    /// Bond state the kernel reports for this link, when the link is a bond.
+    pub bond: Option<bond::State>,
 }
 
 /// An IP address with its prefix length.
@@ -167,6 +171,8 @@ pub struct InterfaceConfig {
     pub bridge: Option<BridgeConfig>,
     /// Optional VLAN-specific configuration.
     pub vlan: Option<VlanConfig>,
+    /// Optional bond-specific configuration.
+    pub bond: Option<bond::Config>,
 }
 
 /// Kind of network interface.
@@ -179,6 +185,8 @@ pub enum InterfaceKind {
     Ethernet,
     /// 802.1Q VLAN stacked on another link.
     Vlan,
+    /// Aggregated link made of several physical ports.
+    Bond,
 }
 
 /// Parameters of a link the runtime must ensure exists.
@@ -195,6 +203,11 @@ pub enum LinkSpec {
         parent: Name,
         /// VLAN identifier carried by the link.
         id: VlanId,
+    },
+    /// An aggregated link made of several physical ports.
+    Bond {
+        /// Parameters of the aggregated link.
+        options: bond::Options,
     },
 }
 
