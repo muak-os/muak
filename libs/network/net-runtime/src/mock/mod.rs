@@ -30,6 +30,7 @@ struct State {
     next_socket: u32,
     links: Vec<netmodel::Link>,
     bridges: Vec<(netmodel::Name, bool)>,
+    vlans: Vec<(netmodel::Name, netmodel::Name, netmodel::VlanId)>,
     addresses: Vec<(netmodel::Name, netmodel::Address)>,
     default_routes: Vec<(netmodel::Name, core::net::IpAddr)>,
     events: VecDeque<netmodel::LinkEvent>,
@@ -554,23 +555,64 @@ mod tests {
     }
 
     #[test]
-    fn ensure_bridge_records_stp() {
+    fn ensure_link_records_the_requested_spec() {
         // ARRANGE
         let mock = runtime();
         let bridge = netmodel::Name::new("br0").expect("valid name");
+        let parent = netmodel::Name::new("eth0").expect("valid name");
+        let absent = netmodel::Name::new("eth9").expect("valid name");
+        let vlan = netmodel::Name::new("eth0.100").expect("valid name");
+        let orphan = netmodel::Name::new("eth9.100").expect("valid name");
+        let id = netmodel::VlanId::try_from(100).expect("valid id");
+        mock.set_link(link(&parent, 2));
 
         // ACT
-        block_on(Link::ensure_bridge(&mock, &bridge, true)).expect("create bridge");
-        let enabled = mock.bridge_stp(&bridge);
-        block_on(Link::ensure_bridge(&mock, &bridge, false)).expect("update bridge");
-        let disabled = mock.bridge_stp(&bridge);
+        block_on(Link::ensure_link(
+            &mock,
+            &bridge,
+            netmodel::LinkSpec::Bridge { stp: true },
+        ))
+        .expect("create bridge");
+        let created = mock.bridge_stp(&bridge);
+        block_on(Link::ensure_link(
+            &mock,
+            &bridge,
+            netmodel::LinkSpec::Bridge { stp: false },
+        ))
+        .expect("ensure existing bridge");
+        let after_second_call = mock.bridge_stp(&bridge);
+        let missing_parent = block_on(Link::ensure_link(
+            &mock,
+            &orphan,
+            netmodel::LinkSpec::Vlan { parent: absent, id },
+        ));
+        let orphan_recorded = mock.vlan(&orphan);
+        let orphan_link = block_on(Link::link(&mock, &orphan)).expect("link query");
+        block_on(Link::ensure_link(
+            &mock,
+            &vlan,
+            netmodel::LinkSpec::Vlan { parent, id },
+        ))
+        .expect("create vlan");
+        let recorded = mock.vlan(&vlan);
         let links = block_on(Link::links(&mock)).expect("link list");
 
         // ASSERT
-        assert_eq!(enabled, Some(true));
-        assert_eq!(disabled, Some(false));
-        assert_eq!(links.len(), 1);
-        assert!(links.first().expect("bridge").is_virtual);
+        assert_eq!(created, Some(true));
+        assert_eq!(
+            after_second_call,
+            Some(true),
+            "existing links are never updated"
+        );
+        assert_eq!(
+            kind(missing_parent.expect_err("missing parent")),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(orphan_recorded, None);
+        assert!(orphan_link.is_none());
+        assert_eq!(recorded, Some((parent, id)));
+        assert_eq!(links.len(), 3);
+        assert_eq!(links.iter().filter(|link| link.is_virtual).count(), 2);
     }
 
     #[test]

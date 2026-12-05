@@ -46,13 +46,13 @@ pub(crate) async fn apply<R: net_runtime::Runtime>(
             runtime.link().set_up(&name).await?;
             pending.push_back(Pending::ReconcileInterface { name });
         }
-        net_supervisor::Effect::EnsureBridge { name, config } => {
-            runtime.link().ensure_bridge(&name, config.stp).await?;
+        net_supervisor::Effect::EnsureLink { name, spec } => {
+            runtime.link().ensure_link(&name, spec).await?;
             runtime.link().set_up(&name).await?;
             let Some(link) = runtime.link().link(&name).await? else {
-                return Err(LoopError::MissingBridge);
+                return Err(LoopError::MissingLink);
             };
-            pending.push_back(Pending::BridgeReady {
+            pending.push_back(Pending::LinkReady {
                 name,
                 index: link.index,
                 mac: link.mac,

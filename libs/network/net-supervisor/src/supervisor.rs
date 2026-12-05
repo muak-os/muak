@@ -4,8 +4,6 @@ use alloc::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use netmodel::BridgeConfig;
-
 use crate::actions::Action;
 use crate::state::Snapshot;
 use crate::{Command, Effect, Input, State, Status, Step, Supervisor, dispatch, observe, owner};
@@ -35,7 +33,6 @@ impl Supervisor {
             queue: VecDeque::new(),
             resolver_v4: Vec::new(),
             resolver_v6: Vec::new(),
-            empty_bridge: BridgeConfig::default(),
             processed_events: 0,
             reconcile_at: None,
             retry_at: None,
@@ -117,6 +114,15 @@ impl Supervisor {
         &self.config
     }
 
+    /// Resolves a configured interface name, expanding the `auto` alias.
+    pub(crate) fn resolve_name(&self, name: netmodel::Name) -> Option<netmodel::Name> {
+        if name == "auto" {
+            return self.state.primary;
+        }
+
+        Some(name)
+    }
+
     fn status_key(&self) -> StatusKey {
         let owner = owner::owner(self).copied();
         let owner_link = owner
@@ -138,15 +144,7 @@ impl Supervisor {
             Action::Discover => Effect::Discover,
             Action::ProbeCarriers => Effect::ProbeCarriers,
             Action::SetLinkUp { name } => Effect::SetLinkUp { name },
-            Action::EnsureBridge { index, name } => {
-                let config = self
-                    .config
-                    .interfaces
-                    .get(index)
-                    .and_then(|config| config.bridge.as_ref())
-                    .unwrap_or(&self.empty_bridge);
-                Effect::EnsureBridge { name, config }
-            }
+            Action::EnsureLink { name, spec } => Effect::EnsureLink { name, spec },
             Action::Enslave { port, master } => Effect::Enslave { port, master },
             Action::Detach { port } => Effect::Detach { port },
             #[cfg(any(feature = "ipv4", feature = "ipv6"))]

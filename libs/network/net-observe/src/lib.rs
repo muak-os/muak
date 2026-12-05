@@ -66,8 +66,8 @@ pub enum EffectKind {
     ConfigureInterface,
     /// Interface reconciliation.
     ReconcileInterface,
-    /// Bridge creation or update.
-    EnsureBridge,
+    /// Link creation or update.
+    EnsureLink,
     /// Port enslavement.
     Enslave,
     /// Port detachment.
@@ -90,7 +90,7 @@ impl EffectKind {
             | Self::ConfigureInterface
             | Self::ShutdownInterface => Level::Info,
             Self::ProbeCarriers
-            | Self::EnsureBridge
+            | Self::EnsureLink
             | Self::Enslave
             | Self::Detach
             | Self::ReconcileInterface
@@ -108,7 +108,7 @@ impl fmt::Display for EffectKind {
             Self::SetLinkUp => f.write_str("set-link-up"),
             Self::ConfigureInterface => f.write_str("configure-interface"),
             Self::ReconcileInterface => f.write_str("reconcile-interface"),
-            Self::EnsureBridge => f.write_str("ensure-bridge"),
+            Self::EnsureLink => f.write_str("ensure-link"),
             Self::Enslave => f.write_str("enslave"),
             Self::Detach => f.write_str("detach"),
             Self::ShutdownInterface => f.write_str("shutdown-interface"),
@@ -176,9 +176,9 @@ pub enum Event {
         /// Event reported by the monitor.
         event: LinkEvent,
     },
-    /// A bridge reported itself ready.
-    BridgeReady {
-        /// Bridge name.
+    /// A link created by the runtime reported itself ready.
+    LinkReady {
+        /// Link name.
         name: Name,
         /// Kernel interface index.
         index: u32,
@@ -335,7 +335,7 @@ mod tests {
             (EffectKind::SetLinkUp, Level::Info),
             (EffectKind::ConfigureInterface, Level::Info),
             (EffectKind::ReconcileInterface, Level::Debug),
-            (EffectKind::EnsureBridge, Level::Debug),
+            (EffectKind::EnsureLink, Level::Debug),
             (EffectKind::Enslave, Level::Debug),
             (EffectKind::Detach, Level::Debug),
             (EffectKind::ShutdownInterface, Level::Info),

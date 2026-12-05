@@ -1,4 +1,4 @@
-//! Feedback from interface controllers and bridge topology.
+//! Feedback from interface controllers, links, and bridge topology.
 
 use crate::{Supervisor, dns, failover, owner, provision};
 
@@ -18,8 +18,8 @@ pub(crate) fn on_snapshot(
     dns::flush(supervisor);
 }
 
-/// Registers a bridge that reported ready.
-pub(crate) fn on_bridge_ready(
+/// Registers a link that reported ready.
+pub(crate) fn on_link_ready(
     supervisor: &mut Supervisor,
     name: &netmodel::Name,
     index: u32,
@@ -28,8 +28,15 @@ pub(crate) fn on_bridge_ready(
 ) {
     supervisor.known.insert(*name);
     supervisor.owners.insert(*name, *name);
-    supervisor.state.l3_owner = Some(*name);
+    if supervisor
+        .state
+        .l3_owner
+        .is_none_or(|owner| !supervisor.known.contains(&owner))
+    {
+        supervisor.state.l3_owner = Some(*name);
+    }
     upsert_link(supervisor, name, index, mac, state);
+    provision::configure_link(supervisor, name);
     dns::flush(supervisor);
 }
 

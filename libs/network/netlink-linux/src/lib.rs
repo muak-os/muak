@@ -13,7 +13,8 @@ use netlink_packet_core::{
 };
 use netlink_packet_route::address::{AddressAttribute, AddressMessage};
 use netlink_packet_route::link::{
-    BridgeStpState, InfoBridge, InfoData, InfoKind, LinkAttribute, LinkFlags, LinkInfo, LinkMessage,
+    BridgeStpState, InfoBridge, InfoData, InfoKind, InfoVlan, LinkAttribute, LinkFlags, LinkInfo,
+    LinkMessage,
 };
 use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
 use netmodel::{Address, Link, LinkEvent, Name};
@@ -93,6 +94,26 @@ pub fn create_bridge(name: &Name, stp: bool) -> Message {
     link.attributes.push(LinkAttribute::LinkInfo(vec![
         LinkInfo::Kind(InfoKind::Bridge),
         LinkInfo::Data(InfoData::Bridge(vec![InfoBridge::StpState(stp_state)])),
+    ]));
+
+    message::request(
+        RouteNetlinkMessage::NewLink(link),
+        NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL,
+    )
+}
+
+/// Builds a request that creates an 802.1Q VLAN stacked on `parent`.
+#[must_use = "the request must be sent or stored"]
+pub fn create_vlan(name: &Name, parent: u32, id: netmodel::VlanId) -> Message {
+    let mut link = LinkMessage::default();
+    link.header.flags = LinkFlags::Up;
+    link.header.change_mask = LinkFlags::Up;
+    link.attributes
+        .push(LinkAttribute::IfName(name.as_str().to_owned()));
+    link.attributes.push(LinkAttribute::Link(parent));
+    link.attributes.push(LinkAttribute::LinkInfo(vec![
+        LinkInfo::Kind(InfoKind::Vlan),
+        LinkInfo::Data(InfoData::Vlan(vec![InfoVlan::Id(id.get())])),
     ]));
 
     message::request(
@@ -390,6 +411,39 @@ mod tests {
     }
 
     #[test]
+    fn create_vlan_builds_newlink_with_kind_parent_and_id() {
+        // ARRANGE
+        let name = Name::new("br0.100").expect("valid name");
+        let id = netmodel::VlanId::try_from(100).expect("valid id");
+
+        // ACT
+        let message = create_vlan(&name, 7, id);
+
+        // ASSERT
+        assert_eq!(message.header.message_type, RTM_NEWLINK);
+        assert_eq!(
+            message.header.flags,
+            NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
+        );
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(link.header.flags, LinkFlags::Up);
+        assert_eq!(link.header.change_mask, LinkFlags::Up);
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("br0.100".to_owned()),
+                LinkAttribute::Link(7),
+                LinkAttribute::LinkInfo(vec![
+                    LinkInfo::Kind(InfoKind::Vlan),
+                    LinkInfo::Data(InfoData::Vlan(vec![InfoVlan::Id(100)])),
+                ]),
+            ]
+        );
+    }
+
+    #[test]
     fn get_addresses_requests_a_dump() {
         // ARRANGE
         let dump = NLM_F_REQUEST | NLM_F_DUMP;
@@ -580,6 +634,27 @@ mod tests {
 
         // ACT
         let message = create_bridge(&name, true);
+
+        // ASSERT
+        assert_eq!(emitted(&message), expected);
+    }
+
+    #[test]
+    fn create_vlan_golden_request() {
+        // ARRANGE
+        let name = Name::new("br0.100").expect("valid name");
+        let id = netmodel::VlanId::try_from(100).expect("valid id");
+        let expected = vec![
+            0x50, 0x00, 0x00, 0x00, 0x10, 0x00, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x03, 0x00, 0x62, 0x72, 0x30, 0x2e, 0x31, 0x30,
+            0x30, 0x00, 0x08, 0x00, 0x05, 0x00, 0x07, 0x00, 0x00, 0x00, 0x1c, 0x00, 0x12, 0x00,
+            0x09, 0x00, 0x01, 0x00, 0x76, 0x6c, 0x61, 0x6e, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x00,
+            0x02, 0x00, 0x06, 0x00, 0x01, 0x00, 0x64, 0x00, 0x00, 0x00,
+        ];
+
+        // ACT
+        let message = create_vlan(&name, 7, id);
 
         // ASSERT
         assert_eq!(emitted(&message), expected);

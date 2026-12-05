@@ -30,7 +30,7 @@ pub(crate) async fn feed<R: net_runtime::Runtime>(
             step::drive(driver, now, input).await;
             Ok(())
         }
-        Pending::BridgeReady {
+        Pending::LinkReady {
             name,
             index,
             mac,
@@ -43,7 +43,7 @@ pub(crate) async fn feed<R: net_runtime::Runtime>(
                 state,
             };
             driver::ensure(driver, info);
-            let input = net_supervisor::Input::BridgeReady {
+            let input = net_supervisor::Input::LinkReady {
                 name,
                 index,
                 mac,

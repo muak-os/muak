@@ -90,12 +90,12 @@ impl net_runtime::Link for Failing {
         self.mock.detach(port)
     }
 
-    fn ensure_bridge(
+    fn ensure_link(
         &self,
         name: &netmodel::Name,
-        stp: bool,
+        spec: netmodel::LinkSpec,
     ) -> impl Future<Output = Result<()>> + Send {
-        self.mock.ensure_bridge(name, stp)
+        self.mock.ensure_link(name, spec)
     }
 
     fn link(
@@ -185,12 +185,12 @@ impl net_runtime::Link for SlowPhy {
         self.mock.detach(port)
     }
 
-    fn ensure_bridge(
+    fn ensure_link(
         &self,
         name: &netmodel::Name,
-        stp: bool,
+        spec: netmodel::LinkSpec,
     ) -> impl Future<Output = Result<()>> + Send {
-        self.mock.ensure_bridge(name, stp)
+        self.mock.ensure_link(name, spec)
     }
 
     fn link(
@@ -280,6 +280,7 @@ fn ethernet() -> netmodel::InterfaceConfig {
         ipv4: Some(address()),
         ipv6: None,
         bridge: None,
+        vlan: None,
     }
 }
 
@@ -292,6 +293,21 @@ fn bridge() -> netmodel::InterfaceConfig {
         bridge: Some(netmodel::BridgeConfig {
             port: vec![name("auto")],
             stp: false,
+        }),
+        vlan: None,
+    }
+}
+
+fn vlan() -> netmodel::InterfaceConfig {
+    netmodel::InterfaceConfig {
+        name: name("br0.100"),
+        kind: netmodel::InterfaceKind::Vlan,
+        ipv4: Some(address()),
+        ipv6: None,
+        bridge: None,
+        vlan: Some(netmodel::VlanConfig {
+            parent: name("br0"),
+            id: netmodel::VlanId::try_from(100).expect("valid vlan id"),
         }),
     }
 }
@@ -522,6 +538,28 @@ fn bridge_setup_enslaves_the_port_and_takes_ownership() {
         .expect("known bridge");
     assert_eq!(port.master, Some(master.index));
     assert_eq!(addresses(&driver, &name("br0")), vec![assigned()]);
+}
+
+#[test]
+fn vlan_interface_receives_its_static_address() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mut driver: Loop<Mock> = Loop::new(runtime(), config(vec![bridge(), ethernet(), vlan()]));
+    block_on(boot(&mut driver, now, wall));
+
+    // ACT
+    block_on(settle(&mut driver, now, wall));
+
+    // ASSERT
+    assert_eq!(addresses(&driver, &name("br0.100")), vec![assigned()]);
+    assert_eq!(
+        driver.runtime().vlan(&name("br0.100")),
+        Some((
+            name("br0"),
+            netmodel::VlanId::try_from(100).expect("valid vlan id")
+        ))
+    );
 }
 
 #[test]
@@ -756,7 +794,7 @@ fn satisfied_reconcile_only_journals_debug_trace() {
     )));
     assert!(observations.iter().all(|observation| !matches!(
         observation.event,
-        net_observe::Event::BridgeReady { .. }
+        net_observe::Event::LinkReady { .. }
             | net_observe::Event::Enslaved { .. }
             | net_observe::Event::StateChanged { .. }
             | net_observe::Event::InterfaceState { .. }
@@ -998,6 +1036,7 @@ fn dhcp_interface() -> netmodel::InterfaceConfig {
         }),
         ipv6: None,
         bridge: None,
+        vlan: None,
     }
 }
 
@@ -1012,6 +1051,7 @@ fn slaac_interface() -> netmodel::InterfaceConfig {
             ..netmodel::Ipv6Config::default()
         }),
         bridge: None,
+        vlan: None,
     }
 }
 

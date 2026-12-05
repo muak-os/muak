@@ -29,9 +29,9 @@ pub enum LoopError {
     /// A destination was passed for a socket kind that carries it in the frame.
     #[error("only an ICMPv6 socket takes a destination address")]
     UnexpectedDestination,
-    /// The bridge link could not be read back after the runtime created it.
-    #[error("bridge link is missing after creation")]
-    MissingBridge,
+    /// The link could not be read back after the runtime created it.
+    #[error("link is missing after creation")]
+    MissingLink,
     /// A runtime port reported a failure.
     #[error(transparent)]
     Runtime(#[from] net_runtime::error::RuntimeError),
@@ -64,10 +64,9 @@ impl From<LoopError> for io::Error {
                 io::ErrorKind::InvalidInput,
                 "only an ICMPv6 socket takes a destination address",
             ),
-            LoopError::MissingBridge => Self::new(
-                io::ErrorKind::NotFound,
-                "bridge link is missing after creation",
-            ),
+            LoopError::MissingLink => {
+                Self::new(io::ErrorKind::NotFound, "link is missing after creation")
+            }
             LoopError::Runtime(source) => Self::from(source),
         }
     }
@@ -96,7 +95,7 @@ mod tests {
                 LoopError::UnexpectedDestination,
                 io::ErrorKind::InvalidInput,
             ),
-            (LoopError::MissingBridge, io::ErrorKind::NotFound),
+            (LoopError::MissingLink, io::ErrorKind::NotFound),
         ];
 
         for (error, expected) in failures {

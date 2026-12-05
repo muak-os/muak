@@ -59,7 +59,7 @@ pub(super) async fn feed<R: net_runtime::Runtime>(
         Pending::Links(_)
         | Pending::Carriers(_)
         | Pending::Snapshot { .. }
-        | Pending::BridgeReady { .. }
+        | Pending::LinkReady { .. }
         | Pending::Enslaved { .. }
         | Pending::Detached { .. }
         | Pending::ConfigureInterface { .. }

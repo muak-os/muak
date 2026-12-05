@@ -9,15 +9,12 @@ impl Link for Mock {
         core::future::ready(self.write(|state| detach(state, port)))
     }
 
-    fn ensure_bridge(
+    fn ensure_link(
         &self,
         name: &netmodel::Name,
-        stp: bool,
+        spec: netmodel::LinkSpec,
     ) -> impl Future<Output = Result<()>> + Send {
-        core::future::ready(self.write(|state| {
-            ensure_bridge(state, name, stp);
-            Ok(())
-        }))
+        core::future::ready(self.write(|state| ensure(state, name, spec)))
     }
 
     fn link(
@@ -61,12 +58,26 @@ fn detach(state: &mut State, port: &netmodel::Name) -> Result<()> {
     Ok(())
 }
 
-fn ensure_bridge(state: &mut State, name: &netmodel::Name, stp: bool) {
-    record_bridge_stp(state, name, stp);
+fn ensure(state: &mut State, name: &netmodel::Name, spec: netmodel::LinkSpec) -> Result<()> {
     if state.links.iter().any(|link| &link.name == name) {
-        return;
+        return Ok(());
     }
 
+    match spec {
+        netmodel::LinkSpec::Bridge { stp } => state.bridges.push((*name, stp)),
+        netmodel::LinkSpec::Vlan { parent, id } => {
+            if !state.links.iter().any(|link| link.name == parent) {
+                return Err(super::not_found());
+            }
+            state.vlans.push((*name, parent, id));
+        }
+    }
+    create_virtual(state, name);
+
+    Ok(())
+}
+
+fn create_virtual(state: &mut State, name: &netmodel::Name) {
     let index = state.next_link_index;
     state.next_link_index = state.next_link_index.wrapping_add(1);
     let link_state = netmodel::LinkState::Down;
@@ -79,13 +90,6 @@ fn ensure_bridge(state: &mut State, name: &netmodel::Name, stp: bool) {
         is_virtual: true,
         master: None,
     });
-}
-
-fn record_bridge_stp(state: &mut State, name: &netmodel::Name, stp: bool) {
-    match state.bridges.iter_mut().find(|entry| &entry.0 == name) {
-        Some(entry) => entry.1 = stp,
-        None => state.bridges.push((*name, stp)),
-    }
 }
 
 fn set_admin_up(state: &mut State, name: &netmodel::Name) -> Result<()> {

@@ -12,14 +12,26 @@ impl net_runtime::Link for super::Tokio {
         Ok(control::execute(&self.link, netlink_linux::detach(index)).await?)
     }
 
-    async fn ensure_bridge(&self, name: &Name, stp: bool) -> net_runtime::error::Result<()> {
+    async fn ensure_link(
+        &self,
+        name: &Name,
+        spec: netmodel::LinkSpec,
+    ) -> net_runtime::error::Result<()> {
         match net_sys_linux::index::resolve(name) {
             Ok(_) => return Ok(()),
             Err(net_sys_linux::error::NetSysError::NotFound(_)) => {}
             Err(error) => return Err(TokioError::from(error).into()),
         }
 
-        Ok(control::execute(&self.link, netlink_linux::create_bridge(name, stp)).await?)
+        let message = match spec {
+            netmodel::LinkSpec::Bridge { stp } => netlink_linux::create_bridge(name, stp),
+            netmodel::LinkSpec::Vlan { parent, id } => {
+                let parent = net_sys_linux::index::resolve(&parent).map_err(TokioError::from)?;
+                netlink_linux::create_vlan(name, parent, id)
+            }
+        };
+
+        Ok(control::execute(&self.link, message).await?)
     }
 
     async fn link(&self, name: &Name) -> net_runtime::error::Result<Option<netmodel::Link>> {

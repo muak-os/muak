@@ -100,8 +100,7 @@ impl Config {
                 "host.ntp must be specified".to_owned(),
             ));
         }
-
-        Ok(())
+        self.network.validate()
     }
 
     /// Validates that the config is complete enough for installation.
@@ -579,6 +578,27 @@ version = "v1.0.0"
 
         // ACT & ASSERT
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn validation_propagates_network_interface_errors() {
+        // ARRANGE
+        let mut config = Config::default();
+        config.network.interfaces.push(network::InterfaceConfig {
+            name: netmodel::Name::new("br1").expect("valid name"),
+            kind: network::InterfaceKind::Bridge,
+            ipv4: None,
+            ipv6: None,
+            bridge: None,
+            vlan: None,
+        });
+
+        // ACT
+        let result = config.validate();
+
+        // ASSERT
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("br1"), "{message}");
     }
 
     #[test]

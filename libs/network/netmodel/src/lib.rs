@@ -13,6 +13,7 @@ mod link;
 mod name;
 mod selection;
 mod state;
+mod vlan;
 
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -33,6 +34,12 @@ pub struct Name {
     bytes: [u8; MAX_LEN],
     len: u8,
 }
+
+/// A validated 802.1Q VLAN identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "u16"))]
+pub struct VlanId(u16);
 
 /// Administrative state of a network link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -158,6 +165,8 @@ pub struct InterfaceConfig {
     pub ipv6: Option<Ipv6Config>,
     /// Optional bridge-specific configuration.
     pub bridge: Option<BridgeConfig>,
+    /// Optional VLAN-specific configuration.
+    pub vlan: Option<VlanConfig>,
 }
 
 /// Kind of network interface.
@@ -168,6 +177,41 @@ pub enum InterfaceKind {
     Bridge,
     /// Standard Ethernet interface.
     Ethernet,
+    /// 802.1Q VLAN stacked on another link.
+    Vlan,
+}
+
+/// Parameters of a link the runtime must ensure exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkSpec {
+    /// A bridge device.
+    Bridge {
+        /// Whether Spanning Tree Protocol is enabled.
+        stp: bool,
+    },
+    /// An 802.1Q VLAN stacked on another link.
+    Vlan {
+        /// Name of the link the VLAN is stacked on.
+        parent: Name,
+        /// VLAN identifier carried by the link.
+        id: VlanId,
+    },
+}
+
+#[cfg(feature = "alloc")]
+impl From<&BridgeConfig> for LinkSpec {
+    fn from(config: &BridgeConfig) -> Self {
+        Self::Bridge { stp: config.stp }
+    }
+}
+
+impl From<&VlanConfig> for LinkSpec {
+    fn from(config: &VlanConfig) -> Self {
+        Self::Vlan {
+            parent: config.parent,
+            id: config.id,
+        }
+    }
 }
 
 /// Bridge-specific configuration.
@@ -178,6 +222,15 @@ pub struct BridgeConfig {
     pub port: Vec<Name>,
     /// Whether Spanning Tree Protocol is enabled.
     pub stp: bool,
+}
+
+/// VLAN-specific configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VlanConfig {
+    /// Name of the link the VLAN is stacked on.
+    pub parent: Name,
+    /// VLAN identifier carried by the link.
+    pub id: VlanId,
 }
 
 /// IPv4 address provisioning configuration.

@@ -1,0 +1,143 @@
+//! Link creation for bridges and VLANs, port enslavement, stale port cleanup, and parent readiness.
+
+use netmodel::{InterfaceKind, LinkSpec, Name};
+
+use crate::Supervisor;
+use crate::actions::Action;
+
+/// Ensures the bridge at `index` exists and enslaves its port.
+pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
+    let Some(port) = bridge_port(supervisor, index) else {
+        return false;
+    };
+    if !supervisor.known.contains(&port) && !link_queued(supervisor, &port) {
+        return false;
+    }
+    let Some(config) = supervisor.config.interfaces.get(index) else {
+        return false;
+    };
+    let Some(bridge) = config.bridge.as_ref() else {
+        return false;
+    };
+    let name = config.name;
+    let spec = LinkSpec::from(bridge);
+
+    let up = supervisor
+        .links
+        .iter()
+        .any(|link| link.name == name && link.is_admin_up());
+    if (!supervisor.known.contains(&name) || !up) && !link_queued(supervisor, &name) {
+        supervisor
+            .queue
+            .push_back(Action::EnsureLink { name, spec });
+    }
+    if supervisor.enslaved.get(&port) != Some(&name) && !enslave_queued(supervisor, &port, &name) {
+        supervisor
+            .queue
+            .push_back(Action::Enslave { port, master: name });
+    }
+    release_stale(supervisor, &name, &port);
+
+    true
+}
+
+/// Ensures the VLAN at `index` exists once its parent link is usable.
+pub(crate) fn queue_vlan(supervisor: &mut Supervisor, index: usize) {
+    let Some((name, parent, id)) = vlan_spec(supervisor, index) else {
+        return;
+    };
+    if !parent_ready(supervisor, &parent) {
+        return;
+    }
+
+    let up = supervisor
+        .links
+        .iter()
+        .any(|link| link.name == name && link.is_admin_up());
+    if supervisor.known.contains(&name) && up {
+        return;
+    }
+    if !link_queued(supervisor, &name) {
+        supervisor.queue.push_back(Action::EnsureLink {
+            name,
+            spec: LinkSpec::Vlan { parent, id },
+        });
+    }
+}
+
+/// Resolves the port a bridge should attach to, expanding the `auto` alias.
+pub(crate) fn bridge_port(supervisor: &Supervisor, index: usize) -> Option<Name> {
+    let primary = supervisor.state.primary.as_ref()?;
+
+    bridge_port_for(supervisor, index, primary)
+}
+
+/// Resolves the port of the bridge at `index` against `primary`.
+pub(crate) fn bridge_port_for(
+    supervisor: &Supervisor,
+    index: usize,
+    primary: &Name,
+) -> Option<Name> {
+    let port = supervisor
+        .config
+        .interfaces
+        .get(index)?
+        .bridge
+        .as_ref()
+        .and_then(|bridge| bridge.port.first());
+
+    match port {
+        Some(port) if *port == "auto" => Some(*primary),
+        Some(port) => Some(*port),
+        None => Some(*primary),
+    }
+}
+
+fn link_queued(supervisor: &Supervisor, name: &Name) -> bool {
+    supervisor.queue.iter().any(|action| {
+        matches!(
+            action,
+            Action::EnsureLink { name: queued, .. } if queued == name
+        )
+    })
+}
+
+fn enslave_queued(supervisor: &Supervisor, port: &Name, master: &Name) -> bool {
+    supervisor.queue.iter().any(|action| {
+        matches!(
+            action,
+            Action::Enslave { port: queued_port, master: queued_master }
+                if queued_port == port && queued_master == master
+        )
+    })
+}
+
+fn vlan_spec(supervisor: &Supervisor, index: usize) -> Option<(Name, Name, netmodel::VlanId)> {
+    let config = supervisor.config.interfaces.get(index)?;
+    if config.kind != InterfaceKind::Vlan {
+        return None;
+    }
+    let vlan = config.vlan.as_ref()?;
+    let name = supervisor.resolve_name(config.name)?;
+    let parent = supervisor.resolve_name(vlan.parent)?;
+
+    Some((name, parent, vlan.id))
+}
+
+fn parent_ready(supervisor: &Supervisor, parent: &Name) -> bool {
+    supervisor.known.contains(parent) || link_queued(supervisor, parent)
+}
+
+fn release_stale(supervisor: &mut Supervisor, bridge: &Name, desired: &Name) {
+    let stale: Vec<Name> = supervisor
+        .enslaved
+        .iter()
+        .filter(|&(port, master)| master == bridge && port != desired)
+        .map(|(port, _)| *port)
+        .collect();
+    for port in stale {
+        supervisor.enslaved.remove(&port);
+        supervisor.owners.insert(port, port);
+        supervisor.queue.push_back(Action::Detach { port });
+    }
+}

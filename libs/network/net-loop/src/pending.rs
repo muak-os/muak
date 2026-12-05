@@ -16,9 +16,9 @@ pub(crate) enum Pending {
         /// Snapshot the controller published.
         snapshot: iface::Snapshot,
     },
-    /// Bridge the runtime created or updated.
-    BridgeReady {
-        /// Bridge name.
+    /// Link the runtime created or updated.
+    LinkReady {
+        /// Link name.
         name: netmodel::Name,
         /// Kernel interface index.
         index: u32,

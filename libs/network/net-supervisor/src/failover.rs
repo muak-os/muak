@@ -2,7 +2,7 @@
 
 use netmodel::{InterfaceKind, Link, LinkState, Name};
 
-use crate::{Supervisor, owner, provision, view};
+use crate::{Supervisor, owner, provision, topology, view};
 
 /// Fails over when the current layer 3 owner reported a failure.
 pub(crate) fn switch_if_needed(supervisor: &mut Supervisor) {
@@ -153,11 +153,11 @@ fn rebridge(supervisor: &mut Supervisor, port: &Name) -> bool {
 }
 
 fn repoint_bridge(supervisor: &mut Supervisor, index: usize, port: &Name) -> bool {
-    if provision::bridge_port(supervisor, index).as_ref() != Some(port) {
+    if topology::bridge_port(supervisor, index).as_ref() != Some(port) {
         return false;
     }
 
-    provision::queue_bridge(supervisor, index)
+    topology::queue_bridge(supervisor, index)
 }
 
 fn configure_promoted(supervisor: &mut Supervisor, name: &Name) {
@@ -180,7 +180,7 @@ fn promoted_config(supervisor: &Supervisor, name: &Name) -> Option<usize> {
         .enumerate()
         .find(|&(_, config)| {
             config.kind == InterfaceKind::Ethernet
-                && provision::resolve_name(supervisor, config.name).as_ref() == Some(name)
+                && supervisor.resolve_name(config.name).as_ref() == Some(name)
         })
         .map(|(index, _)| index)
 }

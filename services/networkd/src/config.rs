@@ -45,6 +45,7 @@ fn interface_config(
             .as_ref()
             .and_then(|ipv6| ipv6_config(ipv6_enabled, &dns.v6, ipv6)),
         bridge: source.bridge.as_ref().map(bridge_config),
+        vlan: source.vlan.as_ref().map(vlan_config),
     }
 }
 
@@ -52,6 +53,7 @@ const fn kind(kind: &network::InterfaceKind) -> netmodel::InterfaceKind {
     match *kind {
         network::InterfaceKind::Bridge => netmodel::InterfaceKind::Bridge,
         network::InterfaceKind::Ethernet => netmodel::InterfaceKind::Ethernet,
+        network::InterfaceKind::Vlan => netmodel::InterfaceKind::Vlan,
     }
 }
 
@@ -59,6 +61,13 @@ fn bridge_config(config: &network::BridgeConfig) -> netmodel::BridgeConfig {
     netmodel::BridgeConfig {
         port: Vec::from_iter(config.port.iter().copied()),
         stp: config.stp,
+    }
+}
+
+const fn vlan_config(config: &network::VlanConfig) -> netmodel::VlanConfig {
+    netmodel::VlanConfig {
+        parent: config.parent,
+        id: config.id,
     }
 }
 
@@ -153,6 +162,7 @@ mod tests {
             ipv4: None,
             ipv6: None,
             bridge: None,
+            vlan: None,
         }
     }
 
@@ -241,6 +251,49 @@ mod tests {
             ]
         );
         assert!(bridge.stp);
+    }
+
+    #[test]
+    fn convert_maps_vlan_config() {
+        // ARRANGE
+        let mut iface = interface("br0.100", network::InterfaceKind::Vlan);
+        iface.vlan = Some(network::VlanConfig {
+            parent: netmodel::Name::new("br0").expect("valid name"),
+            id: netmodel::VlanId::try_from(100).expect("valid vlan id"),
+        });
+        let source = network::Config {
+            ipv6: false,
+            dns: Vec::new(),
+            interfaces: vec![iface],
+        };
+
+        // ACT
+        let config = convert(&source);
+
+        // ASSERT
+        assert_eq!(config.interfaces[0].kind, netmodel::InterfaceKind::Vlan);
+        let vlan = config.interfaces[0].vlan.expect("vlan config");
+        assert_eq!(vlan.parent, netmodel::Name::new("br0").expect("valid name"));
+        assert_eq!(
+            vlan.id,
+            netmodel::VlanId::try_from(100).expect("valid vlan id")
+        );
+    }
+
+    #[test]
+    fn convert_vlan_without_a_vlan_block_is_none() {
+        // ARRANGE
+        let source = network::Config {
+            ipv6: false,
+            dns: Vec::new(),
+            interfaces: vec![interface("br0.100", network::InterfaceKind::Vlan)],
+        };
+
+        // ACT
+        let config = convert(&source);
+
+        // ASSERT
+        assert!(config.interfaces[0].vlan.is_none());
     }
 
     #[cfg(feature = "ipv4")]
