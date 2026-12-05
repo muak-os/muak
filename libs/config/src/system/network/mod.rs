@@ -1,5 +1,7 @@
 //! Network interfaces, DNS, and IPv6 configuration.
 
+mod validate;
+
 use alloc::fmt;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use core::str::FromStr;
@@ -34,6 +36,19 @@ impl Config {
             IpAddr::V4(_) => None,
         })
     }
+
+    /// Validates that interface names are unique, that each interface matches its type, that no
+    /// VLAN is stacked on a parent cycle, and that no bridge enslaves a VLAN stacked on itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ConfigError::ValidationError`] when two interfaces share a name, when
+    /// an interface carries a block that does not match its type or lacks the block its type needs,
+    /// when a VLAN is its own parent, when VLAN parents form a cycle, or when a bridge enslaves a
+    /// VLAN whose parent is that same bridge.
+    pub fn validate(&self) -> crate::error::Result<()> {
+        validate::interfaces(self)
+    }
 }
 
 /// Declarative configuration for a single network interface.
@@ -42,7 +57,7 @@ impl Config {
 pub struct InterfaceConfig {
     /// Interface name (e.g. `eth0`, `br0`).
     pub name: netmodel::Name,
-    /// Interface type: `bridge` or `ethernet`.
+    /// Interface type: `bridge`, `ethernet` or `vlan`.
     #[serde(rename = "type")]
     pub kind: InterfaceKind,
     /// Optional IPv4 configuration.
@@ -54,6 +69,9 @@ pub struct InterfaceConfig {
     /// Optional bridge-specific configuration.
     #[serde(default)]
     pub bridge: Option<BridgeConfig>,
+    /// Optional VLAN-specific configuration.
+    #[serde(default)]
+    pub vlan: Option<VlanConfig>,
 }
 
 /// The type of network interface.
@@ -64,6 +82,8 @@ pub enum InterfaceKind {
     Bridge,
     /// Standard Ethernet interface.
     Ethernet,
+    /// 802.1Q VLAN stacked on another link.
+    Vlan,
 }
 
 /// An IPv4 address with a CIDR prefix length, serialized as `"a.b.c.d/prefix"`.
@@ -202,10 +222,28 @@ pub struct BridgeConfig {
     pub stp: bool,
 }
 
+/// VLAN-specific configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VlanConfig {
+    /// Link the VLAN is stacked on. `auto` follows the elected uplink; naming a bridge stacks the
+    /// VLAN on that bridge, which itself follows failover.
+    pub parent: netmodel::Name,
+    /// VLAN identifier carried by the link.
+    pub id: netmodel::VlanId,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::codec::{Codec as _, TomlCodec};
+
+    fn vlan_interface_toml(id: &str) -> String {
+        let body =
+            "[[network.interfaces]]\nname = \"br0.100\"\ntype = \"vlan\"\nvlan.parent = \"br0\"\n";
+
+        alloc::format!("api_version = \"muak.dev/config/v1-beta\"\n{body}vlan.id = {id}\n")
+    }
 
     #[test]
     fn cidr4_parse_valid() {
@@ -345,6 +383,54 @@ ipv4.gateway = "192.168.1.1"
             ipv4.gateway,
             Some("192.168.1.1".parse::<Ipv4Addr>().unwrap())
         );
+    }
+
+    #[test]
+    fn vlan_interface_decodes_with_parent_and_id() {
+        // ARRANGE
+        let toml_str = r#"
+api_version = "muak.dev/config/v1-beta"
+
+[[network.interfaces]]
+name = "br0.100"
+type = "vlan"
+vlan.parent = "br0"
+vlan.id = 100
+"#;
+
+        // ACT
+        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let iface = config.network.interfaces.first().unwrap();
+
+        // ASSERT
+        assert_eq!(iface.kind, InterfaceKind::Vlan);
+        let vlan = iface.vlan.as_ref().unwrap();
+        assert_eq!(vlan.parent, "br0");
+        assert_eq!(vlan.id.get(), 100);
+    }
+
+    #[test]
+    fn vlan_id_zero_is_rejected_at_decode() {
+        // ARRANGE
+        let toml_str = vlan_interface_toml("0");
+
+        // ACT
+        let error = TomlCodec::decode::<crate::system::Config>(&toml_str).unwrap_err();
+
+        // ASSERT
+        assert!(error.to_string().contains("outside 1..=4094"), "{error}");
+    }
+
+    #[test]
+    fn vlan_id_reserved_upper_value_is_rejected_at_decode() {
+        // ARRANGE
+        let toml_str = vlan_interface_toml("4095");
+
+        // ACT
+        let error = TomlCodec::decode::<crate::system::Config>(&toml_str).unwrap_err();
+
+        // ASSERT
+        assert!(error.to_string().contains("outside 1..=4094"), "{error}");
     }
 
     #[test]

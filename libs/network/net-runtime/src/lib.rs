@@ -41,9 +41,6 @@ pub trait Link {
 
     /// Ensures a link named `name` exists, creating it from `spec` when it is missing.
     ///
-    /// An existing link is left untouched regardless of its kind or parameters, so a caller that needs
-    /// specific parameters must verify them itself.
-    ///
     /// # Errors
     ///
     /// Returns an error when the link is missing and cannot be created.

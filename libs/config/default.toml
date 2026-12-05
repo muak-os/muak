@@ -58,5 +58,12 @@ bridge.port = ["auto"]
 # ipv6.addresses = ["2001:db8::1/64"]
 # ipv6.gateway = "2001:db8::1"
 
+# [[network.interfaces]]
+# name = "br0.100"
+# type = "vlan"
+# vlan.parent = "br0"
+# vlan.id = 100
+# ipv4.addresses = ["192.168.100.1/24"]
+
 [vm]
 auto_restart = true
