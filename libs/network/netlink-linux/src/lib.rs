@@ -103,13 +103,6 @@ pub fn create_vlan(name: &Name, parent: u32, id: netmodel::VlanId) -> Message {
 }
 
 /// Builds a request that creates a Linux bond.
-///
-/// The kernel requires `updelay` and `downdelay` to be multiples of `miimon` and rounds them down, so the builder emits the rounded values.
-/// When `miimon` is zero the delays are omitted because the kernel has no tick to reconcile them against and rejects them.
-/// The builder relies on the kernel's `use_carrier` default of 1 (`netif_carrier_ok`), which is what makes `miimon` work without the MII library.
-/// `primary` is the already resolved interface index of the configured primary port; the builder cannot resolve names itself.
-/// Passing `None` creates the bond without a primary, the outcome when the primary device is absent because the kernel cannot record an index it cannot resolve.
-/// The primary applies only at creation time because the kernel records it when the device is enslaved.
 #[must_use = "the request must be sent or stored"]
 pub fn create_bond(name: &Name, params: netmodel::bond::Options, primary: Option<u32>) -> Message {
     message::create(
