@@ -103,6 +103,7 @@ mod tests {
                 ipv6: None,
                 bridge: None,
                 vlan: None,
+                bond: None,
             }],
         }
     }

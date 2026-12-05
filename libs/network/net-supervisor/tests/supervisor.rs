@@ -69,6 +69,7 @@ fn ethernet(label: &str, dhcp: bool) -> InterfaceConfig {
         ipv6: None,
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 
@@ -86,6 +87,7 @@ fn bridge() -> InterfaceConfig {
             stp: false,
         }),
         vlan: None,
+        bond: None,
     }
 }
 
@@ -103,6 +105,7 @@ fn bridge_on(port: &str) -> InterfaceConfig {
             stp: false,
         }),
         vlan: None,
+        bond: None,
     }
 }
 
@@ -120,6 +123,7 @@ fn vlan(label: &str, parent: &str, id: u16) -> InterfaceConfig {
             parent: name(parent),
             id: VlanId::try_from(id).expect("valid vlan id"),
         }),
+        bond: None,
     }
 }
 
@@ -1099,6 +1103,7 @@ fn configure_renders_only_enabled_families() {
         }),
         bridge: None,
         vlan: None,
+        bond: None,
     };
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![dual], &links, &links);

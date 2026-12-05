@@ -22,6 +22,7 @@ impl Mock {
                 links: Vec::new(),
                 bridges: Vec::new(),
                 vlans: Vec::new(),
+                bonds: Vec::new(),
                 addresses: Vec::new(),
                 default_routes: Vec::new(),
                 events: VecDeque::new(),
@@ -72,6 +73,18 @@ impl Mock {
                 .iter()
                 .find(|entry| &entry.0 == name)
                 .map(|entry| (entry.1, entry.2))
+        })
+    }
+
+    /// Returns the parameters recorded for a bond link, if known.
+    #[must_use = "callers must inspect the recorded bond parameters"]
+    pub fn bond(&self, name: &netmodel::Name) -> Option<netmodel::bond::Options> {
+        self.read(|state| {
+            state
+                .bonds
+                .iter()
+                .find(|entry| &entry.0 == name)
+                .map(|entry| entry.1)
         })
     }
 

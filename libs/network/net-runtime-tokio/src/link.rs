@@ -29,6 +29,7 @@ impl net_runtime::Link for super::Tokio {
                 let parent = net_sys_linux::index::resolve(&parent).map_err(TokioError::from)?;
                 netlink_linux::create_vlan(name, parent, id)
             }
+            netmodel::LinkSpec::Bond { options } => netlink_linux::create_bond(name, options),
         };
 
         Ok(control::execute(&self.link, message).await?)

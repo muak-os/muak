@@ -8,13 +8,10 @@ mod parse;
 
 use core::net::IpAddr;
 
-use netlink_packet_core::{
-    NLM_F_ACK, NLM_F_CREATE, NLM_F_DUMP, NLM_F_EXCL, NLM_F_REQUEST, NetlinkMessage,
-};
+use netlink_packet_core::{NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage};
 use netlink_packet_route::address::{AddressAttribute, AddressMessage};
 use netlink_packet_route::link::{
-    BridgeStpState, InfoBridge, InfoData, InfoKind, InfoVlan, LinkAttribute, LinkFlags, LinkInfo,
-    LinkMessage,
+    BridgeStpState, InfoBridge, InfoData, InfoKind, InfoVlan, LinkAttribute, LinkFlags, LinkMessage,
 };
 use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
 use netmodel::{Address, Link, LinkEvent, Name};
@@ -86,39 +83,36 @@ pub fn create_bridge(name: &Name, stp: bool) -> Message {
         BridgeStpState::Disabled
     };
 
-    let mut link = LinkMessage::default();
-    link.header.flags = LinkFlags::Up;
-    link.header.change_mask = LinkFlags::Up;
-    link.attributes
-        .push(LinkAttribute::IfName(name.as_str().to_owned()));
-    link.attributes.push(LinkAttribute::LinkInfo(vec![
-        LinkInfo::Kind(InfoKind::Bridge),
-        LinkInfo::Data(InfoData::Bridge(vec![InfoBridge::StpState(stp_state)])),
-    ]));
-
-    message::request(
-        RouteNetlinkMessage::NewLink(link),
-        NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL,
+    message::create(
+        name,
+        None,
+        InfoKind::Bridge,
+        InfoData::Bridge(vec![InfoBridge::StpState(stp_state)]),
     )
 }
 
 /// Builds a request that creates an 802.1Q VLAN stacked on `parent`.
 #[must_use = "the request must be sent or stored"]
 pub fn create_vlan(name: &Name, parent: u32, id: netmodel::VlanId) -> Message {
-    let mut link = LinkMessage::default();
-    link.header.flags = LinkFlags::Up;
-    link.header.change_mask = LinkFlags::Up;
-    link.attributes
-        .push(LinkAttribute::IfName(name.as_str().to_owned()));
-    link.attributes.push(LinkAttribute::Link(parent));
-    link.attributes.push(LinkAttribute::LinkInfo(vec![
-        LinkInfo::Kind(InfoKind::Vlan),
-        LinkInfo::Data(InfoData::Vlan(vec![InfoVlan::Id(id.get())])),
-    ]));
+    message::create(
+        name,
+        Some(parent),
+        InfoKind::Vlan,
+        InfoData::Vlan(vec![InfoVlan::Id(id.get())]),
+    )
+}
 
-    message::request(
-        RouteNetlinkMessage::NewLink(link),
-        NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL,
+/// Builds a request that creates a Linux bond.
+///
+/// The kernel requires `updelay` and `downdelay` to be multiples of `miimon` and rounds them down, so the builder emits the rounded values.
+/// The builder relies on the kernel's `use_carrier` default of 1 (`netif_carrier_ok`), which is what makes `miimon` work without the MII library.
+#[must_use = "the request must be sent or stored"]
+pub fn create_bond(name: &Name, params: netmodel::bond::Options) -> Message {
+    message::create(
+        name,
+        None,
+        InfoKind::Bond,
+        InfoData::Bond(message::bond(&params)),
     )
 }
 
@@ -246,7 +240,8 @@ mod tests {
     };
     use netlink_packet_route::address::AddressAttribute;
     use netlink_packet_route::link::{
-        BridgeStpState, InfoBridge, InfoData, InfoKind, LinkAttribute, LinkFlags, LinkInfo,
+        BondFailOverMac, BondMode, BridgeStpState, InfoBond, InfoBridge, InfoData, InfoKind,
+        LinkAttribute, LinkFlags, LinkInfo,
     };
     use netlink_packet_route::route::{RouteAddress, RouteAttribute, RouteHeader, RouteProtocol};
     use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
@@ -438,6 +433,192 @@ mod tests {
                 LinkAttribute::LinkInfo(vec![
                     LinkInfo::Kind(InfoKind::Vlan),
                     LinkInfo::Data(InfoData::Vlan(vec![InfoVlan::Id(100)])),
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn create_bond_builds_newlink_with_mode_and_monitoring() {
+        // ARRANGE
+        let name = Name::new("bond0").expect("valid name");
+        let params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::ActiveBackup,
+            miimon: 100,
+            updelay: 200,
+            downdelay: 300,
+            fail_over_mac: netmodel::bond::FailOverMac::Active,
+        };
+
+        // ACT
+        let message = create_bond(&name, params);
+
+        // ASSERT
+        assert_eq!(message.header.message_type, RTM_NEWLINK);
+        assert_eq!(
+            message.header.flags,
+            NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
+        );
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(link.header.flags, LinkFlags::Up);
+        assert_eq!(link.header.change_mask, LinkFlags::Up);
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("bond0".to_owned()),
+                LinkAttribute::LinkInfo(vec![
+                    LinkInfo::Kind(InfoKind::Bond),
+                    LinkInfo::Data(InfoData::Bond(vec![
+                        InfoBond::Mode(BondMode::ActiveBackup),
+                        InfoBond::MiiMon(100),
+                        InfoBond::UpDelay(200),
+                        InfoBond::DownDelay(300),
+                        InfoBond::FailOverMac(BondFailOverMac::Active),
+                    ])),
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn create_bond_omits_delays_when_monitoring_is_disabled() {
+        // ARRANGE
+        let name = Name::new("bond0").expect("valid name");
+        let params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::ActiveBackup,
+            miimon: 0,
+            updelay: 250,
+            downdelay: 0,
+            fail_over_mac: netmodel::bond::FailOverMac::None,
+        };
+
+        // ACT
+        let message = create_bond(&name, params);
+
+        // ASSERT
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("bond0".to_owned()),
+                LinkAttribute::LinkInfo(vec![
+                    LinkInfo::Kind(InfoKind::Bond),
+                    LinkInfo::Data(InfoData::Bond(vec![
+                        InfoBond::Mode(BondMode::ActiveBackup),
+                        InfoBond::MiiMon(0),
+                        InfoBond::FailOverMac(BondFailOverMac::None),
+                    ])),
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn create_bond_lacp_keeps_the_default_mac_policy() {
+        // ARRANGE
+        let name = Name::new("bond0").expect("valid name");
+        let params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::Lacp,
+            miimon: 100,
+            updelay: 0,
+            downdelay: 0,
+            fail_over_mac: netmodel::bond::FailOverMac::None,
+        };
+
+        // ACT
+        let message = create_bond(&name, params);
+
+        // ASSERT
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("bond0".to_owned()),
+                LinkAttribute::LinkInfo(vec![
+                    LinkInfo::Kind(InfoKind::Bond),
+                    LinkInfo::Data(InfoData::Bond(vec![
+                        InfoBond::Mode(BondMode::Ieee8023Ad),
+                        InfoBond::MiiMon(100),
+                        InfoBond::FailOverMac(BondFailOverMac::None),
+                    ])),
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn create_bond_omits_zero_delays() {
+        // ARRANGE
+        let name = Name::new("bond0").expect("valid name");
+        let params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::ActiveBackup,
+            miimon: 100,
+            updelay: 0,
+            downdelay: 0,
+            fail_over_mac: netmodel::bond::FailOverMac::None,
+        };
+
+        // ACT
+        let message = create_bond(&name, params);
+
+        // ASSERT
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("bond0".to_owned()),
+                LinkAttribute::LinkInfo(vec![
+                    LinkInfo::Kind(InfoKind::Bond),
+                    LinkInfo::Data(InfoData::Bond(vec![
+                        InfoBond::Mode(BondMode::ActiveBackup),
+                        InfoBond::MiiMon(100),
+                        InfoBond::FailOverMac(BondFailOverMac::None),
+                    ])),
+                ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn create_bond_rounds_delays_down_to_miimon() {
+        // ARRANGE
+        let name = Name::new("bond0").expect("valid name");
+        let params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::ActiveBackup,
+            miimon: 100,
+            updelay: 250,
+            downdelay: 199,
+            fail_over_mac: netmodel::bond::FailOverMac::Follow,
+        };
+
+        // ACT
+        let message = create_bond(&name, params);
+
+        // ASSERT
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("bond0".to_owned()),
+                LinkAttribute::LinkInfo(vec![
+                    LinkInfo::Kind(InfoKind::Bond),
+                    LinkInfo::Data(InfoData::Bond(vec![
+                        InfoBond::Mode(BondMode::ActiveBackup),
+                        InfoBond::MiiMon(100),
+                        InfoBond::UpDelay(200),
+                        InfoBond::DownDelay(100),
+                        InfoBond::FailOverMac(BondFailOverMac::Follow),
+                    ])),
                 ]),
             ]
         );
@@ -655,6 +836,35 @@ mod tests {
 
         // ACT
         let message = create_vlan(&name, 7, id);
+
+        // ASSERT
+        assert_eq!(emitted(&message), expected);
+    }
+
+    #[test]
+    fn create_bond_golden_request() {
+        // ARRANGE
+        let name = Name::new("bond0").expect("valid name");
+        let params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::ActiveBackup,
+            miimon: 100,
+            updelay: 200,
+            downdelay: 300,
+            fail_over_mac: netmodel::bond::FailOverMac::Active,
+        };
+        let expected = vec![
+            0x68, 0x00, 0x00, 0x00, 0x10, 0x00, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x03, 0x00, 0x62, 0x6f, 0x6e, 0x64, 0x30, 0x00,
+            0x00, 0x00, 0x3c, 0x00, 0x12, 0x00, 0x09, 0x00, 0x01, 0x00, 0x62, 0x6f, 0x6e, 0x64,
+            0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x02, 0x00, 0x05, 0x00, 0x01, 0x00, 0x01, 0x00,
+            0x00, 0x00, 0x08, 0x00, 0x03, 0x00, 0x64, 0x00, 0x00, 0x00, 0x08, 0x00, 0x04, 0x00,
+            0xc8, 0x00, 0x00, 0x00, 0x08, 0x00, 0x05, 0x00, 0x2c, 0x01, 0x00, 0x00, 0x05, 0x00,
+            0x0d, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ];
+
+        // ACT
+        let message = create_bond(&name, params);
 
         // ASSERT
         assert_eq!(emitted(&message), expected);

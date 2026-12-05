@@ -31,6 +31,7 @@ struct State {
     links: Vec<netmodel::Link>,
     bridges: Vec<(netmodel::Name, bool)>,
     vlans: Vec<(netmodel::Name, netmodel::Name, netmodel::VlanId)>,
+    bonds: Vec<(netmodel::Name, netmodel::bond::Options)>,
     addresses: Vec<(netmodel::Name, netmodel::Address)>,
     default_routes: Vec<(netmodel::Name, core::net::IpAddr)>,
     events: VecDeque<netmodel::LinkEvent>,
@@ -564,6 +565,15 @@ mod tests {
         let vlan = netmodel::Name::new("eth0.100").expect("valid name");
         let orphan = netmodel::Name::new("eth9.100").expect("valid name");
         let id = netmodel::VlanId::try_from(100).expect("valid id");
+        let bond = netmodel::Name::new("bond0").expect("valid name");
+        let unknown_bond = netmodel::Name::new("bond9").expect("valid name");
+        let bond_params = netmodel::bond::Options {
+            mode: netmodel::bond::Mode::ActiveBackup,
+            miimon: 100,
+            updelay: 200,
+            downdelay: 300,
+            fail_over_mac: netmodel::bond::FailOverMac::Follow,
+        };
         mock.set_link(link(&parent, 2));
 
         // ACT
@@ -595,6 +605,17 @@ mod tests {
         ))
         .expect("create vlan");
         let recorded = mock.vlan(&vlan);
+        block_on(Link::ensure_link(
+            &mock,
+            &bond,
+            netmodel::LinkSpec::Bond {
+                options: bond_params,
+            },
+        ))
+        .expect("create bond");
+        let recorded_bond = mock.bond(&bond);
+        let missing_bond = mock.bond(&unknown_bond);
+        let bond_link = block_on(Link::link(&mock, &bond)).expect("link query");
         let links = block_on(Link::links(&mock)).expect("link list");
 
         // ASSERT
@@ -611,8 +632,11 @@ mod tests {
         assert_eq!(orphan_recorded, None);
         assert!(orphan_link.is_none());
         assert_eq!(recorded, Some((parent, id)));
-        assert_eq!(links.len(), 3);
-        assert_eq!(links.iter().filter(|link| link.is_virtual).count(), 2);
+        assert_eq!(recorded_bond, Some(bond_params));
+        assert_eq!(missing_bond, None);
+        assert!(bond_link.expect("bond link").is_virtual);
+        assert_eq!(links.len(), 4);
+        assert_eq!(links.iter().filter(|link| link.is_virtual).count(), 3);
     }
 
     #[test]

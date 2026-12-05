@@ -46,6 +46,7 @@ fn interface_config(
             .and_then(|ipv6| ipv6_config(ipv6_enabled, &dns.v6, ipv6)),
         bridge: source.bridge.as_ref().map(bridge_config),
         vlan: source.vlan.as_ref().map(vlan_config),
+        bond: None,
     }
 }
 

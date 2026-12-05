@@ -7,6 +7,7 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+pub mod bond;
 pub mod error;
 mod interface;
 mod link;
@@ -167,6 +168,8 @@ pub struct InterfaceConfig {
     pub bridge: Option<BridgeConfig>,
     /// Optional VLAN-specific configuration.
     pub vlan: Option<VlanConfig>,
+    /// Optional bond-specific configuration.
+    pub bond: Option<bond::Config>,
 }
 
 /// Kind of network interface.
@@ -179,6 +182,8 @@ pub enum InterfaceKind {
     Ethernet,
     /// 802.1Q VLAN stacked on another link.
     Vlan,
+    /// Aggregated link made of several physical ports.
+    Bond,
 }
 
 /// Parameters of a link the runtime must ensure exists.
@@ -195,6 +200,11 @@ pub enum LinkSpec {
         parent: Name,
         /// VLAN identifier carried by the link.
         id: VlanId,
+    },
+    /// An aggregated link made of several physical ports.
+    Bond {
+        /// Parameters of the aggregated link.
+        options: bond::Options,
     },
 }
 

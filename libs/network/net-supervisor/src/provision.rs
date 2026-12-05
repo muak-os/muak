@@ -41,7 +41,8 @@ pub(crate) fn reconcile_interface(supervisor: &mut Supervisor, index: usize) {
         InterfaceKind::Vlan => {
             topology::queue_vlan(supervisor, index);
         }
-        InterfaceKind::Ethernet => {}
+        // step 2 wires bond provisioning here
+        InterfaceKind::Bond | InterfaceKind::Ethernet => {}
     }
     if !has {
         return;
@@ -159,7 +160,8 @@ fn provision_link(supervisor: &mut Supervisor, index: usize) {
         InterfaceKind::Vlan => {
             topology::queue_vlan(supervisor, index);
         }
-        InterfaceKind::Ethernet => {}
+        // Bond provisioning lands in step 2, see `reconcile_interface`.
+        InterfaceKind::Bond | InterfaceKind::Ethernet => {}
     }
 }
 

@@ -281,6 +281,7 @@ fn ethernet() -> netmodel::InterfaceConfig {
         ipv6: None,
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 
@@ -295,6 +296,7 @@ fn bridge() -> netmodel::InterfaceConfig {
             stp: false,
         }),
         vlan: None,
+        bond: None,
     }
 }
 
@@ -309,6 +311,7 @@ fn vlan() -> netmodel::InterfaceConfig {
             parent: name("br0"),
             id: netmodel::VlanId::try_from(100).expect("valid vlan id"),
         }),
+        bond: None,
     }
 }
 
@@ -1037,6 +1040,7 @@ fn dhcp_interface() -> netmodel::InterfaceConfig {
         ipv6: None,
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 
@@ -1052,6 +1056,7 @@ fn slaac_interface() -> netmodel::InterfaceConfig {
         }),
         bridge: None,
         vlan: None,
+        bond: None,
     }
 }
 

@@ -71,6 +71,7 @@ fn ensure(state: &mut State, name: &netmodel::Name, spec: netmodel::LinkSpec) ->
             }
             state.vlans.push((*name, parent, id));
         }
+        netmodel::LinkSpec::Bond { options } => state.bonds.push((*name, options)),
     }
     create_virtual(state, name);
 
