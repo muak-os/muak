@@ -39,15 +39,18 @@ pub trait Link {
     /// Returns an error when the link does not exist or the change fails.
     fn detach(&self, port: &netmodel::Name) -> impl Future<Output = Result<()>> + Send;
 
-    /// Ensures a bridge device exists with the requested spanning tree setting.
+    /// Ensures a link named `name` exists, creating it from `spec` when it is missing.
+    ///
+    /// An existing link is left untouched regardless of its kind or parameters, so a caller that needs
+    /// specific parameters must verify them itself.
     ///
     /// # Errors
     ///
-    /// Returns an error when the bridge cannot be created or updated.
-    fn ensure_bridge(
+    /// Returns an error when the link is missing and cannot be created.
+    fn ensure_link(
         &self,
         name: &netmodel::Name,
-        stp: bool,
+        spec: netmodel::LinkSpec,
     ) -> impl Future<Output = Result<()>> + Send;
 
     /// Looks up a single link by interface name.

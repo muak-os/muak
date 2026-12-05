@@ -66,6 +66,7 @@ fn ethernet(label: &str, dhcp: bool) -> InterfaceConfig {
         }),
         ipv6: None,
         bridge: None,
+        vlan: None,
     }
 }
 
@@ -82,6 +83,7 @@ fn bridge() -> InterfaceConfig {
             port: vec![name("auto")],
             stp: false,
         }),
+        vlan: None,
     }
 }
 
@@ -1066,6 +1068,7 @@ fn configure_renders_only_enabled_families() {
             ..netmodel::Ipv6Config::default()
         }),
         bridge: None,
+        vlan: None,
     };
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![dual], &links, &links);
@@ -1321,7 +1324,7 @@ fn existing_bridge_inventory_reaches_ready_after_feedback() {
 }
 
 #[test]
-fn failed_ensure_bridge_keeps_the_primary_as_owner() {
+fn failed_ensure_link_keeps_the_primary_as_owner() {
     // ARRANGE
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = Supervisor::new(config(vec![bridge()]));

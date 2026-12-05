@@ -47,7 +47,10 @@ pub(crate) async fn apply<R: net_runtime::Runtime>(
             pending.push_back(Pending::ReconcileInterface { name });
         }
         net_supervisor::Effect::EnsureBridge { name, config } => {
-            runtime.link().ensure_bridge(&name, config.stp).await?;
+            runtime
+                .link()
+                .ensure_link(&name, netmodel::LinkSpec::from(config))
+                .await?;
             runtime.link().set_up(&name).await?;
             let Some(link) = runtime.link().link(&name).await? else {
                 return Err(LoopError::MissingBridge);

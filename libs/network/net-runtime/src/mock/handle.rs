@@ -21,6 +21,7 @@ impl Mock {
                 next_socket: 0,
                 links: Vec::new(),
                 bridges: Vec::new(),
+                vlans: Vec::new(),
                 addresses: Vec::new(),
                 default_routes: Vec::new(),
                 events: VecDeque::new(),
@@ -59,6 +60,18 @@ impl Mock {
                 .iter()
                 .find(|entry| &entry.0 == name)
                 .map(|entry| entry.1)
+        })
+    }
+
+    /// Returns the parent name and identifier recorded for a VLAN link, if known.
+    #[must_use = "callers must inspect the recorded VLAN parameters"]
+    pub fn vlan(&self, name: &netmodel::Name) -> Option<(netmodel::Name, netmodel::VlanId)> {
+        self.read(|state| {
+            state
+                .vlans
+                .iter()
+                .find(|entry| &entry.0 == name)
+                .map(|entry| (entry.1, entry.2))
         })
     }
 

@@ -90,12 +90,12 @@ impl net_runtime::Link for Failing {
         self.mock.detach(port)
     }
 
-    fn ensure_bridge(
+    fn ensure_link(
         &self,
         name: &netmodel::Name,
-        stp: bool,
+        spec: netmodel::LinkSpec,
     ) -> impl Future<Output = Result<()>> + Send {
-        self.mock.ensure_bridge(name, stp)
+        self.mock.ensure_link(name, spec)
     }
 
     fn link(
@@ -185,12 +185,12 @@ impl net_runtime::Link for SlowPhy {
         self.mock.detach(port)
     }
 
-    fn ensure_bridge(
+    fn ensure_link(
         &self,
         name: &netmodel::Name,
-        stp: bool,
+        spec: netmodel::LinkSpec,
     ) -> impl Future<Output = Result<()>> + Send {
-        self.mock.ensure_bridge(name, stp)
+        self.mock.ensure_link(name, spec)
     }
 
     fn link(
@@ -280,6 +280,7 @@ fn ethernet() -> netmodel::InterfaceConfig {
         ipv4: Some(address()),
         ipv6: None,
         bridge: None,
+        vlan: None,
     }
 }
 
@@ -293,6 +294,7 @@ fn bridge() -> netmodel::InterfaceConfig {
             port: vec![name("auto")],
             stp: false,
         }),
+        vlan: None,
     }
 }
 
@@ -998,6 +1000,7 @@ fn dhcp_interface() -> netmodel::InterfaceConfig {
         }),
         ipv6: None,
         bridge: None,
+        vlan: None,
     }
 }
 
@@ -1012,6 +1015,7 @@ fn slaac_interface() -> netmodel::InterfaceConfig {
             ..netmodel::Ipv6Config::default()
         }),
         bridge: None,
+        vlan: None,
     }
 }
 
