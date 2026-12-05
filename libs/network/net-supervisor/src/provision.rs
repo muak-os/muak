@@ -1,14 +1,21 @@
-//! Declarative interface and bridge provisioning.
+//! Declarative address and ownership provisioning.
 
 use netmodel::{InterfaceConfig, InterfaceKind, Name};
 
 use crate::actions::Action;
-use crate::{Supervisor, view};
+use crate::{Supervisor, topology, view};
 
-/// Queues bridge creation, port enslavement, and address configuration.
+/// Queues link creation, port enslavement, and address configuration.
 pub(crate) fn provision_all(supervisor: &mut Supervisor) {
-    for index in 0..supervisor.config.interfaces.len() {
-        provision_bridge(supervisor, index);
+    let rounds = supervisor.config.interfaces.len().saturating_add(1);
+    for _ in 0..rounds {
+        let before = supervisor.queue.len();
+        for index in 0..supervisor.config.interfaces.len() {
+            provision_link(supervisor, index);
+        }
+        if supervisor.queue.len() == before {
+            break;
+        }
     }
     for index in 0..supervisor.config.interfaces.len() {
         provision_addresses(supervisor, index);
@@ -17,18 +24,24 @@ pub(crate) fn provision_all(supervisor: &mut Supervisor) {
 
 /// Reapplies one configured interface during reconciliation.
 pub(crate) fn reconcile_interface(supervisor: &mut Supervisor, index: usize) {
-    let (is_bridge, has, name) = {
+    let (kind, has, name) = {
         let Some(config) = supervisor.config.interfaces.get(index) else {
             return;
         };
         (
-            config.kind == InterfaceKind::Bridge,
+            config.kind,
             has_config(config),
-            resolve_name(supervisor, config.name),
+            supervisor.resolve_name(config.name),
         )
     };
-    if is_bridge {
-        queue_bridge(supervisor, index);
+    match kind {
+        InterfaceKind::Bridge => {
+            topology::queue_bridge(supervisor, index);
+        }
+        InterfaceKind::Vlan => {
+            topology::queue_vlan(supervisor, index);
+        }
+        InterfaceKind::Ethernet => {}
     }
     if !has {
         return;
@@ -49,7 +62,7 @@ pub(crate) fn configure_master(supervisor: &mut Supervisor, master: &Name) {
         if !has_config(config) {
             continue;
         }
-        let Some(name) = resolve_name(supervisor, config.name) else {
+        let Some(name) = supervisor.resolve_name(config.name) else {
             continue;
         };
         if &resolve_owner(supervisor, &name) == master {
@@ -58,38 +71,23 @@ pub(crate) fn configure_master(supervisor: &mut Supervisor, master: &Name) {
     }
 }
 
-/// Ensures the bridge at `index` exists and enslaves its port.
-pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
-    let Some(port) = bridge_port(supervisor, index) else {
-        return false;
-    };
-    if !supervisor.known.contains(&port) {
-        return false;
+/// Queues address configuration for a non-bridge link that just became ready.
+pub(crate) fn configure_link(supervisor: &mut Supervisor, name: &Name) {
+    for index in 0..supervisor.config.interfaces.len() {
+        let Some(config) = supervisor.config.interfaces.get(index) else {
+            return;
+        };
+        if !has_config(config) || config.kind == InterfaceKind::Bridge {
+            continue;
+        }
+        let Some(resolved) = supervisor.resolve_name(config.name) else {
+            continue;
+        };
+        if &resolved != name || resolve_owner(supervisor, &resolved) != *name {
+            continue;
+        }
+        queue_reapply(supervisor, index, *name);
     }
-    let Some(config) = supervisor.config.interfaces.get(index) else {
-        return false;
-    };
-    let bridge = config.name;
-
-    let bridge_up = supervisor
-        .links
-        .iter()
-        .any(|link| link.name == bridge && link.is_admin_up());
-    if !supervisor.known.contains(&bridge) || !bridge_up {
-        supervisor.queue.push_back(Action::EnsureBridge {
-            index,
-            name: bridge,
-        });
-    }
-    if supervisor.enslaved.get(&port) != Some(&bridge) {
-        supervisor.queue.push_back(Action::Enslave {
-            port,
-            master: bridge,
-        });
-    }
-    release_stale(supervisor, &bridge, &port);
-
-    true
 }
 
 /// Queues address configuration for the interface at `index` through `target`.
@@ -132,15 +130,6 @@ pub(crate) fn queue_reapply(supervisor: &mut Supervisor, index: usize, target: N
     }
 }
 
-/// Resolves a configured interface name, expanding the `auto` alias.
-pub(crate) fn resolve_name(supervisor: &Supervisor, name: Name) -> Option<Name> {
-    if name == "auto" {
-        return supervisor.state.primary;
-    }
-
-    Some(name)
-}
-
 /// Returns the bridge that owns `name` as a port, or `name` itself.
 pub(crate) fn resolve_owner(supervisor: &Supervisor, name: &Name) -> Name {
     let Some(primary) = supervisor.state.primary.as_ref() else {
@@ -154,24 +143,23 @@ pub(crate) fn resolve_owner(supervisor: &Supervisor, name: &Name) -> Name {
         .enumerate()
         .find(|&(index, config)| {
             config.kind == InterfaceKind::Bridge
-                && bridge_port_for(supervisor, index, primary).as_ref() == Some(name)
+                && topology::bridge_port_for(supervisor, index, primary).as_ref() == Some(name)
         })
         .map_or(*name, |(_, config)| config.name)
 }
 
-/// Resolves the port a bridge should attach to, expanding the `auto` alias.
-pub(crate) fn bridge_port(supervisor: &Supervisor, index: usize) -> Option<Name> {
-    let primary = supervisor.state.primary.as_ref()?;
-
-    bridge_port_for(supervisor, index, primary)
-}
-
-fn provision_bridge(supervisor: &mut Supervisor, index: usize) {
+fn provision_link(supervisor: &mut Supervisor, index: usize) {
     let Some(config) = supervisor.config.interfaces.get(index) else {
         return;
     };
-    if config.kind == InterfaceKind::Bridge {
-        queue_bridge(supervisor, index);
+    match config.kind {
+        InterfaceKind::Bridge => {
+            topology::queue_bridge(supervisor, index);
+        }
+        InterfaceKind::Vlan => {
+            topology::queue_vlan(supervisor, index);
+        }
+        InterfaceKind::Ethernet => {}
     }
 }
 
@@ -182,41 +170,11 @@ fn provision_addresses(supervisor: &mut Supervisor, index: usize) {
     if !has_config(config) {
         return;
     }
-    let Some(name) = resolve_name(supervisor, config.name) else {
+    let Some(name) = supervisor.resolve_name(config.name) else {
         return;
     };
     let owner = resolve_owner(supervisor, &name);
     queue_configure(supervisor, index, owner);
-}
-
-fn bridge_port_for(supervisor: &Supervisor, index: usize, primary: &Name) -> Option<Name> {
-    let port = supervisor
-        .config
-        .interfaces
-        .get(index)?
-        .bridge
-        .as_ref()
-        .and_then(|bridge| bridge.port.first());
-
-    match port {
-        Some(port) if *port == "auto" => Some(*primary),
-        Some(port) => Some(*port),
-        None => Some(*primary),
-    }
-}
-
-fn release_stale(supervisor: &mut Supervisor, bridge: &Name, desired: &Name) {
-    let stale: Vec<Name> = supervisor
-        .enslaved
-        .iter()
-        .filter(|&(port, master)| master == bridge && port != desired)
-        .map(|(port, _)| *port)
-        .collect();
-    for port in stale {
-        supervisor.enslaved.remove(&port);
-        supervisor.owners.insert(port, port);
-        supervisor.queue.push_back(Action::Detach { port });
-    }
 }
 
 /// Returns true when the interface declares configuration for an enabled family.

@@ -26,7 +26,7 @@ impl From<EffectKind> for net_observe::EffectKind {
             EffectKind::SetLinkUp => Self::SetLinkUp,
             EffectKind::ConfigureInterface => Self::ConfigureInterface,
             EffectKind::ReconcileInterface => Self::ReconcileInterface,
-            EffectKind::EnsureBridge => Self::EnsureBridge,
+            EffectKind::EnsureLink => Self::EnsureLink,
             EffectKind::Enslave => Self::Enslave,
             EffectKind::Detach => Self::Detach,
             EffectKind::ShutdownInterface => Self::ShutdownInterface,
@@ -102,10 +102,7 @@ mod tests {
                 EffectKind::ReconcileInterface,
                 net_observe::EffectKind::ReconcileInterface,
             ),
-            (
-                EffectKind::EnsureBridge,
-                net_observe::EffectKind::EnsureBridge,
-            ),
+            (EffectKind::EnsureLink, net_observe::EffectKind::EnsureLink),
             (EffectKind::Enslave, net_observe::EffectKind::Enslave),
             (EffectKind::Detach, net_observe::EffectKind::Detach),
             (

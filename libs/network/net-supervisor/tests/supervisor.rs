@@ -9,7 +9,10 @@ use std::time::Instant;
 
 use mac::Mac;
 use net_supervisor::{Command, Effect, EffectKind, Input, State, Step, Supervisor};
-use netmodel::{BridgeConfig, Config, InterfaceConfig, InterfaceKind, Link, LinkState, Name};
+use netmodel::{
+    BridgeConfig, Config, InterfaceConfig, InterfaceKind, Link, LinkSpec, LinkState, Name,
+    VlanConfig, VlanId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Seen {
@@ -22,10 +25,9 @@ enum Seen {
         v6: bool,
     },
     Reconcile(Name),
-    Bridge {
+    Link {
         name: Name,
-        stp: bool,
-        ports: Vec<Name>,
+        spec: LinkSpec,
     },
     Enslave {
         port: Name,
@@ -87,6 +89,40 @@ fn bridge() -> InterfaceConfig {
     }
 }
 
+fn bridge_on(port: &str) -> InterfaceConfig {
+    InterfaceConfig {
+        name: name("br0"),
+        kind: InterfaceKind::Bridge,
+        ipv4: Some(netmodel::Ipv4Config {
+            addresses: vec![(Ipv4Addr::new(10, 0, 0, 2), 24)],
+            ..netmodel::Ipv4Config::default()
+        }),
+        ipv6: None,
+        bridge: Some(BridgeConfig {
+            port: vec![name(port)],
+            stp: false,
+        }),
+        vlan: None,
+    }
+}
+
+fn vlan(label: &str, parent: &str, id: u16) -> InterfaceConfig {
+    InterfaceConfig {
+        name: name(label),
+        kind: InterfaceKind::Vlan,
+        ipv4: Some(netmodel::Ipv4Config {
+            addresses: vec![(Ipv4Addr::new(10, 0, 100, 2), 24)],
+            ..netmodel::Ipv4Config::default()
+        }),
+        ipv6: None,
+        bridge: None,
+        vlan: Some(VlanConfig {
+            parent: name(parent),
+            id: VlanId::try_from(id).expect("valid vlan id"),
+        }),
+    }
+}
+
 fn config(interfaces: Vec<InterfaceConfig>) -> Config {
     Config {
         ipv6: true,
@@ -131,11 +167,7 @@ fn describe(effect: &Effect<'_>) -> Seen {
             v6: v6.is_some(),
         },
         Effect::ReconcileInterface { name } => Seen::Reconcile(name),
-        Effect::EnsureBridge { name, config } => Seen::Bridge {
-            name,
-            stp: config.stp,
-            ports: Vec::from_iter(config.port.iter().copied()),
-        },
+        Effect::EnsureLink { name, spec } => Seen::Link { name, spec },
         Effect::Enslave { port, master } => Seen::Enslave { port, master },
         Effect::Detach { port } => Seen::Detach(port),
         Effect::ShutdownInterface { name } => Seen::Shutdown(name),
@@ -251,10 +283,9 @@ fn initialize_discovers_then_probes_then_provisions() {
             v6: Vec::new(),
         })
     );
-    assert!(provision.contains(&Seen::Bridge {
+    assert!(provision.contains(&Seen::Link {
         name: name("br0"),
-        stp: false,
-        ports: vec![name("auto")],
+        spec: LinkSpec::Bridge { stp: false },
     }));
     assert!(provision.contains(&Seen::Enslave {
         port: name("eth0"),
@@ -394,7 +425,7 @@ fn degraded_link_event_up_requeues_discovery() {
     assert!(supervisor.status().primary.is_none());
     assert!(!degraded.iter().any(|effect| matches!(
         effect,
-        Seen::Configure { .. } | Seen::Bridge { .. } | Seen::Enslave { .. }
+        Seen::Configure { .. } | Seen::Link { .. } | Seen::Enslave { .. }
     )));
     assert_eq!(seen.first(), Some(&Seen::Discover));
 }
@@ -453,7 +484,7 @@ fn no_carrier_degrades_without_provisioning() {
     assert_eq!(supervisor.status().state, State::Degraded);
     assert!(!seen.iter().any(|effect| matches!(
         effect,
-        Seen::Bridge { .. } | Seen::Enslave { .. } | Seen::Configure { .. }
+        Seen::Link { .. } | Seen::Enslave { .. } | Seen::Configure { .. }
     )));
 }
 
@@ -477,7 +508,7 @@ fn admin_down_carriers_degrade_without_provisioning() {
     assert_eq!(supervisor.status().state, State::Degraded);
     assert!(!seen.iter().any(|effect| matches!(
         effect,
-        Seen::Bridge { .. } | Seen::Enslave { .. } | Seen::Configure { .. }
+        Seen::Link { .. } | Seen::Enslave { .. } | Seen::Configure { .. }
     )));
 }
 
@@ -501,7 +532,7 @@ fn dormant_carriers_degrade_without_provisioning() {
     assert_eq!(supervisor.status().state, State::Degraded);
     assert!(!seen.iter().any(|effect| matches!(
         effect,
-        Seen::Bridge { .. } | Seen::Enslave { .. } | Seen::Configure { .. }
+        Seen::Link { .. } | Seen::Enslave { .. } | Seen::Configure { .. }
     )));
 }
 
@@ -852,10 +883,9 @@ fn timer_reconciles_only_when_due() {
         0,
         "timer before the deadline must be ignored"
     );
-    assert!(due_effects.contains(&Seen::Bridge {
+    assert!(due_effects.contains(&Seen::Link {
         name: name("br0"),
-        stp: false,
-        ports: vec![name("auto")],
+        spec: LinkSpec::Bridge { stp: false },
     }));
     assert!(due_effects.contains(&Seen::Reconcile(name("br0"))));
 }
@@ -913,7 +943,7 @@ fn reconcile_heals_without_requeuing_a_satisfied_bridge() {
     run(
         &mut supervisor,
         now,
-        Input::BridgeReady {
+        Input::LinkReady {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
@@ -944,7 +974,7 @@ fn reconcile_heals_without_requeuing_a_satisfied_bridge() {
     assert!(
         !seen
             .iter()
-            .any(|effect| matches!(effect, Seen::Bridge { .. } | Seen::Enslave { .. }))
+            .any(|effect| matches!(effect, Seen::Link { .. } | Seen::Enslave { .. }))
     );
     assert!(seen.contains(&Seen::Reconcile(name("br0"))));
 }
@@ -958,7 +988,7 @@ fn satisfied_reconcile_journals_no_operator_observations() {
     run(
         &mut supervisor,
         now,
-        Input::BridgeReady {
+        Input::LinkReady {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
@@ -1084,7 +1114,7 @@ fn configure_renders_only_enabled_families() {
         | Seen::Probe
         | Seen::SetLinkUp(_)
         | Seen::Reconcile(_)
-        | Seen::Bridge { .. }
+        | Seen::Link { .. }
         | Seen::Enslave { .. }
         | Seen::Detach(_)
         | Seen::Shutdown(_)
@@ -1188,7 +1218,7 @@ fn link_events_are_counted() {
 }
 
 #[test]
-fn bridge_ready_registers_the_bridge() {
+fn link_ready_registers_the_link() {
     // ARRANGE
     let mut supervisor = Supervisor::new(config(Vec::new()));
     let now = Instant::now();
@@ -1197,7 +1227,7 @@ fn bridge_ready_registers_the_bridge() {
     run(
         &mut supervisor,
         now,
-        Input::BridgeReady {
+        Input::LinkReady {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
@@ -1332,10 +1362,9 @@ fn failed_ensure_link_keeps_the_primary_as_owner() {
     run(&mut supervisor, now, Input::Command(Command::Initialize));
     run(&mut supervisor, now, Input::Links(&links));
     let provisioned = run(&mut supervisor, now, Input::Carriers(&links));
-    assert!(provisioned.contains(&Seen::Bridge {
+    assert!(provisioned.contains(&Seen::Link {
         name: name("br0"),
-        stp: false,
-        ports: vec![name("auto")],
+        spec: LinkSpec::Bridge { stp: false },
     }));
 
     // ACT
@@ -1343,7 +1372,7 @@ fn failed_ensure_link_keeps_the_primary_as_owner() {
         &mut supervisor,
         now,
         Input::EffectFailed {
-            kind: EffectKind::EnsureBridge,
+            kind: EffectKind::EnsureLink,
             error: io::Error::other("boom"),
         },
     );
@@ -1588,7 +1617,7 @@ fn transient_owner_without_a_link_is_deferred_until_the_snapshot() {
     let ready = observed(
         &mut supervisor,
         now,
-        Input::BridgeReady {
+        Input::LinkReady {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
@@ -1738,7 +1767,7 @@ fn link_event_is_recorded_before_it_is_applied() {
 }
 
 #[test]
-fn repeated_bridge_ready_journals_the_bridge_once() {
+fn repeated_link_ready_journals_the_link_once() {
     // ARRANGE
     let mut supervisor = Supervisor::new(Config::default());
     let now = Instant::now();
@@ -1747,7 +1776,7 @@ fn repeated_bridge_ready_journals_the_bridge_once() {
     let first = observed(
         &mut supervisor,
         now,
-        Input::BridgeReady {
+        Input::LinkReady {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
@@ -1757,7 +1786,7 @@ fn repeated_bridge_ready_journals_the_bridge_once() {
     let second = observed(
         &mut supervisor,
         now,
-        Input::BridgeReady {
+        Input::LinkReady {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
@@ -1769,14 +1798,14 @@ fn repeated_bridge_ready_journals_the_bridge_once() {
     assert_eq!(
         count(&first, |event| matches!(
             event,
-            net_observe::Event::BridgeReady { .. }
+            net_observe::Event::LinkReady { .. }
         )),
         1
     );
     assert_eq!(
         count(&second, |event| matches!(
             event,
-            net_observe::Event::BridgeReady { .. }
+            net_observe::Event::LinkReady { .. }
         )),
         0
     );
@@ -1882,7 +1911,6 @@ fn enslaved_after_detach_journals_the_port_again() {
 #[test]
 fn effects_target_the_interface_or_port_they_own() {
     // ARRANGE
-    let bridge = BridgeConfig::default();
     let cases = [
         (Effect::Discover, None),
         (Effect::ProbeCarriers, None),
@@ -1901,9 +1929,9 @@ fn effects_target_the_interface_or_port_they_own() {
             Some(name("eth0")),
         ),
         (
-            Effect::EnsureBridge {
+            Effect::EnsureLink {
                 name: name("br0"),
-                config: &bridge,
+                spec: LinkSpec::Bridge { stp: false },
             },
             Some(name("br0")),
         ),
@@ -1926,4 +1954,378 @@ fn effects_target_the_interface_or_port_they_own() {
     for (effect, expected) in cases {
         assert_eq!(effect.target(), expected.as_ref());
     }
+}
+
+#[test]
+fn vlan_link_is_ensured_after_its_bridge() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("auto", true),
+        bridge(),
+        vlan("br0.100", "br0", 100),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let mut seen = run(&mut supervisor, now, Input::Carriers(&links));
+    seen.extend(run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0"),
+            index: 5,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    ));
+    seen.extend(run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0.100"),
+            index: 6,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    ));
+    seen.extend(run(
+        &mut supervisor,
+        now,
+        Input::Command(Command::Reconcile),
+    ));
+
+    // ASSERT
+    let bridge = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Bridge { .. }
+            } if *target == name("br0")
+        )
+    });
+    let vlan = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { parent, id }
+            } if *target == name("br0.100")
+                && *parent == name("br0")
+                && *id == VlanId::try_from(100).expect("valid vlan id")
+        )
+    });
+    assert!(bridge.is_some(), "the bridge link must be ensured");
+    assert!(vlan.is_some(), "the vlan link must be ensured");
+    assert!(
+        bridge < vlan,
+        "the bridge must be ensured before the vlan stacked on it"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|effect| matches!(effect, Seen::Enslave { port, .. } if *port == name("br0.100")))
+    );
+    assert!(seen.iter().any(|effect| matches!(
+        effect,
+        Seen::Configure {
+            name: target,
+            v4: true,
+            ..
+        } if *target == name("br0.100")
+    )));
+}
+
+#[test]
+fn vlan_on_a_missing_parent_is_not_ensured() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("auto", true),
+        vlan("br9.100", "br9", 100),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert!(!seen.iter().any(|effect| matches!(
+        effect,
+        Seen::Link { name: target, .. } if *target == name("br9.100")
+    )));
+}
+
+#[test]
+fn reconcile_ensures_the_vlan_again_when_it_is_gone() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(
+        vec![
+            ethernet("auto", true),
+            bridge(),
+            vlan("br0.100", "br0", 100),
+        ],
+        &links,
+        &links,
+    );
+    let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0"),
+            index: 5,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0.100"),
+            index: 6,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("br0.100"),
+            index: 6,
+        }),
+    );
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Command(Command::Reconcile));
+
+    // ASSERT
+    assert!(seen.iter().any(|effect| matches!(
+        effect,
+        Seen::Link {
+            name: target,
+            spec: LinkSpec::Vlan { .. }
+        } if *target == name("br0.100")
+    )));
+}
+
+#[test]
+fn vlan_chain_follows_declaration_order() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("auto", true),
+        vlan("vlan100", "auto", 100),
+        vlan("vlan200", "vlan100", 200),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    let first = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { parent, .. }
+            } if *target == name("vlan100") && *parent == name("eth0")
+        )
+    });
+    let second = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { parent, .. }
+            } if *target == name("vlan200") && *parent == name("vlan100")
+        )
+    });
+    assert!(first.is_some(), "the first vlan must be ensured");
+    assert!(second.is_some(), "the stacked vlan must be ensured");
+    assert!(first < second, "the chain must follow declaration order");
+}
+
+#[test]
+fn vlan_chain_declared_in_reverse_order_is_queued_in_parent_order() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("auto", true),
+        vlan("vlan200", "vlan100", 200),
+        vlan("vlan100", "auto", 100),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    let parent = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { parent, .. }
+            } if *target == name("vlan100") && *parent == name("eth0")
+        )
+    });
+    let stacked = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { parent, .. }
+            } if *target == name("vlan200") && *parent == name("vlan100")
+        )
+    });
+    assert!(parent.is_some(), "the parent vlan must be ensured");
+    assert!(
+        stacked.is_some(),
+        "the stacked vlan must be ensured regardless of declaration order"
+    );
+    assert!(
+        parent < stacked,
+        "the parent vlan must be ensured before the stacked one"
+    );
+}
+
+#[test]
+fn vlan_addresses_are_configured_as_soon_as_the_link_is_ready() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(
+        vec![
+            ethernet("auto", true),
+            bridge(),
+            vlan("br0.100", "br0", 100),
+        ],
+        &links,
+        &links,
+    );
+    let now = Instant::now();
+
+    // ACT
+    let seen = run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0.100"),
+            index: 6,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+
+    // ASSERT
+    assert!(
+        seen.iter().any(|effect| matches!(
+            effect,
+            Seen::Configure {
+                name: target,
+                v4: true,
+                ..
+            } if *target == name("br0.100")
+        )),
+        "the vlan address must be configured without waiting for reconciliation"
+    );
+}
+
+#[test]
+fn bridge_over_vlan_is_created_at_boot() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![
+        ethernet("auto", true),
+        vlan("vlan100", "auto", 100),
+        bridge_on("vlan100"),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    let vlan = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Vlan { .. }
+            } if *target == name("vlan100")
+        )
+    });
+    let bridge = seen.iter().position(|effect| {
+        matches!(
+            effect,
+            Seen::Link {
+                name: target,
+                spec: LinkSpec::Bridge { .. }
+            } if *target == name("br0")
+        )
+    });
+    assert!(vlan.is_some(), "the vlan link must be ensured");
+    assert!(bridge.is_some(), "the bridge over the vlan must be ensured");
+    assert!(
+        vlan < bridge,
+        "the vlan must be ensured before the bridge stacked on it"
+    );
+    assert!(seen.iter().any(|effect| matches!(
+        effect,
+        Seen::Enslave { port, master }
+            if *port == name("vlan100") && *master == name("br0")
+    )));
+}
+
+#[test]
+fn bridge_stays_the_layer_three_owner_when_a_vlan_becomes_ready() {
+    // ARRANGE
+    let mut supervisor = Supervisor::new(config(vec![bridge(), vlan("br0.100", "br0", 100)]));
+    let now = Instant::now();
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0"),
+            index: 5,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+    let after_bridge = supervisor.status().owner;
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0.100"),
+            index: 6,
+            mac: Mac::default(),
+            state: LinkState::Up,
+        },
+    );
+
+    // ASSERT
+    assert_eq!(after_bridge, Some(name("br0")));
+    assert_eq!(
+        supervisor.status().owner,
+        Some(name("br0")),
+        "the ready vlan must not steal layer 3 from the bridge"
+    );
 }

@@ -18,6 +18,7 @@ mod reconcile;
 mod retry;
 mod state;
 mod supervisor;
+mod topology;
 mod view;
 
 use alloc::collections::VecDeque;
@@ -88,9 +89,9 @@ pub enum Input<'a> {
         /// Snapshot published by the controller.
         snapshot: &'a iface::Snapshot,
     },
-    /// Bridge reported ready.
-    BridgeReady {
-        /// Bridge name.
+    /// A link created by the runtime reported ready.
+    LinkReady {
+        /// Link name.
         name: netmodel::Name,
         /// Kernel interface index.
         index: u32,
@@ -148,12 +149,12 @@ pub enum Effect<'a> {
         /// Interface to reconcile.
         name: netmodel::Name,
     },
-    /// Ensure the bridge exists with the given configuration.
-    EnsureBridge {
-        /// Bridge to create or update.
+    /// Ensure the link exists with the given specification.
+    EnsureLink {
+        /// Link to create or update.
         name: netmodel::Name,
-        /// Bridge configuration to apply.
-        config: &'a netmodel::BridgeConfig,
+        /// Link specification to apply.
+        spec: netmodel::LinkSpec,
     },
     /// Enslave a port to a bridge.
     Enslave {
@@ -196,8 +197,8 @@ pub enum EffectKind {
     ConfigureInterface,
     /// Interface reconciliation.
     ReconcileInterface,
-    /// Bridge creation or update.
-    EnsureBridge,
+    /// Link creation or update.
+    EnsureLink,
     /// Port enslavement.
     Enslave,
     /// Port detachment.
@@ -218,7 +219,7 @@ impl Effect<'_> {
             Self::SetLinkUp { ref name }
             | Self::ConfigureInterface { ref name, .. }
             | Self::ReconcileInterface { ref name }
-            | Self::EnsureBridge { ref name, .. }
+            | Self::EnsureLink { ref name, .. }
             | Self::ShutdownInterface { ref name } => Some(name),
             Self::Enslave { ref port, .. } | Self::Detach { ref port } => Some(port),
             Self::Discover | Self::ProbeCarriers | Self::Publish | Self::WriteResolver { .. } => {
@@ -236,7 +237,7 @@ impl Effect<'_> {
             Self::SetLinkUp { .. } => EffectKind::SetLinkUp,
             Self::ConfigureInterface { .. } => EffectKind::ConfigureInterface,
             Self::ReconcileInterface { .. } => EffectKind::ReconcileInterface,
-            Self::EnsureBridge { .. } => EffectKind::EnsureBridge,
+            Self::EnsureLink { .. } => EffectKind::EnsureLink,
             Self::Enslave { .. } => EffectKind::Enslave,
             Self::Detach { .. } => EffectKind::Detach,
             Self::ShutdownInterface { .. } => EffectKind::ShutdownInterface,
@@ -269,7 +270,6 @@ pub struct Supervisor {
     pub(crate) queue: VecDeque<actions::Action>,
     pub(crate) resolver_v4: Vec<Ipv4Addr>,
     pub(crate) resolver_v6: Vec<Ipv6Addr>,
-    pub(crate) empty_bridge: netmodel::BridgeConfig,
     pub(crate) processed_events: u64,
     pub(crate) reconcile_at: Option<std::time::Instant>,
     pub(crate) retry_at: Option<std::time::Instant>,

@@ -14,12 +14,12 @@ pub(crate) enum Action {
         /// Link to activate.
         name: Name,
     },
-    /// Ensure the bridge at `index` exists.
-    EnsureBridge {
-        /// Index of the bridge interface configuration.
-        index: usize,
-        /// Bridge name.
+    /// Ensure the link exists with the given specification.
+    EnsureLink {
+        /// Link name.
         name: Name,
+        /// Link specification to apply.
+        spec: netmodel::LinkSpec,
     },
     /// Enslave a port to a bridge.
     Enslave {

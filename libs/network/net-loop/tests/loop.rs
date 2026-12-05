@@ -298,6 +298,20 @@ fn bridge() -> netmodel::InterfaceConfig {
     }
 }
 
+fn vlan() -> netmodel::InterfaceConfig {
+    netmodel::InterfaceConfig {
+        name: name("br0.100"),
+        kind: netmodel::InterfaceKind::Vlan,
+        ipv4: Some(address()),
+        ipv6: None,
+        bridge: None,
+        vlan: Some(netmodel::VlanConfig {
+            parent: name("br0"),
+            id: netmodel::VlanId::try_from(100).expect("valid vlan id"),
+        }),
+    }
+}
+
 fn address() -> netmodel::Ipv4Config {
     netmodel::Ipv4Config {
         addresses: vec![(ADDRESS, PREFIX)],
@@ -524,6 +538,28 @@ fn bridge_setup_enslaves_the_port_and_takes_ownership() {
         .expect("known bridge");
     assert_eq!(port.master, Some(master.index));
     assert_eq!(addresses(&driver, &name("br0")), vec![assigned()]);
+}
+
+#[test]
+fn vlan_interface_receives_its_static_address() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mut driver: Loop<Mock> = Loop::new(runtime(), config(vec![bridge(), ethernet(), vlan()]));
+    block_on(boot(&mut driver, now, wall));
+
+    // ACT
+    block_on(settle(&mut driver, now, wall));
+
+    // ASSERT
+    assert_eq!(addresses(&driver, &name("br0.100")), vec![assigned()]);
+    assert_eq!(
+        driver.runtime().vlan(&name("br0.100")),
+        Some((
+            name("br0"),
+            netmodel::VlanId::try_from(100).expect("valid vlan id")
+        ))
+    );
 }
 
 #[test]
@@ -758,7 +794,7 @@ fn satisfied_reconcile_only_journals_debug_trace() {
     )));
     assert!(observations.iter().all(|observation| !matches!(
         observation.event,
-        net_observe::Event::BridgeReady { .. }
+        net_observe::Event::LinkReady { .. }
             | net_observe::Event::Enslaved { .. }
             | net_observe::Event::StateChanged { .. }
             | net_observe::Event::InterfaceState { .. }

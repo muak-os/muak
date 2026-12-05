@@ -36,11 +36,11 @@ impl fmt::Display for Line<'_> {
             }
             Event::LinksDiscovered { ref links } => discovered(f, links),
             Event::LinkEvent { ref event } => link_event(f, event),
-            Event::BridgeReady {
+            Event::LinkReady {
                 ref name,
                 index,
                 state,
-            } => write!(f, "Bridge {name} ready (index {index}, state: {state})"),
+            } => write!(f, "Link {name} ready (index {index}, state: {state})"),
             Event::Enslaved {
                 ref port,
                 ref master,
@@ -165,8 +165,8 @@ fn started(
         (EffectKind::ConfigureInterface, None) => formatter.write_str("Configuring interface"),
         (EffectKind::ReconcileInterface, Some(name)) => write!(formatter, "Reconciling {name}"),
         (EffectKind::ReconcileInterface, None) => formatter.write_str("Reconciling interface"),
-        (EffectKind::EnsureBridge, Some(name)) => write!(formatter, "Ensuring bridge {name}"),
-        (EffectKind::EnsureBridge, None) => formatter.write_str("Ensuring bridge"),
+        (EffectKind::EnsureLink, Some(name)) => write!(formatter, "Ensuring link {name}"),
+        (EffectKind::EnsureLink, None) => formatter.write_str("Ensuring link"),
         (EffectKind::Enslave, Some(name)) => write!(formatter, "Enslaving port {name}"),
         (EffectKind::Enslave, None) => formatter.write_str("Enslaving port"),
         (EffectKind::Detach, Some(name)) => write!(formatter, "Detaching port {name}"),
@@ -194,8 +194,8 @@ fn finished(
             write!(formatter, "Reconcile completed on {name}")
         }
         (EffectKind::ReconcileInterface, None) => formatter.write_str("Reconcile completed"),
-        (EffectKind::EnsureBridge, Some(name)) => write!(formatter, "Bridge {name} ensured"),
-        (EffectKind::EnsureBridge, None) => formatter.write_str("Bridge ensured"),
+        (EffectKind::EnsureLink, Some(name)) => write!(formatter, "Link {name} ensured"),
+        (EffectKind::EnsureLink, None) => formatter.write_str("Link ensured"),
         (EffectKind::Enslave, Some(name)) => write!(formatter, "Port {name} enslaved"),
         (EffectKind::Enslave, None) => formatter.write_str("Port enslaved"),
         (EffectKind::Detach, Some(name)) => write!(formatter, "Port {name} detached"),
@@ -364,15 +364,15 @@ mod tests {
     }
 
     #[test]
-    fn bridge_and_port_events_read_naturally() {
+    fn link_and_port_events_read_naturally() {
         // ACT / ASSERT
         assert_eq!(
-            render(&Event::BridgeReady {
+            render(&Event::LinkReady {
                 name: name("br0"),
                 index: 9,
                 state: netmodel::LinkState::Up,
             }),
-            "Bridge br0 ready (index 9, state: up)"
+            "Link br0 ready (index 9, state: up)"
         );
         assert_eq!(
             render(&Event::Enslaved {

@@ -32,7 +32,7 @@ pub(crate) fn handle(
         Input::InterfaceSnapshot { name, snapshot } => {
             feedback::on_snapshot(supervisor, &name, snapshot);
         }
-        Input::BridgeReady {
+        Input::LinkReady {
             name,
             index,
             mac,
@@ -41,10 +41,10 @@ pub(crate) fn handle(
             if link_state_changed(supervisor, &name, state) {
                 journal.record(
                     net_observe::Level::Info,
-                    net_observe::Event::BridgeReady { name, index, state },
+                    net_observe::Event::LinkReady { name, index, state },
                 );
             }
-            feedback::on_bridge_ready(supervisor, &name, index, mac, state);
+            feedback::on_link_ready(supervisor, &name, index, mac, state);
         }
         Input::Enslaved { port, master } => {
             if supervisor.enslaved.get(&port) != Some(&master) {
@@ -128,7 +128,7 @@ fn on_effect_failed(supervisor: &mut Supervisor, now: Instant, kind: EffectKind)
         }
         EffectKind::ConfigureInterface
         | EffectKind::ReconcileInterface
-        | EffectKind::EnsureBridge
+        | EffectKind::EnsureLink
         | EffectKind::Enslave
         | EffectKind::Detach
         | EffectKind::ShutdownInterface
