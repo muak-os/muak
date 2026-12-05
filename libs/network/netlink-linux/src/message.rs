@@ -120,9 +120,6 @@ pub(crate) fn route(index: u32, gateway: IpAddr) -> RouteMessage {
 const fn round_delay(delay: u32, miimon: u32) -> u32 {
     match delay.checked_rem(miimon) {
         Some(remainder) => delay.saturating_sub(remainder),
-        // Without a monitoring interval the kernel has no tick to reconcile a
-        // delay against and rejects it, so callers drop the delay instead of
-        // forwarding the raw value as an opaque errno.
         None => delay,
     }
 }
