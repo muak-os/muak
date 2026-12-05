@@ -1,7 +1,5 @@
 //! Address management port over rtnetlink.
 
-use std::io;
-
 use netlink_packet_route::RouteNetlinkMessage;
 use netmodel::{Address, Name};
 
@@ -18,7 +16,7 @@ impl net_runtime::Address for super::Tokio {
                 netlink_linux::add_address(index, address.address, address.prefix_len),
             )
             .await,
-            io::ErrorKind::AlreadyExists,
+            control::ALREADY_PRESENT,
         )?)
     }
 
@@ -41,7 +39,7 @@ impl net_runtime::Address for super::Tokio {
                 netlink_linux::remove_address(index, address.address, address.prefix_len),
             )
             .await,
-            io::ErrorKind::NotFound,
+            control::ALREADY_ABSENT,
         )?)
     }
 }

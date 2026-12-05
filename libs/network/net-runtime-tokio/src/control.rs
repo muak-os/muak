@@ -15,6 +15,13 @@ use crate::error::{Result, TokioError};
 
 const RTNLGRP_LINK: u32 = 1;
 
+/// Raw errno values reported when the targeted kernel object does not exist.
+pub(crate) const ALREADY_ABSENT: &[i32] =
+    &[libc::ENOENT, libc::ESRCH, libc::EADDRNOTAVAIL, libc::ENODEV];
+
+/// Raw errno values reported when the targeted kernel object already exists.
+pub(crate) const ALREADY_PRESENT: &[i32] = &[libc::EEXIST];
+
 pub(crate) type Handle = ConnectionHandle<RouteNetlinkMessage>;
 pub(crate) type Messages = UnboundedReceiver<(NetlinkMessage<RouteNetlinkMessage>, SocketAddr)>;
 
@@ -69,9 +76,16 @@ pub(crate) async fn links(handle: &Handle) -> Result<Vec<netmodel::Link>> {
         .collect())
 }
 
-pub(crate) fn tolerate(result: Result<()>, kind: io::ErrorKind) -> Result<()> {
+/// Accepts the listed raw errno values as a successful no-op outcome.
+pub(crate) fn tolerate(result: Result<()>, errnos: &[i32]) -> Result<()> {
     match result {
-        Err(TokioError::Io(error)) if error.kind() == kind => Ok(()),
+        Err(TokioError::Io(error))
+            if error
+                .raw_os_error()
+                .is_some_and(|code| errnos.contains(&code)) =>
+        {
+            Ok(())
+        }
         other => other,
     }
 }
@@ -173,6 +187,79 @@ mod tests {
 
         // ASSERT
         result.expect("acknowledgment is accepted");
+    }
+
+    #[test]
+    fn absent_errnos_are_tolerated() {
+        for code in [libc::ENOENT, libc::ESRCH, libc::EADDRNOTAVAIL, libc::ENODEV] {
+            // ARRANGE
+            let error = TokioError::Io(io::Error::from_raw_os_error(code));
+
+            // ACT
+            let result = tolerate(Err(error), ALREADY_ABSENT);
+
+            // ASSERT
+            assert!(result.is_ok(), "errno {code} should be tolerated");
+        }
+    }
+
+    #[test]
+    fn kernel_nack_errno_reaches_the_absent_set() {
+        for code in [libc::ESRCH, libc::ENODEV] {
+            // ARRANGE
+            let payload = NetlinkPayload::Error(nack(-code));
+
+            // ACT
+            let result = tolerate(check(payload), ALREADY_ABSENT);
+
+            // ASSERT
+            assert!(result.is_ok(), "errno {code} should be tolerated");
+        }
+    }
+
+    #[test]
+    fn present_errno_is_tolerated_only_by_the_present_set() {
+        // ARRANGE
+        let present_error = TokioError::Io(io::Error::from_raw_os_error(libc::EEXIST));
+        let absent_error = TokioError::Io(io::Error::from_raw_os_error(libc::EEXIST));
+
+        // ACT
+        let present = tolerate(Err(present_error), ALREADY_PRESENT);
+        let absent = tolerate(Err(absent_error), ALREADY_ABSENT);
+
+        // ASSERT
+        present.expect("EEXIST is tolerated by the present set");
+        assert!(
+            matches!(absent, Err(TokioError::Io(_))),
+            "EEXIST is rejected by the absent set"
+        );
+    }
+
+    #[test]
+    fn unrelated_errno_is_propagated() {
+        // ARRANGE
+        let error = TokioError::Io(io::Error::from_raw_os_error(libc::EPERM));
+
+        // ACT
+        let result = tolerate(Err(error), ALREADY_ABSENT);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(TokioError::Io(error)) if error.raw_os_error() == Some(libc::EPERM)
+        ));
+    }
+
+    #[test]
+    fn error_without_raw_errno_is_propagated() {
+        // ARRANGE
+        let error = TokioError::Io(io::Error::from(io::ErrorKind::Other));
+
+        // ACT
+        let result = tolerate(Err(error), ALREADY_ABSENT);
+
+        // ASSERT
+        assert!(result.is_err());
     }
 
     #[test]

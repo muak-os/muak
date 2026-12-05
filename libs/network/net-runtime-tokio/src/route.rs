@@ -1,7 +1,6 @@
 //! Default route management port over rtnetlink.
 
 use core::net::IpAddr;
-use std::io;
 
 use netmodel::Name;
 
@@ -14,7 +13,7 @@ impl net_runtime::Route for super::Tokio {
 
         Ok(control::tolerate(
             control::execute(&self.route, netlink_linux::add_route(index, gateway)).await,
-            io::ErrorKind::AlreadyExists,
+            control::ALREADY_PRESENT,
         )?)
     }
 
@@ -23,7 +22,7 @@ impl net_runtime::Route for super::Tokio {
 
         Ok(control::tolerate(
             control::execute(&self.route, netlink_linux::remove_route(index, gateway)).await,
-            io::ErrorKind::NotFound,
+            control::ALREADY_ABSENT,
         )?)
     }
 }
