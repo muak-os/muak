@@ -37,15 +37,17 @@ impl Config {
         })
     }
 
-    /// Validates that interface names are unique, that each interface matches its type, that no
-    /// VLAN is stacked on a parent cycle, and that no bridge enslaves a VLAN stacked on itself.
+    /// Validates that interface names are unique, that each interface matches its type, that a
+    /// bridge lists at most one port, that no VLAN is stacked on a parent cycle, that no bridge or
+    /// bond enslaves a VLAN stacked on itself, and that bond slaves obey the aggregation rules.
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::ConfigError::ValidationError`] when two interfaces share a name, when
     /// an interface carries a block that does not match its type or lacks the block its type needs,
-    /// when a VLAN is its own parent, when VLAN parents form a cycle, or when a bridge enslaves a
-    /// VLAN whose parent is that same bridge.
+    /// when a bridge lists more than one port, when a VLAN is its own parent, when VLAN parents
+    /// form a cycle, when a bridge or bond enslaves a VLAN whose parent is that same master, or
+    /// when a bond breaks a slave or mode rule.
     pub fn validate(&self) -> crate::error::Result<()> {
         validate::interfaces(self)
     }
@@ -57,7 +59,7 @@ impl Config {
 pub struct InterfaceConfig {
     /// Interface name (e.g. `eth0`, `br0`).
     pub name: netmodel::Name,
-    /// Interface type: `bridge`, `ethernet` or `vlan`.
+    /// Interface type: `bridge`, `ethernet`, `bond` or `vlan`.
     #[serde(rename = "type")]
     pub kind: InterfaceKind,
     /// Optional IPv4 configuration.
@@ -72,6 +74,9 @@ pub struct InterfaceConfig {
     /// Optional VLAN-specific configuration.
     #[serde(default)]
     pub vlan: Option<VlanConfig>,
+    /// Optional bond-specific configuration.
+    #[serde(default)]
+    pub bond: Option<BondConfig>,
 }
 
 /// The type of network interface.
@@ -84,6 +89,8 @@ pub enum InterfaceKind {
     Ethernet,
     /// 802.1Q VLAN stacked on another link.
     Vlan,
+    /// Aggregated link bonding several ports into one.
+    Bond,
 }
 
 /// An IPv4 address with a CIDR prefix length, serialized as `"a.b.c.d/prefix"`.
@@ -222,6 +229,31 @@ pub struct BridgeConfig {
     pub stp: bool,
 }
 
+/// Bond-specific configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BondConfig {
+    /// Member ports aggregated by the bond.
+    #[serde(default)]
+    pub port: Vec<netmodel::Name>,
+    /// Aggregation mode. Required so a config cannot silently inherit the kernel `balance-rr`.
+    pub mode: netmodel::bond::Mode,
+    /// Link monitoring interval in milliseconds.
+    #[serde(default = "default_miimon")]
+    pub miimon: u32,
+    /// Delay before a port is considered up, in milliseconds. The kernel requires a multiple of
+    /// `miimon` and the builder rounds down.
+    #[serde(default)]
+    pub updelay: u32,
+    /// Delay before a port is considered down, in milliseconds. The kernel requires a multiple of
+    /// `miimon` and the builder rounds down.
+    #[serde(default)]
+    pub downdelay: u32,
+    /// Policy for the MAC address the bond presents.
+    #[serde(default)]
+    pub fail_over_mac: netmodel::bond::FailOverMac,
+}
+
 /// VLAN-specific configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -231,6 +263,10 @@ pub struct VlanConfig {
     pub parent: netmodel::Name,
     /// VLAN identifier carried by the link.
     pub id: netmodel::VlanId,
+}
+
+const fn default_miimon() -> u32 {
+    100
 }
 
 #[cfg(test)]

@@ -42,6 +42,18 @@ type = "ethernet"
 ipv4.dhcp = true
 ipv6.autoconf = true
 
+# [[network.interfaces]]
+# name = "bond0"
+# type = "bond"
+# bond.port = ["eth1", "eth2"]
+# bond.mode = "active-backup"
+# bond.miimon = 100
+#
+# [[network.interfaces]]
+# name = "br0"
+# type = "bridge"
+# bridge.port = ["bond0"]
+
 [[network.interfaces]]
 name = "br0"
 type = "bridge"

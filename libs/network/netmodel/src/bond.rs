@@ -2,6 +2,7 @@
 
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+use core::fmt;
 
 #[cfg(feature = "alloc")]
 use crate::{LinkSpec, Name};
@@ -22,6 +23,15 @@ pub enum Mode {
     Lacp,
 }
 
+impl fmt::Display for Mode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match *self {
+            Self::ActiveBackup => "active-backup",
+            Self::Lacp => "802.3ad",
+        })
+    }
+}
+
 /// Policy for the MAC address a bond link presents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -34,6 +44,16 @@ pub enum FailOverMac {
     Active,
     /// The active port takes over the MAC address of the bond.
     Follow,
+}
+
+impl fmt::Display for FailOverMac {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match *self {
+            Self::None => "none",
+            Self::Active => "active",
+            Self::Follow => "follow",
+        })
+    }
 }
 
 /// Allocation-free parameters of an aggregated link.
