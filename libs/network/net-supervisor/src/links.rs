@@ -1,9 +1,46 @@
 //! Link lifecycle events applied to the supervisor state.
 
-use netmodel::{LinkEvent, Name};
+use netmodel::{Link, LinkEvent, Name};
 
 use crate::actions::Action;
-use crate::{State, Supervisor, dns, failover, owner, reconcile};
+use crate::{State, Supervisor, dns, failover, owner, reconcile, topology};
+
+/// Records the bond active port changes of a full link inventory.
+pub(crate) fn observe_bonds(
+    supervisor: &mut Supervisor,
+    inventory: &[Link],
+    journal: &mut net_observe::journal::Journal,
+) {
+    for link in inventory {
+        let Some(state) = link.bond else {
+            continue;
+        };
+        let Some(config) = topology::bond(supervisor, &link.name) else {
+            continue;
+        };
+        if config.mode != netmodel::bond::Mode::ActiveBackup {
+            continue;
+        }
+        let active = match state.active {
+            Some(index) => match inventory.iter().find(|slave| slave.index == index) {
+                Some(slave) => Some(slave.name),
+                None => continue,
+            },
+            None => None,
+        };
+        if supervisor.bond_active.get(&link.name).copied() == Some(state.active) {
+            continue;
+        }
+        journal.record(
+            net_observe::Level::Info,
+            net_observe::Event::BondActivePortChanged {
+                bond: link.name,
+                active,
+            },
+        );
+        supervisor.bond_active.insert(link.name, state.active);
+    }
+}
 
 /// Applies one link lifecycle event.
 pub(crate) fn apply(supervisor: &mut Supervisor, event: &LinkEvent) {
@@ -24,6 +61,7 @@ pub(crate) fn forget(supervisor: &mut Supervisor, name: &Name) {
     supervisor.snapshots.remove(name);
     supervisor.owners.remove(name);
     supervisor.enslaved.remove(name);
+    supervisor.bond_active.remove(name);
     supervisor.owners.retain(|_, owner| *owner != *name);
     supervisor.enslaved.retain(|_, master| *master != *name);
 }
@@ -39,6 +77,7 @@ fn on_up(supervisor: &mut Supervisor, name: &Name) {
     }
     if owner::is_enslaved(supervisor, name) {
         refresh_owner(supervisor);
+        topology::queue_bond_discovery(supervisor);
         return;
     }
     if supervisor.state.primary.as_ref() == Some(name) {
@@ -53,6 +92,7 @@ fn on_up(supervisor: &mut Supervisor, name: &Name) {
 fn on_down(supervisor: &mut Supervisor, name: &Name) {
     if owner::is_enslaved(supervisor, name) {
         refresh_owner(supervisor);
+        topology::queue_bond_discovery(supervisor);
         return;
     }
     if supervisor.state.primary.as_ref() == Some(name) {

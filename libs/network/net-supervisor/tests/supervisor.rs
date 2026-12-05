@@ -55,7 +55,33 @@ fn link(label: &str, index: u32, state: LinkState) -> Link {
         carrier: state.carrier(),
         is_virtual: false,
         master: None,
+        bond: None,
     }
+}
+
+fn bond_active_inventory(active: Option<u32>) -> [Link; 3] {
+    [
+        link("eno1", 2, LinkState::Up),
+        link("eno2", 3, LinkState::Up),
+        Link {
+            is_virtual: true,
+            bond: Some(netmodel::bond::State { active }),
+            ..link("bond0", 4, LinkState::Up)
+        },
+    ]
+}
+
+fn bond_changes(observations: &[net_observe::Observation]) -> Vec<(Name, Option<Name>)> {
+    observations
+        .iter()
+        .filter_map(|observation| {
+            let net_observe::Event::BondActivePortChanged { bond, active } = observation.event
+            else {
+                return None;
+            };
+            Some((bond, active))
+        })
+        .collect()
 }
 
 fn ethernet(label: &str, dhcp: bool) -> InterfaceConfig {
@@ -2490,6 +2516,174 @@ fn bridge_over_bond_is_created_at_boot() {
         port: name("bond0"),
         master: name("br0"),
     }));
+}
+
+#[test]
+fn bond_active_port_change_is_journaled() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+
+    // ACT
+    let initial = observed(&mut supervisor, now, Input::Links(&inventory));
+    let moved = observed(
+        &mut supervisor,
+        now,
+        Input::Links(&bond_active_inventory(Some(3))),
+    );
+
+    // ASSERT
+    assert_eq!(
+        bond_changes(&initial),
+        vec![(name("bond0"), Some(name("eno1")))]
+    );
+    assert_eq!(
+        bond_changes(&moved),
+        vec![(name("bond0"), Some(name("eno2")))]
+    );
+}
+
+#[test]
+fn unchanged_bond_active_port_is_not_journaled() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+    let mut journal = net_observe::journal::Journal::new();
+
+    // ACT
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let observations: Vec<net_observe::Observation> = journal.drain().collect();
+
+    // ASSERT
+    assert_eq!(
+        count(&observations, |event| matches!(
+            event,
+            net_observe::Event::BondActivePortChanged { .. }
+        )),
+        1
+    );
+}
+
+#[test]
+fn lacp_bond_does_not_report_an_active_port() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond("bond0", &["eno1", "eno2"], netmodel::bond::Mode::Lacp),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+
+    // ACT
+    let observations = observed(&mut supervisor, now, Input::Links(&inventory));
+
+    // ASSERT
+    assert_eq!(bond_changes(&observations), Vec::new());
+}
+
+#[test]
+fn bond_without_an_active_port_is_journaled_once() {
+    // ARRANGE
+    let inventory = bond_active_inventory(None);
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+    let mut journal = net_observe::journal::Journal::new();
+
+    // ACT
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let _unused = supervisor.step(now, Input::Links(&inventory), &mut journal);
+    let observations: Vec<net_observe::Observation> = journal.drain().collect();
+
+    // ASSERT
+    assert_eq!(bond_changes(&observations), vec![(name("bond0"), None)]);
+}
+
+#[test]
+fn recreated_bond_reports_its_active_port_again() {
+    // ARRANGE
+    let inventory = bond_active_inventory(Some(2));
+    let mut supervisor = boot(
+        vec![
+            ethernet("eno1", true),
+            ethernet("eno2", true),
+            bond(
+                "bond0",
+                &["eno1", "eno2"],
+                netmodel::bond::Mode::ActiveBackup,
+            ),
+        ],
+        &inventory,
+        &inventory,
+    );
+    let now = Instant::now();
+    let initial = observed(&mut supervisor, now, Input::Links(&inventory));
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Deleted {
+            name: name("bond0"),
+            index: 4,
+        }),
+    );
+    run(&mut supervisor, now, Input::Links(&inventory));
+    run(&mut supervisor, now, Input::Carriers(&inventory));
+
+    // ACT
+    let recreated = observed(&mut supervisor, now, Input::Links(&inventory));
+
+    // ASSERT
+    assert_eq!(
+        bond_changes(&initial),
+        vec![(name("bond0"), Some(name("eno1")))]
+    );
+    assert_eq!(
+        bond_changes(&recreated),
+        vec![(name("bond0"), Some(name("eno1")))]
+    );
 }
 
 #[test]

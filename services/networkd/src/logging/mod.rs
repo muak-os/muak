@@ -36,6 +36,13 @@ impl fmt::Display for Line<'_> {
             }
             Event::LinksDiscovered { ref links } => discovered(f, links),
             Event::LinkEvent { ref event } => link_event(f, event),
+            Event::BondActivePortChanged {
+                ref bond,
+                ref active,
+            } => match *active {
+                Some(active) => write!(f, "{bond} active port {active}"),
+                None => write!(f, "{bond} has no active port"),
+            },
             Event::LinkReady {
                 ref name,
                 index,
@@ -285,6 +292,7 @@ mod tests {
             carrier: netmodel::CarrierState::Up,
             is_virtual: false,
             master: None,
+            bond: None,
         };
         let event = Event::LinksDiscovered {
             links: vec![net_observe::LinkSnapshot::from(&physical)],
@@ -308,6 +316,7 @@ mod tests {
             carrier: netmodel::CarrierState::Up,
             is_virtual: false,
             master: None,
+            bond: None,
         };
         let links = (0_usize..10)
             .map(|index| {
@@ -385,6 +394,27 @@ mod tests {
             render(&Event::Detached { port: name("eth0") }),
             "Port eth0 detached"
         );
+    }
+
+    #[test]
+    fn bond_active_port_changes_name_the_port() {
+        // ARRANGE
+        let active = Event::BondActivePortChanged {
+            bond: name("bond0"),
+            active: Some(name("eno2")),
+        };
+        let idle = Event::BondActivePortChanged {
+            bond: name("bond0"),
+            active: None,
+        };
+
+        // ACT
+        let active_line = render(&active);
+        let idle_line = render(&idle);
+
+        // ASSERT
+        assert_eq!(active_line, "bond0 active port eno2");
+        assert_eq!(idle_line, "bond0 has no active port");
     }
 
     #[test]

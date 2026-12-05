@@ -26,7 +26,7 @@ pub(crate) fn on_links(
         .collect();
 
     if supervisor.state.is_operational() {
-        refresh(supervisor, physical);
+        refresh(supervisor, links, physical, journal);
         retry::succeeded(supervisor);
         dns::flush(supervisor);
         return;
@@ -125,7 +125,12 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
     supervisor.state.transition(State::Ready);
 }
 
-fn refresh(supervisor: &mut Supervisor, physical: Vec<Link>) {
+fn refresh(
+    supervisor: &mut Supervisor,
+    inventory: &[Link],
+    physical: Vec<Link>,
+    journal: &mut net_observe::journal::Journal,
+) {
     let bonded = topology::bond_name(supervisor).is_some();
     let present: HashSet<Name> = physical.iter().map(|link| link.name).collect();
     let vanished: Vec<Name> = supervisor
@@ -158,6 +163,8 @@ fn refresh(supervisor: &mut Supervisor, physical: Vec<Link>) {
             supervisor.state.backups.push(name);
         }
     }
+
+    links::observe_bonds(supervisor, inventory, journal);
 }
 
 fn usable(supervisor: &Supervisor) -> bool {

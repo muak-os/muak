@@ -33,5 +33,6 @@ pub(crate) fn link_with_parts(
         carrier,
         is_virtual: false,
         master: None,
+        bond: None,
     }
 }

@@ -115,6 +115,7 @@ fn shutdown(supervisor: &mut Supervisor) {
     supervisor.snapshots.clear();
     supervisor.owners.clear();
     supervisor.enslaved.clear();
+    supervisor.bond_active.clear();
     supervisor.resolver_v4.clear();
     supervisor.resolver_v6.clear();
     supervisor.reconcile_at = None;

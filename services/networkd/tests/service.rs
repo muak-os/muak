@@ -82,6 +82,7 @@ mod tests {
             carrier: state.carrier(),
             is_virtual: false,
             master: None,
+            bond: None,
         });
 
         Service::new(Sandbox { mock }, config())

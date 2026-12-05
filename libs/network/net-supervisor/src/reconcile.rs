@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use crate::{Supervisor, dns, provision};
+use crate::{Supervisor, dns, provision, topology};
 
 /// Interval between two reconciliation passes.
 pub(crate) const RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
@@ -17,4 +17,5 @@ pub(crate) fn run(supervisor: &mut Supervisor) {
         provision::reconcile_interface(supervisor, index);
     }
     dns::flush(supervisor);
+    topology::queue_bond_discovery(supervisor);
 }

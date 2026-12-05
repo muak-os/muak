@@ -254,6 +254,7 @@ fn model_link(text: &str, index: u32, state: netmodel::LinkState) -> netmodel::L
         carrier: state.carrier(),
         is_virtual: false,
         master: None,
+        bond: None,
     }
 }
 
@@ -620,6 +621,43 @@ fn bond_interface_receives_its_static_address() {
     // ASSERT
     assert_eq!(addresses(&driver, &name("bond0")), vec![assigned()]);
     assert_eq!(driver.runtime().bond(&name("bond0")), Some(options));
+}
+
+#[test]
+fn bond_failover_is_journaled_end_to_end() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mock = Mock::new(now, wall);
+    mock.set_link(model_link("eno1", 2, netmodel::LinkState::Up));
+    mock.set_link(model_link("eno2", 3, netmodel::LinkState::Up));
+    let mut driver: Loop<Mock> = Loop::new(
+        mock,
+        config(vec![
+            uplink("eno1"),
+            uplink("eno2"),
+            bond("bond0", &["eno1", "eno2"]),
+        ]),
+    );
+    block_on(boot(&mut driver, now, wall));
+    driver.drain_observations().for_each(drop);
+
+    // ACT
+    driver.runtime().set_bond_active(&name("bond0"), Some(3));
+    driver.runtime().push_event(netmodel::LinkEvent::Down {
+        name: name("eno1"),
+        index: 2,
+    });
+    block_on(driver.wait_event()).expect("wait event");
+    block_on(settle(&mut driver, now, wall));
+    let observations: Vec<net_observe::Observation> = driver.drain_observations().collect();
+
+    // ASSERT
+    assert!(observations.iter().any(|observation| matches!(
+        &observation.event,
+        net_observe::Event::BondActivePortChanged { bond, active }
+            if *bond == name("bond0") && *active == Some(name("eno2"))
+    )));
 }
 
 #[test]

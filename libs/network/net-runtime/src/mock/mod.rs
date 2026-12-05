@@ -229,6 +229,7 @@ mod tests {
             carrier: state.carrier(),
             is_virtual: false,
             master: None,
+            bond: None,
         }
     }
 
@@ -634,7 +635,9 @@ mod tests {
         assert_eq!(recorded, Some((parent, id)));
         assert_eq!(recorded_bond, Some(bond_params));
         assert_eq!(missing_bond, None);
-        assert!(bond_link.expect("bond link").is_virtual);
+        let bond_link = bond_link.expect("bond link");
+        assert!(bond_link.is_virtual);
+        assert!(bond_link.bond.is_some());
         assert_eq!(links.len(), 4);
         assert_eq!(links.iter().filter(|link| link.is_virtual).count(), 3);
     }

@@ -7,6 +7,13 @@ use core::fmt;
 #[cfg(feature = "alloc")]
 use crate::{LinkSpec, Name};
 
+/// Kernel-visible state of a bond link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    /// Kernel interface index of the port the kernel reports as active, if any.
+    pub active: Option<u32>,
+}
+
 /// Aggregation mode of a bond link.
 ///
 /// The project defaults to `ActiveBackup`, deliberately unlike the kernel's

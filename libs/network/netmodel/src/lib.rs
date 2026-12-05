@@ -119,6 +119,8 @@ pub struct Link {
     pub is_virtual: bool,
     /// Index of the master (bridge/bond) this device is enslaved to, if any.
     pub master: Option<u32>,
+    /// Bond state the kernel reports for this link, when the link is a bond.
+    pub bond: Option<bond::State>,
 }
 
 /// An IP address with its prefix length.

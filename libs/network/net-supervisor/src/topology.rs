@@ -41,6 +41,13 @@ pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
     true
 }
 
+/// Queues a discovery when a bond is configured.
+pub(crate) fn queue_bond_discovery(supervisor: &mut Supervisor) {
+    if bond_name(supervisor).is_some() {
+        supervisor.queue.push_back(Action::Discover);
+    }
+}
+
 /// Ensures the bond at `index` exists and enslaves its usable ports.
 pub(crate) fn queue_bond(supervisor: &mut Supervisor, index: usize) {
     let Some((name, spec, ports)) = bond_spec(supervisor, index) else {
@@ -130,15 +137,25 @@ pub(crate) fn bond_name(supervisor: &Supervisor) -> Option<Name> {
         .and_then(|config| supervisor.resolve_name(config.name))
 }
 
+/// Returns the configuration of the bond resolved to `name`.
+pub(crate) fn bond<'a>(
+    supervisor: &'a Supervisor,
+    name: &Name,
+) -> Option<&'a netmodel::bond::Config> {
+    supervisor
+        .config
+        .interfaces
+        .iter()
+        .find(|config| {
+            config.kind == InterfaceKind::Bond
+                && supervisor.resolve_name(config.name).as_ref() == Some(name)
+        })
+        .and_then(|config| config.bond.as_ref())
+}
+
 /// Returns the resolved ports of `bond`, excluding the bond itself.
 pub(crate) fn bond_ports(supervisor: &Supervisor, bond: &Name) -> Vec<Name> {
-    let Some(config) = supervisor.config.interfaces.iter().find(|config| {
-        config.kind == InterfaceKind::Bond
-            && supervisor.resolve_name(config.name).as_ref() == Some(bond)
-    }) else {
-        return Vec::new();
-    };
-    let Some(spec) = config.bond.as_ref() else {
+    let Some(spec) = self::bond(supervisor, bond) else {
         return Vec::new();
     };
 
