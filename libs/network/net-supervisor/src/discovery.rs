@@ -6,7 +6,7 @@ use std::time::Instant;
 use netmodel::{AdminState, CarrierState, Link, Name, Selector};
 
 use crate::actions::Action;
-use crate::{State, Supervisor, dns, provision, retry};
+use crate::{State, Supervisor, dns, links, provision, retry, topology};
 
 /// Applies a full link inventory and re-elects the primary.
 pub(crate) fn on_links(
@@ -93,22 +93,28 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
         }
     }
 
-    if !supervisor.links.iter().any(Link::has_carrier) {
+    if !usable(supervisor) {
         supervisor.state.ensure_degraded();
         retry::schedule(supervisor, now);
         dns::flush(supervisor);
         return;
     }
 
-    let Some(primary) = Selector::primary(&supervisor.links).map(|link| link.name) else {
+    let bond = topology::bond_name(supervisor);
+    let Some(primary) = bond.or_else(|| Selector::primary(&supervisor.links).map(|link| link.name))
+    else {
         supervisor.state.ensure_degraded();
         retry::schedule(supervisor, now);
         return;
     };
-    let backups: Vec<Name> = Selector::backups(&supervisor.links, &primary)
-        .iter()
-        .map(|link| link.name)
-        .collect();
+    let backups: Vec<Name> = if bond.is_some() {
+        Vec::new()
+    } else {
+        Selector::backups(&supervisor.links, &primary)
+            .iter()
+            .map(|link| link.name)
+            .collect()
+    };
     supervisor.state.primary = Some(primary);
     supervisor.state.backups = backups;
 
@@ -120,6 +126,7 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
 }
 
 fn refresh(supervisor: &mut Supervisor, physical: Vec<Link>) {
+    let bonded = topology::bond_name(supervisor).is_some();
     let present: HashSet<Name> = physical.iter().map(|link| link.name).collect();
     let vanished: Vec<Name> = supervisor
         .physical
@@ -128,9 +135,7 @@ fn refresh(supervisor: &mut Supervisor, physical: Vec<Link>) {
         .copied()
         .collect();
     for name in vanished {
-        supervisor.physical.remove(&name);
-        supervisor.known.remove(&name);
-        supervisor.links.retain(|link| link.name != name);
+        links::forget(supervisor, &name);
         supervisor.state.backups.retain(|backup| backup != &name);
     }
 
@@ -146,10 +151,23 @@ fn refresh(supervisor: &mut Supervisor, physical: Vec<Link>) {
         }
         supervisor.physical.insert(name);
         supervisor.known.insert(name);
-        if supervisor.state.primary.as_ref() != Some(&name)
+        if !bonded
+            && supervisor.state.primary.as_ref() != Some(&name)
             && !supervisor.state.backups.contains(&name)
         {
             supervisor.state.backups.push(name);
         }
     }
+}
+
+fn usable(supervisor: &Supervisor) -> bool {
+    let Some(bond) = topology::bond_name(supervisor) else {
+        return supervisor.links.iter().any(Link::has_carrier);
+    };
+    let ports = topology::bond_ports(supervisor, &bond);
+
+    supervisor
+        .links
+        .iter()
+        .any(|link| ports.contains(&link.name) && link.has_carrier())
 }

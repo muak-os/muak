@@ -36,9 +36,36 @@ pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
             .queue
             .push_back(Action::Enslave { port, master: name });
     }
-    release_stale(supervisor, &name, &port);
+    release_stale(supervisor, &name, &[port]);
 
     true
+}
+
+/// Ensures the bond at `index` exists and enslaves its usable ports.
+pub(crate) fn queue_bond(supervisor: &mut Supervisor, index: usize) {
+    let Some((name, spec, ports)) = bond_spec(supervisor, index) else {
+        return;
+    };
+
+    let up = supervisor
+        .links
+        .iter()
+        .any(|link| link.name == name && link.is_admin_up());
+    if (!supervisor.known.contains(&name) || !up) && !link_queued(supervisor, &name) {
+        supervisor
+            .queue
+            .push_back(Action::EnsureLink { name, spec });
+    }
+    for port in &ports {
+        if supervisor.enslaved.get(port) != Some(&name) && !enslave_queued(supervisor, port, &name)
+        {
+            supervisor.queue.push_back(Action::Enslave {
+                port: *port,
+                master: name,
+            });
+        }
+    }
+    release_stale(supervisor, &name, &ports);
 }
 
 /// Ensures the VLAN at `index` exists once its parent link is usable.
@@ -93,6 +120,50 @@ pub(crate) fn bridge_port_for(
     }
 }
 
+/// Returns the resolved name of the first configured bond.
+pub(crate) fn bond_name(supervisor: &Supervisor) -> Option<Name> {
+    supervisor
+        .config
+        .interfaces
+        .iter()
+        .find(|config| config.kind == InterfaceKind::Bond && config.bond.is_some())
+        .and_then(|config| supervisor.resolve_name(config.name))
+}
+
+/// Returns the resolved ports of `bond`, excluding the bond itself.
+pub(crate) fn bond_ports(supervisor: &Supervisor, bond: &Name) -> Vec<Name> {
+    let Some(config) = supervisor.config.interfaces.iter().find(|config| {
+        config.kind == InterfaceKind::Bond
+            && supervisor.resolve_name(config.name).as_ref() == Some(bond)
+    }) else {
+        return Vec::new();
+    };
+    let Some(spec) = config.bond.as_ref() else {
+        return Vec::new();
+    };
+
+    spec.port
+        .iter()
+        .filter_map(|port| supervisor.resolve_name(*port))
+        .filter(|port| port != bond)
+        .collect()
+}
+
+fn bond_spec(supervisor: &Supervisor, index: usize) -> Option<(Name, LinkSpec, Vec<Name>)> {
+    let config = supervisor.config.interfaces.get(index)?;
+    if config.kind != InterfaceKind::Bond {
+        return None;
+    }
+    let bond = config.bond.as_ref()?;
+    let name = supervisor.resolve_name(config.name)?;
+    let ports = bond_ports(supervisor, &name)
+        .into_iter()
+        .filter(|port| supervisor.known.contains(port) || link_queued(supervisor, port))
+        .collect();
+
+    Some((name, LinkSpec::from(bond), ports))
+}
+
 fn link_queued(supervisor: &Supervisor, name: &Name) -> bool {
     supervisor.queue.iter().any(|action| {
         matches!(
@@ -128,11 +199,11 @@ fn parent_ready(supervisor: &Supervisor, parent: &Name) -> bool {
     supervisor.known.contains(parent) || link_queued(supervisor, parent)
 }
 
-fn release_stale(supervisor: &mut Supervisor, bridge: &Name, desired: &Name) {
+fn release_stale(supervisor: &mut Supervisor, master: &Name, desired: &[Name]) {
     let stale: Vec<Name> = supervisor
         .enslaved
         .iter()
-        .filter(|&(port, master)| master == bridge && port != desired)
+        .filter(|&(port, owner)| owner == master && !desired.contains(port))
         .map(|(port, _)| *port)
         .collect();
     for port in stale {

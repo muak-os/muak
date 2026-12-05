@@ -315,6 +315,34 @@ fn vlan() -> netmodel::InterfaceConfig {
     }
 }
 
+fn uplink(label: &str) -> netmodel::InterfaceConfig {
+    netmodel::InterfaceConfig {
+        name: name(label),
+        kind: netmodel::InterfaceKind::Ethernet,
+        ipv4: None,
+        ipv6: None,
+        bridge: None,
+        vlan: None,
+        bond: None,
+    }
+}
+
+fn bond(label: &str, ports: &[&str]) -> netmodel::InterfaceConfig {
+    netmodel::InterfaceConfig {
+        name: name(label),
+        kind: netmodel::InterfaceKind::Bond,
+        ipv4: Some(address()),
+        ipv6: None,
+        bridge: None,
+        vlan: None,
+        bond: Some(netmodel::bond::Config {
+            port: ports.iter().copied().map(name).collect(),
+            mode: netmodel::bond::Mode::ActiveBackup,
+            ..netmodel::bond::Config::default()
+        }),
+    }
+}
+
 fn address() -> netmodel::Ipv4Config {
     netmodel::Ipv4Config {
         addresses: vec![(ADDRESS, PREFIX)],
@@ -563,6 +591,35 @@ fn vlan_interface_receives_its_static_address() {
             netmodel::VlanId::try_from(100).expect("valid vlan id")
         ))
     );
+}
+
+#[test]
+fn bond_interface_receives_its_static_address() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mock = Mock::new(now, wall);
+    mock.set_link(model_link("eno1", 2, netmodel::LinkState::Up));
+    mock.set_link(model_link("eno2", 3, netmodel::LinkState::Up));
+    let options = netmodel::bond::Options {
+        mode: netmodel::bond::Mode::ActiveBackup,
+        ..netmodel::bond::Options::default()
+    };
+    let mut driver: Loop<Mock> = Loop::new(
+        mock,
+        config(vec![
+            uplink("eno1"),
+            uplink("eno2"),
+            bond("bond0", &["eno1", "eno2"]),
+        ]),
+    );
+
+    // ACT
+    block_on(boot(&mut driver, now, wall));
+
+    // ASSERT
+    assert_eq!(addresses(&driver, &name("bond0")), vec![assigned()]);
+    assert_eq!(driver.runtime().bond(&name("bond0")), Some(options));
 }
 
 #[test]

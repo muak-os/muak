@@ -16,6 +16,18 @@ pub(crate) fn apply(supervisor: &mut Supervisor, event: &LinkEvent) {
     }
 }
 
+/// Forgets `name` and every port it owned.
+pub(crate) fn forget(supervisor: &mut Supervisor, name: &Name) {
+    supervisor.known.remove(name);
+    supervisor.physical.remove(name);
+    supervisor.links.retain(|link| &link.name != name);
+    supervisor.snapshots.remove(name);
+    supervisor.owners.remove(name);
+    supervisor.enslaved.remove(name);
+    supervisor.owners.retain(|_, owner| *owner != *name);
+    supervisor.enslaved.retain(|_, master| *master != *name);
+}
+
 fn on_up(supervisor: &mut Supervisor, name: &Name) {
     if matches!(
         supervisor.state.state,
@@ -53,12 +65,8 @@ fn on_added(supervisor: &mut Supervisor, _name: &Name, _index: u32, _mac: mac::M
 }
 
 fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
-    let registered = supervisor.known.remove(name);
-    supervisor.enslaved.remove(name);
-    supervisor.physical.remove(name);
-    supervisor.snapshots.remove(name);
-    supervisor.owners.remove(name);
-    supervisor.links.retain(|link| &link.name != name);
+    let registered = supervisor.known.contains(name);
+    forget(supervisor, name);
     if registered {
         supervisor
             .queue

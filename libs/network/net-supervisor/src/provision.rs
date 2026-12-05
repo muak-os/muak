@@ -10,9 +10,9 @@ pub(crate) fn provision_all(supervisor: &mut Supervisor) {
     let rounds = supervisor.config.interfaces.len().saturating_add(1);
     for _ in 0..rounds {
         let before = supervisor.queue.len();
-        for index in 0..supervisor.config.interfaces.len() {
-            provision_link(supervisor, index);
-        }
+        queue_links(supervisor, InterfaceKind::Bond);
+        queue_links(supervisor, InterfaceKind::Bridge);
+        queue_links(supervisor, InterfaceKind::Vlan);
         if supervisor.queue.len() == before {
             break;
         }
@@ -24,26 +24,13 @@ pub(crate) fn provision_all(supervisor: &mut Supervisor) {
 
 /// Reapplies one configured interface during reconciliation.
 pub(crate) fn reconcile_interface(supervisor: &mut Supervisor, index: usize) {
-    let (kind, has, name) = {
+    let (has, name) = {
         let Some(config) = supervisor.config.interfaces.get(index) else {
             return;
         };
-        (
-            config.kind,
-            has_config(config),
-            supervisor.resolve_name(config.name),
-        )
+        (has_config(config), supervisor.resolve_name(config.name))
     };
-    match kind {
-        InterfaceKind::Bridge => {
-            topology::queue_bridge(supervisor, index);
-        }
-        InterfaceKind::Vlan => {
-            topology::queue_vlan(supervisor, index);
-        }
-        // step 2 wires bond provisioning here
-        InterfaceKind::Bond | InterfaceKind::Ethernet => {}
-    }
+    queue_link(supervisor, index);
     if !has {
         return;
     }
@@ -84,6 +71,9 @@ pub(crate) fn configure_link(supervisor: &mut Supervisor, name: &Name) {
         let Some(resolved) = supervisor.resolve_name(config.name) else {
             continue;
         };
+        if is_bond_port(supervisor, &resolved) {
+            continue;
+        }
         if &resolved != name || resolve_owner(supervisor, &resolved) != *name {
             continue;
         }
@@ -149,20 +139,10 @@ pub(crate) fn resolve_owner(supervisor: &Supervisor, name: &Name) -> Name {
         .map_or(*name, |(_, config)| config.name)
 }
 
-fn provision_link(supervisor: &mut Supervisor, index: usize) {
-    let Some(config) = supervisor.config.interfaces.get(index) else {
-        return;
-    };
-    match config.kind {
-        InterfaceKind::Bridge => {
-            topology::queue_bridge(supervisor, index);
-        }
-        InterfaceKind::Vlan => {
-            topology::queue_vlan(supervisor, index);
-        }
-        // Bond provisioning lands in step 2, see `reconcile_interface`.
-        InterfaceKind::Bond | InterfaceKind::Ethernet => {}
-    }
+/// Returns true when the interface declares configuration for an enabled family.
+pub(crate) const fn has_config(iface: &InterfaceConfig) -> bool {
+    (cfg!(feature = "ipv4") && iface.ipv4.is_some())
+        || (cfg!(feature = "ipv6") && iface.ipv6.is_some())
 }
 
 fn provision_addresses(supervisor: &mut Supervisor, index: usize) {
@@ -175,12 +155,49 @@ fn provision_addresses(supervisor: &mut Supervisor, index: usize) {
     let Some(name) = supervisor.resolve_name(config.name) else {
         return;
     };
+    if is_bond_port(supervisor, &name) {
+        return;
+    }
     let owner = resolve_owner(supervisor, &name);
     queue_configure(supervisor, index, owner);
 }
 
-/// Returns true when the interface declares configuration for an enabled family.
-pub(crate) const fn has_config(iface: &InterfaceConfig) -> bool {
-    (cfg!(feature = "ipv4") && iface.ipv4.is_some())
-        || (cfg!(feature = "ipv6") && iface.ipv6.is_some())
+fn queue_links(supervisor: &mut Supervisor, kind: InterfaceKind) {
+    for index in 0..supervisor.config.interfaces.len() {
+        let Some(config) = supervisor.config.interfaces.get(index) else {
+            return;
+        };
+        if config.kind == kind {
+            queue_link(supervisor, index);
+        }
+    }
+}
+
+fn queue_link(supervisor: &mut Supervisor, index: usize) {
+    let Some(kind) = supervisor
+        .config
+        .interfaces
+        .get(index)
+        .map(|config| config.kind)
+    else {
+        return;
+    };
+    match kind {
+        InterfaceKind::Bond => topology::queue_bond(supervisor, index),
+        InterfaceKind::Bridge => {
+            topology::queue_bridge(supervisor, index);
+        }
+        InterfaceKind::Vlan => topology::queue_vlan(supervisor, index),
+        InterfaceKind::Ethernet => {}
+    }
+}
+
+fn is_bond_port(supervisor: &Supervisor, name: &Name) -> bool {
+    supervisor
+        .config
+        .interfaces
+        .iter()
+        .filter(|config| config.kind == InterfaceKind::Bond && config.bond.is_some())
+        .filter_map(|config| supervisor.resolve_name(config.name))
+        .any(|bond| topology::bond_ports(supervisor, &bond).contains(name))
 }
