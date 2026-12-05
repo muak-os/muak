@@ -37,19 +37,11 @@ impl Config {
         })
     }
 
-    /// Validates that interface names are unique, that each interface matches its type, that a
-    /// bridge lists at most one port, that no VLAN is stacked on a parent cycle, that no bridge or
-    /// bond enslaves a VLAN stacked on itself, that bond slaves obey the aggregation rules, and
-    /// that every declared Ethernet is a bond port or the only Ethernet uplink.
+    /// Validates the interface list: names, kind blocks, port topology and uplinks.
     ///
     /// # Errors
     ///
-    /// Returns [`crate::error::ConfigError::ValidationError`] when two interfaces share a name, when
-    /// an interface carries a block that does not match its type or lacks the block its type needs,
-    /// when a bridge lists more than one port, when a VLAN is its own parent, when VLAN parents
-    /// form a cycle, when a bridge or bond enslaves a VLAN whose parent is that same master, when
-    /// a bond breaks a slave or mode rule, or when a declared Ethernet is not a bond port or a
-    /// second Ethernet is declared without a bond.
+    /// Returns [`crate::error::ConfigError::ValidationError`] when a rule is violated.
     pub fn validate(&self) -> crate::error::Result<()> {
         validate::interfaces(self)
     }
@@ -266,8 +258,7 @@ pub struct BondConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VlanConfig {
-    /// Link the VLAN is stacked on. `auto` follows the uplink; naming a bridge stacks the VLAN on
-    /// that bridge.
+    /// Link the VLAN is stacked on. `auto` follows the uplink; naming a bridge stacks the VLAN on that bridge.
     pub parent: netmodel::Name,
     /// VLAN identifier carried by the link.
     pub id: netmodel::VlanId,
