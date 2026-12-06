@@ -4,6 +4,7 @@ members = [
     "e2e",
 
     "init/granola",
+    "init/granola-macros",
     "init/millefeuille",
 
     "services/apid",
@@ -25,7 +26,6 @@ members = [
 
     "libs/config",
     "libs/tui",
-    "libs/granola-macros",
     "libs/sandbox",
 
     "libs/network/afpacket-linux",
@@ -102,7 +102,7 @@ yuki = { path = "toolchain/yuki", default-features = false }
 ## Libraries
 config = { path = "libs/config" }
 granola = { path = "init/granola" }
-granola-macros = { path = "libs/granola-macros" }
+granola-macros = { path = "init/granola-macros" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 
