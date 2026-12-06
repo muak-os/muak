@@ -1,16 +1,26 @@
+use core::mem::MaybeUninit;
+use std::io::IoSliceMut;
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use granola::runtime::notify::Health;
+use rustix::cmsg_space;
+use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, sockopt};
 
 use super::Supervisor;
 use super::reaper::Reap;
-use super::service::ServiceStatus;
+use super::service::{ServiceState, ServiceStatus};
 use super::spawner::Spawn;
 
 /// Maximum size of a notification datagram.
 const MAX_DATAGRAM_SIZE: usize = 4096;
+
+/// Processed notification together with the kernel-verified pid that sent it.
+pub(super) struct Notification {
+    pub(super) sender: i32,
+    pub(super) kind: ServiceNotification,
+}
 
 /// Processed notification ready for the supervisor to act on.
 pub(super) enum ServiceNotification {
@@ -27,12 +37,25 @@ pub(super) enum ServiceNotification {
     },
 }
 
+impl ServiceNotification {
+    fn service_name(&self) -> &str {
+        match self {
+            &Self::Ready { ref service_name }
+            | &Self::StatusUpdate {
+                ref service_name, ..
+            }
+            | &Self::Stopping { ref service_name } => service_name,
+        }
+    }
+}
+
 /// Listens for notifications from supervised services over a UNIX datagram socket.
 pub(super) struct NotifyListener {
     socket: UnixDatagram,
 }
 
 impl NotifyListener {
+    /// Creates a new listener bound to the notify socket in the given services directory.
     pub(super) fn new(services_dir: &Path) -> Result<Self> {
         let socket_path = services_dir.join("granola-notify.sock");
         drop(std::fs::remove_file(&socket_path));
@@ -41,24 +64,21 @@ impl NotifyListener {
         socket
             .set_nonblocking(true)
             .context("Failed to set notify socket to non-blocking")?;
+        sockopt::set_socket_passcred(&socket, true)
+            .context("Failed to enable sender credentials on notify socket")?;
 
         kmsg::info!("Supervisor listening on {}", socket_path.display());
 
         Ok(Self { socket })
     }
 
-    /// Drains all pending notifications from the socket.
-    pub(super) fn poll(&self) -> Vec<ServiceNotification> {
+    /// Drains all pending notifications from the socket, each tagged with its sender pid.
+    pub(super) fn poll(&self) -> Vec<Notification> {
         let mut buf = [0_u8; MAX_DATAGRAM_SIZE];
         let mut notifications = Vec::new();
 
-        while let Ok((len, _)) = self.socket.recv_from(&mut buf)
-            && let Some(text) = buf
-                .get(..len)
-                .and_then(|bytes| core::str::from_utf8(bytes).ok())
-            && let Some(notification) = parse_notification(text)
-        {
-            notifications.push(notification);
+        while let Some((len, sender)) = receive(&self.socket, &mut buf) {
+            notifications.extend(decode(&buf, len, sender));
         }
 
         notifications
@@ -68,45 +88,76 @@ impl NotifyListener {
 /// Applies a single service notification to the corresponding service state.
 pub(super) fn apply<S: Spawn, R: Reap>(
     supervisor: &mut Supervisor<S, R>,
-    notification: ServiceNotification,
+    notification: Notification,
 ) {
-    match notification {
-        ServiceNotification::Ready { service_name } => {
-            apply_ready(supervisor, &service_name);
-        }
+    let Notification { sender, kind } = notification;
+    let Some(state) = attributed(supervisor, kind.service_name(), sender) else {
+        return;
+    };
+    match kind {
+        ServiceNotification::Ready { .. } => apply_ready(state),
         ServiceNotification::StatusUpdate {
-            service_name,
             status_text,
             health,
-        } => {
-            apply_status_update(supervisor, &service_name, &status_text, health);
-        }
-        ServiceNotification::Stopping { service_name } => {
-            apply_stopping(supervisor, &service_name);
-        }
+            ..
+        } => apply_status_update(state, &status_text, health),
+        ServiceNotification::Stopping { .. } => apply_stopping(state),
     }
 }
 
-/// Marks a service as ready, resetting its restart counter.
-fn apply_ready<S: Spawn, R: Reap>(supervisor: &mut Supervisor<S, R>, service_name: &str) {
+/// Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
+pub(super) fn attributed<'a, S: Spawn, R: Reap>(
+    supervisor: &'a mut Supervisor<S, R>,
+    service_name: &str,
+    sender: i32,
+) -> Option<&'a mut ServiceState> {
     let Some(state) = supervisor.services.get_mut(service_name) else {
         kmsg::warn!("Notification from unknown service: {service_name}");
-        return;
+        return None;
     };
+    if state.pid == Some(sender) {
+        return Some(state);
+    }
+    kmsg::debug!(
+        "Ignoring notification from PID {sender} for {service_name} (tracked PID {:?})",
+        state.pid
+    );
+    None
+}
+
+fn receive(socket: &UnixDatagram, buf: &mut [u8]) -> Option<(usize, Option<i32>)> {
+    let mut space = [MaybeUninit::<u8>::uninit(); cmsg_space!(ScmCredentials(1))];
+    let mut control = RecvAncillaryBuffer::new(&mut space);
+    let mut iov = [IoSliceMut::new(buf)];
+
+    let message = net::recvmsg(socket, &mut iov, &mut control, RecvFlags::empty()).ok()?;
+    let sender = control.drain().find_map(|ancillary| {
+        if let RecvAncillaryMessage::ScmCredentials(credentials) = ancillary {
+            Some(credentials.pid.as_raw_nonzero().get())
+        } else {
+            None
+        }
+    });
+
+    Some((message.bytes, sender))
+}
+
+fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification> {
+    let Some(sender) = sender else {
+        kmsg::warn!("Dropping notification without kernel credentials");
+        return None;
+    };
+    let kind = parse_notification(core::str::from_utf8(buf.get(..len)?).ok()?)?;
+
+    Some(Notification { sender, kind })
+}
+
+const fn apply_ready(state: &mut ServiceState) {
     state.status = ServiceStatus::Ready;
     state.restart_count = 0;
 }
 
-/// Records a status update for a service, logging only transitions.
-fn apply_status_update<S: Spawn, R: Reap>(
-    supervisor: &mut Supervisor<S, R>,
-    service_name: &str,
-    status_text: &str,
-    health: Health,
-) {
-    let Some(state) = supervisor.services.get_mut(service_name) else {
-        return;
-    };
+fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Health) {
     if state
         .last_status
         .as_ref()
@@ -115,9 +166,9 @@ fn apply_status_update<S: Spawn, R: Reap>(
         return;
     }
     match health {
-        Health::Healthy => kmsg::info!("Service {service_name} status: {status_text}"),
-        Health::Degraded => kmsg::warn!("Service {service_name} status: {status_text}"),
-        Health::Unhealthy => kmsg::error!("Service {service_name} status: {status_text}"),
+        Health::Healthy => kmsg::info!("Service {} status: {status_text}", state.service.name),
+        Health::Degraded => kmsg::warn!("Service {} status: {status_text}", state.service.name),
+        Health::Unhealthy => kmsg::error!("Service {} status: {status_text}", state.service.name),
     }
     state.last_status = Some((status_text.to_owned(), health));
     if health == Health::Healthy {
@@ -129,14 +180,10 @@ fn apply_status_update<S: Spawn, R: Reap>(
     }
 }
 
-/// Marks a service as stopping.
-fn apply_stopping<S: Spawn, R: Reap>(supervisor: &mut Supervisor<S, R>, service_name: &str) {
-    if let Some(state) = supervisor.services.get_mut(service_name) {
-        state.status = ServiceStatus::Stopping;
-    }
+const fn apply_stopping(state: &mut ServiceState) {
+    state.status = ServiceStatus::Stopping;
 }
 
-/// Parses a text notification datagram into a `ServiceNotification`.
 fn parse_notification(text: &str) -> Option<ServiceNotification> {
     let mut service_name: Option<&str> = None;
     let mut ready_pid: Option<u32> = None;
@@ -165,8 +212,8 @@ fn parse_notification(text: &str) -> Option<ServiceNotification> {
 
     let name = service_name?.to_owned();
 
-    if let Some(pid) = ready_pid {
-        kmsg::info!("Service {} ready (PID {})", name, pid);
+    if ready_pid.is_some() {
+        kmsg::info!("Service {} ready", name);
         return Some(ServiceNotification::Ready { service_name: name });
     }
 
@@ -194,6 +241,33 @@ fn parse_notification(text: &str) -> Option<ServiceNotification> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poll_reports_kernel_verified_sender() {
+        // ARRANGE
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let listener = NotifyListener::new(dir.path()).expect("listener");
+        let socket_path = dir.path().join("granola-notify.sock");
+        let sender_socket = UnixDatagram::unbound().expect("sender socket");
+        let expected_pid = i32::try_from(std::process::id()).expect("pid fits in i32");
+        let claimed_pid = 999_999_i32;
+
+        // ACT
+        sender_socket
+            .send_to(b"SERVICE_NAME=myservice\nREADY=999999", &socket_path)
+            .expect("send notification");
+        let notifications = listener.poll();
+
+        // ASSERT
+        assert_eq!(notifications.len(), 1);
+        let notification = notifications.first().expect("one notification");
+        assert_eq!(notification.sender, expected_pid);
+        assert_ne!(notification.sender, claimed_pid);
+        assert!(matches!(
+            notification.kind,
+            ServiceNotification::Ready { .. }
+        ));
+    }
 
     #[test]
     fn ready_notification_parsed() {
