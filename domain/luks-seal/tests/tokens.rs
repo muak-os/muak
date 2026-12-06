@@ -1,19 +1,33 @@
 //! TPM2 token addition and header pruning.
 
 #[cfg(test)]
-mod common;
-
-#[cfg(test)]
 mod tests {
     use std::fs;
 
     use luks_seal::token::{add_to_devices, prune_device};
     use luks2::metadata::tokens::Tpm2Token;
 
-    use crate::common::{BOOTABLE, STALE, policies_of, token};
-
-    /// Device size large enough for a LUKS2 header and its tokens.
+    // Device size large enough for a LUKS2 header and its tokens.
     const DEVICE_SIZE: u64 = 16 * 1024 * 1024;
+
+    // Mirrors the fixtures in src/token.rs; unit tests cannot reach tests/common.
+    const BOOTABLE: [u8; 32] = [0x0B; 32];
+    const STALE: [u8; 32] = [0x5A; 32];
+
+    fn token(policy: &[u8]) -> Tpm2Token {
+        Tpm2Token::new(&[11], &[policy.first().copied().unwrap_or(0)], policy)
+    }
+
+    fn policies_of(tokens: &[Tpm2Token]) -> Vec<[u8; 32]> {
+        tokens
+            .iter()
+            .map(|token| {
+                token
+                    .policy_hash()
+                    .expect("the test token should hold a policy")
+            })
+            .collect()
+    }
 
     fn formatted_device() -> tempfile::NamedTempFile {
         let device = tempfile::NamedTempFile::new().expect("the temp device should be created");
