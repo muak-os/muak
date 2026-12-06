@@ -8,8 +8,7 @@ use partdev::manage;
 use sbolt::lifecycle::material::Directory;
 use sbolt::lifecycle::reset;
 
-use crate::disk::roles;
-use crate::{disk, secrets};
+use crate::secrets;
 
 /// Performs a factory reset by deleting the STATE and EPHEMERAL partitions.
 ///
@@ -22,21 +21,20 @@ pub(crate) fn factory_reset() -> Result<()> {
 
     clear_secureboot(&firmware::system())?;
 
-    disk::mount::unmount("/run/state")?;
-    disk::mount::unmount("/run/ephemeral")?;
+    volume::fs::unmount(Role::State)?;
+    volume::fs::unmount(Role::Ephemeral)?;
 
-    if let Err(e) = luks2::close(Role::State.dm_name()) {
-        kmsg::warn!("Failed to close LUKS STATE mapping (may not exist): {}", e);
+    if let Err(error) = volume::luks::close(Role::State) {
+        let error = anyhow::Error::from(error);
+        kmsg::warn!("Failed to close LUKS STATE mapping (may not exist): {error:#}");
     }
-    if let Err(e) = luks2::close(Role::Ephemeral.dm_name()) {
-        kmsg::warn!(
-            "Failed to close LUKS EPHEMERAL mapping (may not exist): {}",
-            e
-        );
+    if let Err(error) = volume::luks::close(Role::Ephemeral) {
+        let error = anyhow::Error::from(error);
+        kmsg::warn!("Failed to close LUKS EPHEMERAL mapping (may not exist): {error:#}");
     }
 
     let state_device =
-        roles::device(Role::State).context("STATE partition not found on any disk")?;
+        volume::discovery::require(Role::State).context("STATE partition not found on any disk")?;
     let state_disk = discover::parent_disk(&state_device)
         .map(|name| format!("/dev/{name}"))
         .context("Failed to resolve the disk carrying the STATE partition")?;

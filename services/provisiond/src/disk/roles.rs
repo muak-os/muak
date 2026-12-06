@@ -1,7 +1,7 @@
 //! Muak role membership derived from the block device inventory.
 
 use ::disk::role::Role;
-use blockdev::{discover, types};
+use blockdev::types;
 
 /// Returns true when `disk` carries the Muak STATE partition.
 pub(crate) fn is_system(disk: &types::Disk) -> bool {
@@ -15,13 +15,6 @@ pub(crate) fn in_use(partition: &types::Partition) -> bool {
             Role::from_gpt_name(&partition.gpt_name),
             Some(Role::State | Role::Ephemeral)
         )
-}
-
-/// Returns the device path of the partition carrying `role`.
-pub(crate) fn device(role: Role) -> Option<String> {
-    discover::find_by_partname(role.gpt_name())
-        .into_iter()
-        .next()
 }
 
 fn has(disk: &types::Disk, role: Role) -> bool {

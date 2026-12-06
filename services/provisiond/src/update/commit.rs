@@ -10,7 +10,6 @@ use sbolt::lifecycle::reconcile;
 use uki::measure::{self, MeasuredSection};
 
 use super::{UPDATE_DIR, snapshot};
-use crate::disk::roles;
 use crate::{cache, efi, secrets};
 
 /// Applies a staged update by deploying the UKI and resealing the LUKS key.
@@ -19,9 +18,9 @@ pub(super) async fn apply() -> Result<()> {
 
     let (efi_device, state_device, ephemeral_device) = tokio::task::spawn_blocking(move || {
         (
-            roles::device(Role::Esp),
-            roles::device(Role::State),
-            roles::device(Role::Ephemeral),
+            volume::discovery::device(Role::Esp),
+            volume::discovery::device(Role::State),
+            volume::discovery::device(Role::Ephemeral),
         )
     })
     .await

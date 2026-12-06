@@ -31,7 +31,6 @@ tonic-prost = { workspace = true }
 
 # Internal
 blockdev = { workspace = true, features = ["linux"] }
-btrfs = { workspace = true }
 config = { workspace = true }
 disk = { workspace = true }
 esp = { workspace = true }
@@ -50,6 +49,7 @@ pki = { workspace = true }
 sbolt = { workspace = true }
 secureboot = { workspace = true }
 uki = { workspace = true }
+volume = { workspace = true }
 wizard = { workspace = true }
 
 # System/platform APIs

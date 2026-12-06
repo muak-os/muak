@@ -11,7 +11,6 @@ use sbolt::lifecycle::material::Directory;
 use sbolt::lifecycle::reconcile;
 
 use super::{UPDATE_DIR, snapshot};
-use crate::disk::roles;
 use crate::{efi, secrets};
 
 /// Restores the committed config and reboots into the old kernel.
@@ -58,7 +57,7 @@ pub(crate) fn apply(update_id: &str, snapshot_path: &Path, reason: &str) -> Resu
 }
 
 fn restore_previous_image() {
-    let Some(efi_device) = roles::device(Role::Esp) else {
+    let Some(efi_device) = volume::discovery::device(Role::Esp) else {
         kmsg::warn!("Cannot restore the previous UKI: EFI partition not found");
         return;
     };
