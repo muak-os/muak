@@ -42,8 +42,10 @@ pub(super) async fn apply() -> Result<()> {
         .context("Failed to read UKI sections from the staged image")?;
     let sections: &[MeasuredSection] = measured.as_slice();
 
-    let luks_key = match secrets::resolve_luks_key(state_device.as_deref(), &efi_device)? {
-        secrets::LuksKey::Tpm(key) => {
+    let luks_key = match luks_seal::key::resolve(state_device.as_deref(), || {
+        secrets::read_esp_key(&efi_device)
+    })? {
+        luks_seal::LuksKey::Tpm(key) => {
             kmsg::info!("LUKS key unsealed from a TPM2 token, resealing it");
             reseal_luks_key(
                 &key,
@@ -53,7 +55,7 @@ pub(super) async fn apply() -> Result<()> {
             )?;
             None
         }
-        secrets::LuksKey::Esp(key) => {
+        luks_seal::LuksKey::Esp(key) => {
             kmsg::info!("LUKS key read from the ESP key file, not resealing");
             Some(key)
         }
@@ -151,11 +153,11 @@ fn reseal_luks_key(
     ephemeral_device: Option<&str>,
     sections: &[MeasuredSection],
 ) -> Result<()> {
-    if !tpm2::linux::is_available(None) {
+    if !luks_seal::tpm::available() {
         bail!("TPM2 disappeared during the reseal");
     }
 
-    let secrets::SealResult::Sealed(token) = secrets::seal_luks_key(key, sections)? else {
+    let luks_seal::tpm::SealResult::Sealed(token) = luks_seal::tpm::seal(key, sections)? else {
         bail!("TPM2 sealing unexpectedly returned an ESP key")
     };
     if ephemeral_device.is_none() {
@@ -169,7 +171,7 @@ fn reseal_luks_key(
         "Adding the LUKS key as a new TPM2 token to {}",
         devices.join(", ")
     );
-    secrets::add_token_to_devices(&token, &devices)?;
+    luks_seal::token::add_to_devices(&token, &devices)?;
     kmsg::info!("LUKS key re-sealed to TPM2 with new PCR#11 values");
 
     Ok(())

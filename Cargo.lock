@@ -1273,6 +1273,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "luks-seal"
+version = "0.0.0"
+dependencies = [
+ "kmsg",
+ "luks2",
+ "tempfile",
+ "thiserror",
+ "tpm2",
+ "uki",
+ "zeroize",
+]
+
+[[package]]
 name = "luks2"
 version = "0.0.0"
 dependencies = [
@@ -1352,12 +1365,11 @@ dependencies = [
  "disk",
  "kmod",
  "kmsg",
+ "luks-seal",
  "luks2",
  "medium",
  "rustix",
  "tempfile",
- "tpm2",
- "zeroize",
 ]
 
 [[package]]
@@ -2011,6 +2023,7 @@ dependencies = [
  "kmsg",
  "koci",
  "libc",
+ "luks-seal",
  "luks2",
  "medium",
  "partdev",
@@ -2030,11 +2043,9 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
- "tpm2",
  "uki",
  "uuid",
  "wizard",
- "zeroize",
 ]
 
 [[package]]
