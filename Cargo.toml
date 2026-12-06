@@ -24,7 +24,10 @@ members = [
     "toolchain/sbolt",
     "toolchain/yuki",
 
-    "libs/config",
+    "domain/config",
+    "domain/disk",
+    "domain/medium",
+
     "libs/tui",
     "libs/sandbox",
 
@@ -50,7 +53,6 @@ members = [
     "libs/network/tap-linux",
 
     "libs/storage/blockdev",
-    "libs/storage/disk",
     "libs/storage/luks2",
     "libs/storage/partdev",
     "libs/storage/parttable",
@@ -62,7 +64,6 @@ members = [
 
     "libs/boot/esp",
     "libs/boot/firmware",
-    "libs/boot/medium",
     "libs/boot/secureboot",
     "libs/boot/uki",
 
@@ -99,8 +100,12 @@ ramune = { path = "toolchain/ramune", default-features = false }
 sbolt = { path = "toolchain/sbolt", default-features = false }
 yuki = { path = "toolchain/yuki", default-features = false }
 
+## Domain
+config = { path = "domain/config" }
+disk = { path = "domain/disk" }
+medium = { path = "domain/medium" }
+
 ## Libraries
-config = { path = "libs/config" }
 granola = { path = "init/granola" }
 granola-macros = { path = "init/granola-macros" }
 sandbox = { path = "libs/sandbox", default-features = false }
@@ -130,7 +135,6 @@ tap-linux = { path = "libs/network/tap-linux" }
 
 ## Storage
 blockdev = { path = "libs/storage/blockdev", default-features = false }
-disk = { path = "libs/storage/disk" }
 luks2 = { path = "libs/storage/luks2" }
 partdev = { path = "libs/storage/partdev", default-features = false }
 parttable = { path = "libs/storage/parttable" }
@@ -144,7 +148,6 @@ fs-atomic-linux = { path = "libs/fs/fs-atomic-linux" }
 ## Boot
 esp = { path = "libs/boot/esp" }
 firmware = { path = "libs/boot/firmware", default-features = false }
-medium = { path = "libs/boot/medium" }
 secureboot = { path = "libs/boot/secureboot" }
 uki = { path = "libs/boot/uki" }
 
