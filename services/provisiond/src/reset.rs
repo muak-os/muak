@@ -7,7 +7,6 @@ use blockdev::discover;
 use partdev::manage;
 use sbolt::lifecycle::material::Directory;
 use sbolt::lifecycle::reset;
-use volume::{discovery, fs, luks};
 
 use crate::secrets;
 
@@ -22,20 +21,20 @@ pub(crate) fn factory_reset() -> Result<()> {
 
     clear_secureboot(&firmware::system())?;
 
-    fs::unmount(Role::State)?;
-    fs::unmount(Role::Ephemeral)?;
+    volume::fs::unmount(Role::State)?;
+    volume::fs::unmount(Role::Ephemeral)?;
 
-    if let Err(error) = luks::close(Role::State) {
+    if let Err(error) = volume::luks::close(Role::State) {
         let error = anyhow::Error::from(error);
         kmsg::warn!("Failed to close LUKS STATE mapping (may not exist): {error:#}");
     }
-    if let Err(error) = luks::close(Role::Ephemeral) {
+    if let Err(error) = volume::luks::close(Role::Ephemeral) {
         let error = anyhow::Error::from(error);
         kmsg::warn!("Failed to close LUKS EPHEMERAL mapping (may not exist): {error:#}");
     }
 
     let state_device =
-        discovery::require(Role::State).context("STATE partition not found on any disk")?;
+        volume::discovery::require(Role::State).context("STATE partition not found on any disk")?;
     let state_disk = discover::parent_disk(&state_device)
         .map(|name| format!("/dev/{name}"))
         .context("Failed to resolve the disk carrying the STATE partition")?;

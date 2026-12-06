@@ -3,7 +3,6 @@
 use ::disk::role::Role;
 use anyhow::{Context as _, Result};
 use tokio::sync::mpsc;
-use volume::{fs, luks};
 
 use super::layout::plan_from_doc;
 use super::send_progress;
@@ -63,8 +62,8 @@ pub(super) async fn open_luks(partitions: &PartitionInfo, luks_key: &[u8]) -> Re
     ephemeral_result?;
 
     Ok(Mapped {
-        state: luks::mapper_path(Role::State)?,
-        ephemeral: luks::mapper_path(Role::Ephemeral)?,
+        state: volume::luks::mapper_path(Role::State)?,
+        ephemeral: volume::luks::mapper_path(Role::Ephemeral)?,
     })
 }
 
@@ -106,7 +105,7 @@ async fn luks_format(device: &str, luks_key: &[u8], role: Role) -> Result<()> {
     let luks_key = luks_key.to_vec();
 
     flatten_join_result(tokio::task::spawn_blocking(move || {
-        luks::format(role, &device, &luks_key)
+        volume::luks::format(role, &device, &luks_key)
             .with_context(|| format!("LUKS format of the {role:?} partition {device}"))
     }))
     .await
@@ -117,7 +116,7 @@ async fn luks_open(device: &str, luks_key: &[u8], role: Role) -> Result<()> {
     let luks_key = luks_key.to_vec();
 
     flatten_join_result(tokio::task::spawn_blocking(move || {
-        luks::open(role, &device, &luks_key)
+        volume::luks::open(role, &device, &luks_key)
             .with_context(|| format!("LUKS open of the {role:?} partition {device}"))
     }))
     .await
@@ -127,7 +126,7 @@ async fn btrfs_format(device: &str, role: Role) -> Result<()> {
     let device = device.to_owned();
 
     flatten_join_result(tokio::task::spawn_blocking(move || {
-        fs::format(role, &device).with_context(|| format!("btrfs format of {device}"))
+        volume::fs::format(role, &device).with_context(|| format!("btrfs format of {device}"))
     }))
     .await
 }

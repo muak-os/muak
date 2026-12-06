@@ -11,7 +11,6 @@ use config::system;
 use rustix::fs::sync;
 use sbolt::lifecycle::material::{self, Directory};
 use tokio::sync::mpsc;
-use volume::discovery;
 use wizard::Strategy;
 use wizard::artifact::Artifact;
 use wizard::domain::profile::{CustomizationSpec, Profile};
@@ -161,7 +160,7 @@ fn verify_system_disk(configured: &str) -> Result<()> {
     }
 
     let state_device =
-        discovery::require(Role::State).context("STATE partition not found on any disk")?;
+        volume::discovery::require(Role::State).context("STATE partition not found on any disk")?;
     let actual = discover::parent_disk(&state_device)
         .context("Failed to resolve the disk carrying the STATE partition")?;
 

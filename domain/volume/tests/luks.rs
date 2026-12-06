@@ -7,7 +7,6 @@ mod tests {
 
     use disk::role::Role;
     use tempfile::NamedTempFile;
-    use volume::luks;
 
     // Device size holding the LUKS2 header pair and its keyslot area.
     const DEVICE_SIZE: u64 = 32 * 1024 * 1024;
@@ -32,7 +31,7 @@ mod tests {
         let device = image.path().to_str().expect("utf-8 path");
 
         // ACT
-        luks::format(Role::State, device, &[0x42; 64]).expect("format must succeed");
+        volume::luks::format(Role::State, device, &[0x42; 64]).expect("format must succeed");
 
         // ASSERT
         let mut header = [0_u8; HEADER_BYTES];

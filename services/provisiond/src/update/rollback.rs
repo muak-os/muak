@@ -9,7 +9,6 @@ use rustix::fs::sync;
 use rustix::system::{RebootCommand, reboot};
 use sbolt::lifecycle::material::Directory;
 use sbolt::lifecycle::reconcile;
-use volume::discovery;
 
 use super::{UPDATE_DIR, snapshot};
 use crate::{efi, secrets};
@@ -58,7 +57,7 @@ pub(crate) fn apply(update_id: &str, snapshot_path: &Path, reason: &str) -> Resu
 }
 
 fn restore_previous_image() {
-    let Some(efi_device) = discovery::device(Role::Esp) else {
+    let Some(efi_device) = volume::discovery::device(Role::Esp) else {
         kmsg::warn!("Cannot restore the previous UKI: EFI partition not found");
         return;
     };

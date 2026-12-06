@@ -8,7 +8,6 @@ use luks2::key::Passphrase;
 use sbolt::lifecycle::material::{self, Directory};
 use sbolt::lifecycle::reconcile;
 use uki::measure::{self, MeasuredSection};
-use volume::discovery;
 
 use super::{UPDATE_DIR, snapshot};
 use crate::{cache, efi, secrets};
@@ -19,9 +18,9 @@ pub(super) async fn apply() -> Result<()> {
 
     let (efi_device, state_device, ephemeral_device) = tokio::task::spawn_blocking(move || {
         (
-            discovery::device(Role::Esp),
-            discovery::device(Role::State),
-            discovery::device(Role::Ephemeral),
+            volume::discovery::device(Role::Esp),
+            volume::discovery::device(Role::State),
+            volume::discovery::device(Role::Ephemeral),
         )
     })
     .await

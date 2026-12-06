@@ -7,7 +7,6 @@ mod tests {
 
     use disk::role::Role;
     use tempfile::NamedTempFile;
-    use volume::fs;
 
     // Device size large enough for the btrfs mkfs layouts.
     const DEVICE_SIZE: u64 = 256 * 1024 * 1024;
@@ -41,7 +40,7 @@ mod tests {
         let device = image.path().to_str().expect("utf-8 path");
 
         // ACT
-        fs::format(Role::State, device).expect("format must succeed");
+        volume::fs::format(Role::State, device).expect("format must succeed");
 
         // ASSERT
         let mut file = File::open(image.path()).expect("reopen");
