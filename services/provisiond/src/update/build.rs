@@ -11,13 +11,13 @@ use config::system;
 use rustix::fs::sync;
 use sbolt::lifecycle::material::{self, Directory};
 use tokio::sync::mpsc;
+use volume::discovery;
 use wizard::Strategy;
 use wizard::artifact::Artifact;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 use wizard::request::Request;
 
 use super::{UPDATE_DIR, failure, progress, snapshot, stage};
-use crate::disk::roles;
 use crate::ipc::proto::provision::PrepareUpdateProgress;
 use crate::{cache, disk, profile, secrets, streaming};
 
@@ -161,7 +161,7 @@ fn verify_system_disk(configured: &str) -> Result<()> {
     }
 
     let state_device =
-        roles::device(Role::State).context("STATE partition not found on any disk")?;
+        discovery::require(Role::State).context("STATE partition not found on any disk")?;
     let actual = discover::parent_disk(&state_device)
         .context("Failed to resolve the disk carrying the STATE partition")?;
 

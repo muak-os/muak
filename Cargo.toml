@@ -28,6 +28,7 @@ members = [
     "domain/disk",
     "domain/luks-seal",
     "domain/medium",
+    "domain/volume",
 
     "libs/tui",
     "libs/sandbox",
@@ -106,6 +107,7 @@ config = { path = "domain/config" }
 disk = { path = "domain/disk" }
 luks-seal = { path = "domain/luks-seal" }
 medium = { path = "domain/medium" }
+volume = { path = "domain/volume" }
 
 ## Libraries
 granola = { path = "init/granola" }

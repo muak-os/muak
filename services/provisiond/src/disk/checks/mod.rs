@@ -9,8 +9,8 @@ use ::disk::role::Role;
 use blockdev::kernel::Kernel;
 use blockdev::mounts::Mount;
 use blockdev::types::Disk;
+use volume::discovery;
 
-use super::roles;
 use crate::check::Check;
 
 /// Runs the wipe-safe checks shared by the install dry-run and the installer.
@@ -50,7 +50,7 @@ pub(crate) fn system_disk_in_use(device: &str, running: Option<&str>, allow: boo
 ///
 /// The kernel view is supplied by the caller.
 pub(crate) fn running_system_disk<K: Kernel>(kernel: &K) -> Option<String> {
-    if let Some(partition) = roles::device(Role::State)
+    if let Some(partition) = discovery::device(Role::State)
         && let Some(disk) = kernel.parent_disk(&partition)
     {
         return Some(device_path(&disk));

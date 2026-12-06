@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 
 use ::disk::role::Role;
 use anyhow::{Context as _, Result};
+use volume::discovery;
 
-use crate::disk::roles;
 use crate::efi;
 
 /// Drops the TPM2 tokens of the STATE and EPHEMERAL LUKS2 headers that no image on the ESP can unseal, so a boot stops
 /// trying the tokens of long gone images.
 pub(crate) fn stale_tokens() {
-    let Some(efi_device) = roles::device(Role::Esp) else {
+    let Some(efi_device) = discovery::device(Role::Esp) else {
         kmsg::warn!("Cannot prune the TPM2 tokens: EFI partition not found");
         return;
     };
@@ -26,7 +26,7 @@ pub(crate) fn stale_tokens() {
     };
 
     for role in [Role::State, Role::Ephemeral] {
-        let Some(device) = roles::device(role) else {
+        let Some(device) = discovery::device(role) else {
             continue;
         };
         if let Err(error) = luks_seal::token::prune_device(&device, &policies) {

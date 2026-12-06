@@ -10,6 +10,7 @@ mod secureboot;
 mod state;
 mod volumes;
 
+use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
 use blockdev::types::Disk;
 use config::system;
@@ -63,7 +64,7 @@ pub(crate) async fn run(
     )
     .await;
 
-    disk::mount::try_unmount(cache::EPHEMERAL_MOUNT);
+    volume::fs::try_unmount(Role::Ephemeral);
     let closed = volumes::close_luks();
 
     let client_result = installed?;
@@ -83,7 +84,7 @@ async fn install_volumes(
 ) -> Result<InstallResult> {
     let mapped = volumes::open_luks(partitions, luks_key).await?;
     volumes::format_btrfs(&mapped).await?;
-    disk::mount::ephemeral(&mapped.ephemeral, cache::EPHEMERAL_MOUNT)?;
+    volume::fs::mount(Role::Ephemeral)?;
 
     cache::init();
     cache::enforce();

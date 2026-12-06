@@ -89,8 +89,9 @@ fn release<K: Kernel>(kernel: &K, target: &Target) -> Result<()> {
 }
 
 fn close_mapping(role: Role) {
-    if let Err(e) = luks2::close(role.dm_name()) {
-        kmsg::warn!("Failed to close LUKS {} mapping: {}", role.dm_name(), e);
+    if let Err(error) = volume::luks::close(role) {
+        let error = anyhow::Error::from(error);
+        kmsg::warn!("Failed to close LUKS {} mapping: {error:#}", role.dm_name());
     }
 }
 

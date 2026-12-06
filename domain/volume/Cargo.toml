@@ -1,0 +1,30 @@
+[package]
+name = "volume"
+description = "Muak encrypted volume lifecycle: LUKS2, btrfs, mounts, and quota"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Error handling
+thiserror = { workspace = true }
+
+# Internal
+blockdev = { workspace = true, features = ["linux"] }
+btrfs = { workspace = true }
+disk = { workspace = true }
+kmsg = { workspace = true }
+luks2 = { workspace = true }
+
+# System/platform APIs
+rustix = { workspace = true, features = ["fs", "mount"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
