@@ -163,11 +163,11 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
 
         state.pid = None;
 
-        if restart::RestartQueue::should_restart(state, exit_code) {
-            self.restart_queue.schedule(state);
-        } else if exit_code == Some(0_i32) {
+        if restart::is_clean(exit_code, signal) {
             state.status = ServiceStatus::Stopping;
             kmsg::info!("Service {} exited cleanly, will not restart", name);
+        } else if restart::RestartQueue::should_restart(state) {
+            self.restart_queue.schedule(state);
         } else {
             restart::RestartQueue::mark_failed(state);
         }
@@ -668,6 +668,12 @@ mod tests {
                 service_name: "ghost".to_owned(),
             },
         );
+
+        // ASSERT
+        assert!(
+            sup.state("ghost").is_none(),
+            "an unknown service must not be created"
+        );
     }
 
     #[tokio::test]
@@ -813,6 +819,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stopping_notification_does_not_prevent_restart() {
+        // ARRANGE
+        let dir = TempDir::new().expect("tempdir");
+        let (reaper, injector) = FakeReaper::new();
+        let spawner = FakeSpawner::new();
+        let services = vec![make_service("svc", &[])];
+        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
+        notify::apply(
+            &mut sup,
+            ServiceNotification::Stopping {
+                service_name: "svc".to_owned(),
+            },
+        );
+
+        // ACT
+        injector.inject("svc", Some(1_i32));
+        let exits = sup.reaper.wait_for_exits().await;
+        sup.process_exits(exits).await;
+
+        // ASSERT
+        assert_eq!(
+            sup.state("svc").map(|state| &state.status),
+            Some(&ServiceStatus::Pending)
+        );
+        assert!(sup.restart_queue.is_queued("svc"));
+    }
+
+    #[tokio::test]
+    async fn sigterm_exit_does_not_restart() {
+        // ARRANGE
+        let dir = TempDir::new().expect("tempdir");
+        let (reaper, _injector) = FakeReaper::new();
+        let spawner = FakeSpawner::new();
+        let services = vec![make_service("svc", &[])];
+        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
+
+        // ACT
+        sup.handle_service_exit("svc", 1234, None, Some(15_i32))
+            .await;
+
+        // ASSERT
+        assert_eq!(
+            sup.state("svc").map(|state| &state.status),
+            Some(&ServiceStatus::Stopping)
+        );
+        assert!(!sup.restart_queue.is_queued("svc"));
+        assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
+    }
+
+    #[tokio::test]
     async fn signal_only_exit_schedules_restart() {
         // ARRANGE
         let dir = TempDir::new().expect("tempdir");
@@ -864,6 +920,16 @@ mod tests {
         // ACT
         sup.handle_service_exit("ghost", 9999, Some(1_i32), None)
             .await;
+
+        // ASSERT
+        assert!(
+            sup.state("ghost").is_none(),
+            "an unknown service must not be created"
+        );
+        assert!(
+            !sup.restart_queue.is_queued("ghost"),
+            "an unknown service must not be queued for restart"
+        );
     }
 
     #[tokio::test]

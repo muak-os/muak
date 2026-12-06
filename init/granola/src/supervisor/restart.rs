@@ -10,6 +10,12 @@ const RESTART_WINDOW: Duration = Duration::from_secs(60);
 /// Delay applied when a restart is due but its dependencies are not ready.
 const RESCHEDULE_DELAY: Duration = Duration::from_secs(1);
 
+// Signals that terminate a non-oneshot service cleanly, as systemd classifies them.
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+const SIGPIPE: i32 = 13;
+const SIGTERM: i32 = 15;
+
 /// A pending restart entry with a scheduled time.
 struct PendingRestart {
     name: String,
@@ -29,16 +35,8 @@ impl RestartQueue {
     }
 
     /// Determines whether a service should be restarted based on its
-    /// current state, restart count, exit code, and the restart window.
-    pub(super) fn should_restart(state: &ServiceState, exit_code: Option<i32>) -> bool {
-        if state.status == ServiceStatus::Stopping {
-            return false;
-        }
-
-        if exit_code == Some(0_i32) {
-            return false;
-        }
-
+    /// restart count and the restart window.
+    pub(super) fn should_restart(state: &ServiceState) -> bool {
         if let Some(last) = state.last_restart
             && last.elapsed() > RESTART_WINDOW
         {
@@ -169,6 +167,16 @@ impl RestartQueue {
     }
 }
 
+/// Returns whether an exit cause counts as clean: exit code 0, or termination by
+/// SIGHUP, SIGINT, SIGPIPE or SIGTERM. Anything else is unclean and restarts.
+pub(super) fn is_clean(exit_code: Option<i32>, signal: Option<i32>) -> bool {
+    if exit_code == Some(0_i32) {
+        return true;
+    }
+
+    matches!(signal, Some(SIGHUP | SIGINT | SIGPIPE | SIGTERM))
+}
+
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
@@ -190,21 +198,15 @@ mod tests {
     }
 
     #[test]
-    fn stopping_never_restarts() {
+    fn stopping_status_does_not_suppress_restart() {
         // ARRANGE
         let state = make_state(ServiceStatus::Stopping);
 
-        // ACT & ASSERT
-        assert!(!RestartQueue::should_restart(&state, None));
-    }
+        // ACT
+        let restart = RestartQueue::should_restart(&state);
 
-    #[test]
-    fn clean_exit_never_restarts() {
-        // ARRANGE
-        let state = make_state(ServiceStatus::Failed);
-
-        // ACT & ASSERT
-        assert!(!RestartQueue::should_restart(&state, Some(0_i32)));
+        // ASSERT
+        assert!(restart);
     }
 
     #[test]
@@ -212,17 +214,96 @@ mod tests {
         // ARRANGE
         let state = make_state(ServiceStatus::Failed);
 
-        // ACT & ASSERT
-        assert!(RestartQueue::should_restart(&state, Some(1_i32)));
+        // ACT
+        let restart = RestartQueue::should_restart(&state);
+
+        // ASSERT
+        assert!(restart);
     }
 
     #[test]
-    fn fresh_service_restarts_with_no_exit_code() {
+    fn exit_code_zero_is_clean() {
         // ARRANGE
-        let state = make_state(ServiceStatus::Failed);
+        let exit_code = Some(0_i32);
 
-        // ACT & ASSERT
-        assert!(RestartQueue::should_restart(&state, None));
+        // ACT
+        let clean = is_clean(exit_code, None);
+
+        // ASSERT
+        assert!(clean);
+    }
+
+    #[test]
+    fn termination_signal_numbers_match_linux() {
+        // ARRANGE
+        let linux_numbers = [1_i32, 2_i32, 13_i32, 15_i32];
+
+        // ACT
+        let constants = [SIGHUP, SIGINT, SIGPIPE, SIGTERM];
+
+        // ASSERT
+        assert_eq!(constants, linux_numbers);
+    }
+
+    #[test]
+    fn termination_signals_are_clean() {
+        // ARRANGE
+        let linux_numbers = [1_i32, 2_i32, 13_i32, 15_i32];
+
+        // ACT
+        let clean = linux_numbers.map(|signal| is_clean(None, Some(signal)));
+
+        // ASSERT
+        assert_eq!(clean, [true; 4]);
+    }
+
+    #[test]
+    fn exit_code_one_is_unclean() {
+        // ARRANGE
+        let exit_code = Some(1_i32);
+
+        // ACT
+        let clean = is_clean(exit_code, None);
+
+        // ASSERT
+        assert!(!clean);
+    }
+
+    #[test]
+    fn sigkill_is_unclean() {
+        // ARRANGE
+        let signal = Some(9_i32);
+
+        // ACT
+        let clean = is_clean(None, signal);
+
+        // ASSERT
+        assert!(!clean);
+    }
+
+    #[test]
+    fn sigsegv_is_unclean() {
+        // ARRANGE
+        let signal = Some(11_i32);
+
+        // ACT
+        let clean = is_clean(None, signal);
+
+        // ASSERT
+        assert!(!clean);
+    }
+
+    #[test]
+    fn missing_exit_cause_is_unclean() {
+        // ARRANGE
+        let exit_code = None;
+        let signal = None;
+
+        // ACT
+        let clean = is_clean(exit_code, signal);
+
+        // ASSERT
+        assert!(!clean);
     }
 
     #[test]
@@ -232,8 +313,11 @@ mod tests {
         state.restart_count = MAX_RESTART_ATTEMPTS;
         state.last_restart = Some(Instant::now());
 
-        // ACT & ASSERT
-        assert!(!RestartQueue::should_restart(&state, Some(1_i32)));
+        // ACT
+        let restart = RestartQueue::should_restart(&state);
+
+        // ASSERT
+        assert!(!restart);
     }
 
     #[test]
@@ -243,12 +327,15 @@ mod tests {
         state.restart_count = MAX_RESTART_ATTEMPTS - 1;
         state.last_restart = Some(Instant::now());
 
-        // ACT & ASSERT
-        assert!(RestartQueue::should_restart(&state, Some(1_i32)));
+        // ACT
+        let restart = RestartQueue::should_restart(&state);
+
+        // ASSERT
+        assert!(restart);
     }
 
     #[test]
-    fn restart_count_resets_after_window() {
+    fn restart_allowed_after_window_expires() {
         // ARRANGE
         let mut state = make_state(ServiceStatus::Failed);
         state.restart_count = MAX_RESTART_ATTEMPTS;
@@ -257,8 +344,11 @@ mod tests {
             .and_then(|instant| instant.checked_sub(Duration::from_secs(1)));
         state.last_restart = long_ago;
 
-        // ACT & ASSERT
-        assert!(RestartQueue::should_restart(&state, Some(1_i32)));
+        // ACT
+        let restart = RestartQueue::should_restart(&state);
+
+        // ASSERT
+        assert!(restart);
     }
 
     #[test]
