@@ -65,7 +65,7 @@ pub(crate) async fn run(
     .await;
 
     volume::fs::try_unmount(Role::Ephemeral);
-    let closed = volumes::close_luks();
+    let closed = volume::luks::close_all().context("Failed to close the LUKS mappings");
 
     let client_result = installed?;
     closed?;

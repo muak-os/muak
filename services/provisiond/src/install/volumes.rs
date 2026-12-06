@@ -80,10 +80,6 @@ pub(super) async fn format_btrfs(mapped: &Mapped) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn close_luks() -> Result<()> {
-    luks::close_all().context("Failed to close the LUKS mappings")
-}
-
 fn partition_blocking(system_disk: &str) -> Result<PartitionInfo> {
     let doc = disk::load_document()?;
     let plan = plan_from_doc(&doc)?;
