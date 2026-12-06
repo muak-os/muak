@@ -54,9 +54,6 @@ pub fn prune_device(device: &str, policies: &[[u8; 32]]) -> Result<()> {
 }
 
 /// Keeps the tokens that a policy can unseal, and `None` when every token survives.
-///
-/// Tokens bound to other PCRs or another hash algorithm are kept as is, as are
-/// tokens whose policy hash does not decode.
 #[must_use = "the caller rewrites the header only when the set changed"]
 pub fn retain(tokens: Vec<Tpm2Token>, policies: &[[u8; 32]]) -> Option<Vec<Tpm2Token>> {
     let total = tokens.len();

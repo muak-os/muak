@@ -9,8 +9,6 @@ use crate::{LuksKey, tpm};
 
 /// Resolves the LUKS key: a TPM2 token when a TPM2 is available, the ESP key file otherwise.
 ///
-/// `esp_key` runs only when no TPM2 is available, so callers keep owning the ESP.
-///
 /// # Errors
 ///
 /// Returns [`LuksSealError::MissingEspKey`] when no TPM2 is available and `esp_key`

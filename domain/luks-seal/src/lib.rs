@@ -1,6 +1,4 @@
 //! LUKS key sealing, TPM2 token policy, and key resolution for Muak.
-//!
-//! Device discovery, ESP mounting, and filesystem paths stay in the callers.
 
 #![warn(missing_docs)]
 
