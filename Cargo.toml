@@ -26,6 +26,7 @@ members = [
 
     "domain/config",
     "domain/disk",
+    "domain/luks-seal",
     "domain/medium",
 
     "libs/tui",
@@ -103,6 +104,7 @@ yuki = { path = "toolchain/yuki", default-features = false }
 ## Domain
 config = { path = "domain/config" }
 disk = { path = "domain/disk" }
+luks-seal = { path = "domain/luks-seal" }
 medium = { path = "domain/medium" }
 
 ## Libraries

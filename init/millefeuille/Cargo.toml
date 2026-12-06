@@ -27,15 +27,12 @@ btrfs = { workspace = true }
 disk = { workspace = true }
 kmod = { workspace = true }
 kmsg = { workspace = true }
+luks-seal = { workspace = true }
 luks2 = { workspace = true }
 medium = { workspace = true }
-tpm2 = { workspace = true, features = ["linux"] }
 
 # System/platform APIs
 rustix = { workspace = true, features = ["process"] }
-
-# Utilities
-zeroize = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
