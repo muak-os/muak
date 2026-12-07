@@ -1,0 +1,96 @@
+//! Registry lookup tests.
+
+#[cfg(test)]
+mod tests {
+    use core::any::{Any, TypeId};
+
+    use reconcile_core::definition::{
+        ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError,
+    };
+    use reconcile_core::key::{ApiVersion, Kind};
+    use reconcile_core::registry::Registry;
+    use reconcile_core::text::{FieldPath, Reason};
+
+    static DEFINITIONS: [Definition; 1] = [Definition {
+        api_version: ApiVersion::new("muak/v1"),
+        kind: Kind::new("Link"),
+        plural: "links",
+        singular: "link",
+        short_names: &["ln"],
+        spec_type: TypeId::of::<()>(),
+        status_type: TypeId::of::<()>(),
+        validate,
+        print_columns: &[PrintColumn::new("READY", ready)],
+        status: true,
+        deprecated: false,
+    }];
+
+    fn ready(_resource: &dyn Any) -> ColumnValue {
+        ColumnValue::Bool(true)
+    }
+
+    fn validate(_spec: &dyn Any, context: &ValidationContext) -> Result<(), ValidationError> {
+        if context.name.as_str() == "invalid" {
+            return Err(ValidationError::new(
+                FieldPath::new("spec"),
+                Reason::new("Invalid"),
+            ));
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn lookup_by_kind_and_plural_finds_the_definition() {
+        // ARRANGE
+        let registry = Registry::new(&DEFINITIONS);
+        let api_version = ApiVersion::new("muak/v1");
+        let kind = Kind::new("Link");
+
+        // ACT
+        let by_kind = registry.by_kind(api_version, kind);
+        let by_plural = registry.by_plural("links");
+
+        // ASSERT
+        assert_eq!(by_kind.map(|definition| definition.kind), Some(kind));
+        assert_eq!(by_plural.map(|definition| definition.kind), Some(kind));
+    }
+
+    #[test]
+    fn lookup_misses_return_none() {
+        // ARRANGE
+        let registry = Registry::new(&DEFINITIONS);
+
+        // ACT
+        let missing_kind = registry.by_kind(ApiVersion::new("muak/v1"), Kind::new("Missing"));
+        let missing_plural = registry.by_plural("missing");
+
+        // ASSERT
+        assert!(missing_kind.is_none());
+        assert!(missing_plural.is_none());
+    }
+
+    #[test]
+    fn lookup_with_wrong_api_version_returns_none() {
+        // ARRANGE
+        let registry = Registry::new(&DEFINITIONS);
+
+        // ACT
+        let definition = registry.by_kind(ApiVersion::new("muak/v2"), Kind::new("Link"));
+
+        // ASSERT
+        assert!(definition.is_none());
+    }
+
+    #[test]
+    fn definitions_are_returned_unchanged() {
+        // ARRANGE
+        let registry = Registry::new(&DEFINITIONS);
+
+        // ACT
+        let definitions = registry.definitions();
+
+        // ASSERT
+        assert_eq!(definitions.len(), 1);
+    }
+}
