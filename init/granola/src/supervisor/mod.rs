@@ -162,7 +162,6 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         };
 
         state.pid = None;
-        // The last reported health and message described the process that just exited.
         state.last_status = None;
 
         if restart::is_clean(exit_code, signal) {

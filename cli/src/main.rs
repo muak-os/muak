@@ -87,7 +87,6 @@ pub enum Commands {
     Service {
         #[command(subcommand)]
         action: Option<ServiceAction>,
-        /// Service name, shown as its status when no subcommand is given.
         name: Option<String>,
     },
     Vm {
