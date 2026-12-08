@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use config::user::{ClientConfig, ServerContext};
 use pki::csr;
-use tokio_stream::StreamExt as _;
 use tonic::transport::Channel;
 use tui::console::Console;
 
@@ -152,9 +151,11 @@ async fn install(
 
     let steps = console.steps()?;
 
-    while let Some(progress) = stream.next().await {
-        let progress = progress.context("Error receiving install progress")?;
-
+    while let Some(progress) = stream
+        .message()
+        .await
+        .context("Error receiving install progress")?
+    {
         if !progress.error.is_empty() {
             let msg = format!("Installation failed: {}", progress.error);
             steps.fail(&msg);

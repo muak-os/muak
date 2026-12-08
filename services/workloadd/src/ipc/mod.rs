@@ -1,4 +1,3 @@
-use tokio_stream::StreamExt as _;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::actor::VmActorHandle;
@@ -137,9 +136,7 @@ impl vm::vm_service_server::VmService for VmServiceImpl {
         let mut vm_id: Option<String> = None;
         let mut data = Vec::new();
 
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk?;
-
+        while let Some(chunk) = stream.message().await? {
             match chunk.request {
                 Some(upload_file_request::Request::Metadata(meta)) => {
                     filename = meta.filename;

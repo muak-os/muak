@@ -9,7 +9,6 @@ use anyhow::{Context as _, Result, bail};
 use config::system::Config;
 use config::user::ServerContext;
 use tokio::time::sleep;
-use tokio_stream::StreamExt as _;
 use tonic::transport::Channel;
 use tui::console::Console;
 use tui::live::steps::Steps;
@@ -118,9 +117,11 @@ pub(crate) async fn handle(
     let mut update_id = String::new();
     let mut noop = None;
 
-    while let Some(progress) = stream.next().await {
-        let progress = progress.context("Error receiving prepare_update progress")?;
-
+    while let Some(progress) = stream
+        .message()
+        .await
+        .context("Error receiving prepare_update progress")?
+    {
         if !progress.error.is_empty() {
             let msg = format!("Update preparation failed: {}", progress.error);
             steps.fail(&msg);
