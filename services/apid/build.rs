@@ -81,6 +81,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "security.proto",
         "log.proto",
         "version.proto",
+        "service.proto",
     ];
 
     let mut all_methods = Vec::new();

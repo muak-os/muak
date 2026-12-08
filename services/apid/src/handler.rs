@@ -78,6 +78,7 @@ pub async fn route_request(path: &str) -> Option<&'static str> {
         Some(constants::WORKLOADD_SOCKET)
     } else if path.starts_with(constants::PROCESS_SERVICE_PREFIX)
         || path.starts_with(constants::LOG_SERVICE_PREFIX)
+        || path.starts_with(constants::SERVICE_STATE_SERVICE_PREFIX)
     {
         Some(constants::GRANOLA_SOCKET)
     } else if path.starts_with(constants::PROVISION_SERVICE_PREFIX)
@@ -123,6 +124,18 @@ mod tests {
     async fn route_request_process_service() {
         // ARRANGE
         let path = "/muak.process.v1.ProcessService/List";
+
+        // ACT
+        let socket = route_request(path).await;
+
+        // ASSERT
+        assert_eq!(socket, Some(constants::GRANOLA_SOCKET));
+    }
+
+    #[tokio::test]
+    async fn route_request_service_state_service_list() {
+        // ARRANGE
+        let path = "/muak.service.v1.ServiceStateService/ListServiceStates";
 
         // ACT
         let socket = route_request(path).await;
@@ -372,6 +385,7 @@ mod tests {
         assert!(constants::SECURITY_SERVICE_PREFIX.ends_with('/'));
         assert!(constants::LOG_SERVICE_PREFIX.ends_with('/'));
         assert!(constants::VERSION_SERVICE_PREFIX.ends_with('/'));
+        assert!(constants::SERVICE_STATE_SERVICE_PREFIX.ends_with('/'));
     }
 
     #[test]
@@ -384,5 +398,6 @@ mod tests {
         assert!(constants::SECURITY_SERVICE_PREFIX.starts_with('/'));
         assert!(constants::LOG_SERVICE_PREFIX.starts_with('/'));
         assert!(constants::VERSION_SERVICE_PREFIX.starts_with('/'));
+        assert!(constants::SERVICE_STATE_SERVICE_PREFIX.starts_with('/'));
     }
 }
