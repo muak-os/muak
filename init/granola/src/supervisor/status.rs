@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use granola::runtime::notify::Health;
 use tokio::sync::watch;
 
 use super::service::{ServiceState, ServiceStatus};
@@ -10,6 +11,9 @@ pub(crate) struct View {
     pub name: String,
     pub status: ServiceStatus,
     pub restarts: u32,
+    pub pid: Option<i32>,
+    pub health: Option<Health>,
+    pub last_message: Option<String>,
 }
 
 /// Ordered report of every supervised service.
@@ -28,6 +32,9 @@ pub(crate) fn publish(services: &HashMap<String, ServiceState>, tx: &watch::Send
             name: name.clone(),
             status: state.status.clone(),
             restarts: state.restart_count,
+            pid: state.pid,
+            health: state.last_status.as_ref().map(|status| status.1),
+            last_message: state.last_status.as_ref().map(|status| status.0.clone()),
         })
         .collect();
     snapshot.sort_by(|left, right| left.name.cmp(&right.name));
@@ -58,6 +65,8 @@ mod tests {
         let mut beta = ServiceState::new(make_service("beta"));
         beta.status = ServiceStatus::Ready;
         beta.restart_count = 2;
+        beta.pid = Some(42_i32);
+        beta.last_status = Some(("ready to serve".to_owned(), Health::Healthy));
 
         let mut alpha = ServiceState::new(make_service("alpha"));
         alpha.status = ServiceStatus::Failed;
@@ -85,11 +94,17 @@ mod tests {
                     name: "alpha".to_owned(),
                     status: ServiceStatus::Failed,
                     restarts: 0,
+                    pid: None,
+                    health: None,
+                    last_message: None,
                 },
                 View {
                     name: "beta".to_owned(),
                     status: ServiceStatus::Ready,
                     restarts: 2,
+                    pid: Some(42_i32),
+                    health: Some(Health::Healthy),
+                    last_message: Some("ready to serve".to_owned()),
                 },
             ]
         );
@@ -108,6 +123,34 @@ mod tests {
 
         // ASSERT
         assert!(!rx.has_changed().expect("sender alive"));
+    }
+
+    #[test]
+    fn publish_detects_a_changed_health_and_message() {
+        // ARRANGE
+        let mut services = make_services();
+        let (tx, mut rx) = channel();
+        publish(&services, &tx);
+        rx.borrow_and_update();
+        services.get_mut("beta").expect("beta exists").last_status =
+            Some(("syncing".to_owned(), Health::Degraded));
+
+        // ACT
+        publish(&services, &tx);
+
+        // ASSERT
+        assert!(rx.has_changed().expect("sender alive"));
+        assert_eq!(
+            rx.borrow_and_update()[1],
+            View {
+                name: "beta".to_owned(),
+                status: ServiceStatus::Ready,
+                restarts: 2,
+                pid: Some(42_i32),
+                health: Some(Health::Degraded),
+                last_message: Some("syncing".to_owned()),
+            }
+        );
     }
 
     #[test]

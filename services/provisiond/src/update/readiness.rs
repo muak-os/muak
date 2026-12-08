@@ -219,6 +219,9 @@ mod tests {
             name: name.to_owned(),
             status: status.to_owned(),
             restarts: 0,
+            pid: None,
+            health: String::new(),
+            last_message: String::new(),
         }
     }
 

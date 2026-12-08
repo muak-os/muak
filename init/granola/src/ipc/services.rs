@@ -35,11 +35,17 @@ fn to_proto_state(view: View) -> ProtoState {
         name: view.name,
         status: view.status.to_string(),
         restarts: view.restarts,
+        pid: view.pid,
+        health: view
+            .health
+            .map_or_else(String::new, |health| health.as_str().to_owned()),
+        last_message: view.last_message.unwrap_or_default(),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use granola::runtime::notify::Health;
     use tonic::Request;
 
     use super::*;
@@ -55,11 +61,17 @@ mod tests {
                 name: "alpha".to_owned(),
                 status: ServiceStatus::Ready,
                 restarts: 2,
+                pid: Some(42_i32),
+                health: Some(Health::Healthy),
+                last_message: Some("ready to serve".to_owned()),
             },
             View {
                 name: "beta".to_owned(),
                 status: ServiceStatus::Failed,
                 restarts: 0,
+                pid: None,
+                health: None,
+                last_message: None,
             },
         ]);
         let service = ServiceImpl { rx };
@@ -88,6 +100,21 @@ mod tests {
             Some("failed")
         );
         assert_eq!(states.get(1).map(|state| state.restarts), Some(0));
+        assert_eq!(states.first().and_then(|state| state.pid), Some(42_i32));
+        assert_eq!(
+            states.first().map(|state| state.health.as_str()),
+            Some("healthy")
+        );
+        assert_eq!(
+            states.first().map(|state| state.last_message.as_str()),
+            Some("ready to serve")
+        );
+        assert_eq!(states.get(1).and_then(|state| state.pid), None);
+        assert_eq!(states.get(1).map(|state| state.health.as_str()), Some(""));
+        assert_eq!(
+            states.get(1).map(|state| state.last_message.as_str()),
+            Some("")
+        );
     }
 
     #[tokio::test]

@@ -8,7 +8,9 @@ use tui::table::Table;
 use crate::client::service_service::service_state_service_client::ServiceStateServiceClient;
 use crate::client::service_service::{ListServiceStatesRequest, ServiceState};
 
-const COLUMNS: [&str; 3] = ["SERVICE", "STATE", "RESTARTS"];
+const COLUMNS: [&str; 6] = ["SERVICE", "STATE", "HEALTH", "PID", "RESTARTS", "MESSAGE"];
+
+const ABSENT: &str = "-";
 
 /// Service subcommands.
 #[derive(Subcommand, Clone)]
@@ -90,17 +92,29 @@ fn print(states: &[ServiceState], console: &Console) -> Result<()> {
     Ok(())
 }
 
-fn rows(states: &[ServiceState]) -> Vec<[String; 3]> {
-    states
-        .iter()
-        .map(|state| {
-            [
-                state.name.clone(),
-                state.status.clone(),
-                state.restarts.to_string(),
-            ]
-        })
-        .collect()
+fn rows(states: &[ServiceState]) -> Vec<[String; 6]> {
+    states.iter().map(row).collect()
+}
+
+fn row(state: &ServiceState) -> [String; 6] {
+    [
+        state.name.clone(),
+        state.status.clone(),
+        if state.health.is_empty() {
+            ABSENT.to_owned()
+        } else {
+            state.health.clone()
+        },
+        state
+            .pid
+            .map_or_else(|| ABSENT.to_owned(), |pid| pid.to_string()),
+        state.restarts.to_string(),
+        if state.last_message.is_empty() {
+            ABSENT.to_owned()
+        } else {
+            state.last_message.clone()
+        },
+    ]
 }
 
 #[cfg(test)]
@@ -112,7 +126,37 @@ mod tests {
             name: name.to_owned(),
             status: status.to_owned(),
             restarts,
+            pid: Some(42_i32),
+            health: "healthy".to_owned(),
+            last_message: String::new(),
         }
+    }
+
+    fn reported(name: &str, message: &str) -> ServiceState {
+        ServiceState {
+            last_message: message.to_owned(),
+            ..state(name, "ready", 0)
+        }
+    }
+
+    fn unreported(name: &str) -> ServiceState {
+        ServiceState {
+            pid: None,
+            health: String::new(),
+            ..state(name, "pending", 0)
+        }
+    }
+
+    #[test]
+    fn columns_pin_the_reported_order() {
+        // ARRANGE
+        let expected = ["SERVICE", "STATE", "HEALTH", "PID", "RESTARTS", "MESSAGE"];
+
+        // ACT
+        let columns = COLUMNS;
+
+        // ASSERT
+        assert_eq!(columns, expected);
     }
 
     #[test]
@@ -120,27 +164,75 @@ mod tests {
         // ARRANGE
         let states = [
             state("alpha", "ready", 0),
-            state("beta", "degraded", 3),
-            state("gamma", "starting", 1),
+            unreported("beta"),
+            ServiceState {
+                pid: Some(7_i32),
+                health: "degraded".to_owned(),
+                last_message: "syncing".to_owned(),
+                ..state("gamma", "starting", 1)
+            },
         ];
 
         // ACT
         let rows = rows(&states);
 
         // ASSERT
-        assert_eq!(rows.len(), states.len());
         assert_eq!(
-            rows[0],
-            ["alpha".to_owned(), "ready".to_owned(), "0".to_owned()]
+            rows,
+            vec![
+                ["alpha", "ready", "healthy", "42", "0", "-"].map(String::from),
+                ["beta", "pending", "-", "-", "0", "-"].map(String::from),
+                ["gamma", "starting", "degraded", "7", "1", "syncing"].map(String::from),
+            ]
         );
-        assert_eq!(
-            rows[1],
-            ["beta".to_owned(), "degraded".to_owned(), "3".to_owned()]
-        );
-        assert_eq!(
-            rows[2],
-            ["gamma".to_owned(), "starting".to_owned(), "1".to_owned()]
-        );
+    }
+
+    #[test]
+    fn rows_place_a_dash_for_an_absent_pid() {
+        // ARRANGE
+        let states = [unreported("alpha")];
+
+        // ACT
+        let rows = rows(&states);
+
+        // ASSERT
+        assert_eq!(rows[0][3], "-");
+    }
+
+    #[test]
+    fn rows_place_a_dash_for_an_unknown_health() {
+        // ARRANGE
+        let states = [unreported("alpha")];
+
+        // ACT
+        let rows = rows(&states);
+
+        // ASSERT
+        assert_eq!(rows[0][2], "-");
+    }
+
+    #[test]
+    fn rows_place_a_dash_for_an_absent_message() {
+        // ARRANGE
+        let states = [unreported("alpha")];
+
+        // ACT
+        let rows = rows(&states);
+
+        // ASSERT
+        assert_eq!(rows[0][5], "-");
+    }
+
+    #[test]
+    fn rows_render_the_raw_message_when_present() {
+        // ARRANGE
+        let states = [reported("alpha", "ready to serve")];
+
+        // ACT
+        let rows = rows(&states);
+
+        // ASSERT
+        assert_eq!(rows[0][5], "ready to serve");
     }
 
     #[test]
@@ -206,6 +298,6 @@ mod tests {
         let rows = rows(&states);
 
         // ASSERT
-        assert_eq!(rows, Vec::<[String; 3]>::new());
+        assert_eq!(rows, Vec::<[String; 6]>::new());
     }
 }

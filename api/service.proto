@@ -17,4 +17,7 @@ message ServiceState {
   string name = 1;
   string status = 2;
   uint32 restarts = 3;
+  optional int32 pid = 4;   // absent when the service is not running
+  string health = 5;        // last reported health; empty when unknown
+  string last_message = 6;  // last reported status message; empty when none
 }

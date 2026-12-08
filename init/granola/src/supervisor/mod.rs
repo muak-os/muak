@@ -162,6 +162,8 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         };
 
         state.pid = None;
+        // The last reported health and message described the process that just exited.
+        state.last_status = None;
 
         if restart::is_clean(exit_code, signal) {
             state.status = ServiceStatus::Stopping;
@@ -1133,10 +1135,16 @@ mod tests {
                 name: "svc".to_owned(),
                 status: ServiceStatus::Starting,
                 restarts: 0,
+                pid: Some(1_000_i32),
+                health: None,
+                last_message: None,
             }]
         );
         assert_eq!(after_exit[0].status, ServiceStatus::Pending);
         assert_eq!(after_exit[0].restarts, 1);
+        assert_eq!(after_exit[0].pid, None);
+        assert_eq!(after_exit[0].health, None);
+        assert_eq!(after_exit[0].last_message, None);
     }
 
     #[tokio::test]
