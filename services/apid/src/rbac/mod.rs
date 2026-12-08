@@ -58,6 +58,8 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
+    use config::permission::Permission;
+
     use super::*;
 
     #[test]
@@ -101,6 +103,25 @@ mod tests {
                 "Expected MaintenanceOrPermission for {path}",
             );
         }
+    }
+
+    #[test]
+    fn service_state_service_requires_system_read() {
+        // ARRANGE
+        let path = "/muak.service.v1.ServiceStateService/ListServiceStates";
+
+        // ACT
+        let requirement = method_permission(path);
+
+        // ASSERT
+        assert_eq!(
+            requirement,
+            MethodRequirement::RequiresPermission(Permission::SystemRead)
+        );
+        assert!(matches!(
+            check_access(path, None),
+            Err(RbacError::Unauthenticated)
+        ));
     }
 
     #[test]
