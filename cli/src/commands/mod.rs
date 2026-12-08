@@ -12,6 +12,7 @@ pub mod process;
 pub mod reset;
 pub mod rollback;
 pub mod security;
+pub mod service;
 pub mod update;
 pub mod version;
 pub mod vm;
@@ -27,6 +28,7 @@ use crate::client::log_service::log_service_client::LogServiceClient;
 use crate::client::process_service::process_service_client::ProcessServiceClient;
 use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
 use crate::client::security_service::security_service_client::SecurityServiceClient;
+use crate::client::service_service::service_state_service_client::ServiceStateServiceClient;
 use crate::client::version_service::GetVersionRequest;
 use crate::client::version_service::version_service_client::VersionServiceClient;
 use crate::client::vm_service::vm_service_client::VmServiceClient;
@@ -190,6 +192,7 @@ async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
         | Commands::Security { .. }
         | Commands::Vm { .. }
         | Commands::Rollback { .. }
+        | Commands::Service { .. }
         | Commands::Disks { .. }
         | Commands::Dmesg { .. }
         | Commands::Logs { .. }
@@ -274,6 +277,10 @@ async fn handle_cmd(
                 .clone();
             ctx.endpoint = endpoint;
             update::handle(&ctx, version, config_path, force, offline, console).await
+        }
+        Commands::Service { action, name } => {
+            let mut client = ServiceStateServiceClient::new(channel);
+            service::handle(&mut client, service::action(action, name), console).await
         }
         Commands::Disks { action, wide } => {
             let mut client = ProvisionServiceClient::new(channel);

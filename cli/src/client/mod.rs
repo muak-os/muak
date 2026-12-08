@@ -191,6 +191,32 @@ pub(crate) mod version_service {
     tonic::include_proto!("muak.version.v1");
 }
 
+#[allow(
+    clippy::absolute_paths,
+    clippy::allow_attributes,
+    clippy::allow_attributes_without_reason,
+    clippy::doc_markdown,
+    clippy::doc_paragraphs_missing_punctuation,
+    clippy::empty_structs_with_brackets,
+    clippy::enum_variant_names,
+    clippy::excessive_nesting,
+    clippy::impl_trait_in_params,
+    clippy::missing_const_for_fn,
+    clippy::module_name_repetitions,
+    clippy::must_use_without_reason,
+    clippy::pattern_type_mismatch,
+    clippy::std_instead_of_core,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::arbitrary_source_item_ordering,
+    unnameable_types,
+    unreachable_pub,
+    unused_qualifications,
+    reason = "generated protobuf code"
+)]
+pub(crate) mod service_service {
+    tonic::include_proto!("muak.service.v1");
+}
+
 use anyhow::{Context as _, Result, bail};
 use config::user::ServerContext;
 use connector::{PinnedTlsConnector, TofuState, TofuTlsConnector};

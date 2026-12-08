@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={api_dir}/security.proto");
     println!("cargo:rerun-if-changed={api_dir}/log.proto");
     println!("cargo:rerun-if-changed={api_dir}/version.proto");
+    println!("cargo:rerun-if-changed={api_dir}/service.proto");
 
     tonic_prost_build::configure()
         .build_server(false)
@@ -34,6 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 format!("{api_dir}/security.proto"),
                 format!("{api_dir}/log.proto"),
                 format!("{api_dir}/version.proto"),
+                format!("{api_dir}/service.proto"),
             ],
             [api_dir],
         )?)?;

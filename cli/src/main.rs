@@ -15,6 +15,7 @@ use commands::disks::Action as DisksAction;
 use commands::process::Action as ProcessAction;
 use commands::rollback::Action as RollbackAction;
 use commands::security::Action as SecurityAction;
+use commands::service::Action as ServiceAction;
 use commands::vm::Action as VmAction;
 use tui::console::Console;
 use tui::output::Flags;
@@ -81,6 +82,13 @@ pub enum Commands {
     Security {
         #[command(subcommand)]
         action: SecurityAction,
+    },
+    #[command(alias = "services")]
+    Service {
+        #[command(subcommand)]
+        action: Option<ServiceAction>,
+        /// Service name, shown as its status when no subcommand is given.
+        name: Option<String>,
     },
     Vm {
         #[command(subcommand)]
@@ -223,7 +231,7 @@ mod tests {
     use clap::Parser as _;
     use tui::output::Flags;
 
-    use super::{Cli, Commands, DisksAction, OutputFlags, exit_code};
+    use super::{Cli, Commands, DisksAction, OutputFlags, ServiceAction, exit_code};
     use crate::commands::Failure;
     use crate::commands::disks::wipe::Method;
 
@@ -324,6 +332,112 @@ mod tests {
 
         // ASSERT
         assert!(matches!(action, Some(DisksAction::Show { id }) if id == "/dev/nvme0n1"));
+    }
+
+    #[test]
+    fn bare_service_parses_without_an_action_or_name() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "service"]).expect("parse bare service");
+
+        // ACT
+        let Commands::Service { action, name } = cli.command else {
+            panic!("expected the service command");
+        };
+
+        // ASSERT
+        assert!(action.is_none());
+        assert!(name.is_none());
+    }
+
+    #[test]
+    fn services_alias_parses_like_bare_service() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "services"]).expect("parse services alias");
+
+        // ACT
+        let Commands::Service { action, name } = cli.command else {
+            panic!("expected the service command");
+        };
+
+        // ASSERT
+        assert!(action.is_none());
+        assert!(name.is_none());
+    }
+
+    #[test]
+    fn service_list_parses_the_list_action() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "service", "list"]).expect("parse service list");
+
+        // ACT
+        let Commands::Service { action, name } = cli.command else {
+            panic!("expected the service command");
+        };
+
+        // ASSERT
+        assert!(matches!(action, Some(ServiceAction::List)));
+        assert!(name.is_none());
+    }
+
+    #[test]
+    fn service_status_parses_the_service_name() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "service", "status", "alpha"])
+            .expect("parse service status");
+
+        // ACT
+        let Commands::Service { action, .. } = cli.command else {
+            panic!("expected the service command");
+        };
+
+        // ASSERT
+        assert!(matches!(action, Some(ServiceAction::Status { name }) if name == "alpha"));
+    }
+
+    #[test]
+    fn service_status_requires_a_name() {
+        // ARRANGE
+        let parsed = Cli::try_parse_from(["muakctl", "service", "status"]);
+
+        // ACT
+        let error = parsed
+            .err()
+            .expect("status without a name must fail")
+            .to_string();
+
+        // ASSERT
+        assert!(error.contains("name") || error.contains("NAME"), "{error}");
+    }
+
+    #[test]
+    fn service_status_accepts_a_name_that_shadows_a_subcommand() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "service", "status", "list"])
+            .expect("parse status with a name that matches a subcommand");
+
+        // ACT
+        let Commands::Service { action, .. } = cli.command else {
+            panic!("expected the service command");
+        };
+
+        // ASSERT
+        assert!(matches!(action, Some(ServiceAction::Status { name }) if name == "list"));
+    }
+
+    #[test]
+    fn bare_service_name_parses_as_a_positional_name() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "service", "alpha"])
+            .expect("parse a bare service name");
+
+        // ACT
+        let Commands::Service { action, name } = cli.command else {
+            panic!("expected the service command");
+        };
+
+        // ASSERT
+        assert!(action.is_none());
+        assert_eq!(name.as_deref(), Some("alpha"));
     }
 
     #[test]
