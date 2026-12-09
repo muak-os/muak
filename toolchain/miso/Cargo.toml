@@ -15,6 +15,7 @@ thiserror = { workspace = true }
 
 # Internal
 esp = { workspace = true }
+mbr = { workspace = true, default-features = false }
 parttable = { workspace = true }
 
 [lints]

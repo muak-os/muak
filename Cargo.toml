@@ -56,6 +56,7 @@ members = [
 
     "libs/storage/blockdev",
     "libs/storage/luks2",
+    "libs/storage/mbr",
     "libs/storage/partdev",
     "libs/storage/parttable",
 
@@ -140,6 +141,7 @@ tap-linux = { path = "libs/network/tap-linux" }
 ## Storage
 blockdev = { path = "libs/storage/blockdev", default-features = false }
 luks2 = { path = "libs/storage/luks2" }
+mbr = { path = "libs/storage/mbr", default-features = false }
 partdev = { path = "libs/storage/partdev", default-features = false }
 parttable = { path = "libs/storage/parttable" }
 

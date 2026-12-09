@@ -60,6 +60,7 @@ libc = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+mbr = { workspace = true, default-features = false }
 tempfile = { workspace = true }
 
 [build-dependencies]

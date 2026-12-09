@@ -4,7 +4,6 @@ use std::fs::{File, OpenOptions};
 
 use blockdev::io;
 use parttable::gpt::table::ENTRIES_BYTES;
-use parttable::mbr;
 
 use crate::error::Result;
 use crate::kernel::Kernel;

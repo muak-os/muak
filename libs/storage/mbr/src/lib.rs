@@ -1,4 +1,10 @@
-//! Master Boot Record sector codec and builders.
+//! No std, safe, sans-io, allocation-free Master Boot Record codec and builders.
+//!
+//! The `std` feature adds the streaming `read`/`write` helpers.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 pub mod error;
 
@@ -7,7 +13,7 @@ use core::ops::Range;
 use std::io::{Read, Write};
 
 #[cfg(feature = "std")]
-use crate::mbr::error::{MbrError, Result};
+use crate::error::{MbrError, Result};
 
 /// The byte offset of the first MBR partition entry.
 pub const MBR_PARTITION_ENTRY_OFFSET: usize = 446;

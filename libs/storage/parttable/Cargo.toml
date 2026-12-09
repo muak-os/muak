@@ -1,6 +1,6 @@
 [package]
 name = "parttable"
-description = "No std, safe, sans-io, allocation-free MBR and GPT partition table codecs"
+description = "No std, safe, sans-io, allocation-free GPT partition table codecs"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,12 +10,11 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-default = ["std", "gpt", "mbr"]
+default = ["std", "gpt"]
 # Turns on the streaming I/O helpers and the optional dependencies' runtime CPU detection.
 std = ["crc32fast?/std", "thiserror?/std"]
 # GPT builds on top of mbr because a GPT disk carries a protective MBR.
-gpt = ["mbr", "dep:crc32fast", "dep:thiserror"]
-mbr = ["dep:thiserror"]
+gpt = ["dep:crc32fast", "dep:thiserror", "dep:mbr"]
 
 [dependencies]
 # Error handling
@@ -23,6 +22,9 @@ thiserror = { workspace = true, optional = true, default-features = false }
 
 # Filesystem
 crc32fast = { workspace = true, optional = true, default-features = false }
+
+# Internal
+mbr = { workspace = true, optional = true, default-features = false }
 
 [dev-dependencies]
 esp = { workspace = true }

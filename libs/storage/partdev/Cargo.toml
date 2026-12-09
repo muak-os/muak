@@ -19,6 +19,7 @@ thiserror = { workspace = true }
 
 # Internal
 blockdev = { workspace = true }
+mbr = { workspace = true, default-features = false, features = ["std"] }
 parttable = { workspace = true }
 
 # System/platform APIs

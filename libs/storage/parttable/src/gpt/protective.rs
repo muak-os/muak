@@ -1,6 +1,6 @@
 //! GPT protective MBR construction.
 
-use crate::mbr::{self, MBR_BYTES, PartitionEntry};
+use mbr::{self, MBR_BYTES, PartitionEntry};
 
 /// The MBR partition type marking a protective GPT entry.
 pub const MBR_TYPE: u8 = 0xEE;
@@ -30,8 +30,9 @@ pub fn bytes(disk_size: u64, sector_size: u64) -> [u8; MBR_BYTES] {
 
 #[cfg(test)]
 mod tests {
+    use mbr::MBR_PARTITION_ENTRY_OFFSET;
+
     use super::*;
-    use crate::mbr::MBR_PARTITION_ENTRY_OFFSET;
 
     #[test]
     fn size_lba_uses_all_remaining_sectors() {

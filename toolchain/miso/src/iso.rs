@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 
 use ::esp::image;
 use ::esp::layout::Layout;
-use parttable::mbr::{MBR_EFI_SYSTEM_TYPE, PartitionEntry, bytes};
+use mbr::{MBR_EFI_SYSTEM_TYPE, PartitionEntry, bytes};
 
 use crate::error::{MisoError, Result};
 

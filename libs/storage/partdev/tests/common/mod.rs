@@ -5,10 +5,10 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
+use mbr::PartitionEntry;
 use parttable::gpt::name::Name;
 use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
 use parttable::gpt::table::{ENTRIES_BYTES, Table};
-use parttable::mbr::PartitionEntry;
 use tempfile::NamedTempFile;
 
 /// Size in bytes of one GPT sector used by the fixtures.
@@ -102,7 +102,7 @@ impl Fixture {
             size_lba: 1,
         };
         let mut file = self.file.as_file();
-        parttable::mbr::write(&mut file, &[Some(entry), None, None, None]).expect("write MBR");
+        mbr::write(&mut file, &[Some(entry), None, None, None]).expect("write MBR");
     }
 
     /// Reads the whole image.

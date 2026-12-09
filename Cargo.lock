@@ -1326,6 +1326,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
+name = "mbr"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "medium"
 version = "0.0.0"
 dependencies = [
@@ -1410,6 +1417,7 @@ name = "miso"
 version = "0.0.0"
 dependencies = [
  "esp",
+ "mbr",
  "parttable",
  "thiserror",
 ]
@@ -1720,6 +1728,7 @@ name = "partdev"
 version = "0.0.0"
 dependencies = [
  "blockdev",
+ "mbr",
  "parttable",
  "rustix",
  "tempfile",
@@ -1732,6 +1741,7 @@ version = "0.0.0"
 dependencies = [
  "crc32fast",
  "esp",
+ "mbr",
  "thiserror",
 ]
 
@@ -2031,6 +2041,7 @@ dependencies = [
  "libc",
  "luks-seal",
  "luks2",
+ "mbr",
  "medium",
  "partdev",
  "parttable",

@@ -1,0 +1,22 @@
+[package]
+name = "mbr"
+description = "No std, safe, sans-io, allocation-free Master Boot Record codec and builders"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["std"]
+# Enables the streaming read and write helpers built on std::io.
+std = ["thiserror/std"]
+
+[dependencies]
+# Error handling
+thiserror = { workspace = true, default-features = false }
+
+[lints]
+workspace = true
