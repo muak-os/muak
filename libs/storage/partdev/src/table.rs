@@ -1,4 +1,8 @@
 //! Reading and writing the GPT that lives on a device.
+//!
+//! Every byte count crossing this boundary is expressed in bytes. The number of
+//! sectors is only derived here, from the sector size of the table itself,
+//! because the GPT codecs interpret a sector count in the units of the table.
 
 use std::fs::File;
 
@@ -23,13 +27,17 @@ pub fn read<'a>(file: &File, entries: &'a mut [u8; ENTRIES_BYTES]) -> Result<Tab
 
 /// Writes the primary and backup GPT to `file`, then flushes it to disk.
 ///
+/// `device_size` is the size of the device in bytes; it is converted to the
+/// sector units of `table` before the backup GPT is placed.
+///
 /// # Errors
 ///
-/// Returns an error when `sector_count` is zero, when writing fails, or when
-/// the device cannot be synced.
-pub fn commit(file: &File, table: &Table<'_>, sector_count: u64) -> Result<()> {
+/// Returns an error when `device_size` is smaller than one sector, when writing
+/// fails, or when the device cannot be synced.
+pub fn commit(file: &File, table: &Table<'_>, device_size: u64) -> Result<()> {
+    let sector_count = device_size.checked_div(table.sector_size()).unwrap_or(0);
     if sector_count == 0 {
-        return Err(PartdevError::UnknownSectorCount);
+        return Err(PartdevError::UnknownDeviceSize);
     }
 
     gpt::io::write_primary(table, sector_count, &mut io::Positioned::at(file, 0))?;
@@ -43,22 +51,20 @@ pub fn commit(file: &File, table: &Table<'_>, sector_count: u64) -> Result<()> {
     Ok(())
 }
 
-/// Returns the number of 512-byte sectors on the device behind `file`.
+/// Returns the size in bytes of the device behind `file`.
 ///
 /// # Errors
 ///
 /// Returns an error when the device size cannot be read.
-pub fn sector_count(file: &File) -> Result<u64> {
-    sector_count_in(&crate::handle(), file)
+pub fn device_size(file: &File) -> Result<u64> {
+    device_size_in(&crate::handle(), file)
 }
 
-/// Returns the number of 512-byte sectors on the device behind `file`.
+/// Returns the size in bytes of the device behind `file`, as reported by `kernel`.
 ///
 /// # Errors
 ///
 /// Returns an error when the device size cannot be read.
-pub fn sector_count_in<K: Kernel>(kernel: &K, file: &File) -> Result<u64> {
-    let bytes = kernel.size(file)?;
-
-    Ok(bytes.checked_div(gpt::plan::SECTOR_SIZE).unwrap_or(0))
+pub fn device_size_in<K: Kernel>(kernel: &K, file: &File) -> Result<u64> {
+    kernel.size(file)
 }

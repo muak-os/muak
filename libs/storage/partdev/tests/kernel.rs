@@ -13,7 +13,7 @@ mod tests {
     use partdev::{manage, table};
     use parttable::gpt::table::ENTRIES_BYTES;
 
-    use super::common::{Fixture, SECTOR_BYTES};
+    use super::common::Fixture;
 
     #[derive(Default)]
     struct Fake {
@@ -40,7 +40,7 @@ mod tests {
         let size = Linux::new().size(fixture.file()).expect("size");
 
         // ASSERT
-        assert_eq!(size, fixture.sectors().saturating_mul(SECTOR_BYTES));
+        assert_eq!(size, fixture.byte_len());
     }
 
     #[test]

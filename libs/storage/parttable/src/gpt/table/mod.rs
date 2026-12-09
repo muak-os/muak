@@ -37,7 +37,8 @@ impl<'a> Table<'a> {
     ///
     /// # Errors
     ///
-    /// Returns an error when the disk is too small for a GPT.
+    /// Returns an error when `sector_size` is smaller than 512 bytes or the disk
+    /// is too small for a GPT.
     pub fn create(
         entries: &'a mut [u8; ENTRIES_BYTES],
         sector_count: u64,
@@ -200,6 +201,10 @@ impl<'a> Table<'a> {
     }
 
     /// Reconstructs a table over entries already read from disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `sector_size` is smaller than 512 bytes.
     #[cfg(feature = "std")]
     pub(crate) fn from_entries(
         entries: &'a mut [u8; ENTRIES_BYTES],
@@ -261,7 +266,8 @@ impl fmt::Debug for Table<'_> {
 ///
 /// # Errors
 ///
-/// Returns an error when `sector_size` is zero or the disk is too small for a GPT.
+/// Returns an error when `sector_size` is smaller than 512 bytes or the disk is
+/// too small for a GPT.
 pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
     geometry::last_usable_lba_for(sector_count, sector_size)
 }
@@ -342,19 +348,19 @@ mod tests {
         let result = Table::create(&mut entries, 8 * 2048, 0, [0xCD; 16]);
 
         // ASSERT
-        assert!(matches!(result, Err(GptError::ZeroSectorSize)));
+        assert!(matches!(result, Err(GptError::SectorSizeTooSmall(0))));
     }
 
     #[test]
-    fn create_failure_leaves_the_entries_buffer_untouched() {
+    fn create_rejects_256_byte_sector_size_and_keeps_entries_untouched() {
         // ARRANGE
         let mut entries = [0xAA_u8; ENTRIES_BYTES];
 
         // ACT
-        let result = Table::create(&mut entries, 8 * 2048, 0, [0xCD; 16]);
+        let result = Table::create(&mut entries, 8 * 2048, 256, [0xCD; 16]);
 
         // ASSERT
-        assert!(matches!(result, Err(GptError::ZeroSectorSize)));
+        assert!(matches!(result, Err(GptError::SectorSizeTooSmall(256))));
         assert!(entries.iter().all(|&byte| byte == 0xAA));
     }
 

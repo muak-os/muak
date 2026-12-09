@@ -8,9 +8,13 @@ mod tests {
 
     use partdev::error::PartdevError;
     use partdev::table;
-    use parttable::gpt::table::ENTRIES_BYTES;
+    use parttable::gpt::table::{ENTRIES_BYTES, Table};
 
-    use super::common::{Fixture, SECTOR_BYTES, gpt_table, read_at};
+    use super::common::{Fixture, gpt_table, read_at};
+
+    /// Sector size of the 4Kn image used by the sector-size tests.
+    const SECTOR_4K: u64 = 4096;
+
     #[test]
     fn commit_then_read_round_trips() {
         // ARRANGE
@@ -34,7 +38,7 @@ mod tests {
         let mut entries = [0_u8; ENTRIES_BYTES];
         let gpt = gpt_table(&mut entries, fixture.sectors(), &["EFI"]);
         let backup_data_offset = gpt.backup_data_offset(fixture.sectors());
-        table::commit(fixture.file(), &gpt, fixture.sectors()).expect("commit");
+        table::commit(fixture.file(), &gpt, fixture.byte_len()).expect("commit");
 
         // ACT
         let entries_bytes = u64::try_from(ENTRIES_BYTES).unwrap_or(0);
@@ -60,7 +64,35 @@ mod tests {
     }
 
     #[test]
-    fn commit_rejects_zero_sector_count() {
+    fn commit_places_the_backup_gpt_in_the_table_sector_units() {
+        // ARRANGE
+        let fixture = Fixture::new(2048);
+        let byte_len = fixture.byte_len();
+        let sectors = byte_len.checked_div(SECTOR_4K).unwrap_or(0);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = Table::create(&mut entries, sectors, SECTOR_4K, [0xCD; 16]).expect("table");
+        let backup_data_offset = gpt.backup_data_offset(sectors);
+        let backup_header_offset =
+            backup_data_offset.saturating_add(u64::try_from(ENTRIES_BYTES).unwrap_or(0));
+
+        // ACT
+        table::commit(fixture.file(), &gpt, byte_len).expect("commit");
+
+        // ASSERT
+        assert_eq!(
+            read_at(fixture.file(), backup_header_offset, 8).as_slice(),
+            b"EFI PART",
+            "the backup header must sit where a 4096-byte sector layout puts it"
+        );
+        assert_eq!(
+            backup_header_offset,
+            sectors.saturating_sub(1).saturating_mul(SECTOR_4K),
+            "the backup header must land in the last 4096-byte sector"
+        );
+    }
+
+    #[test]
+    fn commit_rejects_zero_device_size() {
         // ARRANGE
         let fixture = Fixture::new(2048);
         let mut entries = [0_u8; ENTRIES_BYTES];
@@ -71,8 +103,26 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(result, Err(PartdevError::UnknownSectorCount)),
-            "a zero sector count would place the backup GPT at byte 0"
+            matches!(result, Err(PartdevError::UnknownDeviceSize)),
+            "a device without a single sector would place the backup GPT at byte 0"
+        );
+    }
+
+    #[test]
+    fn commit_rejects_device_smaller_than_one_table_sector() {
+        // ARRANGE
+        let fixture = Fixture::new(2048);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = Table::create(&mut entries, 256, SECTOR_4K, [0xCD; 16]).expect("table");
+        let device_size = SECTOR_4K - 1;
+
+        // ACT
+        let result = table::commit(fixture.file(), &gpt, device_size);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(PartdevError::UnknownDeviceSize)),
+            "{device_size} bytes are less than one 4096-byte sector"
         );
     }
 
@@ -90,10 +140,10 @@ mod tests {
             .expect("advance cursor to offset 1");
 
         // ACT
-        table::commit(file, &gpt, fixture.sectors()).expect("commit");
+        table::commit(file, &gpt, fixture.byte_len()).expect("commit");
 
         // ASSERT
-        let expected = usize::try_from(fixture.sectors().saturating_mul(SECTOR_BYTES))
+        let expected = usize::try_from(fixture.byte_len())
             .unwrap_or(0)
             .saturating_sub(1);
         let mut rest = vec![0_u8; expected];

@@ -9,8 +9,11 @@ use std::io::{Read, Write};
 use super::error::{GptError, Result};
 use super::header::GptHeader;
 use super::protective;
-use super::table::geometry::first_usable_lba_for;
+use super::table::geometry::{entries_region_bytes, first_usable_lba_for};
 use super::table::{ENTRIES_BYTES, ENTRIES_COUNT, ENTRY_SIZE, Table};
+
+// Bytes of zero padding written in one chunk.
+const PAD_CHUNK_BYTES: usize = 4096;
 
 /// Reads a GPT table from a forward-only reader into `entries`.
 ///
@@ -72,23 +75,35 @@ pub fn read<'a, R: Read>(
 
 /// Writes the protective MBR, GPT header, and partition entries sequentially.
 ///
+/// Every region is padded to whole sectors of the table, so the bytes written
+/// always total [`Table::primary_gpt_size`].
+///
 /// # Errors
 ///
-/// Returns an error when writing the data fails.
+/// Returns an error when writing the data fails, when the table's sector size is
+/// smaller than 512 bytes, or when the table does not fit the disk.
 pub fn write_primary<W: Write>(table: &Table<'_>, sector_count: u64, writer: &mut W) -> Result<()> {
+    let sector_size = table.sector_size();
     let disk_size = sector_count
-        .checked_mul(table.sector_size())
+        .checked_mul(sector_size)
         .ok_or(GptError::DiskSizeOverflow)?;
-    writer.write_all(&protective::bytes(disk_size, table.sector_size()))?;
+    let mbr = protective::bytes(disk_size, sector_size);
+    writer.write_all(&mbr)?;
+    write_padding(writer, sector_size.saturating_sub(as_u64(mbr.len())))?;
 
     write_region(table, sector_count, false, writer)
 }
 
 /// Writes the backup GPT (partition entries + header) sequentially.
 ///
+/// Both regions are padded to whole sectors of the table, so the bytes written
+/// always total `(entries_sector_count + 1) * sector_size` and end exactly at the
+/// last sector boundary of the disk.
+///
 /// # Errors
 ///
-/// Returns an error when writing the data fails.
+/// Returns an error when writing the data fails, when the table's sector size is
+/// smaller than 512 bytes, or when the table does not fit the disk.
 pub fn write_backup<W: Write>(table: &Table<'_>, sector_count: u64, writer: &mut W) -> Result<()> {
     write_region(table, sector_count, true, writer)
 }
@@ -101,17 +116,39 @@ fn write_region<W: Write>(
 ) -> Result<()> {
     table.validate_disk_size(sector_count)?;
 
-    let entries = table.entries();
-    let entries_crc = table.entries_crc();
+    let sector_size = table.sector_size();
+    let entries_padding = entries_region_bytes(sector_size).saturating_sub(as_u64(ENTRIES_BYTES));
     let header = table
         .to_header()
-        .encode(backup, sector_count, table.sector_size(), entries_crc);
+        .encode(backup, sector_count, sector_size, table.entries_crc());
+    let header_padding = sector_size.saturating_sub(as_u64(header.len()));
     if backup {
-        writer.write_all(entries)?;
+        writer.write_all(table.entries())?;
+        write_padding(writer, entries_padding)?;
+        writer.write_all(&header)?;
+        write_padding(writer, header_padding)?;
+    } else {
+        writer.write_all(&header)?;
+        write_padding(writer, header_padding)?;
+        writer.write_all(table.entries())?;
+        write_padding(writer, entries_padding)?;
     }
-    writer.write_all(&header)?;
-    if !backup {
-        writer.write_all(entries)?;
+
+    Ok(())
+}
+
+fn as_u64(value: usize) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+fn write_padding<W: Write>(writer: &mut W, mut remaining: u64) -> Result<()> {
+    let padding = [0_u8; PAD_CHUNK_BYTES];
+
+    while remaining > 0 {
+        let chunk =
+            usize::try_from(remaining.min(as_u64(PAD_CHUNK_BYTES))).unwrap_or(PAD_CHUNK_BYTES);
+        writer.write_all(padding.get(..chunk).unwrap_or(&[]))?;
+        remaining = remaining.saturating_sub(as_u64(chunk));
     }
 
     Ok(())
@@ -173,6 +210,7 @@ mod tests {
 
     use super::super::name::Name;
     use super::super::partition::{LINUX_FS_GUID, Partition};
+    use super::super::table::geometry::{entries_sector_count, primary_gpt_region_size};
     use super::*;
 
     struct InterruptOnce<'a> {
@@ -313,12 +351,110 @@ mod tests {
 
         // ASSERT
         assert_eq!(primary.len(), 512 + 512 + ENTRIES_BYTES);
+        assert_eq!(primary.len(), 17408);
         assert_eq!(backup.len(), ENTRIES_BYTES + 512);
         assert_eq!(primary.get(512..520), Some(b"EFI PART".as_slice()));
         assert_eq!(
             backup.get(ENTRIES_BYTES..ENTRIES_BYTES + 8),
             Some(b"EFI PART".as_slice())
         );
+    }
+
+    #[test]
+    fn primary_and_backup_regions_span_whole_4096_byte_sectors() {
+        // ARRANGE
+        let sector_count = 256;
+        let sector_size = 4096;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut table = Table::create(&mut table_entries, sector_count, sector_size, [0xCD; 16])
+            .expect("table must be created");
+        table.set_partition(
+            1,
+            &Partition {
+                type_guid: EFI_GUID,
+                unique_guid: [0xAB; 16],
+                starting_lba: 6,
+                ending_lba: 100,
+                attributes: 0,
+                name: name("EFI"),
+            },
+        );
+        table.set_partition(
+            40,
+            &Partition {
+                type_guid: LINUX_FS_GUID,
+                unique_guid: [0xBC; 16],
+                starting_lba: 120,
+                ending_lba: 200,
+                attributes: 0,
+                name: name("STATE"),
+            },
+        );
+        let mut primary = Vec::new();
+        let mut backup = Vec::new();
+
+        // ACT
+        write_primary(&table, sector_count, &mut primary).expect("primary write must succeed");
+        write_backup(&table, sector_count, &mut backup).expect("backup write must succeed");
+
+        // ASSERT
+        assert_eq!(
+            u64::try_from(primary.len()).unwrap_or(0),
+            primary_gpt_region_size(sector_size)
+        );
+        assert_eq!(primary.len(), 2 * 4096 + ENTRIES_BYTES);
+        assert_eq!(primary.get(512..4096), Some([0_u8; 3584].as_slice()));
+        assert_eq!(primary.get(4096..4104), Some(b"EFI PART".as_slice()));
+        assert_eq!(primary.get(4608..8192), Some([0_u8; 3584].as_slice()));
+        assert_eq!(
+            primary.get(8192..8192 + ENTRIES_BYTES),
+            Some(table.entries().as_slice())
+        );
+        assert_eq!(
+            u64::try_from(backup.len()).unwrap_or(0),
+            (entries_sector_count(sector_size) + 1) * 4096
+        );
+        assert_eq!(backup.len(), 20480);
+        assert_eq!(
+            backup.get(ENTRIES_BYTES..ENTRIES_BYTES + 8),
+            Some(b"EFI PART".as_slice())
+        );
+        assert_eq!(backup.get(16896..20480), Some([0_u8; 3584].as_slice()));
+    }
+
+    #[test]
+    fn write_then_read_round_trips_primary_with_4096_byte_sectors() {
+        // ARRANGE
+        let sector_count = 256;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut table = Table::create(&mut table_entries, sector_count, 4096, [0xCD; 16])
+            .expect("table must be created");
+        table.set_partition(
+            1,
+            &Partition {
+                type_guid: LINUX_FS_GUID,
+                unique_guid: [0xAB; 16],
+                starting_lba: 6,
+                ending_lba: 100,
+                attributes: 0,
+                name: name("STATE"),
+            },
+        );
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let mut buf = Vec::new();
+        write_primary(&table, sector_count, &mut buf).expect("primary write must succeed");
+        let mut reader: &[u8] = &buf;
+        let reread = read(&mut reader, &mut read_entries).expect("table must be readable");
+
+        // ASSERT
+        assert_eq!(reread.sector_size(), 4096);
+        let partition = reread.partition(1).expect("partition must exist");
+        assert_eq!(partition.type_guid, LINUX_FS_GUID);
+        assert_eq!(partition.name, "STATE");
+        assert_eq!(partition.starting_lba, 6);
+        assert_eq!(partition.ending_lba, 100);
     }
 
     #[test]

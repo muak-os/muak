@@ -75,13 +75,13 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
     }
 
     let file = open_disk_rw(disk)?;
-    let sector_count = partdev::table::sector_count(&file)?;
+    let device_size = partdev::table::device_size(&file)?;
     let mut entries = [0_u8; ENTRIES_BYTES];
-    let mut gpt = load_table(&file, sector_count, plan.wipe, &mut entries)?;
+    let mut gpt = load_table(&file, device_size, plan.wipe, &mut entries)?;
 
     let created = place_all(&mut gpt, plan)?;
 
-    partdev::table::commit(&file, &gpt, sector_count)?;
+    partdev::table::commit(&file, &gpt, device_size)?;
     drop(file);
 
     kmsg::info!("Re-reading partition table of {}", disk);
@@ -97,7 +97,7 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
             role,
             name: placement.partition.name.to_string(),
             type_guid: document::guid(&placement.partition.type_guid),
-            size_bytes: partition_bytes(&placement.partition),
+            size_bytes: partition_bytes(&placement.partition, gpt.sector_size()),
             device: path,
         });
     }
@@ -111,19 +111,23 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
 
 /// Loads the table to place into, creating an empty one when `wipe` is set.
 ///
+/// `device_size` is the size of the device in bytes. A wiped disk gets a
+/// 512-byte-sector table because `blockdev` exposes no logical sector size, so a
+/// device already formatted for 4096-byte sectors is only preserved without a wipe.
+///
 /// # Errors
 ///
 /// Returns an error when the table is unreadable or larger than the device.
 pub(crate) fn load_table<'a>(
     file: &File,
-    sector_count: u64,
+    device_size: u64,
     wipe: bool,
     entries: &'a mut [u8; ENTRIES_BYTES],
 ) -> Result<Table<'a>> {
     if wipe {
         return Ok(Table::create(
             entries,
-            sector_count,
+            device_size.checked_div(SECTOR_SIZE).unwrap_or(0),
             SECTOR_SIZE,
             DISK_GUID,
         )?);
@@ -140,11 +144,12 @@ pub(crate) fn load_table<'a>(
         bail!("disk already holds a Muak STATE partition; wipe it before applying a plan");
     }
 
-    if table.last_usable_lba() > last_usable_lba_for(sector_count, SECTOR_SIZE)? {
+    let sectors = device_size.checked_div(table.sector_size()).unwrap_or(0);
+    if table.last_usable_lba() > last_usable_lba_for(sectors, table.sector_size())? {
         bail!(
             "partition table claims usable LBA {} but the device only has {} sectors",
             table.last_usable_lba(),
-            sector_count
+            sectors
         );
     }
 
@@ -171,7 +176,7 @@ pub(crate) fn place_all(
         )
         .start(Start::AfterLastUsed);
         let placement = request
-            .place(gpt, SECTOR_SIZE)
+            .place(gpt, gpt.sector_size())
             .with_context(|| format!("cannot place partition '{}'", spec.name))?;
         created.push((placement, spec.role));
     }
@@ -179,13 +184,14 @@ pub(crate) fn place_all(
     Ok(created)
 }
 
-/// Resolved size of a placed partition in bytes, or zero when the LBAs overflow.
-pub(crate) fn partition_bytes(partition: &GptPartition) -> u64 {
+/// Resolved size of a placed partition in bytes for `sector_size` byte sectors,
+/// or zero when the LBAs overflow.
+pub(crate) fn partition_bytes(partition: &GptPartition, sector_size: u64) -> u64 {
     partition
         .ending_lba
         .checked_sub(partition.starting_lba)
         .and_then(|spans| spans.checked_add(1))
-        .and_then(|lbas| lbas.checked_mul(SECTOR_SIZE))
+        .and_then(|lbas| lbas.checked_mul(sector_size))
         .unwrap_or(0)
 }
 
@@ -235,7 +241,8 @@ mod tests {
             );
         }
 
-        partdev::table::commit(disk.as_file(), &table, sector_count).expect("commit table");
+        let device_size = sector_count.saturating_mul(SECTOR_SIZE);
+        partdev::table::commit(disk.as_file(), &table, device_size).expect("commit table");
 
         disk
     }
@@ -284,7 +291,7 @@ mod tests {
         let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let result = load_table(&file, 0x0001_0000, false, &mut entries);
+        let result = load_table(&file, 32 * 1024 * 1024, false, &mut entries);
 
         // ASSERT
         let error = result.expect_err("a table authored for a larger disk must not be appended to");
@@ -303,7 +310,12 @@ mod tests {
         let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let result = load_table(&file, 0x0002_0000, false, &mut entries);
+        let result = load_table(
+            &file,
+            0x0002_0000_u64.saturating_mul(SECTOR_SIZE),
+            false,
+            &mut entries,
+        );
 
         // ASSERT
         assert!(
@@ -320,8 +332,13 @@ mod tests {
         let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let table =
-            load_table(&file, 0x0002_0000, false, &mut entries).expect("foreign table must load");
+        let table = load_table(
+            &file,
+            0x0002_0000_u64.saturating_mul(SECTOR_SIZE),
+            false,
+            &mut entries,
+        )
+        .expect("foreign table must load");
 
         // ASSERT
         assert!(

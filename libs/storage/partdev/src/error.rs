@@ -22,9 +22,9 @@ pub enum PartdevError {
     #[error("block device error: {0}")]
     Device(#[from] blockdev::error::BlockdevError),
 
-    /// Reports a device whose sector count is unknown.
-    #[error("the disk sector count is unknown")]
-    UnknownSectorCount,
+    /// Reports a device smaller than one sector of its table.
+    #[error("the disk size is smaller than one sector")]
+    UnknownDeviceSize,
 }
 
 /// Shared result type for partdev operations.

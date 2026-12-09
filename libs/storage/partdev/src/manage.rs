@@ -75,8 +75,8 @@ pub fn delete_partitions_in<K: Kernel>(kernel: &K, disk: &str, numbers: &[u32]) 
         gpt.remove_partition(number)?;
     }
 
-    let sectors = table::sector_count_in(kernel, &file)?;
-    table::commit(&file, &gpt, sectors)?;
+    let device_size = table::device_size_in(kernel, &file)?;
+    table::commit(&file, &gpt, device_size)?;
     drop(file);
 
     kernel.rescan(disk)

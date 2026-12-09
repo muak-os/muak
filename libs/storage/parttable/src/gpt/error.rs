@@ -71,9 +71,13 @@ pub enum GptError {
     /// The disk size in bytes overflows when derived from the sector count.
     #[error("disk size overflowed")]
     DiskSizeOverflow,
-    /// The sector size must be non-zero.
-    #[error("sector size must be non-zero")]
-    ZeroSectorSize,
+    /// The sector size is smaller than the 512-byte protective MBR and GPT header.
+    ///
+    /// Both the protective MBR and a GPT header sector are 512-byte structures,
+    /// so a table on smaller sectors cannot be written without overflowing its
+    /// declared region.
+    #[error("sector size {0} is smaller than the 512-byte protective MBR and GPT header")]
+    SectorSizeTooSmall(u64),
     /// The disk is too small to hold a GPT plus its backup.
     #[error("disk too small for GPT ({sectors} sectors)")]
     DiskTooSmall {
@@ -220,6 +224,21 @@ mod tests {
                 "GPT header CRC mismatch: expected {:#010x}, got {:#010x}",
                 1_u32, 2_u32
             )
+        );
+    }
+
+    #[test]
+    fn sector_size_too_small_displays_the_minimum_structure_size() {
+        // ARRANGE
+        let error = GptError::SectorSizeTooSmall(256);
+
+        // ACT
+        let rendered = error.to_string();
+
+        // ASSERT
+        assert_eq!(
+            rendered,
+            "sector size 256 is smaller than the 512-byte protective MBR and GPT header"
         );
     }
 

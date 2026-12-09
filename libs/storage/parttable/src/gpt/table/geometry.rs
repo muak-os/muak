@@ -17,7 +17,7 @@ pub(crate) fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result
 
 /// Returns the lowest first usable LBA for a disk with this sector size.
 ///
-/// Callers must pass a validated, non-zero sector size.
+/// Callers must pass a sector size validated by [`validate_sector_size`].
 pub(crate) fn first_usable_lba_for(sector_size: u64) -> u64 {
     2_u64.saturating_add(entries_sector_count(sector_size))
 }
@@ -31,15 +31,21 @@ pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
         .div_ceil(divisor)
 }
 
+/// Returns the size in bytes of the GPT partition entry array region.
+#[cfg(feature = "std")]
+pub(crate) fn entries_region_bytes(sector_size: u64) -> u64 {
+    entries_sector_count(sector_size).saturating_mul(sector_size)
+}
+
 /// Returns the size in bytes of the primary GPT region for the given sector size.
 pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
     first_usable_lba_for(sector_size).saturating_mul(sector_size)
 }
 
-/// Returns an error when `sector_size` is zero.
+/// Returns an error when `sector_size` cannot hold the 512-byte GPT structures.
 pub(crate) const fn validate_sector_size(sector_size: u64) -> Result<()> {
-    if sector_size == 0 {
-        return Err(GptError::ZeroSectorSize);
+    if sector_size < 512 {
+        return Err(GptError::SectorSizeTooSmall(sector_size));
     }
 
     Ok(())
@@ -82,15 +88,17 @@ mod tests {
     }
 
     #[test]
-    fn last_usable_lba_for_rejects_zero_sector_size() {
+    fn last_usable_lba_for_rejects_sector_size_below_512() {
         // ARRANGE
         let sector_count = 2048;
 
         // ACT
-        let result = last_usable_lba_for(sector_count, 0);
+        let zero = last_usable_lba_for(sector_count, 0);
+        let small = last_usable_lba_for(sector_count, 256);
 
         // ASSERT
-        assert!(matches!(result, Err(GptError::ZeroSectorSize)));
+        assert!(matches!(zero, Err(GptError::SectorSizeTooSmall(0))));
+        assert!(matches!(small, Err(GptError::SectorSizeTooSmall(256))));
     }
 
     #[test]

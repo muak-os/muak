@@ -58,13 +58,19 @@ impl Fixture {
         self.sectors
     }
 
+    /// Returns the size of the image in bytes.
+    #[must_use = "the test needs the byte length the table boundary expects"]
+    pub fn byte_len(&self) -> u64 {
+        self.sectors.saturating_mul(SECTOR_BYTES)
+    }
+
     /// Overwrites the whole image with `byte`.
     ///
     /// # Panics
     ///
     /// Panics when the image cannot be written.
     pub fn fill(&self, byte: u8) {
-        let length = usize::try_from(self.sectors.saturating_mul(SECTOR_BYTES)).unwrap_or(0);
+        let length = usize::try_from(self.byte_len()).unwrap_or(0);
         let data = vec![byte; length];
         self.file
             .as_file()
@@ -80,7 +86,7 @@ impl Fixture {
     pub fn write_gpt(&self, names: &[&str]) {
         let mut entries = [0_u8; ENTRIES_BYTES];
         let table = gpt_table(&mut entries, self.sectors, names);
-        partdev::table::commit(self.file.as_file(), &table, self.sectors).expect("commit GPT");
+        partdev::table::commit(self.file.as_file(), &table, self.byte_len()).expect("commit GPT");
     }
 
     /// Writes a single-entry MBR.
@@ -106,7 +112,7 @@ impl Fixture {
     /// Panics when the image cannot be read.
     #[must_use = "the test needs the image bytes to assert on"]
     pub fn read_all(&self) -> Vec<u8> {
-        let length = usize::try_from(self.sectors.saturating_mul(SECTOR_BYTES)).unwrap_or(0);
+        let length = usize::try_from(self.byte_len()).unwrap_or(0);
         let mut data = vec![0_u8; length];
         self.file
             .as_file()
