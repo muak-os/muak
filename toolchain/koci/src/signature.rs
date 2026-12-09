@@ -5,15 +5,15 @@ use core::mem;
 use base64ct::{Base64Url, Encoding as _};
 use oci::digest::sha256_hex;
 use oci::error::OciError;
-use p256::ecdsa::Signature as EcdsaSignature;
+use p384::ecdsa::Signature as EcdsaSignature;
 #[cfg(feature = "sign")]
-use p256::ecdsa::SigningKey;
+use p384::ecdsa::SigningKey;
 #[cfg(feature = "pull")]
-use p256::ecdsa::VerifyingKey;
+use p384::ecdsa::VerifyingKey;
 #[cfg(feature = "sign")]
-use p256::elliptic_curve::pkcs8::DecodePrivateKey as _;
+use p384::elliptic_curve::pkcs8::DecodePrivateKey as _;
 #[cfg(feature = "pull")]
-use p256::elliptic_curve::pkcs8::DecodePublicKey as _;
+use p384::elliptic_curve::pkcs8::DecodePublicKey as _;
 use serde_json::Value;
 #[cfg(feature = "sign")]
 use signature::Signer as _;
@@ -25,7 +25,7 @@ use crate::error::{KociError, Result};
 /// Signature verification requirements for pulls.
 #[cfg(feature = "pull")]
 pub struct Verification<'a> {
-    /// PEM-encoded ECDSA P-256 public key trusted to have signed the manifest.
+    /// PEM-encoded ECDSA P-384 public key trusted to have signed the manifest.
     pub pubkey_pem: &'a str,
     /// Manifest annotation key carrying the base64url DER signature.
     pub sig_annotation: &'a str,
@@ -108,16 +108,16 @@ pub(crate) fn check_signature(
     Ok(())
 }
 
-/// Parse a PKCS#8 PEM-encoded ECDSA P-256 private key.
+/// Parse a PKCS#8 PEM-encoded ECDSA P-384 private key.
 ///
 /// # Errors
 ///
-/// Returns an error when the PEM does not describe a P-256 private key.
+/// Returns an error when the PEM does not describe a P-384 private key.
 #[cfg(feature = "sign")]
 pub(crate) fn parse_pem_private_key(pem: &str) -> Result<SigningKey> {
     SigningKey::from_pkcs8_pem(pem).map_err(|error| {
         KociError::SignatureVerificationFailed(format!(
-            "Failed to parse ECDSA P-256 private key (must be PKCS#8 '-----BEGIN PRIVATE KEY-----'): {error}"
+            "Failed to parse ECDSA P-384 private key (must be PKCS#8 '-----BEGIN PRIVATE KEY-----'): {error}"
         ))
     })
 }
@@ -177,7 +177,7 @@ fn sort_keys(value: &mut Value) {
 fn parse_pem_public_key(pem: &str) -> Result<VerifyingKey> {
     VerifyingKey::from_public_key_pem(pem).map_err(|error| {
         KociError::SignatureVerificationFailed(format!(
-            "Failed to parse ECDSA P-256 public key (must be '-----BEGIN PUBLIC KEY-----' SPKI): {error}"
+            "Failed to parse ECDSA P-384 public key (must be '-----BEGIN PUBLIC KEY-----' SPKI): {error}"
         ))
     })
 }
@@ -188,16 +188,31 @@ mod tests {
     use getrandom::SysRng;
     use oci::digest::sha256_hex;
     use oci::error::OciError;
-    use p256::ecdsa::SigningKey;
-    use p256::elliptic_curve::Generate as _;
-    use p256::elliptic_curve::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
-    use p256::elliptic_curve::sec1::ToSec1Point as _;
+    use p384::ecdsa::SigningKey;
+    use p384::elliptic_curve::Generate as _;
+    use p384::elliptic_curve::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
+    use p384::elliptic_curve::sec1::ToSec1Point as _;
 
     use super::*;
 
     const SIG_ANNOTATION: &str = "dev.muak.sig";
 
-    const TEST_PUBKEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVDS8kndtUxfYwqGcX2Dw2spTvR44\nt/4lr1W4h75GrFa0zqJwfH9v9oLH5Er0joEKk29+Dya7ZHXDGRiDGoJeYw==\n-----END PUBLIC KEY-----\n";
+    // Byte offset of the SEC1 point inside a P-384 SPKI document: the outer and
+    // inner DER headers plus the P-384 `AlgorithmIdentifier` take 23 bytes.
+    const P384_SPKI_POINT_OFFSET: usize = 23;
+
+    // Length of an uncompressed P-384 SEC1 point: prefix byte plus two 48-byte coordinates.
+    const P384_UNCOMPRESSED_POINT_LEN: usize = 1 + 2 * 48;
+
+    // SEC1 tag byte announcing an uncompressed point.
+    const SEC1_UNCOMPRESSED_TAG: u8 = 0x04;
+
+    // SEC1 tag byte announcing a compressed point.
+    const SEC1_COMPRESSED_TAG: u8 = 0x02;
+
+    const TEST_PUBKEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE95Buz0J/krI1HBAiHWZMHhizahG3EsXq\nUJuH979OHe6MqWRUgYyriOvIgbowvrMBPJMdbWYicYe45LCLSP0fFhDBdcOI2F9Q\nTclYPkyRIRIIgk7KWe+ZySkOqTjsaApU\n-----END PUBLIC KEY-----\n";
+
+    const P256_PUBKEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVDS8kndtUxfYwqGcX2Dw2spTvR44\nt/4lr1W4h75GrFa0zqJwfH9v9oLH5Er0joEKk29+Dya7ZHXDGRiDGoJeYw==\n-----END PUBLIC KEY-----\n";
 
     fn generate_test_key() -> SigningKey {
         SigningKey::try_generate_from_rng(&mut SysRng).expect("generate test key")
@@ -221,6 +236,15 @@ mod tests {
         key.verifying_key()
             .to_public_key_pem(LineEnding::LF)
             .expect("encode public key PEM")
+    }
+
+    fn test_pubkey_spki_der() -> Vec<u8> {
+        let body: String = TEST_PUBKEY_PEM
+            .lines()
+            .filter(|line| !line.starts_with("-----"))
+            .collect();
+
+        Base64::decode_vec(&body).expect("decode PEM test key")
     }
 
     fn verification(pubkey_pem: &str) -> Verification<'_> {
@@ -546,12 +570,12 @@ mod tests {
         // ASSERT
         assert_eq!(
             point.as_bytes().len(),
-            65,
-            "expected 65-byte uncompressed point"
+            P384_UNCOMPRESSED_POINT_LEN,
+            "expected 97-byte uncompressed point"
         );
         assert_eq!(
             point.as_bytes().first(),
-            Some(&0x04),
+            Some(&SEC1_UNCOMPRESSED_TAG),
             "expected uncompressed point prefix"
         );
     }
@@ -590,12 +614,12 @@ mod tests {
     }
 
     #[test]
-    fn parse_pem_public_key_rejects_compressed_point() {
+    fn parse_pem_public_key_rejects_point_with_wrong_length() {
         // ARRANGE
-        let mut spki = vec![0_u8; 26 + 65];
+        let mut spki = test_pubkey_spki_der();
         *spki
-            .get_mut(26)
-            .expect("SPKI test fixture has point prefix") = 0x02;
+            .get_mut(P384_SPKI_POINT_OFFSET)
+            .expect("SPKI test fixture has point prefix") = SEC1_COMPRESSED_TAG;
         let pem = format!(
             "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----\n",
             Base64::encode_string(&spki)
@@ -603,6 +627,17 @@ mod tests {
 
         // ACT
         let error = parse_pem_public_key(&pem).expect_err("public key parsing should fail");
+
+        // ASSERT
+        assert!(matches!(error, KociError::SignatureVerificationFailed(_)));
+    }
+
+    #[test]
+    fn parse_pem_public_key_rejects_p256_key() {
+        // ARRANGE
+        // ACT
+        let error =
+            parse_pem_public_key(P256_PUBKEY_PEM).expect_err("public key parsing should fail");
 
         // ASSERT
         assert!(matches!(error, KociError::SignatureVerificationFailed(_)));

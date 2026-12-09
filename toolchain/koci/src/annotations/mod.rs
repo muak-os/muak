@@ -5,7 +5,7 @@ use oci::error::OciError;
 use oci_client::auth::Access;
 use oci_client::client::Client;
 use oci_client::manifest;
-use p256::ecdsa::SigningKey;
+use p384::ecdsa::SigningKey;
 
 use crate::error::{KociError, Result};
 use crate::{registry, runtime, signature};

@@ -26,7 +26,7 @@ tar = { workspace = true, optional = true }
 
 # Cryptography
 base64ct = { workspace = true, optional = true }
-p256 = { workspace = true, optional = true }
+p384 = { workspace = true, optional = true }
 signature = { workspace = true, optional = true }
 
 # Encoding
@@ -66,7 +66,7 @@ pull = [
     "dep:base64ct",
     "dep:flate2",
     "dep:fs-atomic-linux",
-    "dep:p256",
+    "dep:p384",
     "dep:rustix",
     "dep:signature",
     "dep:tar",
@@ -80,7 +80,7 @@ registry = ["oci-client/https", "runtime"]
 stargz = ["dep:flate2", "dep:serde", "dep:serde_json", "dep:sha2", "dep:tar"]
 sign = [
     "dep:base64ct",
-    "dep:p256",
+    "dep:p384",
     "dep:signature",
     "json",
     "registry",

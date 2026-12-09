@@ -1140,7 +1140,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("Failed to parse ECDSA P-256 private key")
+                .contains("Failed to parse ECDSA P-384 private key")
         );
     }
 
@@ -1158,7 +1158,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("Failed to parse ECDSA P-256 private key")
+                .contains("Failed to parse ECDSA P-384 private key")
         );
     }
 
