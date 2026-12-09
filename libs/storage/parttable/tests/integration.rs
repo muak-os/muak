@@ -1,5 +1,7 @@
 //! Integration tests for the public API of the parttable library.
 
+#![cfg(feature = "gpt")]
+
 #[cfg(test)]
 mod tests {
     use esp::EFI_GUID;

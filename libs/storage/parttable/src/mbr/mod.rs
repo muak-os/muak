@@ -1,9 +1,13 @@
 //! Master Boot Record sector codec and builders.
 
+pub mod error;
+
 use core::ops::Range;
+#[cfg(feature = "std")]
 use std::io::{Read, Write};
 
-use crate::error::{ParttableError, Result};
+#[cfg(feature = "std")]
+use crate::mbr::error::{MbrError, Result};
 
 /// The byte offset of the first MBR partition entry.
 pub const MBR_PARTITION_ENTRY_OFFSET: usize = 446;
@@ -14,16 +18,14 @@ pub const MBR_BOOT_SIGNATURE: [u8; 2] = [0x55, 0xAA];
 /// The EFI System Partition MBR type.
 pub const MBR_EFI_SYSTEM_TYPE: u8 = 0xEF;
 
-/// The protective partition type for GPT disks.
-pub const MBR_PROTECTIVE_GPT_TYPE: u8 = 0xEE;
-
 /// Size of a complete MBR sector in bytes.
 pub const MBR_BYTES: usize = 512;
 
 /// Size of a single MBR partition entry in bytes.
 pub const MBR_ENTRY_SIZE: usize = 16;
 
-/// Number of MBR partition entry slots.
+// Number of MBR partition entry slots.
+#[cfg(feature = "std")]
 const MBR_ENTRIES: usize = 4;
 
 /// A single MBR partition entry in LBA form.
@@ -55,6 +57,7 @@ impl PartitionEntry {
     }
 
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
+    #[cfg(feature = "std")]
     pub(crate) fn decode(bytes: &[u8; MBR_ENTRY_SIZE]) -> Option<Self> {
         let partition_type = *bytes.get(4)?;
         if partition_type == 0 {
@@ -88,34 +91,12 @@ pub fn bytes(entry: &PartitionEntry) -> [u8; MBR_BYTES] {
     mbr
 }
 
-/// Returns the protective MBR partition size in LBAs.
-#[must_use = "callers need the size to cover the whole disk"]
-pub fn protective_size_lba(disk_size: u64, sector_size: u64) -> u32 {
-    let Some(sectors) = disk_size.checked_div(sector_size) else {
-        return 0;
-    };
-
-    u32::try_from(sectors.saturating_sub(1).min(u64::from(u32::MAX))).unwrap_or(u32::MAX)
-}
-
-/// Returns a complete 512-byte protective MBR as a fixed-size array.
-#[must_use = "callers need the sector bytes to write the protective MBR"]
-pub fn protective_bytes(disk_size: u64, sector_size: u64) -> [u8; MBR_BYTES] {
-    let entry = PartitionEntry {
-        bootable: false,
-        partition_type: MBR_PROTECTIVE_GPT_TYPE,
-        starting_lba: 1,
-        size_lba: protective_size_lba(disk_size, sector_size),
-    };
-
-    bytes(&entry)
-}
-
 /// Writes a complete MBR sector with the given partition entries sequentially.
 ///
 /// # Errors
 ///
 /// Returns an error when writing the data fails.
+#[cfg(feature = "std")]
 pub fn write<W: Write>(
     writer: &mut W,
     entries: &[Option<PartitionEntry>; MBR_ENTRIES],
@@ -147,12 +128,13 @@ pub fn write<W: Write>(
 /// # Errors
 ///
 /// Returns an error when the sector cannot be read or the boot signature is missing.
+#[cfg(feature = "std")]
 pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; MBR_ENTRIES]> {
     let mut sector = [0_u8; MBR_BYTES];
     reader.read_exact(&mut sector)?;
     let signature = sector.get(MBR_BYTES.saturating_sub(2)..MBR_BYTES);
     if signature != Some(MBR_BOOT_SIGNATURE.as_slice()) {
-        return Err(ParttableError::Gpt("invalid MBR boot signature".to_owned()));
+        return Err(MbrError::BootSignature);
     }
 
     let (_boot, tail) = sector.split_at(MBR_PARTITION_ENTRY_OFFSET);
@@ -176,6 +158,7 @@ fn put(bytes: &mut [u8], range: Range<usize>, data: &[u8]) {
     }
 }
 
+#[cfg(feature = "std")]
 fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
     let value: [u8; 4] = bytes.get(range)?.try_into().ok()?;
 
@@ -183,6 +166,7 @@ fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use super::*;
 
@@ -257,54 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn protective_size_lba_uses_all_remaining_sectors() {
-        // ARRANGE
-        let disk_size = 4096;
-
-        // ACT
-        let size = protective_size_lba(disk_size, 512);
-
-        // ASSERT
-        assert_eq!(size, 7);
-    }
-
-    #[test]
-    fn protective_size_lba_clamps_large_disks() {
-        // ARRANGE
-        let disk_size = (u64::from(u32::MAX) + 100) * 512;
-
-        // ACT
-        let size = protective_size_lba(disk_size, 512);
-
-        // ASSERT
-        assert_eq!(size, u32::MAX);
-    }
-
-    #[test]
-    fn protective_size_lba_handles_empty_disk() {
-        // ARRANGE
-        let disk_size = 0;
-
-        // ACT
-        let size = protective_size_lba(disk_size, 512);
-
-        // ASSERT
-        assert_eq!(size, 0);
-    }
-
-    #[test]
-    fn protective_size_lba_handles_zero_sector_size() {
-        // ARRANGE
-        let disk_size = 4096;
-
-        // ACT
-        let size = protective_size_lba(disk_size, 0);
-
-        // ASSERT
-        assert_eq!(size, 0);
-    }
-
-    #[test]
     fn bytes_embeds_entry_and_signature() {
         // ARRANGE
         let entry = linux_entry();
@@ -344,10 +280,7 @@ mod tests {
         let result = read(&mut sector.as_slice());
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "invalid MBR boot signature"
-        ));
+        assert!(matches!(result, Err(MbrError::BootSignature)));
     }
 
     #[test]

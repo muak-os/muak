@@ -4,9 +4,9 @@ use std::io::{Read, Write};
 
 use super::header::GptHeader;
 use super::partition::Partition;
+use super::protective;
 use super::table::{ENTRIES_COUNT, ENTRY_SIZE, Table, entries_sector_count};
 use crate::error::{ParttableError, Result};
-use crate::mbr::protective_bytes;
 
 /// Total size in bytes of a 128-entry partition entries array.
 const ENTRIES_BYTES: usize = 0x4000;
@@ -67,8 +67,7 @@ pub fn write_primary<W: Write>(table: &Table, sector_count: u64, writer: &mut W)
     let disk_size = sector_count
         .checked_mul(table.sector_size())
         .ok_or_else(|| ParttableError::Gpt("disk size overflowed".to_owned()))?;
-    let protective_mbr = protective_bytes(disk_size, table.sector_size());
-    writer.write_all(&protective_mbr)?;
+    writer.write_all(&protective::bytes(disk_size, table.sector_size()))?;
 
     write_region(table, sector_count, false, writer)
 }

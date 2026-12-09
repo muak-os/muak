@@ -10,7 +10,7 @@ mod tests {
     use miso::raw;
     use parttable::gpt::io;
     use parttable::gpt::layout::ALIGN_1_MIB_SECTORS;
-    use parttable::mbr::MBR_PROTECTIVE_GPT_TYPE;
+    use parttable::gpt::protective::MBR_TYPE;
 
     const GPT_HEADER_OFFSET: usize = 512;
     const GPT_DISK_GUID_OFFSET: usize = 56;
@@ -103,7 +103,7 @@ mod tests {
         // ASSERT
         assert_eq!(byte_at(&img, 510), 0x55);
         assert_eq!(byte_at(&img, 511), 0xAA);
-        assert_eq!(byte_at(&img, 450), MBR_PROTECTIVE_GPT_TYPE);
+        assert_eq!(byte_at(&img, 450), MBR_TYPE);
     }
 
     #[test]
