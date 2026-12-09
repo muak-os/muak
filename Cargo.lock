@@ -2141,6 +2141,11 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-runtime"
 version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "reconcile-queue",
+ "reconcile-store",
+]
 
 [[package]]
 name = "reconcile-store"

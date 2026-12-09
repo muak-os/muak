@@ -4,7 +4,23 @@
 mod tests {
     use reconcile_core::condition::{Condition, Set, State, Type};
     use reconcile_core::meta::{Generation, Timestamp};
+    use reconcile_core::spec::Conditioned;
     use reconcile_core::text::{Message, Reason};
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    struct TestStatus {
+        conditions: Set,
+    }
+
+    impl Conditioned for TestStatus {
+        fn conditions(&self) -> &Set {
+            &self.conditions
+        }
+
+        fn conditions_mut(&mut self) -> &mut Set {
+            &mut self.conditions
+        }
+    }
 
     fn condition(type_: Type, status: State, reason: &'static str) -> Condition {
         Condition {
@@ -122,6 +138,27 @@ mod tests {
         assert_eq!(set.len(), Set::CAPACITY);
         assert!(full);
         assert!(!overflowing);
+    }
+
+    #[test]
+    fn conditioned_round_trips_the_condition_set() {
+        // ARRANGE
+        let mut status = TestStatus::default();
+        let ready = condition(Type::READY, State::True, "Ready");
+
+        // ACT
+        let stored = status.conditions_mut().set(ready, Timestamp::new(10));
+        let conditions = status.conditions();
+
+        // ASSERT
+        assert!(stored);
+        assert_eq!(conditions.len(), 1);
+        assert_eq!(
+            conditions
+                .get(Type::READY)
+                .map(|condition| condition.status),
+            Some(State::True)
+        );
     }
 
     #[test]
