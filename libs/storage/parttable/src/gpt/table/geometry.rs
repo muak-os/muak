@@ -15,6 +15,13 @@ pub(crate) fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result
         })
 }
 
+/// Returns the lowest first usable LBA for a disk with this sector size.
+///
+/// Callers must pass a validated, non-zero sector size.
+pub(crate) fn first_usable_lba_for(sector_size: u64) -> u64 {
+    2_u64.saturating_add(entries_sector_count(sector_size))
+}
+
 /// Returns the number of sectors occupied by the GPT partition entry array.
 pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
     let divisor = sector_size.max(1);
@@ -26,7 +33,7 @@ pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
 
 /// Returns the size in bytes of the primary GPT region for the given sector size.
 pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
-    (2_u64.saturating_add(entries_sector_count(sector_size))).saturating_mul(sector_size)
+    first_usable_lba_for(sector_size).saturating_mul(sector_size)
 }
 
 /// Returns an error when `sector_size` is zero.
@@ -116,5 +123,43 @@ mod tests {
 
         // ASSERT
         assert_eq!(last_usable, table.last_usable_lba());
+    }
+
+    #[test]
+    fn first_usable_lba_for_skips_mbr_and_entry_sectors() {
+        // ARRANGE
+        let sector_size = 512;
+
+        // ACT
+        let first_usable = first_usable_lba_for(sector_size);
+
+        // ASSERT
+        assert_eq!(entries_sector_count(sector_size), 32);
+        assert_eq!(first_usable, 34);
+    }
+
+    #[test]
+    fn first_usable_lba_for_accounts_for_4k_sector_entries() {
+        // ARRANGE
+        let sector_size = 4096;
+
+        // ACT
+        let first_usable = first_usable_lba_for(sector_size);
+
+        // ASSERT
+        assert_eq!(entries_sector_count(sector_size), 4);
+        assert_eq!(first_usable, 6);
+    }
+
+    #[test]
+    fn primary_gpt_region_size_covers_protective_mbr_header_and_entries() {
+        // ARRANGE
+        let sector_size = 512;
+
+        // ACT
+        let size = primary_gpt_region_size(sector_size);
+
+        // ASSERT
+        assert_eq!(size, 34 * 512);
     }
 }

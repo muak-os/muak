@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use super::error::{GptError, Result};
 use super::header::GptHeader;
 use super::protective;
-use super::table::geometry::entries_sector_count;
+use super::table::geometry::first_usable_lba_for;
 use super::table::{ENTRIES_BYTES, ENTRIES_COUNT, ENTRY_SIZE, Table};
 
 /// Reads a GPT table from a forward-only reader into `entries`.
@@ -135,7 +135,7 @@ fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
         });
     }
 
-    let minimum_first_usable = 2_u64.saturating_add(entries_sector_count(sector_size));
+    let minimum_first_usable = first_usable_lba_for(sector_size);
     if header.first_usable_lba < minimum_first_usable {
         return Err(GptError::FirstUsableOverlapsEntries {
             first: header.first_usable_lba,

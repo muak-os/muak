@@ -6,7 +6,9 @@ pub(crate) mod geometry;
 
 use core::fmt;
 
-use self::geometry::{entries_sector_count, primary_gpt_region_size, validate_sector_size};
+use self::geometry::{
+    entries_sector_count, first_usable_lba_for, primary_gpt_region_size, validate_sector_size,
+};
 use super::error::{GptError, Result};
 #[cfg(feature = "std")]
 use super::header::GptHeader;
@@ -44,7 +46,7 @@ impl<'a> Table<'a> {
     ) -> Result<Self> {
         validate_sector_size(sector_size)?;
 
-        let first_usable = 2_u64.saturating_add(entries_sector_count(sector_size));
+        let first_usable = first_usable_lba_for(sector_size);
         let last_usable = last_usable_lba_for(sector_count, sector_size)?;
         entries.fill(0);
 
