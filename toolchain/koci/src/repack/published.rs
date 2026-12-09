@@ -1,6 +1,5 @@
 //! Repacks a published image's layers into eStargz, in place.
 
-use bytes::Bytes;
 use oci::digest::sha256_hex;
 use oci::media::{
     DOCKER_MANIFEST_LIST_MEDIA_TYPE, DOCKER_MANIFEST_MEDIA_TYPE, OCI_IMAGE_INDEX_MEDIA_TYPE,
@@ -62,7 +61,7 @@ async fn repack_index(
     client: &Client,
     root_json: &str,
     reporter: &dyn Reporter,
-) -> Result<(Bytes, String)> {
+) -> Result<(Vec<u8>, String)> {
     let mut index: Value = serde_json::from_str(root_json)?;
     let lines = index
         .get_mut("manifests")
@@ -94,24 +93,25 @@ async fn repack_index(
         });
         let platform_json = manifest::fetch(client, &source).await?;
         let (body, digest) = repack_manifest(client, &platform_json, reporter).await?;
-        manifest::put(client, &digest, OCI_MANIFEST_MEDIA_TYPE, body.clone()).await?;
+        let size = body.len();
+        manifest::put(client, &digest, OCI_MANIFEST_MEDIA_TYPE, body).await?;
 
         line["digest"] = Value::String(digest);
-        line["size"] = Value::from(body.len());
+        line["size"] = Value::from(size);
         line["mediaType"] = Value::String(OCI_MANIFEST_MEDIA_TYPE.to_owned());
     }
 
     let bytes = serde_json::to_vec(&index)?;
     let digest = format!("sha256:{}", sha256_hex(&bytes));
 
-    Ok((Bytes::from(bytes), digest))
+    Ok((bytes, digest))
 }
 
 async fn repack_manifest(
     client: &Client,
     manifest_json: &str,
     reporter: &dyn Reporter,
-) -> Result<(Bytes, String)> {
+) -> Result<(Vec<u8>, String)> {
     let manifest = oci::manifest::parse(manifest_json)?;
     let config = manifest
         .config

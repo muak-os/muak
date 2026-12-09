@@ -3,8 +3,6 @@
 use core::mem;
 
 use base64ct::{Base64Url, Encoding as _};
-#[cfg(feature = "sign")]
-use bytes::Bytes;
 use oci::digest::sha256_hex;
 use oci::error::OciError;
 use p256::ecdsa::Signature as EcdsaSignature;
@@ -44,14 +42,14 @@ pub(crate) fn inject(
     manifest_json: &str,
     key: &SigningKey,
     annotation: &str,
-) -> Result<(Bytes, String)> {
+) -> Result<(Vec<u8>, String)> {
     let digest = signing_payload(manifest_json, annotation)?;
     let signature: EcdsaSignature = key.sign(digest.as_bytes());
     let sig_b64 = Base64Url::encode_string(signature.to_der().as_ref());
 
     let (body, content_type) = oci::manifest::with_annotation(manifest_json, annotation, &sig_b64)?;
 
-    Ok((Bytes::from(body), content_type))
+    Ok((body, content_type))
 }
 
 /// Check a manifest's signature annotation against the trusted public key.

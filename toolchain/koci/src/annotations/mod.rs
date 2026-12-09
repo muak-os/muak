@@ -1,6 +1,5 @@
 //! OCI manifest annotation commands.
 
-use bytes::Bytes;
 use oci::digest::sha256_hex;
 use oci::error::OciError;
 use oci_client::auth::Access;
@@ -23,7 +22,7 @@ enum Mutation<'a> {
 
 impl Mutation<'_> {
     /// Transform one manifest, returning its new body and content type.
-    fn transform(self, _client: &Client, manifest_json: &str) -> Result<(Bytes, String)> {
+    fn transform(self, _client: &Client, manifest_json: &str) -> Result<(Vec<u8>, String)> {
         match self {
             Mutation::Sign { key, annotation } => signature::inject(manifest_json, key, annotation),
         }
@@ -78,9 +77,10 @@ async fn rewrite(reference: &str, mutation: Mutation<'_>) -> Result<()> {
         let platform_json = manifest::fetch(&client, &descriptor.digest).await?;
         let (body, content_type) = mutation.transform(&client, &platform_json)?;
         let digest = format!("sha256:{}", sha256_hex(&body));
-        manifest::put(&client, &digest, &content_type, body.clone()).await?;
+        let size = body.len();
+        manifest::put(&client, &digest, &content_type, body).await?;
         entry["digest"] = serde_json::Value::String(digest);
-        entry["size"] = serde_json::Value::from(body.len());
+        entry["size"] = serde_json::Value::from(size);
     }
 
     let (body, content_type) = mutation.transform(&client, &serde_json::to_string(&index)?)?;

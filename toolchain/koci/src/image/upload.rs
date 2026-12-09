@@ -1,6 +1,5 @@
 //! Registry upload and tag helpers.
 
-use bytes::Bytes;
 use oci::digest::sha256_hex;
 use oci_client::blob;
 use oci_client::blob::report::BlobProgress;
@@ -25,7 +24,7 @@ pub(crate) fn blob_size(len: usize) -> Result<u64> {
 ///
 /// Returns an error when the JSON cannot be serialized.
 pub(crate) fn blob_from_json(value: &serde_json::Value) -> Result<Blob> {
-    let bytes = Bytes::from(serde_json::to_vec(value)?);
+    let bytes = serde_json::to_vec(value)?;
     let digest = format!("sha256:{}", sha256_hex(&bytes));
 
     Ok(Blob {
@@ -43,7 +42,7 @@ pub(crate) fn blob_from_json(value: &serde_json::Value) -> Result<Blob> {
 pub(crate) async fn put_blob<B: BlobProgress>(
     client: &Client,
     digest: &str,
-    bytes: Bytes,
+    bytes: Vec<u8>,
     progress: &B,
 ) -> Result<()> {
     if blob::exists(client, digest).await? {

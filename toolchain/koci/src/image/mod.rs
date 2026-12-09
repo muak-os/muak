@@ -6,8 +6,6 @@ pub(crate) mod layer;
 pub(crate) mod manifest;
 pub(crate) mod upload;
 
-use bytes::Bytes;
-
 /// An assembled blob with its digest and byte length.
 #[derive(Debug)]
 pub(crate) struct Blob {
@@ -16,5 +14,5 @@ pub(crate) struct Blob {
     /// Byte length of the blob.
     pub(crate) size: u64,
     /// The blob bytes.
-    pub(crate) bytes: Bytes,
+    pub(crate) bytes: Vec<u8>,
 }

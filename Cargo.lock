@@ -1162,7 +1162,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64ct",
- "bytes",
  "clap",
  "flate2",
  "fs-atomic-linux",

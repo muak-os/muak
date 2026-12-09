@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use bytes::Bytes;
 use oci::digest::sha256_hex;
 use oci::model::Descriptor;
 use oci_client::blob::report::Noop;
@@ -25,7 +24,7 @@ pub(crate) async fn repack(
     layers: &[Descriptor],
     annotations: Option<&HashMap<String, String>>,
     reporter: &dyn Reporter,
-) -> Result<(Bytes, String)> {
+) -> Result<(Vec<u8>, String)> {
     let authorization = client.authorization().map(str::to_owned);
     let config_bytes = download::blob(
         client.http(),
@@ -57,13 +56,7 @@ pub(crate) async fn repack(
         )
         .await?;
         let prepared = layer::prepare(raw, source)?;
-        upload::put_blob(
-            client,
-            &prepared.descriptor.digest,
-            Bytes::from(prepared.bytes),
-            &Noop,
-        )
-        .await?;
+        upload::put_blob(client, &prepared.descriptor.digest, prepared.bytes, &Noop).await?;
         reporter.report(Event::Note {
             message: &format!("Repacked layer {}/{}", position.saturating_add(1), total),
         });

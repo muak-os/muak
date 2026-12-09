@@ -4,7 +4,6 @@ pub(crate) mod tree;
 
 use alloc::collections::BTreeMap;
 
-use bytes::Bytes;
 use oci::digest::{Verifier, sha256_hex};
 use oci_client::auth::Access;
 use oci_client::client::Client;
@@ -96,7 +95,7 @@ async fn copy(source: &str, destination: &str, reporter: &dyn Reporter) -> Resul
                 &dst,
                 digest.as_str(),
                 &copied.media_type,
-                Bytes::from(copied.bytes.clone()),
+                copied.bytes.clone(),
             )
             .await?;
             reporter.report(Event::ManifestPushed { reference: digest });
@@ -110,7 +109,7 @@ async fn copy(source: &str, destination: &str, reporter: &dyn Reporter) -> Resul
         &dst,
         dst.image().manifest_ref.as_str(),
         &root_manifest.media_type,
-        Bytes::from(root_manifest.bytes.clone()),
+        root_manifest.bytes.clone(),
     )
     .await?;
 
@@ -243,7 +242,7 @@ async fn transfer_blob(
     );
     http::stream_body_to_sink(response, &url, &mut sink, &mut verifier).await?;
     verifier.verify()?;
-    blob::upload(dst, digest, Bytes::from(bytes), &blob::report::Noop).await?;
+    blob::upload(dst, digest, bytes, &blob::report::Noop).await?;
     reporter.report(Event::ItemDone {
         phase: Phase::CopyBlobs,
         index,

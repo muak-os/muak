@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use bytes::Bytes;
 use oci::media::{OCI_CONFIG_MEDIA_TYPE, OCI_LAYER_GZIP_MEDIA_TYPE, OCI_MANIFEST_MEDIA_TYPE};
 use oci::model::Descriptor;
 
@@ -39,7 +38,7 @@ pub(crate) fn build(
     config: &Blob,
     layers: &[Descriptor],
     annotations: Option<HashMap<String, String>>,
-) -> Result<Bytes> {
+) -> Result<Vec<u8>> {
     let layers = layers.iter().map(layer_value).collect::<Vec<_>>();
     let mut body = serde_json::json!({
         "schemaVersion": 2_i32,
@@ -57,7 +56,7 @@ pub(crate) fn build(
         object.insert("annotations".to_owned(), serde_json::json!(annotations));
     }
 
-    Ok(Bytes::from(serde_json::to_vec(&body)?))
+    Ok(serde_json::to_vec(&body)?)
 }
 
 fn layer_value(descriptor: &Descriptor) -> serde_json::Value {

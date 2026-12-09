@@ -1,6 +1,5 @@
 //! Merging per-platform manifests into a multi-arch OCI image index.
 
-use bytes::Bytes;
 use oci::arch::Arch;
 use oci::digest::sha256_hex;
 use oci::error::OciError;
@@ -171,14 +170,14 @@ fn manifest_size(len: usize) -> Result<u64> {
 }
 
 /// Serialize the OCI index wrapping the given descriptors.
-fn build_index(descriptors: &[Descriptor]) -> Result<Bytes> {
+fn build_index(descriptors: &[Descriptor]) -> Result<Vec<u8>> {
     let index = serde_json::json!({
         "schemaVersion": 2_i32,
         "mediaType": OCI_IMAGE_INDEX_MEDIA_TYPE,
         "manifests": descriptors,
     });
 
-    Ok(Bytes::from(serde_json::to_vec(&index)?))
+    Ok(serde_json::to_vec(&index)?)
 }
 
 /// Build an invalid-source error for a specification.

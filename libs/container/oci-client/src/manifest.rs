@@ -81,12 +81,13 @@ pub async fn digest(client: &Client, manifest_ref: &str) -> Result<Option<String
 /// # Errors
 ///
 /// Returns an error when the request fails or the registry rejects the manifest.
-pub async fn put(
+pub async fn put<Body: Into<Bytes>>(
     client: &Client,
     manifest_ref: &str,
     content_type: &str,
-    body: Bytes,
+    body: Body,
 ) -> Result<()> {
+    let body = body.into();
     let url = build_url(client.image(), manifest_ref);
     http::put(
         client.http(),

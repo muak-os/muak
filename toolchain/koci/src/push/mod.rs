@@ -5,7 +5,6 @@ mod layer;
 
 use std::path::PathBuf;
 
-use bytes::Bytes;
 use oci::arch::Arch;
 use oci::digest::sha256_hex;
 use oci::media::OCI_MANIFEST_MEDIA_TYPE;
@@ -84,7 +83,7 @@ pub(crate) async fn pack(
     arch: Arch,
     entries: &[Entry],
     reporter: &dyn Reporter,
-) -> Result<(Bytes, String)> {
+) -> Result<(Vec<u8>, String)> {
     let layer = layer::build(entries)?;
     let packed_bytes = u64::try_from(layer.bytes.len()).unwrap_or(u64::MAX);
     reporter.report(Event::Packed {
@@ -98,16 +97,11 @@ pub(crate) async fn pack(
         unit: Unit::Bytes,
     });
     let config = config::scratch(arch, &layer.uncompressed)?;
+    let descriptor = manifest::layer_descriptor(&layer);
     let blob_reporter = UploadReporter(reporter);
     upload::put_blob(client, &config.digest, config.bytes.clone(), &blob_reporter).await?;
-    upload::put_blob(
-        client,
-        &layer.digest,
-        Bytes::from(layer.bytes.clone()),
-        &blob_reporter,
-    )
-    .await?;
-    let bytes = manifest::build(&config, &[manifest::layer_descriptor(&layer)], None)?;
+    upload::put_blob(client, &layer.digest, layer.bytes, &blob_reporter).await?;
+    let bytes = manifest::build(&config, &[descriptor], None)?;
     let digest = format!("sha256:{}", sha256_hex(&bytes));
 
     Ok((bytes, digest))
@@ -286,7 +280,7 @@ mod tests {
         let config = Blob {
             digest: "sha256:aaa".to_owned(),
             size: 3,
-            bytes: Bytes::new(),
+            bytes: Vec::new(),
         };
         let layer = LayerBlob {
             digest: "sha256:bbb".to_owned(),

@@ -244,7 +244,6 @@ rustix = { version = "1.1", default-features = false, features = ["std", "fs", "
 uefi = "0.40"
 
 ## Utilities
-bytes = "1.12"
 object = { version = "0.39", default-features = false, features = ["pe"] }
 semver = { version = "1.0", default-features = false, features = ["std", "serde"] }
 uuid = { version = "1.29", default-features = false, features = ["v4", "v7"] }

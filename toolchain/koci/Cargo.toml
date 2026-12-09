@@ -30,7 +30,6 @@ p256 = { workspace = true, optional = true }
 signature = { workspace = true, optional = true }
 
 # Encoding
-bytes = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
@@ -61,8 +60,8 @@ cli = [
     "ui",
 ]
 ui = ["dep:tui", "tui/live", "tui/size"]
-copy = ["dep:bytes", "dep:tui", "json", "registry"]
-merge = ["dep:bytes", "json", "registry"]
+copy = ["dep:tui", "json", "registry"]
+merge = ["json", "registry"]
 pull = [
     "dep:base64ct",
     "dep:flate2",
@@ -76,12 +75,11 @@ pull = [
     "registry",
     "stargz",
 ]
-push = ["dep:bytes", "dep:tar", "json", "registry", "stargz"]
+push = ["dep:tar", "json", "registry", "stargz"]
 registry = ["oci-client/https", "runtime"]
 stargz = ["dep:flate2", "dep:serde", "dep:serde_json", "dep:sha2", "dep:tar"]
 sign = [
     "dep:base64ct",
-    "dep:bytes",
     "dep:p256",
     "dep:signature",
     "json",

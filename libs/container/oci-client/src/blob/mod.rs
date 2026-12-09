@@ -54,12 +54,13 @@ pub async fn exists(client: &Client, digest: &str) -> Result<bool> {
 ///
 /// Returns an error when the upload session cannot start, a chunk transfer
 /// fails or is dropped by the registry, or the final PUT fails.
-pub async fn upload<B: BlobProgress>(
+pub async fn upload<B: BlobProgress, Body: Into<Bytes>>(
     client: &Client,
     digest: &str,
-    body: Bytes,
+    body: Body,
     progress: &B,
 ) -> Result<()> {
+    let body = body.into();
     let total = u64::try_from(body.len()).unwrap_or(u64::MAX);
     progress.started(digest, total);
     if body.len() <= SMALL_BLOB_LIMIT {
