@@ -1,6 +1,6 @@
 //! Integration tests for the public API of the parttable library.
 
-#![cfg(feature = "gpt")]
+#![cfg(all(feature = "gpt", feature = "std"))]
 
 #[cfg(test)]
 mod tests {
@@ -10,7 +10,7 @@ mod tests {
     use parttable::gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
     use parttable::gpt::name::Name;
     use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-    use parttable::gpt::table::Table;
+    use parttable::gpt::table::{ENTRIES_BYTES, Table};
 
     fn sector_count(bytes: usize, sector_size: u64) -> u64 {
         u64::try_from(bytes).unwrap_or(0).div_ceil(sector_size)
@@ -24,7 +24,9 @@ mod tests {
     fn gpt_write_and_reread_via_sequential_api() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         let request = PlacementRequest {
             slot: Slot::Exact(1),
             start: Start::AfterLastUsed,
@@ -55,10 +57,12 @@ mod tests {
     fn gpt_api_reports_after_last_used_overflow() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: EFI_GUID,
                 unique_guid: [0xAA; 16],
                 starting_lba: u64::MAX - 1,
@@ -94,10 +98,12 @@ mod tests {
     fn gpt_api_reports_after_partition_overflow() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: EFI_GUID,
                 unique_guid: [0xAA; 16],
                 starting_lba: u64::MAX - 1,
@@ -133,7 +139,9 @@ mod tests {
     fn gpt_api_reports_end_lba_overflow() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         let request = PlacementRequest {
             slot: Slot::Exact(1),
             start: Start::AtOrAfter(u64::MAX),

@@ -6,6 +6,7 @@ use ::disk::sizes::EPHEMERAL_MIN_SIZE;
 use anyhow::{Context as _, Result, bail};
 use partdev::table;
 use parttable::gpt::layout::Placement;
+use parttable::gpt::table::ENTRIES_BYTES;
 
 use super::apply;
 use super::constants::{MB, SECTOR_SIZE};
@@ -22,7 +23,8 @@ pub(crate) fn fits_plan(disk: &str, plan: &Plan) -> Result<()> {
         File::open(disk).with_context(|| format!("Failed to open '{disk}' for size probe"))?;
     let sector_count = table::sector_count(&file)?;
 
-    let mut gpt = apply::load_table(&file, sector_count, plan.wipe)?;
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let mut gpt = apply::load_table(&file, sector_count, plan.wipe, &mut entries)?;
     let created = apply::place_all(&mut gpt, plan).with_context(|| {
         let mib = sector_count
             .saturating_mul(SECTOR_SIZE)
@@ -100,11 +102,13 @@ mod tests {
 
     fn disk_with_foreign_partition(sector_count: u64) -> NamedTempFile {
         let disk = disk_image(sector_count);
-        let mut table = Table::create(sector_count, SECTOR_SIZE, [0xff; 16]).expect("table");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sector_count, SECTOR_SIZE, [0xff; 16]).expect("table");
 
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: LINUX_FS_GUID,
                 unique_guid: [1_u8; 16],
                 starting_lba: 2048,

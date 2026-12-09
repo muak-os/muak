@@ -1,6 +1,6 @@
 [package]
 name = "parttable"
-description = "No std, safe MBR codecs and std-backed GPT partition tables"
+description = "No std, safe, sans-io, allocation-free MBR and GPT partition table codecs"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,14 +11,10 @@ categories.workspace = true
 
 [features]
 default = ["std", "gpt", "mbr"]
-# The streaming I/O helpers require `mbr` or `gpt` together with this feature.
-# The weak dependency mapping only turns on the optional dependencies' `std`
-# features when they are enabled, so the mbr-only build stays std-free while the
-# default build keeps crc32fast's runtime CPU detection.
+# Turns on the streaming I/O helpers and the optional dependencies' runtime CPU detection.
 std = ["crc32fast?/std", "thiserror?/std"]
-# GPT still requires std (and alloc) until its allocation removal lands, and it
-# builds on top of mbr because a GPT disk carries a protective MBR.
-gpt = ["std", "mbr", "dep:crc32fast", "dep:thiserror"]
+# GPT builds on top of mbr because a GPT disk carries a protective MBR.
+gpt = ["mbr", "dep:crc32fast", "dep:thiserror"]
 mbr = ["dep:thiserror"]
 
 [dependencies]

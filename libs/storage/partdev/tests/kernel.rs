@@ -11,6 +11,7 @@ mod tests {
     use partdev::kernel::Kernel;
     use partdev::linux::Linux;
     use partdev::{manage, table};
+    use parttable::gpt::table::ENTRIES_BYTES;
 
     use super::common::{Fixture, SECTOR_BYTES};
 
@@ -53,7 +54,8 @@ mod tests {
         manage::delete_partitions_in(&kernel, fixture.path_str(), &[2]).expect("delete in");
 
         // ASSERT
-        let gpt = table::read(fixture.file()).expect("GPT must stay readable");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = table::read(fixture.file(), &mut entries).expect("GPT must stay readable");
         assert!(!gpt.is_partition_used(2), "deleted partition must be gone");
         assert_eq!(
             kernel.rescans.get(),

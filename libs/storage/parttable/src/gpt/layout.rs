@@ -1,9 +1,9 @@
 //! GPT partition placement policy and request types.
 
-use super::error::{PlacementError, Result};
+use super::error::{GptError, PlacementError, Result};
 use super::name::Name;
 use super::partition::Partition;
-use super::table::Table;
+use super::table::{ENTRIES_COUNT, Table};
 
 /// The standard 1 MiB partition alignment in 512-byte sectors.
 pub const ALIGN_1_MIB_SECTORS: u64 = 2048;
@@ -78,7 +78,7 @@ impl<'a> PlacementRequest<'a> {
     ///
     /// Returns an error when the name is invalid or slot selection, sizing,
     /// alignment, or range validation fails.
-    pub fn place(&self, table: &mut Table, sector_size: u64) -> Result<Placement> {
+    pub fn place(&self, table: &mut Table<'_>, sector_size: u64) -> Result<Placement> {
         let name = Name::new(self.name)?;
         let number = match self.slot {
             Slot::Auto => table.next_free_slot().ok_or(PlacementError::NoFreeSlot)?,
@@ -98,7 +98,7 @@ impl<'a> PlacementRequest<'a> {
             attributes: self.attributes,
             name,
         };
-        table.set_partition(number, partition);
+        table.set_partition(number, &partition);
 
         Ok(Placement { number, partition })
     }
@@ -140,7 +140,7 @@ impl<'a> PlacementRequest<'a> {
     }
 }
 
-fn resolve_start_anchor(table: &Table, start: Start) -> Result<u64> {
+fn resolve_start_anchor(table: &Table<'_>, start: Start) -> Result<u64> {
     match start {
         Start::FirstUsable => Ok(table.first_usable_lba()),
         Start::AfterLastUsed => {
@@ -166,7 +166,11 @@ fn resolve_start_anchor(table: &Table, start: Start) -> Result<u64> {
     }
 }
 
-fn resolve_exact_slot(table: &Table, number: u32) -> Result<u32> {
+fn resolve_exact_slot(table: &Table<'_>, number: u32) -> Result<u32> {
+    let index = usize::try_from(number).unwrap_or(0);
+    if !(1..=ENTRIES_COUNT).contains(&index) {
+        return Err(GptError::PartitionNumberOutOfRange(number));
+    }
     if table.is_partition_used(number) {
         return Err(PlacementError::SlotInUse(number).into());
     }
@@ -174,7 +178,7 @@ fn resolve_exact_slot(table: &Table, number: u32) -> Result<u32> {
     Ok(number)
 }
 
-fn resolve_end_lba(table: &Table, start: u64, size: Size, sector_size: u64) -> Result<u64> {
+fn resolve_end_lba(table: &Table<'_>, start: u64, size: Size, sector_size: u64) -> Result<u64> {
     match size {
         Size::Bytes(bytes) => {
             let lbas = nonzero_lbas(bytes.div_ceil(sector_size))?;
@@ -188,7 +192,7 @@ fn resolve_end_lba(table: &Table, start: u64, size: Size, sector_size: u64) -> R
     }
 }
 
-fn validate_partition_range(table: &Table, number: u32, start: u64, end: u64) -> Result<()> {
+fn validate_partition_range(table: &Table<'_>, number: u32, start: u64, end: u64) -> Result<()> {
     if start > end {
         return Err(PlacementError::StartAfterEnd { number, start, end }.into());
     }
@@ -233,17 +237,22 @@ fn nonzero_lbas(lbas: u64) -> Result<u64> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use esp::EFI_GUID;
 
     use super::super::error::GptError;
     use super::super::name::Name;
     use super::super::partition::{LINUX_FS_GUID, Partition};
-    use super::super::table::ENTRIES_COUNT;
+    use super::super::table::{ENTRIES_BYTES, ENTRIES_COUNT};
     use super::*;
 
     fn name(source: &str) -> Name {
         Name::new(source).expect("valid name")
+    }
+
+    fn create(entries: &mut [u8; ENTRIES_BYTES], sector_count: u64) -> Table<'_> {
+        Table::create(entries, sector_count, 512, [0xCD; 16]).expect("table must be created")
     }
 
     fn efi_partition(starting_lba: u64, ending_lba: u64) -> Partition {
@@ -305,8 +314,8 @@ mod tests {
     fn place_partition_aligns_first_usable_request() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
 
         // ACT
         let placement = request(
@@ -333,8 +342,8 @@ mod tests {
     fn place_partition_after_partition_uses_previous_end() {
         // ARRANGE
         let sector_count = 32 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
         let first = request(
             Slot::Exact(1),
             Start::FirstUsable,
@@ -370,9 +379,9 @@ mod tests {
     fn place_partition_auto_slot_uses_next_free_slot() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
+        table.set_partition(1, &efi_partition(2048, 4095));
 
         // ACT
         let placement = request(
@@ -393,8 +402,8 @@ mod tests {
     fn place_partition_fill_to_last_usable_extends_to_table_end() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
 
         // ACT
         let placement = request(
@@ -415,9 +424,9 @@ mod tests {
     fn place_partition_rejects_overlap() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
+        table.set_partition(1, &efi_partition(2048, 4095));
 
         // ACT
         let result = request(
@@ -440,9 +449,9 @@ mod tests {
     fn place_partition_rejects_used_exact_slot() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
+        table.set_partition(1, &efi_partition(2048, 4095));
 
         // ACT
         let result = request(
@@ -462,16 +471,67 @@ mod tests {
     }
 
     #[test]
+    fn place_partition_rejects_exact_slot_zero() {
+        // ARRANGE
+        let sector_count = 16 * 2048;
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
+
+        // ACT
+        let result = request(
+            Slot::Exact(0),
+            Start::FirstUsable,
+            Size::Lbas(1),
+            LINUX_FS_GUID,
+            "BULK",
+        )
+        .place(&mut table, 512);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::PartitionNumberOutOfRange(0))
+        ));
+        assert!(!table.has_used_partitions());
+    }
+
+    #[test]
+    fn place_partition_rejects_exact_slot_beyond_the_table() {
+        // ARRANGE
+        let sector_count = 16 * 2048;
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
+        let too_high = u32::try_from(ENTRIES_COUNT).expect("slot count must fit in u32") + 1;
+
+        // ACT
+        let result = request(
+            Slot::Exact(too_high),
+            Start::FirstUsable,
+            Size::Lbas(1),
+            LINUX_FS_GUID,
+            "BULK",
+        )
+        .place(&mut table, 512);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::PartitionNumberOutOfRange(number)) if number == too_high
+        ));
+        assert!(!table.has_used_partitions());
+    }
+
+    #[test]
     fn place_partition_auto_slot_rejects_fully_used_table() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
         let max_slots = u32::try_from(ENTRIES_COUNT).expect("slot count must fit in u32");
         for slot in 1..=max_slots {
             let start = 2048 + (u64::from(slot) - 1) * ALIGN_1_MIB_SECTORS;
             let end = start + 1023;
-            table.set_partition(slot, efi_partition(start, end));
+            table.set_partition(slot, &efi_partition(start, end));
         }
 
         // ACT
@@ -495,8 +555,8 @@ mod tests {
     fn place_partition_rejects_missing_anchor_partition() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
 
         // ACT
         let result = request(
@@ -521,8 +581,8 @@ mod tests {
         let sector_count = 16 * 2048;
 
         for size in [Size::Bytes(0), Size::Lbas(0)] {
-            let mut table =
-                Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+            let mut entries = [0_u8; ENTRIES_BYTES];
+            let mut table = create(&mut entries, sector_count);
 
             // ACT
             let result = request(
@@ -546,8 +606,8 @@ mod tests {
     fn place_partition_rejects_over_long_name_before_mutation() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
         let long_name = "A".repeat(37);
 
         // ACT
@@ -570,8 +630,8 @@ mod tests {
     fn place_partition_rejects_start_after_end() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
         let invalid_start = table.last_usable_lba() + 1;
         let mut req = request(
             Slot::Exact(1),
@@ -596,8 +656,8 @@ mod tests {
     fn place_partition_rejects_start_before_first_usable() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
         let invalid_start = table.first_usable_lba() - 1;
         let mut req = request(
             Slot::Exact(1),
@@ -624,8 +684,8 @@ mod tests {
     fn place_partition_rejects_end_after_last_usable() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
         let invalid_start = table.last_usable_lba();
 
         // ACT

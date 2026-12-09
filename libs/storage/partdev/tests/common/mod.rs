@@ -7,7 +7,7 @@ use std::os::unix::fs::FileExt as _;
 
 use parttable::gpt::name::Name;
 use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-use parttable::gpt::table::Table;
+use parttable::gpt::table::{ENTRIES_BYTES, Table};
 use parttable::mbr::PartitionEntry;
 use tempfile::NamedTempFile;
 
@@ -78,7 +78,8 @@ impl Fixture {
     ///
     /// Panics when the table cannot be built or committed.
     pub fn write_gpt(&self, names: &[&str]) {
-        let table = gpt_table(self.sectors, names);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = gpt_table(&mut entries, self.sectors, names);
         partdev::table::commit(self.file.as_file(), &table, self.sectors).expect("commit GPT");
     }
 
@@ -122,15 +123,20 @@ impl Fixture {
 ///
 /// Panics when the table cannot be created for `sectors`.
 #[must_use = "the test needs the table to write and read back"]
-pub fn gpt_table(sectors: u64, names: &[&str]) -> Table {
-    let mut table = Table::create(sectors, SECTOR_BYTES, [0xCD; 16]).expect("create table");
+pub fn gpt_table<'a>(
+    entries: &'a mut [u8; ENTRIES_BYTES],
+    sectors: u64,
+    names: &[&str],
+) -> Table<'a> {
+    let mut table =
+        Table::create(entries, sectors, SECTOR_BYTES, [0xCD; 16]).expect("create table");
 
     for (index, name) in names.iter().enumerate() {
         let offset = u64::try_from(index).unwrap_or(0);
         let starting_lba = 2048_u64.saturating_add(offset.saturating_mul(4096));
         table.set_partition(
             u32::try_from(offset.saturating_add(1)).unwrap_or(0),
-            Partition {
+            &Partition {
                 type_guid: LINUX_FS_GUID,
                 unique_guid: [u8::try_from(offset).unwrap_or(0); 16],
                 starting_lba,

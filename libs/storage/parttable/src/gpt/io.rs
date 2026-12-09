@@ -1,26 +1,30 @@
 //! GPT streaming I/O.
+//!
+//! [`write_primary`] and [`write_backup`] write the caller's entries buffer
+//! verbatim, so a read-then-write round trip preserves the original entry bytes
+//! (including non-canonical padding) instead of re-encoding them.
 
 use std::io::{Read, Write};
 
 use super::error::{GptError, Result};
 use super::header::GptHeader;
-use super::partition::Partition;
 use super::protective;
-use super::table::{ENTRIES_COUNT, ENTRY_SIZE, Table, entries_sector_count};
+use super::table::{ENTRIES_BYTES, ENTRIES_COUNT, ENTRY_SIZE, Table, entries_sector_count};
 
-/// Total size in bytes of a 128-entry partition entries array.
-const ENTRIES_BYTES: usize = 0x4000;
-
-/// Reads a GPT table from a forward-only reader.
+/// Reads a GPT table from a forward-only reader into `entries`.
 ///
 /// Only the primary GPT copy is read; the backup copy is not consulted.
 /// The sector size is probed (512 then 4096 bytes) like the GPT spec allows.
+/// On error the contents of `entries` are unspecified.
 ///
 /// # Errors
 ///
 /// Returns an error when the stream is truncated, the header or entries are
 /// corrupt, or the entries geometry is unsupported.
-pub fn read<R: Read>(reader: &mut R) -> Result<Table> {
+pub fn read<'a, R: Read>(
+    reader: &mut R,
+    entries: &'a mut [u8; ENTRIES_BYTES],
+) -> Result<Table<'a>> {
     let mut buffer = [0_u8; 512];
     reader.read_exact(&mut buffer)?;
     let mut position = 512_u64;
@@ -47,9 +51,8 @@ pub fn read<R: Read>(reader: &mut R) -> Result<Table> {
         skip(reader, entries_offset.saturating_sub(position))?;
     }
 
-    let mut entries = [0_u8; ENTRIES_BYTES];
-    reader.read_exact(&mut entries)?;
-    let computed_crc = crc32fast::hash(&entries);
+    reader.read_exact(entries)?;
+    let computed_crc = crc32fast::hash(entries);
     if header.entries_crc != computed_crc {
         return Err(GptError::EntriesCrc {
             expected: computed_crc,
@@ -57,7 +60,13 @@ pub fn read<R: Read>(reader: &mut R) -> Result<Table> {
         });
     }
 
-    decode_table(header, sector_size, &entries)
+    Table::from_entries(
+        entries,
+        header.first_usable_lba,
+        header.last_usable_lba,
+        sector_size,
+        header.disk_guid,
+    )
 }
 
 /// Writes the protective MBR, GPT header, and partition entries sequentially.
@@ -65,7 +74,7 @@ pub fn read<R: Read>(reader: &mut R) -> Result<Table> {
 /// # Errors
 ///
 /// Returns an error when writing the data fails.
-pub fn write_primary<W: Write>(table: &Table, sector_count: u64, writer: &mut W) -> Result<()> {
+pub fn write_primary<W: Write>(table: &Table<'_>, sector_count: u64, writer: &mut W) -> Result<()> {
     let disk_size = sector_count
         .checked_mul(table.sector_size())
         .ok_or(GptError::DiskSizeOverflow)?;
@@ -79,69 +88,32 @@ pub fn write_primary<W: Write>(table: &Table, sector_count: u64, writer: &mut W)
 /// # Errors
 ///
 /// Returns an error when writing the data fails.
-pub fn write_backup<W: Write>(table: &Table, sector_count: u64, writer: &mut W) -> Result<()> {
+pub fn write_backup<W: Write>(table: &Table<'_>, sector_count: u64, writer: &mut W) -> Result<()> {
     write_region(table, sector_count, true, writer)
 }
 
 fn write_region<W: Write>(
-    table: &Table,
+    table: &Table<'_>,
     sector_count: u64,
     backup: bool,
     writer: &mut W,
 ) -> Result<()> {
     table.validate_disk_size(sector_count)?;
 
-    let entries = partition_entries_bytes(table);
-    let entries_crc = crc32fast::hash(&entries);
+    let entries = table.entries();
+    let entries_crc = table.entries_crc();
     let header = table
         .to_header()
         .encode(backup, sector_count, table.sector_size(), entries_crc);
     if backup {
-        writer.write_all(&entries)?;
+        writer.write_all(entries)?;
     }
     writer.write_all(&header)?;
     if !backup {
-        writer.write_all(&entries)?;
+        writer.write_all(entries)?;
     }
 
     Ok(())
-}
-
-fn partition_entries_bytes(table: &Table) -> [u8; ENTRIES_BYTES] {
-    let mut buffer = [0_u8; ENTRIES_BYTES];
-    for (number, partition) in table.partitions() {
-        let encoded = partition.encode();
-        let offset = usize::try_from(number.saturating_sub(1))
-            .unwrap_or(0)
-            .saturating_mul(usize::try_from(ENTRY_SIZE).unwrap_or(0));
-        let end = offset.saturating_add(usize::try_from(ENTRY_SIZE).unwrap_or(0));
-        if let Some(dst) = buffer.get_mut(offset..end) {
-            dst.copy_from_slice(&encoded);
-        }
-    }
-
-    buffer
-}
-
-fn decode_table(
-    header: GptHeader,
-    sector_size: u64,
-    entries: &[u8; ENTRIES_BYTES],
-) -> Result<Table> {
-    let mut parsed = Vec::with_capacity(ENTRIES_COUNT);
-    for chunk in entries.chunks_exact(usize::try_from(ENTRY_SIZE).unwrap_or(0)) {
-        let mut entry = [0_u8; 128];
-        entry.copy_from_slice(chunk);
-        parsed.push(Partition::decode(&entry));
-    }
-
-    Table::from_parts(
-        header.first_usable_lba,
-        header.last_usable_lba,
-        header.disk_guid,
-        sector_size,
-        parsed,
-    )
 }
 
 fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
@@ -173,34 +145,99 @@ fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
     Ok(())
 }
 
-fn skip<R: Read>(reader: &mut R, remaining: u64) -> Result<()> {
-    let copied = std::io::copy(&mut reader.take(remaining), &mut std::io::sink())?;
-    if copied < remaining {
-        return Err(GptError::StreamEnded);
+fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
+    let mut scratch = [0_u8; 4096];
+
+    while remaining > 0 {
+        let chunk = usize::try_from(remaining.min(4096)).unwrap_or(4096);
+        let buffer = scratch.get_mut(..chunk).unwrap_or(&mut []);
+        let read = match reader.read(buffer) {
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if read == 0 {
+            return Err(GptError::StreamEnded);
+        }
+        remaining = remaining.saturating_sub(u64::try_from(read).unwrap_or(0));
     }
 
     Ok(())
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use esp::EFI_GUID;
 
     use super::super::name::Name;
+    use super::super::partition::{LINUX_FS_GUID, Partition};
     use super::*;
-    use crate::gpt::partition::{LINUX_FS_GUID, Partition};
+
+    struct InterruptOnce<'a> {
+        remaining: &'a [u8],
+        interrupted: bool,
+    }
+
+    impl Read for InterruptOnce<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            interrupt_or_fill(&mut self.interrupted, &mut self.remaining, buf)
+        }
+    }
+
+    fn interrupt_or_fill(
+        interrupted: &mut bool,
+        remaining: &mut &[u8],
+        buf: &mut [u8],
+    ) -> std::io::Result<usize> {
+        if *interrupted {
+            return Ok(fill_once(remaining, buf));
+        }
+        *interrupted = true;
+
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "interrupted",
+        ))
+    }
+
+    fn fill_once(remaining: &mut &[u8], buf: &mut [u8]) -> usize {
+        let count = remaining.len().min(buf.len());
+        let (head, tail) = remaining.split_at(count);
+        let (dst, _) = buf.split_at_mut(count);
+        dst.copy_from_slice(head);
+        *remaining = tail;
+
+        count
+    }
 
     fn name(source: &str) -> Name {
         Name::new(source).expect("valid name")
     }
 
-    fn sample_table() -> Table {
+    #[test]
+    fn skip_retries_interrupted_reads() {
+        // ARRANGE
+        let data = [0xAA_u8; 8];
+        let mut reader = InterruptOnce {
+            remaining: &data,
+            interrupted: false,
+        };
+
+        // ACT
+        let result = skip(&mut reader, 8);
+
+        // ASSERT
+        result.expect("skip must retry interrupted reads");
+    }
+
+    fn sample_table(entries: &mut [u8; ENTRIES_BYTES]) -> Table<'_> {
         let sector_count = 8 * 2048;
         let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+            Table::create(entries, sector_count, 512, [0xCD; 16]).expect("table must be created");
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: EFI_GUID,
                 unique_guid: [0xAB; 16],
                 starting_lba: 2048,
@@ -209,6 +246,7 @@ mod tests {
                 name: name("EFI"),
             },
         );
+
         table
     }
 
@@ -216,13 +254,15 @@ mod tests {
     fn write_then_read_round_trips_primary() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut buf = Vec::new();
         write_primary(&table, sector_count, &mut buf).expect("primary write must succeed");
         let mut reader: &[u8] = &buf;
-        let reread = read(&mut reader).expect("table must be readable");
+        let reread = read(&mut reader, &mut read_entries).expect("table must be readable");
 
         // ASSERT
         let partition = reread.partition(1).expect("partition must exist");
@@ -236,7 +276,9 @@ mod tests {
     fn read_accepts_full_disk_image_with_backup_at_end() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
         let backup_offset = table.backup_data_offset(sector_count);
@@ -245,7 +287,7 @@ mod tests {
 
         // ACT
         let mut reader: &[u8] = &disk;
-        let reread = read(&mut reader).expect("table must be readable");
+        let reread = read(&mut reader, &mut read_entries).expect("table must be readable");
 
         // ASSERT
         assert_eq!(reread.partition(1).expect("partition").name, "EFI");
@@ -259,7 +301,8 @@ mod tests {
     fn primary_and_backup_regions_have_stable_layout() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
         let mut primary = Vec::new();
         let mut backup = Vec::new();
 
@@ -281,7 +324,9 @@ mod tests {
     fn read_rejects_corrupt_entries_crc() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
         let mut buf = Vec::new();
         write_primary(&table, sector_count, &mut buf).expect("primary write must succeed");
         let entries_start = 1024_usize;
@@ -291,7 +336,7 @@ mod tests {
 
         // ACT
         let mut reader: &[u8] = &buf;
-        let result = read(&mut reader);
+        let result = read(&mut reader, &mut read_entries);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::EntriesCrc { .. })));
@@ -301,10 +346,11 @@ mod tests {
     fn read_rejects_non_gpt_stream() {
         // ARRANGE
         let stream = vec![0_u8; 32 * 1024];
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut reader: &[u8] = stream.as_slice();
-        let result = read(&mut reader);
+        let result = read(&mut reader, &mut entries);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::InvalidSignature)));
@@ -314,7 +360,8 @@ mod tests {
     fn read_rejects_entries_lba_away_from_lba_2() {
         // ARRANGE
         let sector_count = 16 * 2048;
-        let mut header = Table::create(sector_count, 512, [0xCD; 16])
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut header = Table::create(&mut table_entries, sector_count, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
         header.entries_lba = u64::MAX;
@@ -328,10 +375,11 @@ mod tests {
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 512]);
         disk.extend_from_slice(&header_sector);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut reader: &[u8] = disk.as_slice();
-        let result = read(&mut reader);
+        let result = read(&mut reader, &mut entries);
 
         // ASSERT
         assert!(matches!(
@@ -345,7 +393,8 @@ mod tests {
         // ARRANGE
         let sector_count = 16 * 2048;
         let entries_crc = crc32fast::hash(&[0_u8; ENTRIES_BYTES]);
-        let mut header = Table::create(sector_count, 512, [0xCD; 16])
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut header = Table::create(&mut table_entries, sector_count, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
         header.first_usable_lba = header.last_usable_lba.saturating_add(1);
@@ -354,10 +403,11 @@ mod tests {
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 512]);
         disk.extend_from_slice(&header_sector);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut reader: &[u8] = disk.as_slice();
-        let result = read(&mut reader);
+        let result = read(&mut reader, &mut entries);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::UsableRangeInverted { .. })));
@@ -366,7 +416,8 @@ mod tests {
     #[test]
     fn write_rejects_table_whose_last_usable_exceeds_disk() {
         // ARRANGE
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
         let mut buf = Vec::new();
 
         // ACT
@@ -384,7 +435,8 @@ mod tests {
         // ARRANGE
         let sector_count = 16 * 2048;
         let entries_crc = crc32fast::hash(&[0_u8; ENTRIES_BYTES]);
-        let mut header = Table::create(sector_count, 512, [0xCD; 16])
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut header = Table::create(&mut table_entries, sector_count, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
         header.first_usable_lba = 3;
@@ -393,10 +445,11 @@ mod tests {
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 512]);
         disk.extend_from_slice(&header_sector);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut reader: &[u8] = disk.as_slice();
-        let result = read(&mut reader);
+        let result = read(&mut reader, &mut entries);
 
         // ASSERT
         assert!(matches!(
@@ -408,7 +461,8 @@ mod tests {
     #[test]
     fn write_primary_rejects_disk_size_overflow() {
         // ARRANGE
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
         let mut buf = Vec::new();
 
         // ACT
@@ -422,13 +476,15 @@ mod tests {
     fn read_uses_last_usable_lba_from_header() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
         let mut buf = Vec::new();
         write_primary(&table, sector_count, &mut buf).expect("primary write must succeed");
 
         // ACT
         let mut reader: &[u8] = &buf;
-        let reread = read(&mut reader).expect("table must be readable");
+        let reread = read(&mut reader, &mut read_entries).expect("table must be readable");
 
         // ASSERT
         assert_eq!(reread.last_usable_lba(), table.last_usable_lba());
@@ -440,7 +496,8 @@ mod tests {
         let sector_count = 16 * 2048;
         let entries = [0_u8; ENTRIES_BYTES];
         let entries_crc = crc32fast::hash(&entries);
-        let header = Table::create(sector_count, 4096, [0xCD; 16])
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let header = Table::create(&mut table_entries, sector_count, 4096, [0xCD; 16])
             .expect("table must be created")
             .to_header()
             .encode(false, sector_count, 4096, entries_crc);
@@ -452,10 +509,12 @@ mod tests {
         if let Some(dst) = disk.get_mut(8192_usize..8192_usize.saturating_add(ENTRIES_BYTES)) {
             dst.copy_from_slice(&entries);
         }
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut reader: &[u8] = &disk;
-        let table = read(&mut reader).expect("4096-byte sector GPT must be readable");
+        let table =
+            read(&mut reader, &mut read_entries).expect("4096-byte sector GPT must be readable");
 
         // ASSERT
         assert_eq!(table.sector_size(), 4096);
@@ -468,7 +527,8 @@ mod tests {
         let sector_count = 16 * 2048;
         let entries = [0_u8; ENTRIES_BYTES];
         let entries_crc = crc32fast::hash(&entries);
-        let header = Table::create(sector_count, 4096, [0xCD; 16])
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let header = Table::create(&mut table_entries, sector_count, 4096, [0xCD; 16])
             .expect("table must be created")
             .to_header()
             .encode(false, sector_count, 4096, entries_crc);
@@ -476,10 +536,11 @@ mod tests {
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 4096]);
         disk.extend_from_slice(&header);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         let mut reader: &[u8] = disk.as_slice();
-        let result = read(&mut reader);
+        let result = read(&mut reader, &mut read_entries);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::StreamEnded)));
@@ -488,7 +549,8 @@ mod tests {
     #[test]
     fn validate_geometry_rejects_foreign_entries_geometry() {
         // ARRANGE
-        let header = Table::create(16 * 2048, 512, [0xCD; 16])
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let header = Table::create(&mut table_entries, 16 * 2048, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
 
@@ -519,10 +581,11 @@ mod tests {
     fn entries_region_of_a_disk_with_unused_slots_is_consistent() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table = sample_table();
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut table = sample_table(&mut table_entries);
         table.set_partition(
             2,
-            Partition {
+            &Partition {
                 type_guid: LINUX_FS_GUID,
                 unique_guid: [0xBC; 16],
                 starting_lba: 4096,
@@ -532,14 +595,15 @@ mod tests {
             },
         );
         let mut buf = Vec::new();
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
         write_primary(&table, sector_count, &mut buf).expect("primary write must succeed");
         let mut reader: &[u8] = &buf;
-        let reread = read(&mut reader).expect("table must be readable");
+        let reread = read(&mut reader, &mut read_entries).expect("table must be readable");
 
         // ASSERT
-        let used = reread.used_partitions();
+        let used: Vec<_> = reread.partitions().collect();
         assert_eq!(used.len(), 2);
         assert_eq!(used.first().map(|entry| entry.0), Some(1));
         assert_eq!(used.get(1).map(|entry| entry.0), Some(2));

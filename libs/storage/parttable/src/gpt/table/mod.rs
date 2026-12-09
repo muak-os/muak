@@ -1,33 +1,44 @@
 //! In-memory GPT table model: creation, queries, and mutations.
 
-use alloc::vec::Vec;
+pub mod partitions;
+
+use core::fmt;
 
 use super::error::{GptError, Result};
+#[cfg(feature = "std")]
 use super::header::GptHeader;
-use super::partition::Partition;
+use super::partition::{Partition, slot_range};
 
+/// Size in bytes of the GPT partition entries array.
+pub const ENTRIES_BYTES: usize = 0x4000;
 /// Number of partition entry slots in a GPT table.
 pub(crate) const ENTRIES_COUNT: usize = 128;
 /// Size in bytes of a single partition entry.
+///
+/// Must match `partition::ENTRY_BYTES`.
 pub(crate) const ENTRY_SIZE: u32 = 128;
 
-/// An in-memory GPT partition table.
-#[derive(Debug)]
-pub struct Table {
+/// An in-memory GPT partition table borrowing its caller-owned entries buffer.
+pub struct Table<'a> {
     sector_size: u64,
     disk_guid: [u8; 16],
     first_usable_lba: u64,
     last_usable_lba: u64,
-    entries: Vec<Option<Partition>>,
+    entries: &'a mut [u8; ENTRIES_BYTES],
 }
 
-impl Table {
-    /// Creates a new GPT from known disk geometry.
+impl<'a> Table<'a> {
+    /// Creates a new GPT from known disk geometry, zeroing `entries` first.
     ///
     /// # Errors
     ///
     /// Returns an error when the disk is too small for a GPT.
-    pub fn create(sector_count: u64, sector_size: u64, disk_guid: [u8; 16]) -> Result<Self> {
+    pub fn create(
+        entries: &'a mut [u8; ENTRIES_BYTES],
+        sector_count: u64,
+        sector_size: u64,
+        disk_guid: [u8; 16],
+    ) -> Result<Self> {
         validate_sector_size(sector_size)?;
 
         let entries_sectors = entries_sector_count(sector_size);
@@ -38,54 +49,15 @@ impl Table {
             .ok_or(GptError::DiskTooSmall {
                 sectors: sector_count,
             })?;
+        entries.fill(0);
 
         Ok(Self {
             sector_size,
             disk_guid,
             first_usable_lba: first_usable,
             last_usable_lba: last_usable,
-            entries: alloc::vec![None; ENTRIES_COUNT],
-        })
-    }
-
-    /// Reconstructs a table from a parsed header and decoded entries.
-    pub(crate) fn from_parts(
-        first_usable_lba: u64,
-        last_usable_lba: u64,
-        disk_guid: [u8; 16],
-        sector_size: u64,
-        entries: Vec<Option<Partition>>,
-    ) -> Result<Self> {
-        validate_sector_size(sector_size)?;
-
-        if entries.len() != ENTRIES_COUNT {
-            return Err(GptError::EntriesLength {
-                expected: ENTRIES_COUNT,
-                actual: entries.len(),
-            });
-        }
-
-        Ok(Self {
-            sector_size,
-            disk_guid,
-            first_usable_lba,
-            last_usable_lba,
             entries,
         })
-    }
-
-    /// Returns the header fields used when encoding this table.
-    #[must_use = "callers need the header to encode the table"]
-    pub(crate) fn to_header(&self) -> GptHeader {
-        GptHeader {
-            entries_lba: 2,
-            first_usable_lba: self.first_usable_lba,
-            last_usable_lba: self.last_usable_lba,
-            disk_guid: self.disk_guid,
-            entries_count: u32::try_from(ENTRIES_COUNT).unwrap_or(0),
-            entries_size: ENTRY_SIZE,
-            entries_crc: 0,
-        }
     }
 
     /// Returns the sector size of the disk.
@@ -149,32 +121,16 @@ impl Table {
             .saturating_mul(self.sector_size)
     }
 
-    /// Returns all used partitions as `(number, partition)` pairs.
-    #[must_use = "ignoring it drops the partitions already on disk"]
-    pub fn used_partitions(&self) -> Vec<(u32, Partition)> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                entry
-                    .as_ref()
-                    .map(|partition| (slot_number(index), *partition))
-            })
-            .collect()
-    }
-
     /// Returns `true` when the table contains any used partition.
     #[must_use = "callers must branch on whether the disk is empty"]
     pub fn has_used_partitions(&self) -> bool {
-        self.entries.iter().any(Option::is_some)
+        self.partitions().next().is_some()
     }
 
     /// Returns the used partition at `number`, if present.
     #[must_use = "callers must handle an empty slot"]
     pub fn partition(&self, number: u32) -> Option<Partition> {
-        *self
-            .entries
-            .get(usize::try_from(number).ok()?.saturating_sub(1))?
+        Partition::decode(number, self.entries)
     }
 
     /// Returns `true` when `number` refers to a used partition.
@@ -186,20 +142,14 @@ impl Table {
     /// Returns the highest used partition number, if any.
     #[must_use = "callers need it to size the backup region"]
     pub fn highest_used_partition_number(&self) -> Option<u32> {
-        self.entries
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, entry)| entry.as_ref().map(|_| slot_number(index)))
+        self.partitions().map(|(number, _)| number).max()
     }
 
     /// Returns the last used ending LBA, if any.
     #[must_use = "callers need it to place new partitions"]
     pub fn last_used_ending_lba(&self) -> Option<u64> {
-        self.entries
-            .iter()
-            .flatten()
-            .map(|partition| partition.ending_lba)
+        self.partitions()
+            .map(|(_, partition)| partition.ending_lba)
             .max()
     }
 
@@ -210,25 +160,27 @@ impl Table {
             .find(|&number| !self.is_partition_used(number))
     }
 
-    /// Iterates over used partitions as `(number, partition)` pairs.
-    pub fn partitions(&self) -> impl Iterator<Item = (u32, &Partition)> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                entry
-                    .as_ref()
-                    .map(|partition| (slot_number(index), partition))
-            })
+    /// Returns the CRC32 of the partition entries array.
+    ///
+    /// This is the sans-io way for a caller to obtain the entries CRC that the
+    /// GPT header must record.
+    #[must_use = "callers need the CRC to encode the GPT header"]
+    pub fn entries_crc(&self) -> u32 {
+        // Also keeps `crc32fast` used in a `gpt`-without-`std` build
+        // (`unused_dependencies = "deny"`), so this must not be inlined away.
+        crc32fast::hash(self.entries)
     }
 
-    /// Sets `number` to `partition`.
-    pub fn set_partition(&mut self, number: u32, partition: Partition) {
-        if let Some(slot) = self
-            .entries
-            .get_mut(usize::try_from(number).unwrap_or(0).saturating_sub(1))
-        {
-            *slot = Some(partition);
+    /// Iterates over used partitions as `(number, partition)` pairs.
+    #[must_use = "iterating is the only way to observe the partitions"]
+    pub const fn partitions(&self) -> partitions::Partitions<'_> {
+        partitions::Partitions::new(self.entries)
+    }
+
+    /// Writes `partition` into slot `number`, ignoring out-of-range numbers.
+    pub fn set_partition(&mut self, number: u32, partition: &Partition) {
+        if let Some(slot) = slot_range(number).and_then(|range| self.entries.get_mut(range)) {
+            partition.encode_into(slot);
         }
     }
 
@@ -238,20 +190,74 @@ impl Table {
     ///
     /// Returns an error when `number` is out of range or the slot is already unused.
     pub fn remove_partition(&mut self, number: u32) -> Result<()> {
-        let index = usize::try_from(number)
-            .ok()
-            .and_then(|number| number.checked_sub(1))
-            .ok_or(GptError::InvalidPartitionNumber(number))?;
-        let slot = self
-            .entries
-            .get_mut(index)
-            .ok_or(GptError::PartitionNumberOutOfRange(number))?;
-        if slot.is_none() {
+        if number == 0 {
+            return Err(GptError::InvalidPartitionNumber(number));
+        }
+        let range = slot_range(number).ok_or(GptError::PartitionNumberOutOfRange(number))?;
+        if Partition::decode(number, self.entries).is_none() {
             return Err(GptError::PartitionSlotEmpty(number));
         }
-        *slot = None;
+        let slot = self
+            .entries
+            .get_mut(range)
+            .ok_or(GptError::PartitionNumberOutOfRange(number))?;
+        slot.fill(0);
 
         Ok(())
+    }
+
+    /// Reconstructs a table over entries already read from disk.
+    #[cfg(feature = "std")]
+    pub(crate) fn from_entries(
+        entries: &'a mut [u8; ENTRIES_BYTES],
+        first_usable_lba: u64,
+        last_usable_lba: u64,
+        sector_size: u64,
+        disk_guid: [u8; 16],
+    ) -> Result<Self> {
+        validate_sector_size(sector_size)?;
+
+        Ok(Self {
+            sector_size,
+            disk_guid,
+            first_usable_lba,
+            last_usable_lba,
+            entries,
+        })
+    }
+
+    /// Returns the caller-owned partition entries buffer.
+    #[cfg(feature = "std")]
+    #[must_use = "callers need the entries bytes to compute the entries CRC"]
+    pub(crate) const fn entries(&self) -> &[u8; ENTRIES_BYTES] {
+        self.entries
+    }
+
+    /// Returns the header fields used when encoding this table.
+    #[cfg(feature = "std")]
+    #[must_use = "callers need the header to encode the table"]
+    pub(crate) fn to_header(&self) -> GptHeader {
+        GptHeader {
+            entries_lba: 2,
+            first_usable_lba: self.first_usable_lba,
+            last_usable_lba: self.last_usable_lba,
+            disk_guid: self.disk_guid,
+            entries_count: u32::try_from(ENTRIES_COUNT).unwrap_or(0),
+            entries_size: ENTRY_SIZE,
+            entries_crc: 0,
+        }
+    }
+}
+
+impl fmt::Debug for Table<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Table")
+            .field("sector_size", &self.sector_size)
+            .field("disk_guid", &self.disk_guid)
+            .field("first_usable_lba", &self.first_usable_lba)
+            .field("last_usable_lba", &self.last_usable_lba)
+            .field("used_partitions", &self.partitions().count())
+            .finish()
     }
 }
 
@@ -277,14 +283,9 @@ const fn validate_sector_size(sector_size: u64) -> Result<()> {
     Ok(())
 }
 
-fn slot_number(index: usize) -> u32 {
-    u32::try_from(index).unwrap_or(0).saturating_add(1)
-}
-
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
-    use alloc::vec;
-
     use esp::EFI_GUID;
 
     use super::super::name::Name;
@@ -294,6 +295,11 @@ mod tests {
 
     fn name(source: &str) -> Name {
         Name::new(source).expect("valid name")
+    }
+
+    fn create(entries: &mut [u8; ENTRIES_BYTES], sector_count: u64, sector_size: u64) -> Table<'_> {
+        Table::create(entries, sector_count, sector_size, [0xCD; 16])
+            .expect("table must be created")
     }
 
     fn efi_partition(starting_lba: u64, ending_lba: u64) -> Partition {
@@ -309,8 +315,11 @@ mod tests {
 
     #[test]
     fn create_table_exposes_usable_lba_range() {
-        // ARRANGE / ACT
-        let table = Table::create(8 * 2048, 512, [0xCD; 16]).expect("table must be created");
+        // ARRANGE
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let table = create(&mut entries, 8 * 2048, 512);
 
         // ASSERT
         assert!(table.first_usable_lba() > 0);
@@ -318,9 +327,24 @@ mod tests {
     }
 
     #[test]
+    fn create_zeroes_the_entries_buffer() {
+        // ARRANGE
+        let mut entries = [0xFF_u8; ENTRIES_BYTES];
+
+        // ACT
+        let _table = create(&mut entries, 8 * 2048, 512);
+
+        // ASSERT
+        assert!(entries.iter().all(|&byte| byte == 0));
+    }
+
+    #[test]
     fn sector_size_returns_configured_value() {
-        // ARRANGE / ACT
-        let table = Table::create(8 * 2048, 512, [0xCD; 16]).expect("table must be created");
+        // ARRANGE
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let table = create(&mut entries, 8 * 2048, 512);
 
         // ASSERT
         assert_eq!(table.sector_size(), 512);
@@ -328,17 +352,34 @@ mod tests {
 
     #[test]
     fn create_rejects_zero_sector_size() {
-        // ARRANGE / ACT
-        let result = Table::create(8 * 2048, 0, [0xCD; 16]);
+        // ARRANGE
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let result = Table::create(&mut entries, 8 * 2048, 0, [0xCD; 16]);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::ZeroSectorSize)));
     }
 
     #[test]
+    fn create_failure_leaves_the_entries_buffer_untouched() {
+        // ARRANGE
+        let mut entries = [0xAA_u8; ENTRIES_BYTES];
+
+        // ACT
+        let result = Table::create(&mut entries, 8 * 2048, 0, [0xCD; 16]);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::ZeroSectorSize)));
+        assert!(entries.iter().all(|&byte| byte == 0xAA));
+    }
+
+    #[test]
     fn validate_disk_size_rejects_table_larger_than_disk() {
         // ARRANGE
-        let table = Table::create(8 * 2048, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = create(&mut entries, 8 * 2048, 512);
 
         // ACT
         let fits = table.validate_disk_size(8 * 2048);
@@ -355,7 +396,8 @@ mod tests {
     #[test]
     fn primary_gpt_size_uses_geometry_for_parsed_tables() {
         // ARRANGE
-        let table = Table::from_parts(2048, 16_318, [0xCD; 16], 512, vec![None; ENTRIES_COUNT])
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = Table::from_entries(&mut entries, 2048, 16_318, 512, [0xCD; 16])
             .expect("table must be built");
 
         // ACT
@@ -367,15 +409,15 @@ mod tests {
     }
 
     #[test]
-    fn used_partitions_returns_only_used_entries() {
+    fn partitions_returns_only_used_entries() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
+        table.set_partition(1, &efi_partition(2048, 4095));
         table.set_partition(
             2,
-            Partition {
+            &Partition {
                 type_guid: LINUX_FS_GUID,
                 unique_guid: [0xBC; 16],
                 starting_lba: 4096,
@@ -386,22 +428,39 @@ mod tests {
         );
 
         // ACT
-        let used = table.used_partitions();
+        let used: Vec<_> = table.partitions().collect();
 
         // ASSERT
         assert_eq!(used.len(), 2);
-        assert!(matches!(used.first(), Some(&(1, _))));
-        assert!(matches!(used.get(1), Some(&(2, _))));
+        assert_eq!(used.first().map(|entry| entry.0), Some(1));
+        assert_eq!(used.get(1).map(|entry| entry.0), Some(2));
+    }
+
+    #[test]
+    fn partition_decodes_the_addressed_slot() {
+        // ARRANGE
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, 8 * 2048, 512);
+        table.set_partition(2, &efi_partition(4096, 8191));
+
+        // ACT
+        let partition = table.partition(2);
+
+        // ASSERT
+        assert_eq!(partition.map(|entry| entry.starting_lba), Some(4096));
+        assert!(table.partition(0).is_none());
+        assert!(table.partition(1).is_none());
+        assert!(table.partition(129).is_none());
     }
 
     #[test]
     fn highest_used_partition_number_returns_maximum_used_slot() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(2, efi_partition(4096, 8191));
-        table.set_partition(7, efi_partition(8192, 12287));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
+        table.set_partition(2, &efi_partition(4096, 8191));
+        table.set_partition(7, &efi_partition(8192, 12287));
 
         // ACT
         let highest = table.highest_used_partition_number();
@@ -414,10 +473,10 @@ mod tests {
     fn last_used_ending_lba_returns_farthest_partition_end() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
-        table.set_partition(2, efi_partition(4096, 12287));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
+        table.set_partition(1, &efi_partition(2048, 4095));
+        table.set_partition(2, &efi_partition(4096, 12287));
 
         // ACT
         let last_end = table.last_used_ending_lba();
@@ -430,10 +489,10 @@ mod tests {
     fn next_free_slot_returns_first_unused_slot() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
-        table.set_partition(3, efi_partition(4096, 8191));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
+        table.set_partition(1, &efi_partition(2048, 4095));
+        table.set_partition(3, &efi_partition(4096, 8191));
 
         // ACT
         let next = table.next_free_slot();
@@ -446,9 +505,9 @@ mod tests {
     fn remove_partition_clears_used_slot() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
-        table.set_partition(1, efi_partition(2048, 4095));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
+        table.set_partition(1, &efi_partition(2048, 4095));
 
         // ACT
         table
@@ -458,46 +517,42 @@ mod tests {
         // ASSERT
         assert!(!table.is_partition_used(1));
         assert!(!table.has_used_partitions());
+        assert!(entries.iter().all(|&byte| byte == 0));
     }
 
     #[test]
-    fn table_debug_output_is_non_empty() {
+    fn table_debug_output_names_the_table_without_the_entries_buffer() {
         // ARRANGE
-        let table = Table::create(8 * 2048, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = create(&mut entries, 8 * 2048, 512);
 
         // ACT
-        let debug = alloc::format!("{table:?}");
+        let debug = format!("{table:?}");
 
         // ASSERT
         assert!(debug.contains("Table"));
+        assert!(debug.contains("used_partitions"));
+        assert!(debug.len() < 256);
     }
 
     #[test]
     fn create_rejects_disk_too_small() {
-        // ARRANGE / ACT
-        let result = Table::create(10, 512, [0xCD; 16]);
+        // ARRANGE
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let result = Table::create(&mut entries, 10, 512, [0xCD; 16]);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::DiskTooSmall { .. })));
     }
 
     #[test]
-    fn from_parts_rejects_wrong_entries_length() {
-        // ARRANGE
-        let entries = vec![None; ENTRIES_COUNT - 1];
-
-        // ACT
-        let result = Table::from_parts(34, 16_318, [0xCD; 16], 512, entries);
-
-        // ASSERT
-        assert!(matches!(result, Err(GptError::EntriesLength { .. })));
-    }
-
-    #[test]
     fn primary_gpt_size_matches_header_geometry() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let table = Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = create(&mut entries, sector_count, 512);
 
         // ACT
         let size = table.primary_gpt_size();
@@ -510,8 +565,8 @@ mod tests {
     fn remove_partition_rejects_unused_slot() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
 
         // ACT
         let result = table.remove_partition(1);
@@ -524,8 +579,8 @@ mod tests {
     fn remove_partition_rejects_invalid_number() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
 
         // ACT
         let result = table.remove_partition(0);
@@ -538,8 +593,8 @@ mod tests {
     fn remove_partition_rejects_out_of_range_number() {
         // ARRANGE
         let sector_count = 8 * 2048;
-        let mut table =
-            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
 
         // ACT
         let result = table.remove_partition(129);
@@ -549,5 +604,20 @@ mod tests {
             result,
             Err(GptError::PartitionNumberOutOfRange(129))
         ));
+    }
+
+    #[test]
+    fn set_partition_ignores_out_of_range_number() {
+        // ARRANGE
+        let sector_count = 8 * 2048;
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count, 512);
+
+        // ACT
+        table.set_partition(0, &efi_partition(2048, 4095));
+        table.set_partition(129, &efi_partition(2048, 4095));
+
+        // ASSERT
+        assert!(!table.has_used_partitions());
     }
 }

@@ -190,6 +190,7 @@ fn put(header: &mut [u8; GPT_HEADER_SIZE], range: Range<usize>, bytes: &[u8]) {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use super::*;
 
@@ -295,7 +296,7 @@ mod tests {
         let header = sample_header();
 
         // ACT
-        let debug = alloc::format!("{header:?}");
+        let debug = format!("{header:?}");
 
         // ASSERT
         assert!(debug.contains("GptHeader"));

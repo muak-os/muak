@@ -1,16 +1,14 @@
 //! Shared MBR and GPT partition table helpers.
 //!
-//! The crate builds `no_std` when the `std` feature is off. GPT support still
-//! requires `std` (and alloc) until its allocation removal lands, so `gpt`
-//! implies `std`. The streaming I/O helpers require `mbr` or `gpt` and the
-//! `std` feature.
+//! The crate is `no_std` and allocation-free. The `mbr` and `gpt` features are
+//! sans-io codecs over caller-provided buffers; GPT parsing and encoding stay
+//! allocation-free by borrowing the caller's partition entries array. The
+//! streaming helpers (`mbr::read`/`mbr::write` and `gpt::io`) additionally
+//! require the `std` feature.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-
-#[cfg(feature = "gpt")]
-extern crate alloc;
 
 #[cfg(feature = "gpt")]
 pub mod gpt;

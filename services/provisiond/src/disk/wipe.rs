@@ -4,6 +4,7 @@ use ::disk::role::Role;
 use anyhow::Result;
 use blockdev::kernel::Kernel;
 use partdev::{clear, kernel, manage, table};
+use parttable::gpt::table::ENTRIES_BYTES;
 
 use super::guard::Target;
 use super::mount::{get_disk_mounts, unmount_all};
@@ -97,7 +98,8 @@ fn close_mapping(role: Role) {
 
 fn drop_entries(target: &Target) -> Result<()> {
     let file = OpenOptions::new().read(true).open(&target.path)?;
-    if table::read(&file).is_err() {
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    if table::read(&file, &mut entries).is_err() {
         kmsg::info!("No GPT on {}, the wipe will remove any table", target.path);
         return Ok(());
     }

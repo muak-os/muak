@@ -8,19 +8,18 @@ mod tests {
 
     use partdev::error::PartdevError;
     use partdev::table;
+    use parttable::gpt::table::ENTRIES_BYTES;
 
     use super::common::{Fixture, SECTOR_BYTES, gpt_table, read_at};
-
-    const ENTRIES_BYTES: u64 = 0x4000;
-
     #[test]
     fn commit_then_read_round_trips() {
         // ARRANGE
         let fixture = Fixture::new(2048);
         fixture.write_gpt(&["EFI"]);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let gpt = table::read(fixture.file()).expect("read committed GPT");
+        let gpt = table::read(fixture.file(), &mut entries).expect("read committed GPT");
 
         // ASSERT
         let partition = gpt.partition(1).expect("partition 1");
@@ -32,15 +31,17 @@ mod tests {
     fn commit_places_primary_and_backup_headers() {
         // ARRANGE
         let fixture = Fixture::new(2048);
-        let gpt = gpt_table(fixture.sectors(), &["EFI"]);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = gpt_table(&mut entries, fixture.sectors(), &["EFI"]);
         let backup_data_offset = gpt.backup_data_offset(fixture.sectors());
         table::commit(fixture.file(), &gpt, fixture.sectors()).expect("commit");
 
         // ACT
+        let entries_bytes = u64::try_from(ENTRIES_BYTES).unwrap_or(0);
         let primary = read_at(fixture.file(), 512, 8);
         let backup = read_at(
             fixture.file(),
-            backup_data_offset.saturating_add(ENTRIES_BYTES),
+            backup_data_offset.saturating_add(entries_bytes),
             8,
         );
 
@@ -52,7 +53,7 @@ mod tests {
             "backup header before the end"
         );
         assert_eq!(
-            backup_data_offset.saturating_add(ENTRIES_BYTES),
+            backup_data_offset.saturating_add(entries_bytes),
             fixture.sectors().saturating_sub(1).saturating_mul(512),
             "the backup header lands in the last sector"
         );
@@ -62,7 +63,8 @@ mod tests {
     fn commit_rejects_zero_sector_count() {
         // ARRANGE
         let fixture = Fixture::new(2048);
-        let gpt = gpt_table(fixture.sectors(), &["EFI"]);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = gpt_table(&mut entries, fixture.sectors(), &["EFI"]);
 
         // ACT
         let result = table::commit(fixture.file(), &gpt, 0);
@@ -80,7 +82,8 @@ mod tests {
         // The crate exposes no cursor position, so the cursor is observed through
         // a sequential read instead.
         let fixture = Fixture::new(2048);
-        let gpt = gpt_table(fixture.sectors(), &["EFI"]);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = gpt_table(&mut entries, fixture.sectors(), &["EFI"]);
         let mut file = fixture.file();
         let mut probe = [0_u8; 1];
         file.read_exact(&mut probe)
@@ -107,9 +110,10 @@ mod tests {
     fn read_on_blank_file_errors() {
         // ARRANGE
         let fixture = Fixture::new(2048);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let result = table::read(fixture.file());
+        let result = table::read(fixture.file(), &mut entries);
 
         // ASSERT
         assert!(result.is_err(), "a blank device carries no GPT");

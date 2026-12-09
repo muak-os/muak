@@ -8,7 +8,7 @@ use parttable::gpt;
 use parttable::gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
 use parttable::gpt::plan as gpt_plan;
 use parttable::gpt::plan::{ALIGN_1_MIB_BYTES, SECTOR_SIZE, smallest_disk};
-use parttable::gpt::table::Table;
+use parttable::gpt::table::{ENTRIES_BYTES, Table};
 
 use crate::error::{MisoError, Result};
 
@@ -121,7 +121,13 @@ pub fn write<'data, W: Write>(
     }
 
     let request = efi_request(plan.partition_start_lba, plan.esp_size);
-    let mut table = Table::create(plan.disk_sectors, SECTOR_SIZE, IMAGE_DISK_GUID)?;
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let mut table = Table::create(
+        &mut entries,
+        plan.disk_sectors,
+        SECTOR_SIZE,
+        IMAGE_DISK_GUID,
+    )?;
     let placement = request.place(&mut table, SECTOR_SIZE)?;
     let partition_offset = placement
         .partition
@@ -298,7 +304,8 @@ mod tests {
             "blob payload must appear at its byte offset"
         );
         let mut cursor = Cursor::new(&img);
-        let gpt = io::read(&mut cursor).expect("valid GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = io::read(&mut cursor, &mut entries).expect("valid GPT");
         let part = gpt.partition(1).expect("must have ESP partition");
         assert!(
             part.starting_lba.saturating_mul(SECTOR_SIZE)

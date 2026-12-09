@@ -110,9 +110,8 @@ impl PartialEq<&str> for Name {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
-    use alloc::vec::Vec;
-
     use super::*;
 
     #[test]
@@ -125,7 +124,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(name.as_units(), &[0x45, 0x46, 0x49]);
-        assert_eq!(alloc::format!("{name}"), "EFI");
+        assert_eq!(format!("{name}"), "EFI");
     }
 
     #[test]
@@ -174,7 +173,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(name.as_units(), &[0xE9, 0xD83E, 0xDD80]);
-        assert_eq!(alloc::format!("{name}"), source);
+        assert_eq!(format!("{name}"), source);
     }
 
     #[test]
@@ -223,7 +222,7 @@ mod tests {
         let name = Name::new("EFI").expect("valid name");
 
         // ACT
-        let debug = alloc::format!("{name:?}");
+        let debug = format!("{name:?}");
 
         // ASSERT
         assert_eq!(debug, "Name(\"EFI\")");

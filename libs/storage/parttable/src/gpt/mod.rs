@@ -1,8 +1,9 @@
 //! GPT partition table support.
 
 pub mod error;
+// The header codec is only used by the streaming I/O helpers.
+#[cfg(feature = "std")]
 mod header;
-// Gated so a future alloc-only GPT build can omit the streaming helpers.
 #[cfg(feature = "std")]
 pub mod io;
 pub mod layout;

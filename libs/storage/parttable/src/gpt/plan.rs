@@ -2,7 +2,7 @@
 
 use super::error::{GptError, PlacementError, Result};
 use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest};
-use super::table::{Table, primary_gpt_region_size};
+use super::table::{ENTRIES_BYTES, Table, primary_gpt_region_size};
 
 /// The standard 512-byte sector size used across Muak disk images.
 pub const SECTOR_SIZE: u64 = 512;
@@ -31,8 +31,9 @@ pub fn smallest_disk(
     request: &PlacementRequest<'_>,
 ) -> Result<u64> {
     let mut sector_count = base_sectors;
+    let mut entries = [0_u8; ENTRIES_BYTES];
     loop {
-        let mut table = Table::create(sector_count, sector_size, disk_guid)?;
+        let mut table = Table::create(&mut entries, sector_count, sector_size, disk_guid)?;
         match request.place(&mut table, sector_size) {
             Ok(_) => return Ok(sector_count),
             Err(GptError::Placement(_)) => {
@@ -50,6 +51,7 @@ const fn growth_overflow_error() -> GptError {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use esp::EFI_GUID;
 
@@ -62,8 +64,14 @@ mod tests {
     #[test]
     fn primary_gpt_size_matches_table_geometry() {
         // ARRANGE
-        let table = Table::create(ALIGN_1_MIB_SECTORS * 2, SECTOR_SIZE, DISK_GUID)
-            .expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = Table::create(
+            &mut entries,
+            ALIGN_1_MIB_SECTORS * 2,
+            SECTOR_SIZE,
+            DISK_GUID,
+        )
+        .expect("table must be created");
 
         // ACT
         let from_table = table.primary_gpt_size();

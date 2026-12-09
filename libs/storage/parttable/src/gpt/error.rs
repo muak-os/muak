@@ -88,14 +88,6 @@ pub enum GptError {
         /// Highest last usable LBA the disk allows.
         maximum: u64,
     },
-    /// The decoded entry buffer holds the wrong number of slots.
-    #[error("invalid partition entries length: expected {expected}, got {actual}")]
-    EntriesLength {
-        /// Number of slots the table requires.
-        expected: usize,
-        /// Number of slots provided.
-        actual: usize,
-    },
     /// A partition number cannot be converted to a slot index.
     #[error("invalid partition number {0}")]
     InvalidPartitionNumber(u32),
@@ -206,10 +198,8 @@ pub enum PlacementError {
 pub type Result<T> = core::result::Result<T, GptError>;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
-    use alloc::format;
-    use alloc::string::ToString as _;
-
     use super::*;
 
     #[test]

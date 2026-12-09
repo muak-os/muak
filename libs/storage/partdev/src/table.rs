@@ -4,20 +4,21 @@ use std::fs::File;
 
 use blockdev::io;
 use parttable::gpt;
-use parttable::gpt::table::Table;
+use parttable::gpt::table::{ENTRIES_BYTES, Table};
 
 use crate::error::{PartdevError, Result};
 use crate::kernel::Kernel;
 
 /// Reads the primary GPT from `file` without moving its cursor.
+/// On error the contents of `entries` are unspecified.
 ///
 /// # Errors
 ///
 /// Returns an error when the stream is truncated or the header or entries are corrupt.
-pub fn read(file: &File) -> Result<Table> {
+pub fn read<'a>(file: &File, entries: &'a mut [u8; ENTRIES_BYTES]) -> Result<Table<'a>> {
     let mut positioned = io::Positioned::at(file, 0);
 
-    Ok(gpt::io::read(&mut positioned)?)
+    Ok(gpt::io::read(&mut positioned, entries)?)
 }
 
 /// Writes the primary and backup GPT to `file`, then flushes it to disk.
@@ -26,7 +27,7 @@ pub fn read(file: &File) -> Result<Table> {
 ///
 /// Returns an error when `sector_count` is zero, when writing fails, or when
 /// the device cannot be synced.
-pub fn commit(file: &File, table: &Table, sector_count: u64) -> Result<()> {
+pub fn commit(file: &File, table: &Table<'_>, sector_count: u64) -> Result<()> {
     if sector_count == 0 {
         return Err(PartdevError::UnknownSectorCount);
     }
