@@ -10,7 +10,7 @@ use blockdev::device;
 use partdev::{clear, kernel};
 use parttable::gpt::layout::{Placement, PlacementRequest, Size as PlacementSize, Start};
 use parttable::gpt::partition::Partition as GptPartition;
-use parttable::gpt::table::{ENTRIES_BYTES, Table};
+use parttable::gpt::table::{ENTRIES_BYTES, Table, last_usable_lba_for};
 
 use super::constants::SECTOR_SIZE;
 use super::format::wait_for_device;
@@ -140,9 +140,7 @@ pub(crate) fn load_table<'a>(
         bail!("disk already holds a Muak STATE partition; wipe it before applying a plan");
     }
 
-    let mut device_entries = [0_u8; ENTRIES_BYTES];
-    let device = Table::create(&mut device_entries, sector_count, SECTOR_SIZE, DISK_GUID)?;
-    if table.last_usable_lba() > device.last_usable_lba() {
+    if table.last_usable_lba() > last_usable_lba_for(sector_count, SECTOR_SIZE)? {
         bail!(
             "partition table claims usable LBA {} but the device only has {} sectors",
             table.last_usable_lba(),
@@ -289,9 +287,11 @@ mod tests {
         let result = load_table(&file, 0x0001_0000, false, &mut entries);
 
         // ASSERT
+        let error = result.expect_err("a table authored for a larger disk must not be appended to");
+        let message = error.to_string();
         assert!(
-            result.is_err(),
-            "a table authored for a larger disk must not be appended to"
+            message.contains("131038") && message.contains("65536"),
+            "the failure must report the table and device geometry, got {message}"
         );
     }
 

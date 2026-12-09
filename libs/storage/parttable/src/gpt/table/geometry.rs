@@ -1,0 +1,120 @@
+//! Disk geometry arithmetic shared across the GPT codecs.
+
+use super::super::error::{GptError, Result};
+use super::{ENTRIES_COUNT, ENTRY_SIZE};
+
+/// Shared implementation for [`super::last_usable_lba_for`].
+pub(crate) fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
+    validate_sector_size(sector_size)?;
+
+    sector_count
+        .checked_sub(entries_sector_count(sector_size))
+        .and_then(|count| count.checked_sub(2))
+        .ok_or(GptError::DiskTooSmall {
+            sectors: sector_count,
+        })
+}
+
+/// Returns the number of sectors occupied by the GPT partition entry array.
+pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
+    let divisor = sector_size.max(1);
+
+    u64::from(ENTRY_SIZE)
+        .saturating_mul(u64::try_from(ENTRIES_COUNT).unwrap_or(0))
+        .div_ceil(divisor)
+}
+
+/// Returns the size in bytes of the primary GPT region for the given sector size.
+pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
+    (2_u64.saturating_add(entries_sector_count(sector_size))).saturating_mul(sector_size)
+}
+
+/// Returns an error when `sector_size` is zero.
+pub(crate) const fn validate_sector_size(sector_size: u64) -> Result<()> {
+    if sector_size == 0 {
+        return Err(GptError::ZeroSectorSize);
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+#[cfg(feature = "std")]
+mod tests {
+    use super::super::{ENTRIES_BYTES, Table};
+    use super::*;
+
+    #[test]
+    fn last_usable_lba_for_clears_entries_and_backup() {
+        // ARRANGE
+        let sector_count = 2048;
+        let sector_size = 512;
+
+        // ACT
+        let last_usable =
+            last_usable_lba_for(sector_count, sector_size).expect("geometry must hold a GPT");
+
+        // ASSERT
+        assert_eq!(entries_sector_count(sector_size), 32);
+        assert_eq!(last_usable, 2014);
+    }
+
+    #[test]
+    fn last_usable_lba_for_accounts_for_4k_sector_entries() {
+        // ARRANGE
+        let sector_count = 2048;
+        let sector_size = 4096;
+
+        // ACT
+        let last_usable =
+            last_usable_lba_for(sector_count, sector_size).expect("geometry must hold a GPT");
+
+        // ASSERT
+        assert_eq!(entries_sector_count(sector_size), 4);
+        assert_eq!(last_usable, 2048 - 6);
+    }
+
+    #[test]
+    fn last_usable_lba_for_rejects_zero_sector_size() {
+        // ARRANGE
+        let sector_count = 2048;
+
+        // ACT
+        let result = last_usable_lba_for(sector_count, 0);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::ZeroSectorSize)));
+    }
+
+    #[test]
+    fn last_usable_lba_for_rejects_disk_too_small() {
+        // ARRANGE
+        let sector_count = 10;
+
+        // ACT
+        let result = last_usable_lba_for(sector_count, 512);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::DiskTooSmall { sectors: 10 })
+        ));
+    }
+
+    #[test]
+    fn last_usable_lba_for_agrees_with_created_table() {
+        // ARRANGE
+        let sector_count = 8 * 2048;
+        let sector_size = 512;
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = Table::create(&mut entries, sector_count, sector_size, [0xCD; 16])
+            .expect("table must be created");
+
+        // ACT
+        let last_usable =
+            last_usable_lba_for(sector_count, sector_size).expect("geometry must hold a GPT");
+
+        // ASSERT
+        assert_eq!(last_usable, table.last_usable_lba());
+    }
+}

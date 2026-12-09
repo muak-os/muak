@@ -9,7 +9,8 @@ use std::io::{Read, Write};
 use super::error::{GptError, Result};
 use super::header::GptHeader;
 use super::protective;
-use super::table::{ENTRIES_BYTES, ENTRIES_COUNT, ENTRY_SIZE, Table, entries_sector_count};
+use super::table::geometry::entries_sector_count;
+use super::table::{ENTRIES_BYTES, ENTRIES_COUNT, ENTRY_SIZE, Table};
 
 /// Reads a GPT table from a forward-only reader into `entries`.
 ///

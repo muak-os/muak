@@ -2,8 +2,11 @@
 
 pub mod partitions;
 
+pub(crate) mod geometry;
+
 use core::fmt;
 
+use self::geometry::{entries_sector_count, primary_gpt_region_size, validate_sector_size};
 use super::error::{GptError, Result};
 #[cfg(feature = "std")]
 use super::header::GptHeader;
@@ -41,14 +44,8 @@ impl<'a> Table<'a> {
     ) -> Result<Self> {
         validate_sector_size(sector_size)?;
 
-        let entries_sectors = entries_sector_count(sector_size);
-        let first_usable = 2_u64.saturating_add(entries_sectors);
-        let last_usable = sector_count
-            .checked_sub(entries_sectors)
-            .and_then(|count| count.checked_sub(2))
-            .ok_or(GptError::DiskTooSmall {
-                sectors: sector_count,
-            })?;
+        let first_usable = 2_u64.saturating_add(entries_sector_count(sector_size));
+        let last_usable = last_usable_lba_for(sector_count, sector_size)?;
         entries.fill(0);
 
         Ok(Self {
@@ -92,13 +89,7 @@ impl<'a> Table<'a> {
     /// Returns an error when the disk is too small for a GPT or when the table's last
     /// usable LBA would overlap the backup partition entries.
     pub fn validate_disk_size(&self, sector_count: u64) -> Result<()> {
-        let entries_sectors = entries_sector_count(self.sector_size);
-        let max_last_usable = sector_count
-            .checked_sub(entries_sectors)
-            .and_then(|count| count.checked_sub(2))
-            .ok_or(GptError::DiskTooSmall {
-                sectors: sector_count,
-            })?;
+        let max_last_usable = last_usable_lba_for(sector_count, self.sector_size)?;
 
         if self.last_usable_lba > max_last_usable {
             return Err(GptError::LastUsableExceedsDisk {
@@ -261,26 +252,16 @@ impl fmt::Debug for Table<'_> {
     }
 }
 
-/// Returns the number of sectors occupied by the GPT partition entry array.
-pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
-    let divisor = sector_size.max(1);
-
-    u64::from(ENTRY_SIZE)
-        .saturating_mul(u64::try_from(ENTRIES_COUNT).unwrap_or(0))
-        .div_ceil(divisor)
-}
-
-/// Returns the size in bytes of the primary GPT region for the given sector size.
-pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
-    (2_u64.saturating_add(entries_sector_count(sector_size))).saturating_mul(sector_size)
-}
-
-const fn validate_sector_size(sector_size: u64) -> Result<()> {
-    if sector_size == 0 {
-        return Err(GptError::ZeroSectorSize);
-    }
-
-    Ok(())
+/// Returns the highest LBA a partition may occupy on a disk with this geometry.
+///
+/// The result leaves room for the primary partition entries array at LBA 2 and
+/// the backup header at the last LBA.
+///
+/// # Errors
+///
+/// Returns an error when `sector_size` is zero or the disk is too small for a GPT.
+pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
+    geometry::last_usable_lba_for(sector_count, sector_size)
 }
 
 #[cfg(test)]
