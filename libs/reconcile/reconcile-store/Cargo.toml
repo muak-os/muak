@@ -9,5 +9,9 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# Internal
+reconcile-core = { workspace = true }
+
 [lints]
 workspace = true

@@ -2,13 +2,13 @@
 
 #[cfg(test)]
 mod tests {
-    use reconcile_core::any::ErasedResource;
+    use reconcile_core::any::{ErasedResource, Factory};
     use reconcile_core::impl_any_resource;
     use reconcile_core::key::{Key, Kind, Name, Namespace};
     use reconcile_core::meta::{Meta, Timestamp, Uid};
     use reconcile_core::resource::Resource;
 
-    #[derive(Clone, Default)]
+    #[derive(Clone, Debug, Default, PartialEq)]
     struct TestSpec {
         value: u32,
     }
@@ -157,5 +157,72 @@ mod tests {
         // ASSERT
         assert_eq!(meta_uid, new_uid);
         assert_eq!(spec, Some(5));
+    }
+
+    #[test]
+    fn factory_make_builds_a_resource_with_the_given_spec() {
+        // ARRANGE
+        let key = Key::new(
+            Namespace::new("default"),
+            Kind::new("Test"),
+            Name::new("sample").unwrap(),
+        );
+        let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
+        let spec = TestSpec { value: 9 };
+
+        // ACT
+        let resource = <TestResource as Factory>::make(meta, &spec);
+
+        // ASSERT
+        let resource = resource.unwrap();
+        let built = resource.as_any().downcast_ref::<TestResource>().unwrap();
+        assert_eq!(*built.key(), key);
+        assert_eq!(built.spec, spec);
+    }
+
+    #[test]
+    fn factory_set_spec_reports_whether_the_spec_changed() {
+        // ARRANGE
+        let key = Key::new(
+            Namespace::new("default"),
+            Kind::new("Test"),
+            Name::new("sample").unwrap(),
+        );
+        let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
+        let mut resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
+
+        // ACT
+        let changed =
+            <TestResource as Factory>::set_spec(resource.as_mut(), &TestSpec { value: 9 });
+        let unchanged =
+            <TestResource as Factory>::set_spec(resource.as_mut(), &TestSpec { value: 9 });
+
+        // ASSERT
+        assert_eq!(changed, Some(true));
+        assert_eq!(unchanged, Some(false));
+        let spec = resource.spec_any().downcast_ref::<TestSpec>().unwrap();
+        assert_eq!(spec.value, 9);
+    }
+
+    #[test]
+    fn factory_rejects_a_wrong_spec_type() {
+        // ARRANGE
+        let key = Key::new(
+            Namespace::new("default"),
+            Kind::new("Test"),
+            Name::new("sample").unwrap(),
+        );
+        let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
+        let mut resource =
+            <TestResource as Factory>::make(meta.clone(), &TestSpec { value: 7 }).unwrap();
+        let wrong = 5_u32;
+
+        // ACT
+        let made = <TestResource as Factory>::make(meta, &wrong);
+        let replaced = <TestResource as Factory>::set_spec(resource.as_mut(), &wrong);
+
+        // ASSERT
+        assert!(made.is_none());
+        assert_eq!(replaced, None);
     }
 }

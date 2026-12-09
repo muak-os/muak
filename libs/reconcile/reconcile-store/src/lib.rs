@@ -1,4 +1,11 @@
-//! Resource store traits, preconditions, views and watch streams.
+//! Resource store contract: type-erased documents, views, watches, and the store trait.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+
+pub mod document;
+pub mod errors;
+pub mod events;
+pub mod store;
+pub mod updates;
+pub mod views;

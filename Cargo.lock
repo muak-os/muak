@@ -2145,6 +2145,9 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-store"
 version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+]
 
 [[package]]
 name = "reconcile-test"

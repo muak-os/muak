@@ -4,10 +4,12 @@
 mod tests {
     use core::any::{Any, TypeId};
 
+    use reconcile_core::any::ErasedResource;
     use reconcile_core::definition::{
         ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError,
     };
     use reconcile_core::key::{ApiVersion, Kind};
+    use reconcile_core::meta::Meta;
     use reconcile_core::registry::Registry;
     use reconcile_core::text::{FieldPath, Reason};
 
@@ -19,6 +21,8 @@ mod tests {
         short_names: &["ln"],
         spec_type: TypeId::of::<()>(),
         status_type: TypeId::of::<()>(),
+        make,
+        set_spec,
         validate,
         print_columns: &[PrintColumn::new("READY", ready)],
         status: true,
@@ -27,6 +31,14 @@ mod tests {
 
     fn ready(_resource: &dyn Any) -> ColumnValue {
         ColumnValue::Bool(true)
+    }
+
+    fn make(_meta: Meta, _spec: &dyn Any) -> Option<Box<dyn ErasedResource>> {
+        None
+    }
+
+    fn set_spec(_resource: &mut dyn ErasedResource, _spec: &dyn Any) -> Option<bool> {
+        None
     }
 
     fn validate(_spec: &dyn Any, context: &ValidationContext) -> Result<(), ValidationError> {

@@ -1,8 +1,11 @@
 //! Static resource definitions and the registry entries built from them.
 
+use alloc::boxed::Box;
 use core::any::{Any, TypeId};
 
+use crate::any::ErasedResource;
 use crate::key::{ApiVersion, Kind, Name, Namespace};
+use crate::meta::Meta;
 use crate::text::{FieldPath, Reason};
 
 /// Identity a resource is validated against.
@@ -100,6 +103,10 @@ pub struct Definition {
     pub spec_type: TypeId,
     /// Type identifier of the concrete status.
     pub status_type: TypeId,
+    /// Builds a new resource from metadata and a type-erased spec.
+    pub make: fn(Meta, &dyn Any) -> Option<Box<dyn ErasedResource>>,
+    /// Replaces the spec, returning whether it changed.
+    pub set_spec: fn(&mut dyn ErasedResource, &dyn Any) -> Option<bool>,
     /// Validator run against the concrete spec.
     pub validate: fn(&dyn Any, &ValidationContext) -> Result<(), ValidationError>,
     /// Columns rendered by the CLI.

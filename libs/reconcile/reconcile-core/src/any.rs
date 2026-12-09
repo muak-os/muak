@@ -5,10 +5,11 @@ use core::any::Any;
 
 use crate::key::Key;
 use crate::meta::Meta;
+use crate::resource::Resource;
 
 /// Implements [`ErasedResource`] for a [`Resource`](crate::resource::Resource) type.
 ///
-/// `$ty` must be a concrete type without generic parameters.
+/// `$ty` must be a concrete `Send + Sync` type without generic parameters.
 #[macro_export]
 macro_rules! impl_any_resource {
     ($ty:ty) => {
@@ -56,8 +57,11 @@ macro_rules! impl_any_resource {
 #[doc(hidden)]
 pub type BoxedResource = Box<dyn ErasedResource>;
 
-/// Object-safe view of a [`Resource`](crate::resource::Resource).
-pub trait ErasedResource: 'static {
+/// Object-safe view of a [`Resource`].
+///
+/// Implementors must be `Send + Sync` and must not have generic parameters, so
+/// store snapshots can cross controller threads.
+pub trait ErasedResource: Send + Sync + 'static {
     /// Returns the concrete resource as [`Any`].
     fn as_any(&self) -> &dyn Any;
 
@@ -84,6 +88,30 @@ pub trait ErasedResource: 'static {
 
     /// Returns the concrete status as [`Any`] mutably.
     fn status_any_mut(&mut self) -> &mut dyn Any;
+}
+
+/// Builds and updates type-erased resources for a concrete kind.
+pub trait Factory: Resource + ErasedResource {
+    /// Builds a resource from metadata and a type-erased spec.
+    fn make(meta: Meta, spec: &dyn Any) -> Option<Box<dyn ErasedResource>>;
+
+    /// Replaces the spec, returning whether it changed.
+    fn set_spec(resource: &mut dyn ErasedResource, spec: &dyn Any) -> Option<bool>;
+}
+
+impl<T: Resource + ErasedResource> Factory for T {
+    fn make(meta: Meta, spec: &dyn Any) -> Option<Box<dyn ErasedResource>> {
+        let spec = spec.downcast_ref::<T::Spec>()?.clone();
+        Some(Box::new(T::new(meta, spec, T::Status::default())))
+    }
+
+    fn set_spec(resource: &mut dyn ErasedResource, spec: &dyn Any) -> Option<bool> {
+        let resource = resource.as_any_mut().downcast_mut::<T>()?;
+        let spec = spec.downcast_ref::<T::Spec>()?;
+        let changed = resource.spec() != spec;
+        *resource.spec_mut() = spec.clone();
+        Some(changed)
+    }
 }
 
 /// Clones a resource into a boxed [`ErasedResource`].

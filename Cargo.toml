@@ -127,6 +127,9 @@ granola-macros = { path = "init/granola-macros" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 
+## Reconcile
+reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
+
 ## Network
 afpacket-linux = { path = "libs/network/afpacket-linux" }
 dhcp = { path = "libs/network/dhcp" }
