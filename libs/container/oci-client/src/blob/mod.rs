@@ -1,12 +1,14 @@
 //! Registry blob operations per the distribution specification.
 
 pub mod report;
+mod session;
 
 use hyper::body::Bytes;
 use hyper::http::StatusCode;
-use hyper::http::header::LOCATION;
+use oci::digest::Verifier;
 use oci::reference::Image;
 use report::BlobProgress;
+use session::{chunks, finish, flush, start};
 
 use crate::client::Client;
 use crate::error::{ClientError, Result};
@@ -81,127 +83,86 @@ pub async fn upload<B: BlobProgress, Body: Into<Bytes>>(
     Ok(())
 }
 
-async fn chunks<B: BlobProgress>(
-    client: &Client,
-    location: &str,
-    body: &Bytes,
+/// Stream a blob from `source` to `destination`, buffering at most `SMALL_BLOB_LIMIT` bytes.
+///
+/// # Errors
+///
+/// Returns an error when the source cannot be read, a chunk transfer fails, or the
+/// bytes do not match `digest`.
+pub async fn transfer<B: BlobProgress>(
+    source: &Client,
+    destination: &Client,
+    digest: &str,
+    size: u64,
     progress: &B,
-) -> Result<String> {
-    let mut location = location.to_owned();
+) -> Result<()> {
+    progress.started(digest, size);
+    let url = build_url(source.image(), digest);
+    let response = http::get(source.http(), &url, source.authorization(), &[]).await?;
+    let mut verifier = Verifier::new(digest)
+        .map_err(|error| ClientError::Push(format!("blob {digest} cannot be verified: {error}")))?;
+    let mut body = response.into_body();
+    let mut buffer = Vec::with_capacity(SMALL_BLOB_LIMIT);
+    let mut session: Option<String> = None;
     let mut offset = 0_usize;
-    let total = u64::try_from(body.len()).unwrap_or(u64::MAX);
+    let mut sent = 0_u64;
 
-    while offset < body.len() {
-        let end = offset.saturating_add(CHUNK_SIZE).min(body.len());
-        let last = end.saturating_sub(1);
-        let range = format!("{offset}-{last}");
-        let chunk = body.slice(offset..end);
-        let response = http::patch(
-            client.http(),
-            &location,
-            client.authorization(),
-            "application/octet-stream",
-            &range,
-            chunk.len(),
-            chunk,
-        )
-        .await?;
-
-        let (start, confirmed) = http::confirmed_range(&response)?;
-        let expected_last = u64::try_from(last).unwrap_or(u64::MAX);
-        if start != 0 || confirmed != expected_last {
-            return Err(ClientError::Push(format!(
-                "registry confirmed upload bytes {start}-{confirmed} but the session \n
-                should hold through byte {last} after {range}"
-            )));
+    while let Some(frame) = http::body_frame(&url, &mut body).await? {
+        verifier.update(&frame);
+        sent = sent.saturating_add(u64::try_from(frame.len()).unwrap_or(u64::MAX));
+        let flushed = push(destination, &mut session, &mut offset, &mut buffer, &frame).await?;
+        if flushed {
+            progress.progress(sent, size);
         }
-
-        location = response_location(client.image(), &response, &location)?;
-        offset = end;
-        progress.progress(u64::try_from(offset).unwrap_or(u64::MAX), total);
     }
 
-    Ok(location)
-}
-
-fn response_location<B>(
-    image: &Image,
-    response: &hyper::Response<B>,
-    previous: &str,
-) -> Result<String> {
-    let Some(value) = response.headers().get(LOCATION) else {
-        return Ok(previous.to_owned());
+    if session.is_some() && !buffer.is_empty() {
+        flush(destination, &mut session, &mut offset, &mut buffer).await?;
+    }
+    let location = match session {
+        Some(location) => location,
+        None => start(destination).await?,
     };
-    let location = value.to_str().map_err(|error| {
+    verifier.verify().map_err(|error| {
         ClientError::Push(format!(
-            "chunk upload Location header is not ASCII: {error}"
+            "blob {digest} does not match the source bytes: {error}"
         ))
     })?;
-
-    Ok(resolve_location(
-        endpoint::scheme(image),
-        &image.registry,
-        location,
-    ))
-}
-
-async fn start(client: &Client) -> Result<String> {
-    let image = client.image();
-    let url = format!(
-        "{}://{}/v2/{}/blobs/uploads/",
-        endpoint::scheme(image),
-        image.registry,
-        image.name
-    );
-    let response = http::post_any_status(client.http(), &url, client.authorization()).await?;
-    if response.status() != StatusCode::ACCEPTED {
-        return Err(ClientError::Push(format!(
-            "blob upload start returned HTTP {} for {url}",
-            response.status()
-        )));
-    }
-
-    let location = response
-        .headers()
-        .get(LOCATION)
-        .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| {
-            ClientError::Push(format!("blob upload start carried no Location for {url}"))
-        })?;
-
-    Ok(resolve_location(
-        endpoint::scheme(image),
-        &image.registry,
-        location,
-    ))
-}
-
-async fn finish(client: &Client, location: &str, digest: &str, body: Bytes) -> Result<()> {
-    let url = digest_url(location, digest);
-    http::put(
-        client.http(),
-        &url,
-        client.authorization(),
-        "application/octet-stream",
-        body,
-    )
-    .await?;
+    finish(destination, &location, digest, Bytes::from(buffer)).await?;
+    progress.progress(sent, size);
+    progress.finished(digest);
 
     Ok(())
 }
 
-fn digest_url(location: &str, digest: &str) -> String {
-    let separator = if location.contains('?') { '&' } else { '?' };
+async fn push(
+    client: &Client,
+    session: &mut Option<String>,
+    offset: &mut usize,
+    buffer: &mut Vec<u8>,
+    data: &[u8],
+) -> Result<bool> {
+    let mut rest = data;
+    let mut flushed = false;
 
-    format!("{location}{separator}digest={digest}")
-}
-
-fn resolve_location(scheme: &str, registry: &str, location: &str) -> String {
-    if location.starts_with("http://") || location.starts_with("https://") {
-        return location.to_owned();
+    while !rest.is_empty() {
+        let limit = if session.is_some() {
+            CHUNK_SIZE
+        } else {
+            SMALL_BLOB_LIMIT
+        };
+        if buffer.len() == limit {
+            flush(client, session, offset, buffer).await?;
+            flushed = true;
+            continue;
+        }
+        let room = limit.saturating_sub(buffer.len());
+        let (piece, tail) = rest.split_at(room.min(rest.len()));
+        buffer.extend_from_slice(piece);
+        rest = tail;
     }
 
-    format!("{scheme}://{registry}/{}", location.trim_start_matches('/'))
+    Ok(flushed)
 }
 
 #[cfg(test)]
@@ -222,132 +183,5 @@ mod tests {
             build_url(&image, "sha256:abc"),
             "http://127.0.0.1:5000/v2/repo/name/blobs/sha256:abc"
         );
-    }
-
-    #[test]
-    fn resolve_location_keeps_absolute_urls() {
-        // ARRANGE
-        let location = "https://other-host.example/v2/repo/blobs/uploads/u1";
-
-        // ACT / ASSERT
-        assert_eq!(
-            resolve_location("https", "registry.example", location),
-            location
-        );
-    }
-
-    #[test]
-    fn resolve_location_prefixes_absolute_and_relative_paths() {
-        // ARRANGE / ACT / ASSERT
-        assert_eq!(
-            resolve_location("http", "127.0.0.1:5000", "/v2/repo/blobs/uploads/u1"),
-            "http://127.0.0.1:5000/v2/repo/blobs/uploads/u1"
-        );
-        assert_eq!(
-            resolve_location("http", "127.0.0.1:5000", "v2/repo/blobs/uploads/u1"),
-            "http://127.0.0.1:5000/v2/repo/blobs/uploads/u1"
-        );
-    }
-
-    #[test]
-    fn digest_url_appends_with_the_right_query_separator() {
-        // ARRANGE / ACT / ASSERT
-        assert_eq!(
-            digest_url(
-                "https://r.example/v2/repo/blobs/uploads/u1?state=x",
-                "sha256:abc"
-            ),
-            "https://r.example/v2/repo/blobs/uploads/u1?state=x&digest=sha256:abc"
-        );
-        assert_eq!(
-            digest_url("https://r.example/v2/repo/blobs/uploads/u1", "sha256:abc"),
-            "https://r.example/v2/repo/blobs/uploads/u1?digest=sha256:abc"
-        );
-    }
-
-    #[test]
-    fn response_location_absent_header_keeps_previous_location() {
-        // ARRANGE
-        let image = Image {
-            registry: "127.0.0.1:5000".to_owned(),
-            name: "repo".to_owned(),
-            manifest_ref: "test".to_owned(),
-        };
-        let response = hyper::Response::builder()
-            .status(StatusCode::ACCEPTED)
-            .body(())
-            .expect("build response");
-        // ACT
-        let result = response_location(&image, &response, "http://first");
-
-        // ASSERT
-        assert_eq!(result.expect("location"), "http://first");
-    }
-
-    #[test]
-    fn response_location_relative_header_resolves_against_image() {
-        // ARRANGE
-        let image = Image {
-            registry: "127.0.0.1:5000".to_owned(),
-            name: "repo".to_owned(),
-            manifest_ref: "test".to_owned(),
-        };
-        let response = hyper::Response::builder()
-            .status(StatusCode::ACCEPTED)
-            .header(LOCATION, "/v2/repo/blobs/uploads/u2")
-            .body(())
-            .expect("build response");
-        // ACT
-        let result = response_location(&image, &response, "http://first");
-
-        // ASSERT
-        assert_eq!(
-            result.expect("location"),
-            "http://127.0.0.1:5000/v2/repo/blobs/uploads/u2"
-        );
-    }
-
-    #[test]
-    fn response_location_absolute_header_replaces_previous_location() {
-        // ARRANGE
-        let image = Image {
-            registry: "127.0.0.1:5000".to_owned(),
-            name: "repo".to_owned(),
-            manifest_ref: "test".to_owned(),
-        };
-        let response = hyper::Response::builder()
-            .status(StatusCode::ACCEPTED)
-            .header(LOCATION, "https://elsewhere/v2/repo/blobs/uploads/u3")
-            .body(())
-            .expect("build response");
-        // ACT
-        let result = response_location(&image, &response, "http://first");
-
-        // ASSERT
-        assert_eq!(
-            result.expect("location"),
-            "https://elsewhere/v2/repo/blobs/uploads/u3"
-        );
-    }
-
-    #[test]
-    fn response_location_non_ascii_header_is_an_error() {
-        // ARRANGE
-        let image = Image {
-            registry: "127.0.0.1:5000".to_owned(),
-            name: "repo".to_owned(),
-            manifest_ref: "test".to_owned(),
-        };
-        let value = hyper::header::HeaderValue::from_bytes(b"/x/\xff").expect("header bytes");
-        let response = hyper::Response::builder()
-            .status(StatusCode::ACCEPTED)
-            .header(LOCATION, value)
-            .body(())
-            .expect("build response");
-        // ACT
-        let result = response_location(&image, &response, "http://first");
-
-        // ASSERT
-        result.expect_err("non-ASCII location must fail");
     }
 }

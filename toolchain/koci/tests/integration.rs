@@ -23,7 +23,7 @@ mod tests {
     use koci::pull::demux::Demux;
     use koci::pull::entries::{Kind, Meta};
     use koci::pull::{Strategy, cache, session};
-    use koci::{annotations, merge, pull, push, repack};
+    use koci::{annotations, copy, merge, pull, push, repack};
     use oci::arch::Arch;
     use oci::error::OciError;
     use oci_client::error::ClientError;
@@ -32,7 +32,9 @@ mod tests {
 
     use super::fixtures::*;
     use super::registry::resume::ResumeServer;
-    use super::registry::{HttpResponse, MockRegistry, RecordedRequest, get, head, post, put};
+    use super::registry::{
+        HttpResponse, MockRegistry, RecordedRequest, get, head, patch, post, put,
+    };
 
     /// Serializes tests that reconfigure the process-wide cache directory.
     static CACHE_LOCK: Mutex<()> = Mutex::new(());
@@ -109,6 +111,15 @@ mod tests {
 
     fn koci_bin() -> &'static Path {
         Path::new(env!("CARGO_BIN_EXE_koci"))
+    }
+
+    fn oversized_layer() -> Vec<u8> {
+        b"chunked-blob"
+            .iter()
+            .copied()
+            .cycle()
+            .take(2 * 1024 * 1024 * 3 + 4096)
+            .collect()
     }
 
     fn collect_files(reference: &str, arch: Arch) -> Vec<CollectedFile> {
@@ -2504,5 +2515,210 @@ mod tests {
         );
         assert_eq!(first, layer, "the lazy blob must stream the layer bytes");
         assert_eq!(second, layer);
+    }
+
+    #[test]
+    fn copy_streams_an_oversized_blob_in_chunked_uploads() {
+        // ARRANGE
+        let layer = oversized_layer();
+        let layer_digest = sha256_digest(&layer);
+        let manifest = manifest_json(&layer_digest, layer.len()).expect("build manifest json");
+        let source = MockRegistry::start(HashMap::from([
+            get("/v2/src/manifests/v1", HttpResponse::json(manifest)),
+            get(
+                format!("/v2/src/blobs/{layer_digest}"),
+                HttpResponse::octet_stream(layer.clone()),
+            ),
+        ]))
+        .expect("start source registry");
+        let destination = MockRegistry::start(HashMap::from([
+            post(
+                "/v2/dst/blobs/uploads/",
+                HttpResponse::accepted("/v2/dst/blobs/uploads/u1"),
+            ),
+            patch(
+                "/v2/dst/blobs/uploads/u1",
+                HttpResponse::accepted("/v2/dst/blobs/uploads/u1"),
+            ),
+            put("/v2/dst/manifests/v1", HttpResponse::ok()),
+        ]))
+        .expect("start destination registry");
+
+        // ACT
+        let digest = copy::run(
+            &source.reference("src", "v1"),
+            &destination.reference("dst", "v1"),
+            &Noop,
+        )
+        .expect("copy should succeed");
+
+        // ASSERT
+        let patches = destination
+            .matching("PATCH", "/v2/dst/blobs/uploads/u1")
+            .expect("read the patch log");
+        let sizes: Vec<usize> = patches.iter().map(|request| request.body.len()).collect();
+        assert_eq!(
+            sizes,
+            [4 * 1024 * 1024, 2 * 1024 * 1024, 4096],
+            "the first chunk leaves the monolithic limit, the rest follows in CHUNK_SIZE pieces"
+        );
+        let ranges: Vec<&str> = patches
+            .iter()
+            .map(|request| {
+                request
+                    .headers
+                    .get("content-range")
+                    .map(String::as_str)
+                    .expect("every PATCH must carry a Content-Range")
+            })
+            .collect();
+        assert_eq!(
+            ranges,
+            ["0-4194303", "4194304-6291455", "6291456-6295551"],
+            "every PATCH must advance the upload offset exactly where the last one stopped"
+        );
+        let uploaded: Vec<u8> = patches
+            .iter()
+            .flat_map(|request| request.body.iter().copied())
+            .collect();
+        assert_eq!(
+            uploaded, layer,
+            "the concatenated PATCH bodies must equal the source bytes"
+        );
+
+        let commit = required_request(
+            &destination,
+            "PUT",
+            &format!("/v2/dst/blobs/uploads/u1?digest={layer_digest}"),
+        );
+        assert!(
+            commit.body.is_empty(),
+            "the final PUT must carry the digest and no body"
+        );
+        let manifest_put = required_request(&destination, "PUT", "/v2/dst/manifests/v1");
+        assert_eq!(digest, sha256_digest(&manifest_put.body));
+    }
+
+    #[test]
+    fn copy_uploads_a_small_blob_in_a_single_put() {
+        // ARRANGE
+        let layer = b"small monolithic layer".to_vec();
+        let layer_digest = sha256_digest(&layer);
+        let manifest = manifest_json(&layer_digest, layer.len()).expect("build manifest json");
+        let source = MockRegistry::start(HashMap::from([
+            get("/v2/src/manifests/v1", HttpResponse::json(manifest)),
+            get(
+                format!("/v2/src/blobs/{layer_digest}"),
+                HttpResponse::octet_stream(layer.clone()),
+            ),
+        ]))
+        .expect("start source registry");
+        // No PATCH route: a chunked upload would fail on this destination.
+        let destination = MockRegistry::start(HashMap::from([
+            post(
+                "/v2/dst/blobs/uploads/",
+                HttpResponse::accepted("/v2/dst/blobs/uploads/u1"),
+            ),
+            put("/v2/dst/manifests/v1", HttpResponse::ok()),
+        ]))
+        .expect("start destination registry");
+
+        // ACT
+        copy::run(
+            &source.reference("src", "v1"),
+            &destination.reference("dst", "v1"),
+            &Noop,
+        )
+        .expect("copy should succeed");
+
+        // ASSERT
+        assert_eq!(
+            destination
+                .count("PATCH", "/v2/dst/blobs/uploads/u1")
+                .expect("count the patches"),
+            0,
+            "a small blob must not need a PATCH-capable registry"
+        );
+        let commit = required_request(
+            &destination,
+            "PUT",
+            &format!("/v2/dst/blobs/uploads/u1?digest={layer_digest}"),
+        );
+        assert_eq!(
+            commit.body, layer,
+            "the monolithic PUT must carry the blob bytes"
+        );
+    }
+
+    #[test]
+    fn copy_fails_before_committing_a_blob_whose_digest_mismatches() {
+        // ARRANGE
+        let layer = oversized_layer();
+        let layer_digest = sha256_digest(&layer);
+        let manifest = manifest_json(&layer_digest, layer.len()).expect("build manifest json");
+        let mut corrupted = layer;
+        if let Some(last) = corrupted.last_mut() {
+            *last ^= 0xff;
+        }
+        let source = MockRegistry::start(HashMap::from([
+            get("/v2/src/manifests/v1", HttpResponse::json(manifest)),
+            get(
+                format!("/v2/src/blobs/{layer_digest}"),
+                HttpResponse::octet_stream(corrupted),
+            ),
+        ]))
+        .expect("start source registry");
+        let destination = MockRegistry::start(HashMap::from([
+            post(
+                "/v2/dst/blobs/uploads/",
+                HttpResponse::accepted("/v2/dst/blobs/uploads/u1"),
+            ),
+            patch(
+                "/v2/dst/blobs/uploads/u1",
+                HttpResponse::accepted("/v2/dst/blobs/uploads/u1"),
+            ),
+        ]))
+        .expect("start destination registry");
+
+        // ACT
+        let error = copy::run(
+            &source.reference("src", "v1"),
+            &destination.reference("dst", "v1"),
+            &Noop,
+        )
+        .expect_err("a digest mismatch must fail the copy");
+
+        // ASSERT
+        assert!(
+            matches!(error, KociError::Client(ClientError::Push(_))),
+            "the copy must fail on the blob digest check: {error}"
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("does not match the source bytes"),
+            "the failure must name the digest mismatch: {error}"
+        );
+        assert!(
+            destination
+                .count("PATCH", "/v2/dst/blobs/uploads/u1")
+                .expect("count the patches")
+                > 0,
+            "the mismatch must be detected after chunked uploads started"
+        );
+        let commits = destination
+            .puts()
+            .expect("read the put log")
+            .into_iter()
+            .filter(|request| request.path.starts_with("/v2/dst/blobs/uploads/"))
+            .count();
+        assert_eq!(commits, 0, "a mismatching blob must never be committed");
+        assert_eq!(
+            destination
+                .count("PUT", "/v2/dst/manifests/v1")
+                .expect("count the manifest puts"),
+            0,
+            "a failed blob copy must not publish the manifest"
+        );
     }
 }

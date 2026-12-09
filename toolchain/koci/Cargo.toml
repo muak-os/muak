@@ -60,7 +60,7 @@ cli = [
     "ui",
 ]
 ui = ["dep:tui", "tui/live", "tui/size"]
-copy = ["dep:tui", "json", "registry"]
+copy = ["json", "registry"]
 merge = ["json", "registry"]
 pull = [
     "dep:base64ct",

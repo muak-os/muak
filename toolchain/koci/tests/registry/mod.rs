@@ -64,6 +64,13 @@ struct Routes {
     overrides: Mutex<HashMap<RouteKey, HttpResponse>>,
 }
 
+struct State {
+    pushed: Mutex<HashMap<String, Vec<u8>>>,
+    uploads: Mutex<HashMap<String, Vec<u8>>>,
+    requests: Arc<Mutex<Vec<RecordedRequest>>>,
+    gauge: Arc<Gauge>,
+}
+
 pub(crate) struct MockRegistry {
     address: String,
     requests: Arc<Mutex<Vec<RecordedRequest>>>,
@@ -88,26 +95,27 @@ impl MockRegistry {
             overrides: Mutex::new(HashMap::new()),
         });
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let pushed = Arc::new(Mutex::new(HashMap::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
         let connections = Arc::new(Mutex::new(Vec::new()));
         let gauge = Arc::new(Gauge::default());
 
         let thread_routes = Arc::clone(&routes);
-        let thread_requests = Arc::clone(&requests);
         let thread_shutdown = Arc::clone(&shutdown);
         let thread_connections = Arc::clone(&connections);
-        let thread_gauge = Arc::clone(&gauge);
+        let thread_state = Arc::new(State {
+            pushed: Mutex::new(HashMap::new()),
+            uploads: Mutex::new(HashMap::new()),
+            requests: Arc::clone(&requests),
+            gauge: Arc::clone(&gauge),
+        });
 
         let handle = thread::spawn(move || {
             run_registry_server(
                 &listener,
                 &thread_routes,
-                &pushed,
-                &thread_requests,
+                &thread_state,
                 &thread_shutdown,
                 &thread_connections,
-                &thread_gauge,
             );
         });
 
@@ -170,6 +178,25 @@ impl MockRegistry {
             .iter()
             .find(|request| request.method == method && request.path == path)
             .cloned())
+    }
+
+    /// Recorded requests matching `method` and `path`, in arrival order.
+    pub(crate) fn matching(
+        &self,
+        method: &str,
+        path: &str,
+    ) -> Result<Vec<RecordedRequest>, IoError> {
+        let method = method.to_ascii_uppercase();
+        let requests = self
+            .requests
+            .lock()
+            .map_err(|_error| IoError::other("request log mutex poisoned"))?;
+
+        Ok(requests
+            .iter()
+            .filter(|request| request.method == method && request.path == path)
+            .cloned()
+            .collect())
     }
 
     /// Number of recorded requests matching `method` and `path`.
@@ -337,14 +364,16 @@ pub(crate) fn post<T: Into<String>>(path: T, response: HttpResponse) -> (RouteKe
     (("POST".to_owned(), path.into()), response)
 }
 
+pub(crate) fn patch<T: Into<String>>(path: T, response: HttpResponse) -> (RouteKey, HttpResponse) {
+    (("PATCH".to_owned(), path.into()), response)
+}
+
 fn run_registry_server(
     listener: &TcpListener,
     routes: &Arc<Routes>,
-    pushed: &Arc<Mutex<HashMap<String, Vec<u8>>>>,
-    requests: &Arc<Mutex<Vec<RecordedRequest>>>,
+    state: &Arc<State>,
     shutdown: &AtomicBool,
     connections: &Arc<Mutex<Vec<thread::JoinHandle<()>>>>,
-    gauge: &Arc<Gauge>,
 ) {
     loop {
         if shutdown.load(Ordering::SeqCst) {
@@ -358,13 +387,9 @@ fn run_registry_server(
         };
 
         let routes = Arc::clone(routes);
-        let pushed = Arc::clone(pushed);
-        let requests = Arc::clone(requests);
-        let gauge = Arc::clone(gauge);
+        let state = Arc::clone(state);
         let connection_handle = thread::spawn(move || {
-            drop(handle_connection(
-                stream, &routes, &pushed, &requests, &gauge,
-            ));
+            drop(handle_connection(stream, &routes, &state));
         });
         connections
             .lock()
@@ -384,13 +409,7 @@ fn accept_connection(listener: &TcpListener) -> Result<Option<TcpStream>, IoErro
     }
 }
 
-fn handle_connection(
-    mut stream: TcpStream,
-    routes: &Routes,
-    pushed: &Mutex<HashMap<String, Vec<u8>>>,
-    requests: &Mutex<Vec<RecordedRequest>>,
-    gauge: &Gauge,
-) -> Result<(), IoError> {
+fn handle_connection(mut stream: TcpStream, routes: &Routes, state: &State) -> Result<(), IoError> {
     let request = read_request(&mut stream)?;
 
     let route_key = (request.method.clone(), request.path.clone());
@@ -417,13 +436,15 @@ fn handle_connection(
     }
 
     if request.method == "PUT" && response.status == 200 {
-        pushed
+        state
+            .pushed
             .lock()
             .map_err(|_error| IoError::other("pushed manifest mutex poisoned"))?
             .insert(request.path.clone(), request.body.clone());
     }
     if request.method == "GET"
-        && let Some(body) = pushed
+        && let Some(body) = state
+            .pushed
             .lock()
             .map_err(|_error| IoError::other("pushed manifest mutex poisoned"))?
             .get(&request.path)
@@ -431,12 +452,45 @@ fn handle_connection(
         response = HttpResponse::json(body.clone());
     }
 
-    requests
+    confirm_chunk(state, &request, &mut response)?;
+    state
+        .requests
         .lock()
         .map_err(|_error| IoError::other("request log mutex poisoned"))?
         .push(request);
 
-    write_response(&mut stream, &response, gauge)
+    write_response(&mut stream, &response, &state.gauge)
+}
+
+fn confirm_chunk(
+    state: &State,
+    request: &RecordedRequest,
+    response: &mut HttpResponse,
+) -> Result<(), IoError> {
+    if request.method != "PATCH" {
+        return Ok(());
+    }
+
+    let mut sessions = state
+        .uploads
+        .lock()
+        .map_err(|_error| IoError::other("upload session mutex poisoned"))?;
+    let session = sessions.entry(request.path.clone()).or_default();
+    if request
+        .headers
+        .get("content-range")
+        .is_some_and(|range| range.starts_with("0-"))
+    {
+        session.clear();
+    }
+    session.extend_from_slice(&request.body);
+    let last = session.len().saturating_sub(1);
+    response.headers.push(("Range", format!("0-{last}")));
+    if !response.headers.iter().any(|header| header.0 == "Location") {
+        response.headers.push(("Location", request.path.clone()));
+    }
+
+    Ok(())
 }
 
 fn read_request(stream: &mut TcpStream) -> Result<RecordedRequest, IoError> {

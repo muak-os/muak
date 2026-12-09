@@ -1,17 +1,16 @@
 //! Raw-byte image copies between registries.
 
+pub(crate) mod report;
 pub(crate) mod tree;
 
 use alloc::collections::BTreeMap;
 
-use oci::digest::{Verifier, sha256_hex};
+use oci::digest::sha256_hex;
 use oci_client::auth::Access;
 use oci_client::client::Client;
-use oci_client::{blob, http, manifest};
-use tui::progress::sink::Sink;
+use oci_client::manifest;
 
 use crate::error::{KociError, Result};
-use crate::progress::tracker::Reported;
 use crate::progress::{Event, Operation, Phase, Reporter, Unit};
 use crate::{registry, runtime};
 
@@ -72,7 +71,7 @@ async fn copy(source: &str, destination: &str, reporter: &dyn Reporter) -> Resul
         unit: Unit::Bytes,
     });
     for (position, (digest, size)) in blobs.iter().enumerate() {
-        transfer_blob(
+        report::transfer_blob(
             &src,
             &dst,
             digest,
@@ -207,48 +206,4 @@ fn record_manifest(
     );
 
     Ok(digest)
-}
-
-async fn transfer_blob(
-    src: &Client,
-    dst: &Client,
-    digest: &str,
-    size: u64,
-    index: usize,
-    reporter: &dyn Reporter,
-) -> Result<()> {
-    if blob::exists(dst, digest).await? {
-        reporter.report(Event::ItemSkipped {
-            phase: Phase::CopyBlobs,
-            digest,
-        });
-        reporter.report(Event::ItemDone {
-            phase: Phase::CopyBlobs,
-            index,
-            size,
-            digest,
-        });
-        return Ok(());
-    }
-
-    let url = blob::build_url(src.image(), digest);
-    let response = http::get(src.http(), &url, src.authorization(), &[]).await?;
-    let mut verifier = Verifier::new(digest)?;
-    let mut bytes = Vec::new();
-    let mut sink = Sink::new(
-        &mut bytes,
-        Reported::new(reporter, Phase::CopyBlobs, index, size),
-        0,
-    );
-    http::stream_body_to_sink(response, &url, &mut sink, &mut verifier).await?;
-    verifier.verify()?;
-    blob::upload(dst, digest, bytes, &blob::report::Noop).await?;
-    reporter.report(Event::ItemDone {
-        phase: Phase::CopyBlobs,
-        index,
-        size,
-        digest,
-    });
-
-    Ok(())
 }

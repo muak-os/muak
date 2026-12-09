@@ -238,20 +238,34 @@ pub async fn stream_body_to_sink<W: std::io::Write>(
 ) -> Result<()> {
     let mut body = resp.into_body();
 
-    while let Some(frame) = timeout(BODY_TIMEOUT, body.frame())
-        .await
-        .map_err(|error| ClientError::body_timeout(url, BODY_TIMEOUT, &error))?
-    {
-        let frame = frame
-            .map_err(|error| ClientError::network(url, "Failed to read response body", &error))?;
-
-        if let Some(data) = frame.data_ref() {
-            digest.update(data);
-            write_frame(url, sink, data)?;
-        }
+    while let Some(data) = body_frame(url, &mut body).await? {
+        digest.update(&data);
+        write_frame(url, sink, &data)?;
     }
 
     Ok(())
+}
+
+/// Read the next data frame of a response body under the streaming deadline.
+///
+/// # Errors
+///
+/// Returns an error when the read times out or the body fails.
+pub(crate) async fn body_frame(url: &str, body: &mut Incoming) -> Result<Option<Bytes>> {
+    loop {
+        let Some(frame) = timeout(BODY_TIMEOUT, body.frame())
+            .await
+            .map_err(|error| ClientError::body_timeout(url, BODY_TIMEOUT, &error))?
+        else {
+            return Ok(None);
+        };
+        let frame = frame
+            .map_err(|error| ClientError::network(url, "Failed to read response body", &error))?;
+
+        if let Ok(data) = frame.into_data() {
+            return Ok(Some(data));
+        }
+    }
 }
 
 fn write_frame<W: std::io::Write>(url: &str, sink: &mut W, data: &[u8]) -> Result<()> {

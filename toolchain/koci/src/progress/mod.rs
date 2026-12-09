@@ -1,8 +1,5 @@
 //! Structured progress reporting.
 
-#[cfg(feature = "copy")]
-pub(crate) mod tracker;
-
 /// A long-running registry operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
