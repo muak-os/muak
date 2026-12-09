@@ -77,6 +77,9 @@ impl From<Outcome> for ReconcileReport {
 }
 
 /// Failure that aborts one reconcile run.
+///
+/// Terminal; return `Ok(Outcome::Retry)` for retryable failures such as store
+/// conflicts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReconcileError {
     /// Reason the run failed.
