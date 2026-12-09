@@ -9,17 +9,18 @@ mod tests {
     use core::time::Duration;
 
     use const_oid::db::rfc5280::{ID_KP_CLIENT_AUTH, ID_KP_SERVER_AUTH};
-    use const_oid::db::rfc5912::ECDSA_WITH_SHA_256;
-    use der::asn1::BitString;
+    use const_oid::db::rfc5912::{ECDSA_WITH_SHA_384, SECP_384_R_1};
+    use der::asn1::{Any, BitString};
     use der::pem::LineEnding;
-    use der::{DecodePem as _, EncodePem as _};
+    use der::{Decode as _, DecodePem as _, EncodePem as _};
     use pki::error::{PkiError, Result};
     use pki::key::{Signature, Signer};
     use pki::profile::{MuakCa, MuakClient, MuakServer};
     use pki::{cert, csr, pem, serial};
     use signature::{Keypair as _, Signer as _};
     use spki::{
-        DynSignatureAlgorithmIdentifier as _, EncodePublicKey as _, SignatureBitStringEncoding as _,
+        DynSignatureAlgorithmIdentifier as _, EncodePublicKey as _,
+        SignatureBitStringEncoding as _, SubjectPublicKeyInfoOwned,
     };
     use x509_cert::Certificate;
     use x509_cert::builder::profile::BuilderProfile;
@@ -28,6 +29,29 @@ mod tests {
     use x509_cert::name::Name;
     use x509_cert::request::CertReq;
     use x509_cert::time::Validity;
+
+    const P256_CSR_PEM: &str = "\
+-----BEGIN CERTIFICATE REQUEST-----
+MIHXMH8CAQAwHTEbMBkGA1UEAwwScDI1Ni1jbGllbnQsTz1NdWFrMFkwEwYHKoZI
+zj0CAQYIKoZIzj0DAQcDQgAEEKeNzfbQmwCfnUGfuDPraPgsZ38thqx/btVwSQDE
+crvW58cS9xlt8ir40ffVVL9Umtr6Y/Yj+8CN5a4Foo5jOqAAMAoGCCqGSM49BAMC
+A0gAMEUCIDrzArd6XPbUKHVqpbCuTwafgaJUlvIg3x0/YB4Bha4UAiEArZs/jPpO
+fx9qO4NwEBZtnQUTQ3oxbqc2nvQtuoLsMXk=
+-----END CERTIFICATE REQUEST-----
+";
+
+    const P256_PKCS8_DER: &[u8] = &[
+        0x30, 0x81, 0x87, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d,
+        0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x04, 0x6d, 0x30,
+        0x6b, 0x02, 0x01, 0x01, 0x04, 0x20, 0xf6, 0xfe, 0x16, 0xf9, 0x00, 0x1d, 0x79, 0x4c, 0xde,
+        0x3d, 0x7c, 0x99, 0x9d, 0xf4, 0x14, 0xb3, 0x12, 0xc9, 0x6b, 0x17, 0x2e, 0x1c, 0x1c, 0x52,
+        0x85, 0x0d, 0xab, 0x26, 0x2a, 0x87, 0xc5, 0xad, 0xa1, 0x44, 0x03, 0x42, 0x00, 0x04, 0xec,
+        0x71, 0x2b, 0x18, 0xce, 0x91, 0xfd, 0x46, 0xe6, 0xac, 0xf4, 0xea, 0x69, 0x89, 0x6d, 0x9b,
+        0xe1, 0x58, 0x90, 0x40, 0xc6, 0x4d, 0x85, 0xfa, 0xc5, 0x9a, 0x85, 0xe4, 0xe5, 0xf2, 0xec,
+        0x56, 0x06, 0x1f, 0x21, 0x69, 0xe2, 0x0e, 0x3c, 0x00, 0x04, 0x6d, 0xa2, 0x33, 0x04, 0x5c,
+        0xe4, 0x26, 0x2a, 0xa7, 0x6e, 0x07, 0xd8, 0x63, 0x6d, 0x89, 0xd5, 0x72, 0x4e, 0x66, 0xa4,
+        0xf3, 0xe4, 0xbe,
+    ];
 
     fn make_test_ca() -> Result<(String, String, Signer, Certificate)> {
         let (signer, cert) = cert::generate_ca("Test CA")?;
@@ -208,6 +232,25 @@ mod tests {
             .ok_or(PkiError::CsrVerification)?;
         assert_eq!(fingerprint.len(), 64);
         assert_eq!(eku.0.len(), 1);
+        assert_eq!(certificate.signature_algorithm().oid, ECDSA_WITH_SHA_384);
+        assert_eq!(
+            certificate.tbs_certificate().signature().oid,
+            ECDSA_WITH_SHA_384
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn csr_sign_rejects_p256_csr() -> Result<()> {
+        // ARRANGE
+        let (ca_key_pem, ca_certificate) = make_csr_test_ca()?;
+
+        // ACT
+        let result = csr::sign(P256_CSR_PEM, &ca_key_pem, &ca_certificate);
+
+        // ASSERT
+        assert!(matches!(result, Err(PkiError::CsrVerification)));
 
         Ok(())
     }
@@ -313,8 +356,9 @@ mod tests {
         let algorithm_identifier = signer.signature_algorithm_identifier()?;
 
         // ASSERT
-        assert_ne!(public_key_document.as_bytes(), []);
-        assert_eq!(algorithm_identifier.oid, ECDSA_WITH_SHA_256);
+        let spki = SubjectPublicKeyInfoOwned::from_der(public_key_document.as_bytes())?;
+        assert_eq!(spki.algorithm.parameters, Some(Any::from(&SECP_384_R_1)));
+        assert_eq!(algorithm_identifier.oid, ECDSA_WITH_SHA_384);
 
         Ok(())
     }
@@ -343,6 +387,18 @@ mod tests {
 
         // ACT
         let result = Signer::from_pkcs8_der(&invalid_pkcs8_der);
+
+        // ASSERT
+        assert!(matches!(result, Err(PkiError::InvalidKeyEncoding)));
+    }
+
+    #[test]
+    fn key_from_pkcs8_der_rejects_p256_key() {
+        // ARRANGE
+        let p256_pkcs8_der = P256_PKCS8_DER;
+
+        // ACT
+        let result = Signer::from_pkcs8_der(p256_pkcs8_der);
 
         // ASSERT
         assert!(matches!(result, Err(PkiError::InvalidKeyEncoding)));

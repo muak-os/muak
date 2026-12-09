@@ -217,6 +217,6 @@ impl ServerCertVerifier for TofuServerCertVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        vec![SignatureScheme::ECDSA_NISTP256_SHA256]
+        vec![SignatureScheme::ECDSA_NISTP384_SHA384]
     }
 }

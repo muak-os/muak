@@ -5,7 +5,7 @@ use core::str::FromStr as _;
 use base16ct::lower::encode_string;
 use der::pem::LineEnding;
 use der::{DecodePem as _, Encode as _, EncodePem as _};
-use p256::ecdsa::{Signature as EcdsaSignature, VerifyingKey};
+use p384::ecdsa::{Signature as EcdsaSignature, VerifyingKey};
 use sha2::{Digest as _, Sha256};
 use signature::Verifier as _;
 use x509_cert::Certificate;
