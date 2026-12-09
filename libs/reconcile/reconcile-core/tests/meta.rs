@@ -23,6 +23,7 @@ mod tests {
         assert_eq!(meta.uid, uid);
         assert_eq!(meta.generation.get(), 1);
         assert_eq!(meta.resource_version.get(), 1);
+        assert_eq!(meta.observed_generation.get(), 0);
         assert_eq!(meta.created_at, created);
         assert_eq!(meta.updated_at, created);
         assert!(meta.deletion_timestamp.is_none());

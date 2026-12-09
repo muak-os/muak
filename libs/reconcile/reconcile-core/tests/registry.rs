@@ -23,6 +23,7 @@ mod tests {
         status_type: TypeId::of::<()>(),
         make,
         set_spec,
+        set_status,
         validate,
         print_columns: &[PrintColumn::new("READY", ready)],
         status: true,
@@ -38,6 +39,10 @@ mod tests {
     }
 
     fn set_spec(_resource: &mut dyn ErasedResource, _spec: &dyn Any) -> Option<bool> {
+        None
+    }
+
+    fn set_status(_resource: &mut dyn ErasedResource, _status: &dyn Any) -> Option<()> {
         None
     }
 

@@ -107,6 +107,8 @@ pub struct Definition {
     pub make: fn(Meta, &dyn Any) -> Option<Box<dyn ErasedResource>>,
     /// Replaces the spec, returning whether it changed.
     pub set_spec: fn(&mut dyn ErasedResource, &dyn Any) -> Option<bool>,
+    /// Replaces the status in place.
+    pub set_status: fn(&mut dyn ErasedResource, &dyn Any) -> Option<()>,
     /// Validator run against the concrete spec.
     pub validate: fn(&dyn Any, &ValidationContext) -> Result<(), ValidationError>,
     /// Columns rendered by the CLI.

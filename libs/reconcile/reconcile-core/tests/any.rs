@@ -205,6 +205,29 @@ mod tests {
     }
 
     #[test]
+    fn factory_set_status_replaces_matching_status() {
+        // ARRANGE
+        let key = Key::new(
+            Namespace::new("default"),
+            Kind::new("Test"),
+            Name::new("sample").unwrap(),
+        );
+        let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
+        let mut resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
+
+        // ACT
+        let replaced =
+            <TestResource as Factory>::set_status(resource.as_mut(), &TestStatus { ready: true });
+        let wrong = <TestResource as Factory>::set_status(resource.as_mut(), &5_u32);
+
+        // ASSERT
+        assert_eq!(replaced, Some(()));
+        assert_eq!(wrong, None);
+        let status = resource.status_any().downcast_ref::<TestStatus>().unwrap();
+        assert!(status.ready);
+    }
+
+    #[test]
     fn factory_rejects_a_wrong_spec_type() {
         // ARRANGE
         let key = Key::new(

@@ -1,7 +1,7 @@
 //! Store contract: reads, watches, applies, status writes, and deletes.
 
 use reconcile_core::key::{Key, Kind};
-use reconcile_core::meta::{ResourceVersion, Uid};
+use reconcile_core::meta::{ResourceVersion, Timestamp, Uid};
 
 use crate::document::Document;
 use crate::errors::StoreError;
@@ -11,6 +11,21 @@ use crate::views::ResourceView;
 
 /// Single writer entry point for stored resources.
 pub trait Store {
+    /// Adds a finalizer to the resource under `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::NotFound`] when no resource exists under `key`,
+    /// [`StoreError::Conflict`] when `precondition` no longer matches, when the
+    /// resource is already terminating, or when the finalizer set is full.
+    fn add_finalizer(
+        &mut self,
+        key: &Key,
+        finalizer: &'static str,
+        precondition: Precondition,
+        now: Timestamp,
+    ) -> Result<ResourceVersion, StoreError>;
+
     /// Applies desired documents and returns what changed.
     ///
     /// Duplicate identity is `(kind, name)`. Every document in this slice is
@@ -21,7 +36,7 @@ pub trait Store {
     /// Returns [`StoreError::Duplicate`] when the same `(kind, name)` appears
     /// twice, [`StoreError::Invalid`] when a document fails validation, and
     /// [`StoreError::TypeMismatch`] when a spec does not match its kind.
-    fn apply(&mut self, documents: &[Document]) -> Result<ApplyResult, StoreError>;
+    fn apply(&mut self, documents: &[Document], now: Timestamp) -> Result<ApplyResult, StoreError>;
 
     /// Deletes the resource under `key`.
     ///
@@ -29,7 +44,12 @@ pub trait Store {
     ///
     /// Returns [`StoreError::NotFound`] when no resource exists under `key` and
     /// [`StoreError::Conflict`] when `precondition` no longer matches.
-    fn delete(&mut self, key: &Key, precondition: Precondition) -> Result<(), StoreError>;
+    fn delete(
+        &mut self,
+        key: &Key,
+        precondition: Precondition,
+        now: Timestamp,
+    ) -> Result<(), StoreError>;
 
     /// Returns the resource stored under `key`, or [`None`] when it is absent.
     ///
@@ -45,6 +65,22 @@ pub trait Store {
     /// Currently infallible; reserved for a future persistent backend.
     fn list(&self, kind: Kind, selector: &Selector) -> Result<Vec<ResourceView>, StoreError>;
 
+    /// Removes a finalizer from the resource under `key`.
+    ///
+    /// Completes a pending deletion when the last finalizer is removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::NotFound`] when no resource exists under `key` and
+    /// [`StoreError::Conflict`] when `precondition` no longer matches.
+    fn remove_finalizer(
+        &mut self,
+        key: &Key,
+        finalizer: &'static str,
+        precondition: Precondition,
+        now: Timestamp,
+    ) -> Result<ResourceVersion, StoreError>;
+
     /// Writes the status of the resource under `key`.
     ///
     /// Status ownership is enforced by the controller runtime, not by the store.
@@ -59,13 +95,15 @@ pub trait Store {
         key: &Key,
         status: StatusUpdate,
         precondition: Precondition,
+        now: Timestamp,
     ) -> Result<ResourceVersion, StoreError>;
 
     /// Streams events for `kind` that happened after `from`.
     ///
     /// The initial replay is terminated by a
     /// [`WatchEvent::Bookmark`](crate::events::WatchEvent::Bookmark) carrying the
-    /// current resource version.
+    /// current resource version. A `Resync` is followed by a `Bookmark`
+    /// carrying the current resource version.
     #[must_use = "the watcher must be read"]
     fn watch(&self, kind: Kind, from: ResourceVersion) -> WatchStream;
 }
@@ -100,8 +138,8 @@ pub struct ApplyResult {
     pub created: Vec<Key>,
     /// Keys whose spec changed. An identical spec is a no-op and is not listed.
     pub updated: Vec<Key>,
-    /// Keys deleted by the apply.
+    /// Always empty: the in-memory `apply` never deletes.
     pub deleted: Vec<Key>,
-    /// Global store generation after the apply.
+    /// Global resource version after the apply.
     pub generation: u64,
 }

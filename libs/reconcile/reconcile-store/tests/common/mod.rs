@@ -1,0 +1,257 @@
+//! Shared fixtures for the reconcile-store integration tests.
+
+#![cfg(test)]
+
+use core::any::{Any, TypeId};
+
+use reconcile_core::any::Factory;
+use reconcile_core::definition::{Definition, ValidationContext, ValidationError};
+use reconcile_core::impl_any_resource;
+use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
+use reconcile_core::meta::{Meta, Timestamp, Uid};
+use reconcile_core::registry::Registry;
+use reconcile_core::resource::Resource;
+use reconcile_core::text::{FieldPath, Reason};
+
+/// API version the test kind is registered under.
+pub const API_VERSION: ApiVersion = ApiVersion::new("muak.dev/v1");
+
+/// Kind used by the test fixtures.
+pub const KIND: Kind = Kind::new("Test");
+
+/// Static definition of the test kind.
+pub const TEST_DEFINITION: Definition = Definition {
+    api_version: API_VERSION,
+    kind: KIND,
+    plural: "tests",
+    singular: "test",
+    short_names: &["ts"],
+    spec_type: TypeId::of::<TestSpec>(),
+    status_type: TypeId::of::<TestStatus>(),
+    make: <TestResource as Factory>::make,
+    set_spec: <TestResource as Factory>::set_spec,
+    set_status: <TestResource as Factory>::set_status,
+    validate,
+    print_columns: &[],
+    status: true,
+    deprecated: false,
+};
+
+/// Kind used by the no-status test fixtures.
+pub const NO_STATUS_KIND: Kind = Kind::new("NoStatus");
+
+/// Static definition of the no-status kind.
+pub const NO_STATUS_DEFINITION: Definition = Definition {
+    api_version: API_VERSION,
+    kind: NO_STATUS_KIND,
+    plural: "nostatuses",
+    singular: "nostatus",
+    short_names: &[],
+    spec_type: TypeId::of::<NoStatusSpec>(),
+    status_type: TypeId::of::<NoStatusStatus>(),
+    make: <NoStatusResource as Factory>::make,
+    set_spec: <NoStatusResource as Factory>::set_spec,
+    set_status: <NoStatusResource as Factory>::set_status,
+    validate: accept,
+    print_columns: &[],
+    status: false,
+    deprecated: false,
+};
+
+/// Definitions backing the test registry.
+pub static DEFINITIONS: [Definition; 2] = [TEST_DEFINITION, NO_STATUS_DEFINITION];
+
+/// Spec of the test resource.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TestSpec {
+    /// Arbitrary value rejected when zero.
+    pub value: u32,
+}
+
+/// Status of the test resource.
+#[derive(Clone, Debug, Default)]
+pub struct TestStatus {
+    /// Whether the resource is ready.
+    pub ready: bool,
+}
+
+/// Concrete test resource kind.
+#[derive(Clone)]
+pub struct TestResource {
+    /// Resource metadata.
+    pub meta: Meta,
+    /// Desired state.
+    pub spec: TestSpec,
+    /// Observed state.
+    pub status: TestStatus,
+}
+
+impl Resource for TestResource {
+    const KIND: Kind = KIND;
+
+    type Spec = TestSpec;
+    type Status = TestStatus;
+
+    fn meta(&self) -> &Meta {
+        &self.meta
+    }
+
+    fn meta_mut(&mut self) -> &mut Meta {
+        &mut self.meta
+    }
+
+    fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
+        Self { meta, spec, status }
+    }
+
+    fn spec(&self) -> &Self::Spec {
+        &self.spec
+    }
+
+    fn spec_mut(&mut self) -> &mut Self::Spec {
+        &mut self.spec
+    }
+
+    fn status(&self) -> &Self::Status {
+        &self.status
+    }
+
+    fn status_mut(&mut self) -> &mut Self::Status {
+        &mut self.status
+    }
+}
+
+impl_any_resource!(TestResource);
+
+/// Spec of the no-status test resource.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NoStatusSpec {
+    /// Arbitrary value.
+    pub value: u32,
+}
+
+/// Status of the no-status test resource.
+#[derive(Clone, Debug, Default)]
+pub struct NoStatusStatus {
+    /// Whether the resource is ready.
+    pub ready: bool,
+}
+
+/// Concrete no-status test resource kind.
+#[derive(Clone)]
+pub struct NoStatusResource {
+    /// Resource metadata.
+    pub meta: Meta,
+    /// Desired state.
+    pub spec: NoStatusSpec,
+    /// Observed state.
+    pub status: NoStatusStatus,
+}
+
+impl Resource for NoStatusResource {
+    const KIND: Kind = NO_STATUS_KIND;
+
+    type Spec = NoStatusSpec;
+    type Status = NoStatusStatus;
+
+    fn meta(&self) -> &Meta {
+        &self.meta
+    }
+
+    fn meta_mut(&mut self) -> &mut Meta {
+        &mut self.meta
+    }
+
+    fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
+        Self { meta, spec, status }
+    }
+
+    fn spec(&self) -> &Self::Spec {
+        &self.spec
+    }
+
+    fn spec_mut(&mut self) -> &mut Self::Spec {
+        &mut self.spec
+    }
+
+    fn status(&self) -> &Self::Status {
+        &self.status
+    }
+
+    fn status_mut(&mut self) -> &mut Self::Status {
+        &mut self.status
+    }
+}
+
+impl_any_resource!(NoStatusResource);
+
+/// Builds a registry over the test definitions.
+#[must_use = "the registry must be used"]
+pub fn registry() -> Registry {
+    Registry::new(&DEFINITIONS)
+}
+
+/// Builds the key of the named test resource.
+///
+/// # Panics
+///
+/// Panics when `name` is empty or longer than the maximum resource name.
+#[must_use = "the key must be used"]
+pub fn key(name: &str) -> Key {
+    Key::new(DEFAULT_NAMESPACE, KIND, Name::new(name).unwrap())
+}
+
+/// Builds the key of the named no-status resource.
+///
+/// # Panics
+///
+/// Panics when `name` is empty or longer than the maximum resource name.
+#[must_use = "the key must be used"]
+pub fn no_status_key(name: &str) -> Key {
+    Key::new(DEFAULT_NAMESPACE, NO_STATUS_KIND, Name::new(name).unwrap())
+}
+
+/// Builds a timestamp from milliseconds since boot.
+#[must_use = "the timestamp must be used"]
+pub const fn now(milliseconds: u64) -> Timestamp {
+    Timestamp::new(milliseconds)
+}
+
+/// Builds a sample test resource.
+#[must_use = "the resource must be used"]
+pub fn sample() -> TestResource {
+    let meta = Meta::new(key("sample"), Uid::new(7), now(10));
+
+    TestResource::new(meta, TestSpec { value: 42 }, TestStatus { ready: true })
+}
+
+/// Rejects a zero value with the `Zero` reason.
+///
+/// # Errors
+///
+/// Returns [`ValidationError`] when the spec is the wrong type or its value is
+/// zero.
+pub fn validate(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
+    let spec = spec
+        .downcast_ref::<TestSpec>()
+        .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))?;
+    if spec.value == 0 {
+        return Err(ValidationError::new(
+            FieldPath::new("value"),
+            Reason::new("Zero"),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Accepts every spec of the no-status kind.
+///
+/// # Errors
+///
+/// Returns [`ValidationError`] when the spec is the wrong type.
+pub fn accept(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
+    spec.downcast_ref::<NoStatusSpec>()
+        .map(|_spec| ())
+        .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))
+}

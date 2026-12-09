@@ -98,6 +98,8 @@ pub struct Meta {
     pub generation: Generation,
     /// Store version, bumped on every write.
     pub resource_version: ResourceVersion,
+    /// Generation the last status write described.
+    pub observed_generation: Generation,
     /// Set when deletion starts, before finalizers are removed.
     pub deletion_timestamp: Option<Timestamp>,
     /// Finalizers that must run before the resource is deleted.
@@ -119,6 +121,7 @@ impl Meta {
             uid,
             generation: Generation::new(1),
             resource_version: ResourceVersion::new(1),
+            observed_generation: Generation::default(),
             deletion_timestamp: None,
             finalizers: finalizer::Set::default(),
             owner_refs: owner::Set::default(),

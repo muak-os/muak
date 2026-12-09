@@ -97,6 +97,9 @@ pub trait Factory: Resource + ErasedResource {
 
     /// Replaces the spec, returning whether it changed.
     fn set_spec(resource: &mut dyn ErasedResource, spec: &dyn Any) -> Option<bool>;
+
+    /// Replaces the status in place.
+    fn set_status(resource: &mut dyn ErasedResource, status: &dyn Any) -> Option<()>;
 }
 
 impl<T: Resource + ErasedResource> Factory for T {
@@ -111,6 +114,13 @@ impl<T: Resource + ErasedResource> Factory for T {
         let changed = resource.spec() != spec;
         *resource.spec_mut() = spec.clone();
         Some(changed)
+    }
+
+    fn set_status(resource: &mut dyn ErasedResource, status: &dyn Any) -> Option<()> {
+        let resource = resource.as_any_mut().downcast_mut::<T>()?;
+        let status = status.downcast_ref::<T::Status>()?;
+        *resource.status_mut() = status.clone();
+        Some(())
     }
 }
 

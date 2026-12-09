@@ -1,0 +1,50 @@
+//! Status writes: replace the status without changing the generation.
+
+use reconcile_core::key::Key;
+use reconcile_core::meta::{ResourceVersion, Timestamp};
+use reconcile_core::text::{FieldPath, Reason};
+
+use super::MemoryStore;
+use crate::errors::StoreError;
+use crate::events::WatchEvent;
+use crate::store::Precondition;
+use crate::updates::StatusUpdate;
+use crate::views::ResourceView;
+
+pub(super) fn update(
+    store: &mut MemoryStore,
+    key: &Key,
+    update: &StatusUpdate,
+    precondition: Precondition,
+    now: Timestamp,
+) -> Result<ResourceVersion, StoreError> {
+    let stored = store.resources.get(key).ok_or(StoreError::NotFound)?;
+    MemoryStore::check(stored.as_ref(), precondition)?;
+    let definition = store.definition(key.kind)?;
+    if !definition.status {
+        return Err(StoreError::Invalid {
+            field: FieldPath::new("status"),
+            reason: Reason::new("NoStatusSubresource"),
+        });
+    }
+    if update.status.as_ref().type_id() != definition.status_type {
+        return Err(StoreError::TypeMismatch);
+    }
+
+    let mut candidate = stored.clone_box();
+    let old = ResourceView::new(stored.clone_box());
+    (definition.set_status)(candidate.as_mut(), update.status.as_ref())
+        .ok_or(StoreError::TypeMismatch)?;
+
+    let version = store.next_version();
+    let meta = candidate.meta_mut();
+    meta.resource_version = version;
+    meta.observed_generation = update.observed_generation;
+    meta.updated_at = now;
+
+    let new = ResourceView::new(candidate.clone_box());
+    store.resources.insert(*key, candidate);
+    store.record(key.kind, version, &WatchEvent::Modified { old, new });
+
+    Ok(version)
+}

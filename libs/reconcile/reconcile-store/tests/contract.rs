@@ -1,13 +1,13 @@
 //! Type erasure, defaults and thread safety of the store contract types.
 
+pub mod common;
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::{self, TryRecvError};
 
-    use reconcile_core::impl_any_resource;
-    use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
-    use reconcile_core::meta::{Generation, Meta, ResourceVersion, Timestamp, Uid};
-    use reconcile_core::resource::Resource;
+    use reconcile_core::key::{ApiVersion, Key, Kind, Name};
+    use reconcile_core::meta::{Generation, ResourceVersion, Timestamp, Uid};
     use reconcile_store::document::Document;
     use reconcile_store::errors::StoreError;
     use reconcile_store::events::{WatchEvent, WatchStream};
@@ -15,72 +15,37 @@ mod tests {
     use reconcile_store::updates::StatusUpdate;
     use reconcile_store::views::ResourceView;
 
-    const KIND: Kind = Kind::new("Test");
+    use super::common::{KIND, TestSpec, TestStatus, key, now, sample};
 
     const _: () = assert_send_sync::<ResourceView>();
 
-    #[derive(Clone, Default, PartialEq)]
-    struct TestSpec {
-        value: u32,
-    }
-
-    #[derive(Clone, Default)]
-    struct TestStatus {
-        ready: bool,
-    }
-
-    #[derive(Clone)]
-    struct TestResource {
-        meta: Meta,
-        spec: TestSpec,
-        status: TestStatus,
-    }
-
     struct Stub;
 
-    impl Resource for TestResource {
-        const KIND: Kind = KIND;
-
-        type Spec = TestSpec;
-        type Status = TestStatus;
-
-        fn meta(&self) -> &Meta {
-            &self.meta
-        }
-
-        fn meta_mut(&mut self) -> &mut Meta {
-            &mut self.meta
-        }
-
-        fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
-            Self { meta, spec, status }
-        }
-
-        fn spec(&self) -> &Self::Spec {
-            &self.spec
-        }
-
-        fn spec_mut(&mut self) -> &mut Self::Spec {
-            &mut self.spec
-        }
-
-        fn status(&self) -> &Self::Status {
-            &self.status
-        }
-
-        fn status_mut(&mut self) -> &mut Self::Status {
-            &mut self.status
-        }
-    }
-
-    impl_any_resource!(TestResource);
-
     impl Store for Stub {
-        fn apply(&mut self, _documents: &[Document]) -> Result<ApplyResult, StoreError> {
+        fn add_finalizer(
+            &mut self,
+            _key: &Key,
+            _finalizer: &'static str,
+            _precondition: Precondition,
+            _now: Timestamp,
+        ) -> Result<ResourceVersion, StoreError> {
+            Ok(ResourceVersion::new(1))
+        }
+
+        fn apply(
+            &mut self,
+            _documents: &[Document],
+            _now: Timestamp,
+        ) -> Result<ApplyResult, StoreError> {
             Ok(ApplyResult::default())
         }
 
-        fn delete(&mut self, _key: &Key, _precondition: Precondition) -> Result<(), StoreError> {
+        fn delete(
+            &mut self,
+            _key: &Key,
+            _precondition: Precondition,
+            _now: Timestamp,
+        ) -> Result<(), StoreError> {
             Ok(())
         }
 
@@ -92,11 +57,22 @@ mod tests {
             Ok(Vec::new())
         }
 
+        fn remove_finalizer(
+            &mut self,
+            _key: &Key,
+            _finalizer: &'static str,
+            _precondition: Precondition,
+            _now: Timestamp,
+        ) -> Result<ResourceVersion, StoreError> {
+            Ok(ResourceVersion::new(1))
+        }
+
         fn update_status(
             &mut self,
             _key: &Key,
             _status: StatusUpdate,
             _precondition: Precondition,
+            _now: Timestamp,
         ) -> Result<ResourceVersion, StoreError> {
             Ok(ResourceVersion::new(1))
         }
@@ -108,18 +84,6 @@ mod tests {
     }
 
     const fn assert_send_sync<T: Send + Sync>() {}
-
-    fn key(name: &str) -> Key {
-        Key::new(DEFAULT_NAMESPACE, KIND, Name::new(name).unwrap())
-    }
-
-    fn sample() -> TestResource {
-        let meta = Meta::new(key("sample"), Uid::new(7), Timestamp::new(10));
-        let spec = TestSpec { value: 42 };
-        let status = TestStatus { ready: true };
-
-        TestResource::new(meta, spec, status)
-    }
 
     #[test]
     fn resource_view_exposes_key_meta_spec_and_status() {
@@ -227,19 +191,23 @@ mod tests {
         )];
 
         // ACT
-        let applied = store.apply(&documents);
-        let deleted = store.delete(&key, Precondition::default());
+        let added = store.add_finalizer(&key, "finalizer", Precondition::default(), now(0));
+        let applied = store.apply(&documents, now(0));
+        let deleted = store.delete(&key, Precondition::default(), now(0));
         let fetched = store.get(&key);
         let listed = store.list(KIND, &Selector::all());
+        let removed = store.remove_finalizer(&key, "finalizer", Precondition::default(), now(0));
         let update = StatusUpdate::new(Generation::new(1), TestStatus::default());
-        let updated = store.update_status(&key, update, Precondition::default());
+        let updated = store.update_status(&key, update, Precondition::default(), now(0));
         let stream = store.watch(KIND, ResourceVersion::new(0));
 
         // ASSERT
+        assert_eq!(added, Ok(ResourceVersion::new(1)));
         assert_eq!(applied.map(|result| result.generation), Ok(0));
         assert_eq!(deleted, Ok(()));
         assert!(matches!(fetched, Ok(None)));
         assert_eq!(listed.map(|views| views.len()), Ok(0));
+        assert_eq!(removed, Ok(ResourceVersion::new(1)));
         assert_eq!(updated, Ok(ResourceVersion::new(1)));
         assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Disconnected);
     }
