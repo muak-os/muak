@@ -5,6 +5,7 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
+use parttable::gpt::name::Name;
 use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
 use parttable::gpt::table::Table;
 use parttable::mbr::PartitionEntry;
@@ -135,7 +136,7 @@ pub fn gpt_table(sectors: u64, names: &[&str]) -> Table {
                 starting_lba,
                 ending_lba: starting_lba.saturating_add(4095),
                 attributes: 0,
-                name: (*name).to_owned(),
+                name: Name::new(name).expect("name"),
             },
         );
     }

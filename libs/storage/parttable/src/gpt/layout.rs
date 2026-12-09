@@ -1,8 +1,9 @@
 //! GPT partition placement policy and request types.
 
+use super::error::{PlacementError, Result};
+use super::name::Name;
 use super::partition::Partition;
 use super::table::Table;
-use crate::error::{ParttableError, Result};
 
 /// The standard 1 MiB partition alignment in 512-byte sectors.
 pub const ALIGN_1_MIB_SECTORS: u64 = 2048;
@@ -51,7 +52,7 @@ pub struct Placement {
 
 /// Describes one checked placement request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlacementRequest {
+pub struct PlacementRequest<'a> {
     /// How the partition slot is chosen.
     pub slot: Slot,
     /// How the partition start LBA is chosen.
@@ -67,20 +68,20 @@ pub struct PlacementRequest {
     /// Partition attributes bitfield.
     pub attributes: u64,
     /// Partition name.
-    pub name: String,
+    pub name: &'a str,
 }
 
-impl PlacementRequest {
+impl<'a> PlacementRequest<'a> {
     /// Places one partition into `table` using checked alignment and range rules.
     ///
     /// # Errors
     ///
-    /// Returns an error when slot selection, sizing, alignment, or range validation fails.
+    /// Returns an error when the name is invalid or slot selection, sizing,
+    /// alignment, or range validation fails.
     pub fn place(&self, table: &mut Table, sector_size: u64) -> Result<Placement> {
+        let name = Name::new(self.name)?;
         let number = match self.slot {
-            Slot::Auto => table.next_free_slot().ok_or_else(|| {
-                ParttableError::InvalidPlacement("no free GPT partition slots".to_owned())
-            })?,
+            Slot::Auto => table.next_free_slot().ok_or(PlacementError::NoFreeSlot)?,
             Slot::Exact(number) => resolve_exact_slot(table, number)?,
         };
 
@@ -95,16 +96,21 @@ impl PlacementRequest {
             starting_lba: start,
             ending_lba: end,
             attributes: self.attributes,
-            name: self.name.clone(),
+            name,
         };
-        table.set_partition(number, partition.clone());
+        table.set_partition(number, partition);
 
         Ok(Placement { number, partition })
     }
 
     /// Creates a placement request with the project defaults.
     #[must_use = "dropping it discards the placement request"]
-    pub fn new(type_guid: [u8; 16], unique_guid: [u8; 16], name: &str, size: Size) -> Self {
+    pub const fn new(
+        type_guid: [u8; 16],
+        unique_guid: [u8; 16],
+        name: &'a str,
+        size: Size,
+    ) -> Self {
         Self {
             slot: Slot::Auto,
             start: Start::FirstUsable,
@@ -113,7 +119,7 @@ impl PlacementRequest {
             type_guid,
             unique_guid,
             attributes: 0,
-            name: name.to_owned(),
+            name,
         }
     }
 
@@ -137,33 +143,35 @@ impl PlacementRequest {
 fn resolve_start_anchor(table: &Table, start: Start) -> Result<u64> {
     match start {
         Start::FirstUsable => Ok(table.first_usable_lba()),
-        Start::AfterLastUsed => table.last_used_ending_lba().map_or_else(
-            || Ok(table.first_usable_lba()),
-            |lba| checked_next_lba(lba, "after last used partition"),
-        ),
+        Start::AfterLastUsed => {
+            let Some(lba) = table.last_used_ending_lba() else {
+                return Ok(table.first_usable_lba());
+            };
+            Ok(lba
+                .checked_add(1)
+                .ok_or(PlacementError::StartOverflowAfterLastUsed)?)
+        }
         Start::AtOrAfter(lba) => Ok(lba),
-        Start::AfterPartition(number) => table
-            .partition(number)
-            .map(|partition| {
-                checked_next_lba(partition.ending_lba, &format!("after partition {number}"))
-            })
-            .transpose()?
-            .ok_or_else(|| {
-                ParttableError::InvalidPlacement(format!(
-                    "cannot place after missing partition {number}"
-                ))
-            }),
+        Start::AfterPartition(number) => {
+            let partition = table
+                .partition(number)
+                .ok_or(PlacementError::MissingPartition(number))?;
+            let next = partition
+                .ending_lba
+                .checked_add(1)
+                .ok_or(PlacementError::StartOverflowAfterPartition(number))?;
+
+            Ok(next)
+        }
     }
 }
 
 fn resolve_exact_slot(table: &Table, number: u32) -> Result<u32> {
-    if !table.is_partition_used(number) {
-        return Ok(number);
+    if table.is_partition_used(number) {
+        return Err(PlacementError::SlotInUse(number).into());
     }
 
-    Err(ParttableError::InvalidPlacement(format!(
-        "partition slot {number} is already in use"
-    )))
+    Ok(number)
 }
 
 fn resolve_end_lba(table: &Table, start: u64, size: Size, sector_size: u64) -> Result<u64> {
@@ -182,44 +190,38 @@ fn resolve_end_lba(table: &Table, start: u64, size: Size, sector_size: u64) -> R
 
 fn validate_partition_range(table: &Table, number: u32, start: u64, end: u64) -> Result<()> {
     if start > end {
-        return Err(ParttableError::InvalidPlacement(format!(
-            "partition {number} start LBA {start} is after end LBA {end}"
-        )));
+        return Err(PlacementError::StartAfterEnd { number, start, end }.into());
     }
     if start < table.first_usable_lba() {
-        return Err(ParttableError::InvalidPlacement(format!(
-            "partition {number} starts before first usable LBA {}",
-            table.first_usable_lba()
-        )));
+        return Err(PlacementError::BeforeFirstUsable {
+            number,
+            start,
+            first: table.first_usable_lba(),
+        }
+        .into());
     }
     if end > table.last_usable_lba() {
-        return Err(ParttableError::InvalidPlacement(format!(
-            "partition {number} ends after last usable LBA {}",
-            table.last_usable_lba()
-        )));
+        return Err(PlacementError::AfterLastUsable {
+            number,
+            end,
+            last: table.last_usable_lba(),
+        }
+        .into());
     }
 
-    if let Some(existing_number) = table.partitions().find_map(|(n, entry)| {
+    if let Some(existing) = table.partitions().find_map(|(n, entry)| {
         (n != number && start <= entry.ending_lba && end >= entry.starting_lba).then_some(n)
     }) {
-        return Err(ParttableError::InvalidPlacement(format!(
-            "partition {number} overlaps partition {existing_number}"
-        )));
+        return Err(PlacementError::Overlap { number, existing }.into());
     }
 
     Ok(())
 }
 
-fn checked_next_lba(ending_lba: u64, context: &str) -> Result<u64> {
-    ending_lba.checked_add(1).ok_or_else(|| {
-        ParttableError::InvalidPlacement(format!("partition start LBA overflowed {context}"))
-    })
-}
-
 fn checked_end_lba(start: u64, lbas: u64) -> Result<u64> {
     start
         .checked_add(lbas.saturating_sub(1))
-        .ok_or_else(|| ParttableError::InvalidPlacement("partition end LBA overflowed".to_owned()))
+        .ok_or(PlacementError::EndOverflow.into())
 }
 
 fn nonzero_lbas(lbas: u64) -> Result<u64> {
@@ -227,19 +229,22 @@ fn nonzero_lbas(lbas: u64) -> Result<u64> {
         return Ok(lbas);
     }
 
-    Err(ParttableError::InvalidPlacement(
-        "partition size must be greater than zero".to_owned(),
-    ))
+    Err(PlacementError::ZeroSize.into())
 }
 
 #[cfg(test)]
 mod tests {
     use esp::EFI_GUID;
 
+    use super::super::error::GptError;
+    use super::super::name::Name;
     use super::super::partition::{LINUX_FS_GUID, Partition};
     use super::super::table::ENTRIES_COUNT;
     use super::*;
-    use crate::error::ParttableError;
+
+    fn name(source: &str) -> Name {
+        Name::new(source).expect("valid name")
+    }
 
     fn efi_partition(starting_lba: u64, ending_lba: u64) -> Partition {
         Partition {
@@ -248,7 +253,7 @@ mod tests {
             starting_lba,
             ending_lba,
             attributes: 0,
-            name: "EFI".to_owned(),
+            name: name("EFI"),
         }
     }
 
@@ -258,7 +263,7 @@ mod tests {
         size: Size,
         type_guid: [u8; 16],
         name: &str,
-    ) -> PlacementRequest {
+    ) -> PlacementRequest<'_> {
         PlacementRequest {
             slot,
             start,
@@ -267,7 +272,7 @@ mod tests {
             type_guid,
             unique_guid: [0xCD; 16],
             attributes: 0,
-            name: name.to_owned(),
+            name,
         }
     }
 
@@ -425,7 +430,10 @@ mod tests {
         .place(&mut table, 512);
 
         // ASSERT
-        assert!(matches!(result, Err(ParttableError::InvalidPlacement(_))));
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::Overlap { .. }))
+        ));
     }
 
     #[test]
@@ -447,7 +455,10 @@ mod tests {
         .place(&mut table, 512);
 
         // ASSERT
-        assert!(matches!(result, Err(ParttableError::InvalidPlacement(_))));
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::SlotInUse(1)))
+        ));
     }
 
     #[test]
@@ -474,9 +485,10 @@ mod tests {
         .place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "no free GPT partition slots")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::NoFreeSlot))
+        ));
     }
 
     #[test]
@@ -497,9 +509,10 @@ mod tests {
         .place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "cannot place after missing partition 9")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::MissingPartition(9)))
+        ));
     }
 
     #[test]
@@ -522,10 +535,35 @@ mod tests {
             .place(&mut table, 512);
 
             // ASSERT
-            assert!(
-                matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition size must be greater than zero")
-            );
+            assert!(matches!(
+                result,
+                Err(GptError::Placement(PlacementError::ZeroSize))
+            ));
         }
+    }
+
+    #[test]
+    fn place_partition_rejects_over_long_name_before_mutation() {
+        // ARRANGE
+        let sector_count = 16 * 2048;
+        let mut table =
+            Table::create(sector_count, 512, [0xCD; 16]).expect("table must be created");
+        let long_name = "A".repeat(37);
+
+        // ACT
+        let result = request(
+            Slot::Auto,
+            Start::FirstUsable,
+            Size::Lbas(1),
+            LINUX_FS_GUID,
+            &long_name,
+        )
+        .place(&mut table, 512);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::NameTooLong { units: 37 })));
+        assert!(!table.is_partition_used(1));
+        assert!(!table.has_used_partitions());
     }
 
     #[test]
@@ -548,9 +586,10 @@ mod tests {
         let result = req.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message.contains("start LBA") && message.contains("is after end LBA"))
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::StartAfterEnd { .. }))
+        ));
     }
 
     #[test]
@@ -573,9 +612,12 @@ mod tests {
         let result = req.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message.contains("starts before first usable LBA"))
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(
+                PlacementError::BeforeFirstUsable { .. }
+            ))
+        ));
     }
 
     #[test]
@@ -597,8 +639,9 @@ mod tests {
         .place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message.contains("ends after last usable LBA"))
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::AfterLastUsable { .. }))
+        ));
     }
 }

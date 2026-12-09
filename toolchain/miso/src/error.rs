@@ -1,7 +1,7 @@
 //! Error types for miso operations.
 
 use esp::error::EspError;
-use parttable::error::ParttableError;
+use parttable::gpt::error::GptError;
 use thiserror::Error;
 
 /// Errors produced during image construction.
@@ -32,8 +32,8 @@ pub enum MisoError {
     Gpt(String),
 }
 
-impl From<ParttableError> for MisoError {
-    fn from(err: ParttableError) -> Self {
+impl From<GptError> for MisoError {
+    fn from(err: GptError) -> Self {
         Self::Gpt(err.to_string())
     }
 }

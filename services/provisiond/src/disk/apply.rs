@@ -5,7 +5,7 @@ use std::fs::{File, OpenOptions};
 use ::disk::document;
 use ::disk::plan::{Plan, Size};
 use ::disk::role::Role;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use blockdev::device;
 use partdev::{clear, kernel};
 use parttable::gpt::layout::{Placement, PlacementRequest, Size as PlacementSize, Start};
@@ -94,7 +94,7 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
         wait_for_device(&path)?;
         applied.push(AppliedPartition {
             role,
-            name: placement.partition.name.clone(),
+            name: placement.partition.name.to_string(),
             type_guid: document::guid(&placement.partition.type_guid),
             size_bytes: partition_bytes(&placement.partition),
             device: path,
@@ -157,7 +157,9 @@ pub(crate) fn place_all(gpt: &mut Table, plan: &Plan) -> Result<Vec<(Placement, 
             placement_size(spec.size),
         )
         .start(Start::AfterLastUsed);
-        let placement = request.place(gpt, SECTOR_SIZE)?;
+        let placement = request
+            .place(gpt, SECTOR_SIZE)
+            .with_context(|| format!("cannot place partition '{}'", spec.name))?;
         created.push((placement, spec.role));
     }
 
@@ -187,6 +189,8 @@ fn open_disk_rw(disk: &str) -> Result<File> {
 
 #[cfg(test)]
 mod tests {
+    use ::disk::plan::PartitionSpec;
+    use parttable::gpt::name::Name;
     use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
     use tempfile::NamedTempFile;
 
@@ -211,7 +215,7 @@ mod tests {
                     starting_lba,
                     ending_lba: starting_lba.saturating_add(4095),
                     attributes: 0,
-                    name: (*name).to_owned(),
+                    name: Name::new(name).expect("name"),
                 },
             );
         }
@@ -227,6 +231,29 @@ mod tests {
             .write(true)
             .open(disk.path())
             .expect("open disk")
+    }
+
+    #[test]
+    fn place_all_rejects_over_long_partition_name() {
+        // ARRANGE
+        let mut table = Table::create(0x0002_0000, SECTOR_SIZE, DISK_GUID).expect("table");
+        let name = "A".repeat(37);
+        let plan = Plan::wiped(vec![PartitionSpec::create(
+            Role::State,
+            &name,
+            LINUX_FS_GUID,
+            Size::Fixed(1024 * 1024),
+        )]);
+
+        // ACT
+        let result = place_all(&mut table, &plan);
+
+        // ASSERT
+        assert!(result.is_err(), "an over-long name must fail placement");
+        assert!(
+            !table.has_used_partitions(),
+            "a rejected name must not mutate the table"
+        );
     }
 
     #[test]

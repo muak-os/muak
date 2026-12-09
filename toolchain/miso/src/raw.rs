@@ -159,7 +159,7 @@ fn partition_start(extents: &[Extent]) -> u64 {
         .max(ALIGN_1_MIB_BYTES)
 }
 
-fn efi_request(start_lba: u64, esp_size: u64) -> PlacementRequest {
+const fn efi_request(start_lba: u64, esp_size: u64) -> PlacementRequest<'static> {
     PlacementRequest::new(EFI_GUID, IMAGE_PARTITION_GUID, "EFI", Size::Bytes(esp_size))
         .slot(Slot::Exact(1))
         .start(Start::AtOrAfter(start_lba))

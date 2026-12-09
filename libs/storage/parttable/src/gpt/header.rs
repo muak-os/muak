@@ -2,7 +2,7 @@
 
 use core::ops::Range;
 
-use crate::error::{ParttableError, Result};
+use super::error::{GptError, Result};
 
 /// Size of the GPT header in bytes (the CRC-protected region).
 pub(crate) const GPT_HEADER_SIZE: usize = 92;
@@ -50,17 +50,17 @@ impl GptHeader {
     pub(crate) fn parse(sector: &[u8; 512]) -> Result<Self> {
         let signature = field(sector, HDR_SIGNATURE)?;
         if signature != b"EFI PART" {
-            return Err(ParttableError::Gpt("invalid GPT signature".to_owned()));
+            return Err(GptError::InvalidSignature);
         }
 
         let revision = le_u32(sector, HDR_REVISION)?;
         if revision < 0x0001_0000 {
-            return Err(ParttableError::Gpt("unsupported GPT revision".to_owned()));
+            return Err(GptError::UnsupportedRevision(revision));
         }
 
         let header_size = le_u32(sector, HDR_SIZE)?;
         if header_size < u32::try_from(GPT_HEADER_SIZE).unwrap_or(0) {
-            return Err(ParttableError::Gpt("GPT header too small".to_owned()));
+            return Err(GptError::HeaderTooSmall(header_size));
         }
 
         let header_crc = le_u32(sector, HDR_CRC)?;
@@ -69,8 +69,12 @@ impl GptHeader {
         if let Some(crc) = crc_buffer.get_mut(HDR_CRC) {
             crc.copy_from_slice(&[0_u8; 4]);
         }
-        if crc32fast::hash(&crc_buffer) != header_crc {
-            return Err(ParttableError::Gpt("GPT header CRC mismatch".to_owned()));
+        let computed_crc = crc32fast::hash(&crc_buffer);
+        if computed_crc != header_crc {
+            return Err(GptError::HeaderCrc {
+                expected: computed_crc,
+                actual: header_crc,
+            });
         }
 
         let disk_guid_bytes = field(sector, HDR_DISK_GUID)?;
@@ -160,15 +164,13 @@ impl GptHeader {
 }
 
 fn field(sector: &[u8; 512], range: Range<usize>) -> Result<&[u8]> {
-    sector
-        .get(range)
-        .ok_or_else(|| ParttableError::Gpt("GPT header truncated".to_owned()))
+    sector.get(range).ok_or(GptError::HeaderTruncated)
 }
 
 fn le_u32(sector: &[u8; 512], range: Range<usize>) -> Result<u32> {
     let bytes: [u8; 4] = field(sector, range)?
         .try_into()
-        .map_err(|_err| ParttableError::Gpt("GPT header field truncated".to_owned()))?;
+        .map_err(|_err| GptError::HeaderTruncated)?;
 
     Ok(u32::from_le_bytes(bytes))
 }
@@ -176,7 +178,7 @@ fn le_u32(sector: &[u8; 512], range: Range<usize>) -> Result<u32> {
 fn le_u64(sector: &[u8; 512], range: Range<usize>) -> Result<u64> {
     let bytes: [u8; 8] = field(sector, range)?
         .try_into()
-        .map_err(|_err| ParttableError::Gpt("GPT header field truncated".to_owned()))?;
+        .map_err(|_err| GptError::HeaderTruncated)?;
 
     Ok(u64::from_le_bytes(bytes))
 }
@@ -235,9 +237,7 @@ mod tests {
         let result = GptHeader::parse(&sector);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "GPT header CRC mismatch")
-        );
+        assert!(matches!(result, Err(GptError::HeaderCrc { .. })));
     }
 
     #[test]
@@ -251,9 +251,7 @@ mod tests {
         let result = GptHeader::parse(&sector);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "invalid GPT signature")
-        );
+        assert!(matches!(result, Err(GptError::InvalidSignature)));
     }
 
     #[test]
@@ -269,9 +267,10 @@ mod tests {
         let result = GptHeader::parse(&sector);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "unsupported GPT revision")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::UnsupportedRevision(0x0000_0001))
+        ));
     }
 
     #[test]
@@ -287,9 +286,7 @@ mod tests {
         let result = GptHeader::parse(&sector);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "GPT header too small")
-        );
+        assert!(matches!(result, Err(GptError::HeaderTooSmall(64))));
     }
 
     #[test]
@@ -298,7 +295,7 @@ mod tests {
         let header = sample_header();
 
         // ACT
-        let debug = format!("{header:?}");
+        let debug = alloc::format!("{header:?}");
 
         // ASSERT
         assert!(debug.contains("GptHeader"));
@@ -329,9 +326,7 @@ mod tests {
         let result = field(&sector, 500..600);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "GPT header truncated")
-        );
+        assert!(matches!(result, Err(GptError::HeaderTruncated)));
     }
 
     #[test]
@@ -343,9 +338,7 @@ mod tests {
         let result = le_u32(&sector, 8..10);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "GPT header field truncated")
-        );
+        assert!(matches!(result, Err(GptError::HeaderTruncated)));
     }
 
     #[test]
@@ -357,9 +350,7 @@ mod tests {
         let result = le_u64(&sector, 8..10);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "GPT header field truncated")
-        );
+        assert!(matches!(result, Err(GptError::HeaderTruncated)));
     }
 
     #[test]
@@ -371,10 +362,7 @@ mod tests {
         let result = le_u32(&sector, 500..600);
 
         // ASSERT
-        assert!(matches!(
-            result.unwrap_err(),
-            ParttableError::Gpt(message) if message == "GPT header truncated"
-        ));
+        assert!(matches!(result.unwrap_err(), GptError::HeaderTruncated));
     }
 
     #[test]
@@ -386,9 +374,6 @@ mod tests {
         let result = le_u64(&sector, 500..600);
 
         // ASSERT
-        assert!(matches!(
-            result.unwrap_err(),
-            ParttableError::Gpt(message) if message == "GPT header truncated"
-        ));
+        assert!(matches!(result.unwrap_err(), GptError::HeaderTruncated));
     }
 }

@@ -183,7 +183,7 @@ mod tests {
         let mut cursor = Cursor::new(img);
         let gpt = io::read(&mut cursor).expect("valid GPT");
         let part = gpt.partition(1).expect("must have partition");
-        assert_eq!(part.name.as_str(), "EFI");
+        assert_eq!(part.name, "EFI");
     }
 
     #[test]
@@ -229,7 +229,7 @@ mod tests {
         let one_mib = usize::try_from(ALIGN_1_MIB_SECTORS * 512).expect("1 MiB must fit in usize");
 
         assert_eq!(part.type_guid, EFI_GUID);
-        assert_eq!(part.name.as_str(), "EFI");
+        assert_eq!(part.name, "EFI");
         assert_eq!(part.starting_lba.rem_euclid(ALIGN_1_MIB_SECTORS), 0);
         assert_eq!(
             img.len().rem_euclid(one_mib),

@@ -2,11 +2,11 @@
 
 use std::io::{Read, Write};
 
+use super::error::{GptError, Result};
 use super::header::GptHeader;
 use super::partition::Partition;
 use super::protective;
 use super::table::{ENTRIES_COUNT, ENTRY_SIZE, Table, entries_sector_count};
-use crate::error::{ParttableError, Result};
 
 /// Total size in bytes of a 128-entry partition entries array.
 const ENTRIES_BYTES: usize = 0x4000;
@@ -42,17 +42,19 @@ pub fn read<R: Read>(reader: &mut R) -> Result<Table> {
     let entries_offset = header
         .entries_lba
         .checked_mul(sector_size)
-        .ok_or_else(|| ParttableError::Gpt("partition entries LBA overflowed".to_owned()))?;
+        .ok_or(GptError::EntriesLbaOverflow)?;
     if entries_offset > position {
         skip(reader, entries_offset.saturating_sub(position))?;
     }
 
     let mut entries = [0_u8; ENTRIES_BYTES];
     reader.read_exact(&mut entries)?;
-    if header.entries_crc != crc32fast::hash(&entries) {
-        return Err(ParttableError::Gpt(
-            "partition entries CRC mismatch".to_owned(),
-        ));
+    let computed_crc = crc32fast::hash(&entries);
+    if header.entries_crc != computed_crc {
+        return Err(GptError::EntriesCrc {
+            expected: computed_crc,
+            actual: header.entries_crc,
+        });
     }
 
     decode_table(header, sector_size, &entries)
@@ -66,7 +68,7 @@ pub fn read<R: Read>(reader: &mut R) -> Result<Table> {
 pub fn write_primary<W: Write>(table: &Table, sector_count: u64, writer: &mut W) -> Result<()> {
     let disk_size = sector_count
         .checked_mul(table.sector_size())
-        .ok_or_else(|| ParttableError::Gpt("disk size overflowed".to_owned()))?;
+        .ok_or(GptError::DiskSizeOverflow)?;
     writer.write_all(&protective::bytes(disk_size, table.sector_size()))?;
 
     write_region(table, sector_count, false, writer)
@@ -144,32 +146,28 @@ fn decode_table(
 
 fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
     if header.entries_count != u32::try_from(ENTRIES_COUNT).unwrap_or(0) {
-        return Err(ParttableError::Gpt(
-            "unsupported partition entries count".to_owned(),
-        ));
+        return Err(GptError::UnsupportedEntryCount(header.entries_count));
     }
     if header.entries_size != ENTRY_SIZE {
-        return Err(ParttableError::Gpt(
-            "unsupported partition entry size".to_owned(),
-        ));
+        return Err(GptError::UnsupportedEntrySize(header.entries_size));
     }
 
     if header.entries_lba != 2 {
-        return Err(ParttableError::Gpt(
-            "primary GPT entries must start at LBA 2".to_owned(),
-        ));
+        return Err(GptError::PrimaryEntriesNotAtLba2(header.entries_lba));
     }
     if header.first_usable_lba > header.last_usable_lba {
-        return Err(ParttableError::Gpt(
-            "GPT usable LBA range is inverted".to_owned(),
-        ));
+        return Err(GptError::UsableRangeInverted {
+            first: header.first_usable_lba,
+            last: header.last_usable_lba,
+        });
     }
 
     let minimum_first_usable = 2_u64.saturating_add(entries_sector_count(sector_size));
     if header.first_usable_lba < minimum_first_usable {
-        return Err(ParttableError::Gpt(
-            "first usable LBA overlaps the partition entries".to_owned(),
-        ));
+        return Err(GptError::FirstUsableOverlapsEntries {
+            first: header.first_usable_lba,
+            minimum: minimum_first_usable,
+        });
     }
 
     Ok(())
@@ -178,9 +176,7 @@ fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
 fn skip<R: Read>(reader: &mut R, remaining: u64) -> Result<()> {
     let copied = std::io::copy(&mut reader.take(remaining), &mut std::io::sink())?;
     if copied < remaining {
-        return Err(ParttableError::Gpt(
-            "stream ended before GPT entries".to_owned(),
-        ));
+        return Err(GptError::StreamEnded);
     }
 
     Ok(())
@@ -190,8 +186,13 @@ fn skip<R: Read>(reader: &mut R, remaining: u64) -> Result<()> {
 mod tests {
     use esp::EFI_GUID;
 
+    use super::super::name::Name;
     use super::*;
     use crate::gpt::partition::{LINUX_FS_GUID, Partition};
+
+    fn name(source: &str) -> Name {
+        Name::new(source).expect("valid name")
+    }
 
     fn sample_table() -> Table {
         let sector_count = 8 * 2048;
@@ -205,7 +206,7 @@ mod tests {
                 starting_lba: 2048,
                 ending_lba: 4095,
                 attributes: 0,
-                name: "EFI".to_owned(),
+                name: name("EFI"),
             },
         );
         table
@@ -293,10 +294,7 @@ mod tests {
         let result = read(&mut reader);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "partition entries CRC mismatch"
-        ));
+        assert!(matches!(result, Err(GptError::EntriesCrc { .. })));
     }
 
     #[test]
@@ -309,7 +307,7 @@ mod tests {
         let result = read(&mut reader);
 
         // ASSERT
-        assert!(matches!(result, Err(ParttableError::Gpt(_))));
+        assert!(matches!(result, Err(GptError::InvalidSignature)));
     }
 
     #[test]
@@ -338,7 +336,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(ParttableError::Gpt(message)) if message == "primary GPT entries must start at LBA 2"
+            Err(GptError::PrimaryEntriesNotAtLba2(u64::MAX))
         ));
     }
 
@@ -362,10 +360,7 @@ mod tests {
         let result = read(&mut reader);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "GPT usable LBA range is inverted"
-        ));
+        assert!(matches!(result, Err(GptError::UsableRangeInverted { .. })));
     }
 
     #[test]
@@ -380,7 +375,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(ParttableError::Gpt(message)) if message == "last usable LBA exceeds disk size"
+            Err(GptError::LastUsableExceedsDisk { .. })
         ));
     }
 
@@ -406,7 +401,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(ParttableError::Gpt(message)) if message == "first usable LBA overlaps the partition entries"
+            Err(GptError::FirstUsableOverlapsEntries { .. })
         ));
     }
 
@@ -420,10 +415,7 @@ mod tests {
         let result = write_primary(&table, u64::MAX, &mut buf);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "disk size overflowed"
-        ));
+        assert!(matches!(result, Err(GptError::DiskSizeOverflow)));
     }
 
     #[test]
@@ -490,10 +482,7 @@ mod tests {
         let result = read(&mut reader);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "stream ended before GPT entries"
-        ));
+        assert!(matches!(result, Err(GptError::StreamEnded)));
     }
 
     #[test]
@@ -518,11 +507,11 @@ mod tests {
         // ASSERT
         assert!(matches!(
             wrong_count,
-            Err(ParttableError::Gpt(message)) if message == "unsupported partition entries count"
+            Err(GptError::UnsupportedEntryCount(64))
         ));
         assert!(matches!(
             wrong_size,
-            Err(ParttableError::Gpt(message)) if message == "unsupported partition entry size"
+            Err(GptError::UnsupportedEntrySize(256))
         ));
     }
 
@@ -539,7 +528,7 @@ mod tests {
                 starting_lba: 4096,
                 ending_lba: 8191,
                 attributes: 0,
-                name: "STATE".to_owned(),
+                name: name("STATE"),
             },
         );
         let mut buf = Vec::new();

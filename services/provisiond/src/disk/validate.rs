@@ -58,6 +58,7 @@ fn ensure_ephemeral_minimum(disk: &str, created: Vec<(Placement, Option<Role>)>)
 #[cfg(test)]
 mod tests {
     use ::disk::plan::{PartitionSpec, Size};
+    use parttable::gpt::name::Name;
     use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
     use parttable::gpt::table::Table;
     use tempfile::NamedTempFile;
@@ -109,7 +110,7 @@ mod tests {
                 starting_lba: 2048,
                 ending_lba: 4095,
                 attributes: 0,
-                name: "Apple_APFS".to_owned(),
+                name: Name::new("Apple_APFS").expect("name"),
             },
         );
 

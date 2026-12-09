@@ -5,14 +5,19 @@
 #[cfg(test)]
 mod tests {
     use esp::EFI_GUID;
-    use parttable::error::ParttableError;
+    use parttable::gpt::error::{GptError, PlacementError};
     use parttable::gpt::io;
     use parttable::gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
+    use parttable::gpt::name::Name;
     use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
     use parttable::gpt::table::Table;
 
     fn sector_count(bytes: usize, sector_size: u64) -> u64 {
         u64::try_from(bytes).unwrap_or(0).div_ceil(sector_size)
+    }
+
+    fn name(source: &str) -> Name {
+        Name::new(source).expect("valid name")
     }
 
     #[test]
@@ -28,7 +33,7 @@ mod tests {
             type_guid: EFI_GUID,
             unique_guid: [0xAB; 16],
             attributes: 0,
-            name: "EFI".to_owned(),
+            name: "EFI",
         };
 
         // ACT
@@ -59,7 +64,7 @@ mod tests {
                 starting_lba: u64::MAX - 1,
                 ending_lba: u64::MAX,
                 attributes: 0,
-                name: "MAX".to_owned(),
+                name: name("MAX"),
             },
         );
         let request = PlacementRequest {
@@ -70,16 +75,19 @@ mod tests {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBB; 16],
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: "BULK",
         };
 
         // ACT
         let result = request.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition start LBA overflowed after last used partition")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(
+                PlacementError::StartOverflowAfterLastUsed
+            ))
+        ));
     }
 
     #[test]
@@ -95,7 +103,7 @@ mod tests {
                 starting_lba: u64::MAX - 1,
                 ending_lba: u64::MAX,
                 attributes: 0,
-                name: "MAX".to_owned(),
+                name: name("MAX"),
             },
         );
         let request = PlacementRequest {
@@ -106,16 +114,19 @@ mod tests {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBB; 16],
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: "BULK",
         };
 
         // ACT
         let result = request.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition start LBA overflowed after partition 1")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(
+                PlacementError::StartOverflowAfterPartition(1)
+            ))
+        ));
     }
 
     #[test]
@@ -131,15 +142,16 @@ mod tests {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBB; 16],
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: "BULK",
         };
 
         // ACT
         let result = request.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition end LBA overflowed")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::EndOverflow))
+        ));
     }
 }

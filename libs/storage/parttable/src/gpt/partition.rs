@@ -1,5 +1,7 @@
 //! GPT partition entry wire format and partition type GUIDs.
 
+use super::name::{NAME_UNITS, Name};
+
 /// Linux filesystem partition type GUID (0FC63DAF-8483-4772-8E79-3D69D8477DE4).
 pub const LINUX_FS_GUID: [u8; 16] = [
     0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84, 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69, 0xd8, 0x47, 0x7d, 0xe4,
@@ -15,7 +17,7 @@ const ENT_NAME_START: usize = 56;
 const ENT_NAME_MAX_BYTES: usize = 72;
 
 /// A GPT partition entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Partition {
     /// GPT partition type GUID.
     pub type_guid: [u8; 16],
@@ -28,7 +30,7 @@ pub struct Partition {
     /// Partition attributes bitfield.
     pub attributes: u64,
     /// Partition name.
-    pub name: String,
+    pub name: Name,
 }
 
 impl Partition {
@@ -51,7 +53,7 @@ impl Partition {
             .as_chunks_mut::<2>()
             .0
             .iter_mut()
-            .zip(self.name.encode_utf16())
+            .zip(self.name.as_units())
         {
             dst.copy_from_slice(&unit.to_le_bytes());
         }
@@ -86,18 +88,14 @@ impl Partition {
     }
 }
 
-fn decode_name(bytes: &[u8; 128]) -> Option<String> {
+fn decode_name(bytes: &[u8; 128]) -> Option<Name> {
     let raw = bytes.get(ENT_NAME_START..ENT_NAME_START.saturating_add(ENT_NAME_MAX_BYTES))?;
-    let mut units = Vec::new();
-    for &chunk in raw.as_chunks::<2>().0 {
-        units.push(u16::from_le_bytes(chunk));
+    let mut units = [0_u16; NAME_UNITS];
+    for (slot, chunk) in units.iter_mut().zip(raw.as_chunks::<2>().0) {
+        *slot = u16::from_le_bytes(*chunk);
     }
-    let end = units
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(units.len());
 
-    Some(String::from_utf16_lossy(units.get(..end)?))
+    Some(Name::from_units(&units))
 }
 
 fn slice(bytes: &[u8; 128], range: core::ops::Range<usize>) -> Option<&[u8]> {
@@ -120,6 +118,10 @@ fn put(bytes: &mut [u8; 128], range: core::ops::Range<usize>, data: &[u8]) {
 mod tests {
     use super::*;
 
+    fn name(source: &str) -> Name {
+        Name::new(source).expect("valid name")
+    }
+
     #[test]
     fn encode_then_decode_round_trips() {
         // ARRANGE
@@ -129,7 +131,7 @@ mod tests {
             starting_lba: 2048,
             ending_lba: 4095,
             attributes: 0x42,
-            name: "EFI".to_owned(),
+            name: name("EFI"),
         };
 
         // ACT
@@ -153,15 +155,16 @@ mod tests {
     }
 
     #[test]
-    fn encode_truncates_long_names_to_72_bytes() {
+    fn encode_writes_full_names_into_the_72_byte_field() {
         // ARRANGE
+        let long = "A".repeat(NAME_UNITS);
         let partition = Partition {
             type_guid: esp::EFI_GUID,
             unique_guid: [0xAB; 16],
             starting_lba: 2048,
             ending_lba: 4095,
             attributes: 0,
-            name: "A".repeat(64),
+            name: name(&long),
         };
 
         // ACT
@@ -169,25 +172,24 @@ mod tests {
         let decoded = Partition::decode(&bytes).expect("entry must decode");
 
         // ASSERT
-        assert_eq!(decoded.name.chars().count(), 36);
-        assert!(decoded.name.starts_with("AAAAAAAAAA"));
+        assert_eq!(decoded.name.chars().count(), NAME_UNITS);
+        assert_eq!(decoded.name, long.as_str());
     }
 
     #[test]
     fn decode_trims_nul_padding_from_name() {
         // ARRANGE
-        let mut partition = Partition {
+        let partition = Partition {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBC; 16],
             starting_lba: 4096,
             ending_lba: 8191,
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: name("BULK"),
         };
         let bytes = partition.encode();
 
         // ACT
-        partition.name = "BULK".to_owned();
         let decoded = Partition::decode(&bytes).expect("entry must decode");
 
         // ASSERT

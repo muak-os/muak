@@ -10,7 +10,8 @@
 #![warn(missing_docs)]
 
 #[cfg(feature = "gpt")]
-pub mod error;
+extern crate alloc;
+
 #[cfg(feature = "gpt")]
 pub mod gpt;
 #[cfg(feature = "mbr")]

@@ -1,8 +1,10 @@
 //! In-memory GPT table model: creation, queries, and mutations.
 
+use alloc::vec::Vec;
+
+use super::error::{GptError, Result};
 use super::header::GptHeader;
 use super::partition::Partition;
-use crate::error::{ParttableError, Result};
 
 /// Number of partition entry slots in a GPT table.
 pub(crate) const ENTRIES_COUNT: usize = 128;
@@ -33,14 +35,16 @@ impl Table {
         let last_usable = sector_count
             .checked_sub(entries_sectors)
             .and_then(|count| count.checked_sub(2))
-            .ok_or_else(|| ParttableError::Gpt("disk too small for GPT".to_owned()))?;
+            .ok_or(GptError::DiskTooSmall {
+                sectors: sector_count,
+            })?;
 
         Ok(Self {
             sector_size,
             disk_guid,
             first_usable_lba: first_usable,
             last_usable_lba: last_usable,
-            entries: vec![None; ENTRIES_COUNT],
+            entries: alloc::vec![None; ENTRIES_COUNT],
         })
     }
 
@@ -55,9 +59,10 @@ impl Table {
         validate_sector_size(sector_size)?;
 
         if entries.len() != ENTRIES_COUNT {
-            return Err(ParttableError::Gpt(
-                "invalid partition entries length".to_owned(),
-            ));
+            return Err(GptError::EntriesLength {
+                expected: ENTRIES_COUNT,
+                actual: entries.len(),
+            });
         }
 
         Ok(Self {
@@ -119,12 +124,15 @@ impl Table {
         let max_last_usable = sector_count
             .checked_sub(entries_sectors)
             .and_then(|count| count.checked_sub(2))
-            .ok_or_else(|| ParttableError::Gpt("disk too small for GPT".to_owned()))?;
+            .ok_or(GptError::DiskTooSmall {
+                sectors: sector_count,
+            })?;
 
         if self.last_usable_lba > max_last_usable {
-            return Err(ParttableError::Gpt(
-                "last usable LBA exceeds disk size".to_owned(),
-            ));
+            return Err(GptError::LastUsableExceedsDisk {
+                last: self.last_usable_lba,
+                maximum: max_last_usable,
+            });
         }
 
         Ok(())
@@ -150,7 +158,7 @@ impl Table {
             .filter_map(|(index, entry)| {
                 entry
                     .as_ref()
-                    .map(|partition| (slot_number(index), partition.clone()))
+                    .map(|partition| (slot_number(index), *partition))
             })
             .collect()
     }
@@ -164,9 +172,9 @@ impl Table {
     /// Returns the used partition at `number`, if present.
     #[must_use = "callers must handle an empty slot"]
     pub fn partition(&self, number: u32) -> Option<Partition> {
-        self.entries
+        *self
+            .entries
             .get(usize::try_from(number).ok()?.saturating_sub(1))?
-            .clone()
     }
 
     /// Returns `true` when `number` refers to a used partition.
@@ -233,15 +241,13 @@ impl Table {
         let index = usize::try_from(number)
             .ok()
             .and_then(|number| number.checked_sub(1))
-            .ok_or_else(|| ParttableError::Gpt("invalid partition number".to_owned()))?;
+            .ok_or(GptError::InvalidPartitionNumber(number))?;
         let slot = self
             .entries
             .get_mut(index)
-            .ok_or_else(|| ParttableError::Gpt("partition number out of range".to_owned()))?;
+            .ok_or(GptError::PartitionNumberOutOfRange(number))?;
         if slot.is_none() {
-            return Err(ParttableError::Gpt(format!(
-                "partition {number} is already not set"
-            )));
+            return Err(GptError::PartitionSlotEmpty(number));
         }
         *slot = None;
 
@@ -263,11 +269,9 @@ pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
     (2_u64.saturating_add(entries_sector_count(sector_size))).saturating_mul(sector_size)
 }
 
-fn validate_sector_size(sector_size: u64) -> Result<()> {
+const fn validate_sector_size(sector_size: u64) -> Result<()> {
     if sector_size == 0 {
-        return Err(ParttableError::Gpt(
-            "sector size must be non-zero".to_owned(),
-        ));
+        return Err(GptError::ZeroSectorSize);
     }
 
     Ok(())
@@ -279,11 +283,18 @@ fn slot_number(index: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use esp::EFI_GUID;
 
+    use super::super::name::Name;
     use super::super::partition::LINUX_FS_GUID;
     use super::super::plan;
     use super::*;
+
+    fn name(source: &str) -> Name {
+        Name::new(source).expect("valid name")
+    }
 
     fn efi_partition(starting_lba: u64, ending_lba: u64) -> Partition {
         Partition {
@@ -292,7 +303,7 @@ mod tests {
             starting_lba,
             ending_lba,
             attributes: 0,
-            name: "EFI".to_owned(),
+            name: name("EFI"),
         }
     }
 
@@ -321,10 +332,7 @@ mod tests {
         let result = Table::create(8 * 2048, 0, [0xCD; 16]);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "sector size must be non-zero"
-        ));
+        assert!(matches!(result, Err(GptError::ZeroSectorSize)));
     }
 
     #[test]
@@ -340,7 +348,7 @@ mod tests {
         fits.expect("matching disk must validate");
         assert!(matches!(
             too_small,
-            Err(ParttableError::Gpt(message)) if message == "last usable LBA exceeds disk size"
+            Err(GptError::LastUsableExceedsDisk { .. })
         ));
     }
 
@@ -373,7 +381,7 @@ mod tests {
                 starting_lba: 4096,
                 ending_lba: 8191,
                 attributes: 0,
-                name: "BULK".to_owned(),
+                name: name("BULK"),
             },
         );
 
@@ -458,7 +466,7 @@ mod tests {
         let table = Table::create(8 * 2048, 512, [0xCD; 16]).expect("table must be created");
 
         // ACT
-        let debug = format!("{table:?}");
+        let debug = alloc::format!("{table:?}");
 
         // ASSERT
         assert!(debug.contains("Table"));
@@ -470,10 +478,7 @@ mod tests {
         let result = Table::create(10, 512, [0xCD; 16]);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "disk too small for GPT"
-        ));
+        assert!(matches!(result, Err(GptError::DiskTooSmall { .. })));
     }
 
     #[test]
@@ -485,9 +490,7 @@ mod tests {
         let result = Table::from_parts(34, 16_318, [0xCD; 16], 512, entries);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::Gpt(message)) if message == "invalid partition entries length")
-        );
+        assert!(matches!(result, Err(GptError::EntriesLength { .. })));
     }
 
     #[test]
@@ -514,10 +517,7 @@ mod tests {
         let result = table.remove_partition(1);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "partition 1 is already not set"
-        ));
+        assert!(matches!(result, Err(GptError::PartitionSlotEmpty(1))));
     }
 
     #[test]
@@ -531,10 +531,7 @@ mod tests {
         let result = table.remove_partition(0);
 
         // ASSERT
-        assert!(matches!(
-            result,
-            Err(ParttableError::Gpt(message)) if message == "invalid partition number"
-        ));
+        assert!(matches!(result, Err(GptError::InvalidPartitionNumber(0))));
     }
 
     #[test]
@@ -550,7 +547,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(ParttableError::Gpt(message)) if message == "partition number out of range"
+            Err(GptError::PartitionNumberOutOfRange(129))
         ));
     }
 }

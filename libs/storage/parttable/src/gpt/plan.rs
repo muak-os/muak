@@ -1,8 +1,8 @@
 //! Shared GPT planning.
 
+use super::error::{GptError, PlacementError, Result};
 use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest};
 use super::table::{Table, primary_gpt_region_size};
-use crate::error::{ParttableError, Result};
 
 /// The standard 512-byte sector size used across Muak disk images.
 pub const SECTOR_SIZE: u64 = 512;
@@ -28,14 +28,14 @@ pub fn smallest_disk(
     sector_size: u64,
     step_sectors: u64,
     disk_guid: [u8; 16],
-    request: &PlacementRequest,
+    request: &PlacementRequest<'_>,
 ) -> Result<u64> {
     let mut sector_count = base_sectors;
     loop {
         let mut table = Table::create(sector_count, sector_size, disk_guid)?;
         match request.place(&mut table, sector_size) {
             Ok(_) => return Ok(sector_count),
-            Err(ParttableError::InvalidPlacement(_)) => {
+            Err(GptError::Placement(_)) => {
                 sector_count = sector_count
                     .checked_add(step_sectors)
                     .ok_or_else(growth_overflow_error)?;
@@ -45,8 +45,8 @@ pub fn smallest_disk(
     }
 }
 
-fn growth_overflow_error() -> ParttableError {
-    ParttableError::InvalidPlacement("disk sector count overflowed while growing".to_owned())
+const fn growth_overflow_error() -> GptError {
+    GptError::Placement(PlacementError::DiskGrowthOverflow)
 }
 
 #[cfg(test)]
@@ -168,7 +168,7 @@ mod tests {
         );
 
         // ASSERT
-        assert!(matches!(result, Err(ParttableError::Gpt(_))));
+        assert!(matches!(result, Err(GptError::DiskTooSmall { .. })));
     }
 
     #[test]
@@ -190,8 +190,9 @@ mod tests {
         );
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message.contains("overflowed"))
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::DiskGrowthOverflow))
+        ));
     }
 }

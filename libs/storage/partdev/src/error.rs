@@ -1,5 +1,6 @@
 //! Error types and shared result alias.
 
+use parttable::gpt::error::GptError;
 use thiserror::Error;
 
 /// Errors returned by partdev operations.
@@ -15,7 +16,7 @@ pub enum PartdevError {
 
     /// Wraps partition table encoding and decoding failures.
     #[error("partition table error: {0}")]
-    Table(#[from] parttable::error::ParttableError),
+    Table(#[from] GptError),
 
     /// Wraps block device inspection failures.
     #[error("block device error: {0}")]
