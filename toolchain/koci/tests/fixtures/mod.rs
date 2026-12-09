@@ -5,9 +5,9 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use getrandom::SysRng;
 use oci::arch;
-use p256::ecdsa::SigningKey;
-use p256::elliptic_curve::Generate as _;
-use p256::elliptic_curve::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
+use p384::ecdsa::SigningKey;
+use p384::elliptic_curve::Generate as _;
+use p384::elliptic_curve::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _, LineEnding};
 use serde_json::{Map, Value, json};
 use tar::{Builder, EntryType, Header};
 
