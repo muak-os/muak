@@ -32,7 +32,7 @@ pub struct LinkSpec {
 /// Observed state of a link.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LinkStatus {
-    /// Whether the link is ready.
+    /// Whether the link exists in the kernel.
     pub ready: bool,
     /// Whether the link is administratively up.
     pub admin: bool,

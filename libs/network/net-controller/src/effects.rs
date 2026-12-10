@@ -62,6 +62,18 @@ impl LinkEffect {
             Self::SetUp { .. } => EffectId::SetUp,
         }
     }
+
+    /// Returns the interface name the effect acts on.
+    #[must_use = "the caller needs the interface name"]
+    pub const fn name(self) -> Name {
+        match self {
+            Self::Delete { name }
+            | Self::EnsureDummy { name }
+            | Self::SetDown { name }
+            | Self::SetMtu { name, .. }
+            | Self::SetUp { name } => name,
+        }
+    }
 }
 
 impl AnyEffect for LinkEffect {

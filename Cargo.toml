@@ -146,6 +146,7 @@ ip-method = { path = "libs/network/ip-method" }
 ip-static = { path = "libs/network/ip-static" }
 mac = { path = "libs/network/mac" }
 ndp = { path = "libs/network/ndp" }
+net-controller = { path = "libs/network/net-controller" }
 netlink-linux = { path = "libs/network/netlink-linux" }
 net-loop = { path = "libs/network/net-loop" }
 netmodel = { path = "libs/network/netmodel" }

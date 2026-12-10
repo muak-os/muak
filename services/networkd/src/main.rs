@@ -5,6 +5,8 @@ use core::time::Duration;
 use granola::runtime::notify::Health;
 use net_runtime_tokio::Tokio;
 use networkd::config::convert;
+#[cfg(feature = "link-resource")]
+use networkd::link::controller;
 use networkd::service::{DEGRADED_STATUS, Readiness, Service};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(6);
@@ -29,6 +31,16 @@ async fn main(notifier: NotifyClient) -> Result<()> {
             notifier.ready()?;
         }
         Readiness::Shutdown => return Ok(()),
+    }
+
+    #[cfg(feature = "link-resource")]
+    {
+        let runtime = Tokio::new()?;
+        tokio::spawn(async move {
+            if let Err(error) = controller::run("/run/muak/reconciled.sock", runtime).await {
+                kmsg::warn!("link resource controller stopped: {error}");
+            }
+        });
     }
 
     service.run(&notifier).await?;

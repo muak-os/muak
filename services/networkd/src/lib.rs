@@ -7,5 +7,7 @@
 
 pub mod config;
 pub mod dns;
+#[cfg(feature = "link-resource")]
+pub mod link;
 mod logging;
 pub mod service;
