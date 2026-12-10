@@ -1,4 +1,4 @@
-//! No std, safe, sans-io, allocation-free Master Boot Record codec and builders.
+//! No std, safe, sans-io, allocation-free MBR primary partition entry codec and sector builders.
 
 #![no_std]
 #![cfg_attr(feature = "alloc", feature(alloc_io))]

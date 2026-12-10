@@ -1,6 +1,6 @@
 [package]
 name = "mbr"
-description = "No std, safe, sans-io, allocation-free Master Boot Record codec and builders"
+description = "No std, safe, sans-io, allocation-free MBR primary partition entry codec and sector builders"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
