@@ -4,11 +4,10 @@ use std::io::{Read, Write};
 
 use esp::layout::Layout;
 use esp::{EFI_GUID, image};
-use parttable::gpt;
-use parttable::gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
-use parttable::gpt::plan as gpt_plan;
-use parttable::gpt::plan::{ALIGN_1_MIB_BYTES, SECTOR_SIZE, smallest_disk};
-use parttable::gpt::table::{ENTRIES_BYTES, Table};
+use gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
+use gpt::plan as gpt_plan;
+use gpt::plan::{ALIGN_1_MIB_BYTES, SECTOR_SIZE, smallest_disk};
+use gpt::table::{ENTRIES_BYTES, Table};
 
 use crate::error::{MisoError, Result};
 
@@ -222,7 +221,7 @@ mod tests {
     use esp::FileMeta;
     use esp::arch::Arch;
     use esp::layout::compute;
-    use parttable::gpt::io;
+    use gpt::io;
 
     use super::*;
     use crate::error::MisoError;

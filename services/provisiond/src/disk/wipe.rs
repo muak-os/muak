@@ -3,8 +3,8 @@ use std::fs::OpenOptions;
 use ::disk::role::Role;
 use anyhow::Result;
 use blockdev::kernel::Kernel;
+use gpt::table::ENTRIES_BYTES;
 use partdev::{clear, kernel, manage, table};
-use parttable::gpt::table::ENTRIES_BYTES;
 
 use super::guard::Target;
 use super::mount::{get_disk_mounts, unmount_all};

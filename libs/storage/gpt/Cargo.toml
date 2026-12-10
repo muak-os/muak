@@ -1,0 +1,32 @@
+[package]
+name = "gpt"
+description = "No std, safe, sans-io, allocation-free GPT partition table codec"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["std"]
+# Enables the streaming I/O helpers, crc32fast's runtime CPU detection, and
+# thiserror's std support.
+std = ["crc32fast/std", "thiserror/std"]
+
+[dependencies]
+# Error handling
+thiserror = { workspace = true, default-features = false }
+
+# Filesystem
+crc32fast = { workspace = true, default-features = false }
+
+# Internal
+mbr = { workspace = true, default-features = false }
+
+[dev-dependencies]
+esp = { workspace = true }
+
+[lints]
+workspace = true

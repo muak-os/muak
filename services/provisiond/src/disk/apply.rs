@@ -7,10 +7,10 @@ use ::disk::plan::{Plan, Size};
 use ::disk::role::Role;
 use anyhow::{Context as _, Result, anyhow, bail};
 use blockdev::device;
+use gpt::layout::{Placement, PlacementRequest, Size as PlacementSize, Start};
+use gpt::partition::Partition as GptPartition;
+use gpt::table::{ENTRIES_BYTES, Table, last_usable_lba_for};
 use partdev::{clear, kernel};
-use parttable::gpt::layout::{Placement, PlacementRequest, Size as PlacementSize, Start};
-use parttable::gpt::partition::Partition as GptPartition;
-use parttable::gpt::table::{ENTRIES_BYTES, Table, last_usable_lba_for};
 
 use super::constants::SECTOR_SIZE;
 use super::format::wait_for_device;
@@ -209,8 +209,8 @@ fn open_disk_rw(disk: &str) -> Result<File> {
 #[cfg(test)]
 mod tests {
     use ::disk::plan::PartitionSpec;
-    use parttable::gpt::name::Name;
-    use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
     use tempfile::NamedTempFile;
 
     use super::*;

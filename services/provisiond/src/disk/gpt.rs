@@ -3,8 +3,8 @@
 use std::fs::OpenOptions;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gpt::table::ENTRIES_BYTES;
 use partdev::table;
-use parttable::gpt::table::ENTRIES_BYTES;
 
 /// Logs a summary of the GPT currently on `disk`.
 pub(super) fn verify(disk: &str) {

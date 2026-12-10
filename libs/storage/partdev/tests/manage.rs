@@ -4,8 +4,8 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
+    use gpt::table::ENTRIES_BYTES;
     use partdev::{manage, table};
-    use parttable::gpt::table::ENTRIES_BYTES;
 
     use super::common::{Fixture, read_at};
 

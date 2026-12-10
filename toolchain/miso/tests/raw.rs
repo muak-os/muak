@@ -7,11 +7,11 @@ mod tests {
     use esp::arch::Arch;
     use esp::layout::compute;
     use esp::{EFI_GUID, FileMeta};
+    use gpt::io;
+    use gpt::layout::ALIGN_1_MIB_SECTORS;
+    use gpt::protective::MBR_TYPE;
+    use gpt::table::ENTRIES_BYTES;
     use miso::raw;
-    use parttable::gpt::io;
-    use parttable::gpt::layout::ALIGN_1_MIB_SECTORS;
-    use parttable::gpt::protective::MBR_TYPE;
-    use parttable::gpt::table::ENTRIES_BYTES;
 
     const GPT_HEADER_OFFSET: usize = 512;
     const GPT_DISK_GUID_OFFSET: usize = 56;

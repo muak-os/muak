@@ -1,7 +1,7 @@
 //! Error types for miso operations.
 
 use esp::error::EspError;
-use parttable::gpt::error::GptError;
+use gpt::error::GptError;
 use thiserror::Error;
 
 /// Errors produced during image construction.

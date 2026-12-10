@@ -1,6 +1,6 @@
 //! Error types and shared result alias.
 
-use parttable::gpt::error::GptError;
+use gpt::error::GptError;
 use thiserror::Error;
 
 /// Errors returned by partdev operations.

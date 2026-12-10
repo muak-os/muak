@@ -6,9 +6,9 @@ pub mod common;
 mod tests {
     use std::io::Read as _;
 
+    use gpt::table::{ENTRIES_BYTES, Table};
     use partdev::error::PartdevError;
     use partdev::table;
-    use parttable::gpt::table::{ENTRIES_BYTES, Table};
 
     use super::common::{Fixture, gpt_table, read_at};
 

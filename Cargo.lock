@@ -252,7 +252,7 @@ dependencies = [
 name = "blockdev"
 version = "0.0.0"
 dependencies = [
- "parttable",
+ "gpt",
  "rustix",
  "tempfile",
  "thiserror",
@@ -545,8 +545,8 @@ dependencies = [
 name = "disk"
 version = "0.0.0"
 dependencies = [
+ "gpt",
  "medium",
- "parttable",
  "serde",
  "tempfile",
  "thiserror",
@@ -811,6 +811,16 @@ dependencies = [
  "libc",
  "r-efi",
  "rand_core",
+]
+
+[[package]]
+name = "gpt"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "esp",
+ "mbr",
+ "thiserror",
 ]
 
 [[package]]
@@ -1417,8 +1427,8 @@ name = "miso"
 version = "0.0.0"
 dependencies = [
  "esp",
+ "gpt",
  "mbr",
- "parttable",
  "thiserror",
 ]
 
@@ -1728,20 +1738,10 @@ name = "partdev"
 version = "0.0.0"
 dependencies = [
  "blockdev",
+ "gpt",
  "mbr",
- "parttable",
  "rustix",
  "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "parttable"
-version = "0.0.0"
-dependencies = [
- "crc32fast",
- "esp",
- "mbr",
  "thiserror",
 ]
 
@@ -2035,6 +2035,7 @@ dependencies = [
  "fatfs",
  "firmware",
  "fs-atomic-linux",
+ "gpt",
  "granola",
  "kmsg",
  "koci",
@@ -2044,7 +2045,6 @@ dependencies = [
  "mbr",
  "medium",
  "partdev",
- "parttable",
  "pki",
  "prost",
  "protox",

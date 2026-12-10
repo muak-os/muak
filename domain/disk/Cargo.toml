@@ -18,8 +18,8 @@ toml = { workspace = true }
 thiserror = { workspace = true }
 
 # Internal
+gpt = { workspace = true, default-features = false }
 medium = { workspace = true }
-parttable = { workspace = true }
 
 # Utilities
 uuid = { workspace = true }

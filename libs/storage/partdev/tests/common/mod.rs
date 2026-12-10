@@ -5,10 +5,10 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
+use gpt::name::Name;
+use gpt::partition::{LINUX_FS_GUID, Partition};
+use gpt::table::{ENTRIES_BYTES, Table};
 use mbr::PartitionEntry;
-use parttable::gpt::name::Name;
-use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-use parttable::gpt::table::{ENTRIES_BYTES, Table};
 use tempfile::NamedTempFile;
 
 /// Size in bytes of one GPT sector used by the fixtures.

@@ -160,7 +160,7 @@ impl<'a> Table<'a> {
     /// GPT header must record.
     #[must_use = "callers need the CRC to encode the GPT header"]
     pub fn entries_crc(&self) -> u32 {
-        // Also keeps `crc32fast` used in a `gpt`-without-`std` build
+        // Also keeps `crc32fast` used in a `--no-default-features` build
         // (`unused_dependencies = "deny"`), so this must not be inlined away.
         crc32fast::hash(self.entries)
     }

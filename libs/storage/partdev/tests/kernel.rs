@@ -7,11 +7,11 @@ mod tests {
     use core::cell::Cell;
     use std::fs::File;
 
+    use gpt::table::ENTRIES_BYTES;
     use partdev::error::Result;
     use partdev::kernel::Kernel;
     use partdev::linux::Linux;
     use partdev::{manage, table};
-    use parttable::gpt::table::ENTRIES_BYTES;
 
     use super::common::Fixture;
 

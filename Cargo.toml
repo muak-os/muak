@@ -55,10 +55,10 @@ members = [
     "libs/network/tap-linux",
 
     "libs/storage/blockdev",
+    "libs/storage/gpt",
     "libs/storage/luks2",
     "libs/storage/mbr",
     "libs/storage/partdev",
-    "libs/storage/parttable",
 
     "libs/fs/btrfs",
     "libs/fs/erofs",
@@ -140,10 +140,10 @@ tap-linux = { path = "libs/network/tap-linux" }
 
 ## Storage
 blockdev = { path = "libs/storage/blockdev", default-features = false }
+gpt = { path = "libs/storage/gpt", default-features = false }
 luks2 = { path = "libs/storage/luks2" }
 mbr = { path = "libs/storage/mbr", default-features = false }
 partdev = { path = "libs/storage/partdev", default-features = false }
-parttable = { path = "libs/storage/parttable" }
 
 ## Fs
 btrfs = { path = "libs/fs/btrfs" }

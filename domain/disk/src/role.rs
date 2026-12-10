@@ -1,6 +1,6 @@
 //! Functional role of a partition, independent of its name or slot.
 
-use parttable::gpt::partition::LINUX_FS_GUID;
+use gpt::partition::LINUX_FS_GUID;
 use serde::{Deserialize, Serialize};
 
 use crate::sizes::ESP_TYPE_GUID;

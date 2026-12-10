@@ -1,16 +1,16 @@
-//! Integration tests for the public API of the parttable library.
+//! Integration tests for the public API of the gpt library.
 
-#![cfg(all(feature = "gpt", feature = "std"))]
+#![cfg(feature = "std")]
 
 #[cfg(test)]
 mod tests {
     use esp::EFI_GUID;
-    use parttable::gpt::error::{GptError, PlacementError};
-    use parttable::gpt::io;
-    use parttable::gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
-    use parttable::gpt::name::Name;
-    use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-    use parttable::gpt::table::{ENTRIES_BYTES, Table};
+    use gpt::error::{GptError, PlacementError};
+    use gpt::io;
+    use gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
+    use gpt::table::{ENTRIES_BYTES, Table};
 
     fn sector_count(bytes: usize, sector_size: u64) -> u64 {
         u64::try_from(bytes).unwrap_or(0).div_ceil(sector_size)

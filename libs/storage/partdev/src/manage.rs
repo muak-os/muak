@@ -3,7 +3,7 @@
 use std::fs::{File, OpenOptions};
 
 use blockdev::io;
-use parttable::gpt::table::ENTRIES_BYTES;
+use gpt::table::ENTRIES_BYTES;
 
 use crate::error::Result;
 use crate::kernel::Kernel;

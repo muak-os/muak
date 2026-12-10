@@ -7,8 +7,7 @@
 use std::fs::File;
 
 use blockdev::io;
-use parttable::gpt;
-use parttable::gpt::table::{ENTRIES_BYTES, Table};
+use gpt::table::{ENTRIES_BYTES, Table};
 
 use crate::error::{PartdevError, Result};
 use crate::kernel::Kernel;

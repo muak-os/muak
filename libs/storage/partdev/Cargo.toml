@@ -19,8 +19,8 @@ thiserror = { workspace = true }
 
 # Internal
 blockdev = { workspace = true }
+gpt = { workspace = true, default-features = false, features = ["std"] }
 mbr = { workspace = true, default-features = false, features = ["std"] }
-parttable = { workspace = true }
 
 # System/platform APIs
 rustix = { workspace = true, optional = true }

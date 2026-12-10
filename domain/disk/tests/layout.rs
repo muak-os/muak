@@ -8,7 +8,7 @@ mod tests {
     use disk::plan::Size;
     use disk::role::Role;
     use disk::sizes::{EFI_SIZE, ESP_TYPE_GUID, STATE_SIZE};
-    use parttable::gpt::partition::LINUX_FS_GUID;
+    use gpt::partition::LINUX_FS_GUID;
 
     use crate::common;
 

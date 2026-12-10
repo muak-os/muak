@@ -4,9 +4,9 @@ use ::disk::plan::Plan;
 use ::disk::role::Role;
 use ::disk::sizes::EPHEMERAL_MIN_SIZE;
 use anyhow::{Context as _, Result, bail};
+use gpt::layout::Placement;
+use gpt::table::ENTRIES_BYTES;
 use partdev::table;
-use parttable::gpt::layout::Placement;
-use parttable::gpt::table::ENTRIES_BYTES;
 
 use super::apply;
 use super::constants::MB;
@@ -61,9 +61,9 @@ fn ensure_ephemeral_minimum(
 #[cfg(test)]
 mod tests {
     use ::disk::plan::{PartitionSpec, Size};
-    use parttable::gpt::name::Name;
-    use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-    use parttable::gpt::table::Table;
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
+    use gpt::table::Table;
     use tempfile::NamedTempFile;
 
     use super::super::constants::SECTOR_SIZE;
