@@ -1,5 +1,6 @@
 //! In-memory GPT table model: creation, queries, and mutations.
 
+pub mod free;
 pub mod partitions;
 
 pub(crate) mod geometry;
@@ -155,6 +156,16 @@ impl<'a> Table<'a> {
     #[must_use = "iterating is the only way to observe the partitions"]
     pub const fn partitions(&self) -> partitions::Partitions<'_> {
         partitions::Partitions::new(self.entries)
+    }
+
+    /// Iterates over the free LBA regions between used partitions, bounded by the
+    /// first and last usable LBAs.
+    ///
+    /// Used entries are assumed to be well formed and not to overlap; placement
+    /// enforces both.
+    #[must_use = "iterating is the only way to observe the free space"]
+    pub const fn free_regions(&self) -> free::Regions<'_> {
+        free::Regions::new(self)
     }
 
     /// Writes `partition` into slot `number`, ignoring out-of-range numbers.

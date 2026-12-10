@@ -1,5 +1,7 @@
 //! Lazy iterator over the used partition slots of a borrowed entries array.
 
+use core::iter::FusedIterator;
+
 use super::super::partition::Partition;
 use super::{ENTRIES_BYTES, ENTRIES_COUNT};
 
@@ -33,6 +35,8 @@ impl Iterator for Partitions<'_> {
         Some((number, partition))
     }
 }
+
+impl FusedIterator for Partitions<'_> {}
 
 #[cfg(test)]
 mod tests {
