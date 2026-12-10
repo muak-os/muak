@@ -1,141 +1,20 @@
 //! Resource service integration tests.
 
 #[cfg(test)]
-mod tests {
-    use core::any::{Any, TypeId};
+pub mod common;
 
+#[cfg(test)]
+mod tests {
     use reconcile_api::api::{ResourceService, StoreService};
     use reconcile_api::errors::ApiError;
-    use reconcile_core::any::Factory;
-    use reconcile_core::definition::{Definition, ValidationContext, ValidationError};
-    use reconcile_core::impl_any_resource;
-    use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
-    use reconcile_core::meta::{Generation, Meta, ResourceVersion, Timestamp};
-    use reconcile_core::registry::Registry;
-    use reconcile_core::resource::Resource;
+    use reconcile_core::meta::{Generation, ResourceVersion};
     use reconcile_core::text::{FieldPath, Reason};
-    use reconcile_store::document::Document;
     use reconcile_store::events::WatchEvent;
     use reconcile_store::in_memory::MemoryStore;
     use reconcile_store::store::{Precondition, Selector};
     use reconcile_store::updates::StatusUpdate;
 
-    const API_VERSION: ApiVersion = ApiVersion::new("muak.dev/v1");
-    const KIND: Kind = Kind::new("Test");
-    const FINALIZER: &str = "muak.dev/test";
-
-    const TEST_DEFINITION: Definition = Definition {
-        api_version: API_VERSION,
-        kind: KIND,
-        plural: "tests",
-        singular: "test",
-        short_names: &["ts"],
-        spec_type: TypeId::of::<TestSpec>(),
-        status_type: TypeId::of::<TestStatus>(),
-        make: <TestResource as Factory>::make,
-        set_spec: <TestResource as Factory>::set_spec,
-        set_status: <TestResource as Factory>::set_status,
-        validate,
-        print_columns: &[],
-        status: true,
-        deprecated: false,
-    };
-
-    static DEFINITIONS: [Definition; 1] = [TEST_DEFINITION];
-
-    #[derive(Clone, Debug, Default, PartialEq)]
-    struct TestSpec {
-        value: u32,
-    }
-
-    #[derive(Clone, Debug, Default)]
-    struct TestStatus {
-        ready: bool,
-    }
-
-    #[derive(Clone)]
-    struct TestResource {
-        meta: Meta,
-        spec: TestSpec,
-        status: TestStatus,
-    }
-
-    impl Resource for TestResource {
-        const KIND: Kind = KIND;
-
-        type Spec = TestSpec;
-        type Status = TestStatus;
-
-        fn meta(&self) -> &Meta {
-            &self.meta
-        }
-
-        fn meta_mut(&mut self) -> &mut Meta {
-            &mut self.meta
-        }
-
-        fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
-            Self { meta, spec, status }
-        }
-
-        fn spec(&self) -> &Self::Spec {
-            &self.spec
-        }
-
-        fn spec_mut(&mut self) -> &mut Self::Spec {
-            &mut self.spec
-        }
-
-        fn status(&self) -> &Self::Status {
-            &self.status
-        }
-
-        fn status_mut(&mut self) -> &mut Self::Status {
-            &mut self.status
-        }
-    }
-
-    impl_any_resource!(TestResource);
-
-    fn registry() -> Registry {
-        Registry::new(&DEFINITIONS)
-    }
-
-    fn key(name: &str) -> Key {
-        Key::new(DEFAULT_NAMESPACE, KIND, Name::new(name).unwrap())
-    }
-
-    fn now(milliseconds: u64) -> Timestamp {
-        Timestamp::new(milliseconds)
-    }
-
-    fn document(name: &str, value: u32) -> Document {
-        Document::new(
-            API_VERSION,
-            KIND,
-            Name::new(name).unwrap(),
-            TestSpec { value },
-        )
-    }
-
-    fn service() -> StoreService<MemoryStore> {
-        StoreService::new(MemoryStore::new(registry()))
-    }
-
-    fn validate(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
-        let spec = spec.downcast_ref::<TestSpec>().ok_or_else(|| {
-            ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch"))
-        })?;
-
-        if spec.value == 0 {
-            return Err(ValidationError::new(
-                FieldPath::new("value"),
-                Reason::new("Zero"),
-            ));
-        }
-
-        Ok(())
-    }
+    use crate::common::{FINALIZER, KIND, TestSpec, TestStatus, document, key, now, service};
 
     #[test]
     fn apply_creates_a_resource_that_get_returns() {

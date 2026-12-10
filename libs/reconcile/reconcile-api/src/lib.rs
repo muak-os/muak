@@ -5,5 +5,8 @@
 
 pub mod api;
 pub mod errors;
+pub mod remote;
+pub mod server;
 pub mod specs;
+pub mod transport;
 pub mod wire;
