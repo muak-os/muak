@@ -1523,6 +1523,16 @@ dependencies = [
 [[package]]
 name = "net-resource"
 version = "0.0.0"
+dependencies = [
+ "netmodel",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "reconcile-toml",
+ "serde",
+ "serde_json",
+ "toml",
+]
 
 [[package]]
 name = "net-runtime"

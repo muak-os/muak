@@ -128,9 +128,11 @@ sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 
 ## Reconcile
+reconcile-api = { path = "libs/reconcile/reconcile-api" }
 reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
 reconcile-queue = { path = "libs/reconcile/reconcile-queue" }
 reconcile-store = { path = "libs/reconcile/reconcile-store" }
+reconcile-toml = { path = "libs/reconcile/reconcile-toml" }
 
 ## Network
 afpacket-linux = { path = "libs/network/afpacket-linux" }

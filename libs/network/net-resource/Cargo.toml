@@ -9,5 +9,20 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+# Internal
+netmodel = { workspace = true }
+reconcile-api = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-toml = { workspace = true }
+
+[dev-dependencies]
+reconcile-store = { workspace = true }
+
 [lints]
 workspace = true
