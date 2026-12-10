@@ -201,7 +201,6 @@ pub enum PlacementError {
 pub type Result<T> = core::result::Result<T, GptError>;
 
 #[cfg(test)]
-#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 

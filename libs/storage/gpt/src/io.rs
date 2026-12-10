@@ -216,10 +216,10 @@ fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 
+    #[cfg(feature = "alloc")]
     use alloc::vec;
     use alloc::vec::Vec;
 
@@ -230,17 +230,20 @@ mod tests {
     use super::super::table::geometry::{entries_sector_count, primary_gpt_region_size};
     use super::*;
 
+    #[cfg(feature = "alloc")]
     struct InterruptOnce<'a> {
         remaining: &'a [u8],
         interrupted: bool,
     }
 
+    #[cfg(feature = "alloc")]
     impl Read for InterruptOnce<'_> {
         fn read(&mut self, buf: &mut [u8]) -> core::io::Result<usize> {
             interrupt_or_fill(&mut self.interrupted, &mut self.remaining, buf)
         }
     }
 
+    #[cfg(feature = "alloc")]
     fn interrupt_or_fill(
         interrupted: &mut bool,
         remaining: &mut &[u8],
@@ -254,6 +257,7 @@ mod tests {
         Err(core::io::Error::from(core::io::ErrorKind::Interrupted))
     }
 
+    #[cfg(feature = "alloc")]
     fn fill_once(remaining: &mut &[u8], buf: &mut [u8]) -> usize {
         let count = remaining.len().min(buf.len());
         let (head, tail) = remaining.split_at(count);
@@ -268,6 +272,7 @@ mod tests {
         Name::new(source).expect("valid name")
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn skip_retries_interrupted_reads() {
         // ARRANGE
@@ -303,6 +308,7 @@ mod tests {
         table
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn write_then_read_round_trips_primary() {
         // ARRANGE
@@ -325,6 +331,7 @@ mod tests {
         assert_eq!(partition.name, "EFI");
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_accepts_full_disk_image_with_backup_at_end() {
         // ARRANGE
@@ -436,6 +443,7 @@ mod tests {
         assert_eq!(backup.get(16896..20480), Some([0_u8; 3584].as_slice()));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn write_then_read_round_trips_primary_with_4096_byte_sectors() {
         // ARRANGE
@@ -471,6 +479,7 @@ mod tests {
         assert_eq!(partition.ending_lba, 100);
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_corrupt_entries_crc() {
         // ARRANGE
@@ -493,6 +502,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::EntriesCrc { .. })));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_non_gpt_stream() {
         // ARRANGE
@@ -507,6 +517,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::InvalidSignature)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_entries_lba_away_from_lba_2() {
         // ARRANGE
@@ -539,6 +550,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_inverted_usable_lba_range() {
         // ARRANGE
@@ -581,6 +593,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_first_usable_lba_inside_entries_array() {
         // ARRANGE
@@ -623,6 +636,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::DiskSizeOverflow)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_uses_last_usable_lba_from_header() {
         // ARRANGE
@@ -641,6 +655,7 @@ mod tests {
         assert_eq!(reread.last_usable_lba(), table.last_usable_lba());
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_probes_4096_byte_sectors() {
         // ARRANGE
@@ -672,6 +687,7 @@ mod tests {
         assert!(!table.has_used_partitions());
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_truncated_stream_while_skipping() {
         // ARRANGE
@@ -697,6 +713,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::StreamEnded)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn validate_geometry_rejects_foreign_entries_geometry() {
         // ARRANGE
@@ -728,6 +745,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn entries_region_of_a_disk_with_unused_slots_is_consistent() {
         // ARRANGE

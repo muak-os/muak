@@ -175,11 +175,11 @@ fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 
     use alloc::format;
+    #[cfg(feature = "alloc")]
     use alloc::vec::Vec;
 
     use super::*;
@@ -213,6 +213,7 @@ mod tests {
         assert_eq!(bytes.get(12..16), Some(&7_u32.to_le_bytes()[..]));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn to_bytes_then_decode_round_trips() {
         // ARRANGE
@@ -230,6 +231,7 @@ mod tests {
         assert_eq!(decoded, entry);
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn decode_returns_none_for_zeroed_entry() {
         // ARRANGE
@@ -268,6 +270,7 @@ mod tests {
         assert_eq!(mbr.get(MBR_BYTES - 1), Some(&0xAA));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn write_then_read_round_trips() {
         // ARRANGE
@@ -282,6 +285,7 @@ mod tests {
         assert_eq!(decoded, entries);
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_rejects_missing_signature() {
         // ARRANGE
@@ -297,6 +301,7 @@ mod tests {
         assert!(matches!(result, Err(MbrError::BootSignature)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn read_returns_none_for_empty_slots() {
         // ARRANGE

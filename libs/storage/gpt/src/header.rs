@@ -194,7 +194,6 @@ fn put(header: &mut [u8; GPT_HEADER_SIZE], range: Range<usize>, bytes: &[u8]) {
 }
 
 #[cfg(test)]
-#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 
@@ -213,6 +212,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn encode_then_parse_round_trips() {
         // ARRANGE
@@ -232,6 +232,7 @@ mod tests {
         assert_eq!(entries_crc, 0xDEAD_BEEF);
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn parse_rejects_corrupted_header_crc() {
         // ARRANGE
@@ -248,6 +249,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::HeaderCrc { .. })));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn parse_rejects_invalid_signature() {
         // ARRANGE
@@ -262,6 +264,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::InvalidSignature)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn parse_rejects_low_revision() {
         // ARRANGE
@@ -281,6 +284,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn parse_rejects_small_header_size() {
         // ARRANGE
@@ -325,6 +329,7 @@ mod tests {
         assert_eq!(backup, 1);
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn field_rejects_out_of_range() {
         // ARRANGE
@@ -337,6 +342,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::HeaderTruncated)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn le_u32_rejects_truncated_field() {
         // ARRANGE
@@ -349,6 +355,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::HeaderTruncated)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn le_u64_rejects_truncated_field() {
         // ARRANGE
@@ -361,6 +368,7 @@ mod tests {
         assert!(matches!(result, Err(GptError::HeaderTruncated)));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn le_u32_rejects_out_of_range() {
         // ARRANGE
@@ -373,6 +381,7 @@ mod tests {
         assert!(matches!(result.unwrap_err(), GptError::HeaderTruncated));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn le_u64_rejects_out_of_range() {
         // ARRANGE

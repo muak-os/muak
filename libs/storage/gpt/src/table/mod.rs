@@ -269,7 +269,6 @@ pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 
@@ -280,7 +279,6 @@ mod tests {
 
     use super::super::name::Name;
     use super::super::partition::LINUX_FS_GUID;
-    use super::super::plan;
     use super::*;
 
     fn name(source: &str) -> Name {
@@ -383,6 +381,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn primary_gpt_size_uses_geometry_for_parsed_tables() {
         // ARRANGE
@@ -395,7 +394,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(size, 34 * 512);
-        assert_eq!(size, plan::primary_gpt_size(512));
+        assert_eq!(size, crate::plan::primary_gpt_size(512));
     }
 
     #[test]
