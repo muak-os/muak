@@ -194,6 +194,7 @@ mod tests {
 
     use alloc::format;
     use alloc::string::ToString as _;
+    use core::error::Error as _;
 
     use super::*;
 
@@ -246,5 +247,18 @@ mod tests {
 
         // ASSERT
         assert_eq!(rendered, "partition 2 overlaps partition 1");
+    }
+
+    #[test]
+    fn io_error_reports_its_source() {
+        // ARRANGE
+        let source = core::io::Error::from(core::io::ErrorKind::Other);
+
+        // ACT
+        let error = GptError::from(source);
+
+        // ASSERT
+        assert!(error.source().is_some());
+        assert!(error.to_string().starts_with("I/O error:"));
     }
 }
