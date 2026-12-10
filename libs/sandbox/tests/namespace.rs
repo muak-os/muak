@@ -4,12 +4,20 @@
 mod tests {
     use sandbox::namespace::Set;
 
-    const ALL: [Set; 5] = [Set::MOUNT, Set::NETWORK, Set::IPC, Set::UTS, Set::CGROUP];
+    const ALL: [Set; 7] = [
+        Set::MOUNT,
+        Set::NETWORK,
+        Set::IPC,
+        Set::UTS,
+        Set::CGROUP,
+        Set::USER,
+        Set::PID,
+    ];
 
     #[test]
     fn every_kind_is_a_distinct_single_bit() {
         // ARRANGE
-        let mut bits = [0_u32; 5];
+        let mut bits = [0_u32; 7];
 
         // ACT
         for (position, kind) in ALL.into_iter().enumerate() {
@@ -80,7 +88,7 @@ mod tests {
     #[test]
     fn flags_of_a_single_kind_yield_exactly_that_kind() {
         // ARRANGE
-        let mut counts = [0_usize; 5];
+        let mut counts = [0_usize; 7];
 
         // ACT
         for (position, kind) in ALL.into_iter().enumerate() {
@@ -88,6 +96,55 @@ mod tests {
         }
 
         // ASSERT
-        assert_eq!(counts, [1; 5]);
+        assert_eq!(counts, [1; 7]);
+    }
+
+    #[test]
+    fn every_kind_lands_in_exactly_one_of_the_two_sides() {
+        // ARRANGE
+        let mut creation = [false; 7];
+        let mut unshared = [false; 7];
+
+        // ACT
+        for (position, kind) in ALL.into_iter().enumerate() {
+            creation[position] = kind.at_creation().contains(kind);
+            unshared[position] = kind.in_child().contains(kind);
+        }
+
+        // ASSERT
+        for position in 0..ALL.len() {
+            let sides = u8::from(creation[position]) + u8::from(unshared[position]);
+            assert_eq!(sides, 1, "kind {position} is on {sides} sides");
+        }
+    }
+
+    #[test]
+    fn only_the_user_and_pid_namespaces_are_created_with_the_child() {
+        // ARRANGE
+        let creation_time = Set::USER.insert(Set::PID);
+
+        // ACT
+        let created = creation_time.at_creation();
+        let unshared = creation_time.in_child();
+
+        // ASSERT
+        assert!(
+            created.contains(Set::USER),
+            "USER must be created, not unshared"
+        );
+        assert!(
+            created.contains(Set::PID),
+            "PID must be created, not unshared"
+        );
+        assert!(unshared.is_empty(), "nothing is unshared, got {unshared:?}");
+        let others = ALL
+            .into_iter()
+            .filter(|kind| !creation_time.contains(*kind));
+        for kind in others {
+            assert!(
+                kind.in_child().contains(kind) && !kind.at_creation().contains(kind),
+                "{kind:?} must be unshared by the child"
+            );
+        }
     }
 }

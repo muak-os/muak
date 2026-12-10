@@ -220,6 +220,47 @@ mod tests {
     }
 
     #[test]
+    fn the_apparmor_restriction_clears_the_unprivileged_flag() {
+        // ARRANGE
+        let restricted = fixture();
+        text(
+            restricted.path(),
+            "proc/sys/user/max_user_namespaces",
+            "1500\n",
+        );
+        text(
+            restricted.path(),
+            "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+            "1\n",
+        );
+        let plain = fixture();
+        text(plain.path(), "proc/sys/user/max_user_namespaces", "1500\n");
+        let lifted = fixture();
+        text(lifted.path(), "proc/sys/user/max_user_namespaces", "1500\n");
+        text(
+            lifted.path(),
+            "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+            "0\n",
+        );
+
+        // ACT
+        let restricted_caps = detect::files(restricted.path());
+        let plain_caps = detect::files(plain.path());
+        let lifted_caps = detect::files(lifted.path());
+
+        // ASSERT
+        assert_eq!(restricted_caps, Capabilities::USER_NS);
+        assert_eq!(
+            plain_caps,
+            Capabilities::USER_NS.insert(Capabilities::UNPRIV_USER_NS)
+        );
+        assert_eq!(
+            lifted_caps,
+            Capabilities::USER_NS.insert(Capabilities::UNPRIV_USER_NS)
+        );
+    }
+
+    #[test]
     fn cgroup_controllers_describe_v2() {
         // ARRANGE
         let root = fixture();

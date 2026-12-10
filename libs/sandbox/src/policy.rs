@@ -6,7 +6,7 @@ use crate::credentials::{Caps, Id};
 use crate::limits::Limits;
 use crate::probe::Capabilities;
 use crate::resolve::Requirements;
-use crate::{cgroup, mount, namespace};
+use crate::{cgroup, mount, namespace, userns};
 
 /// Everything a child is configured with before exec.
 #[derive(Clone, Debug)]
@@ -16,6 +16,7 @@ pub struct Policy<'a> {
     pub(crate) limits: Limits,
     pub(crate) no_new_privs: bool,
     pub(crate) namespaces: namespace::Set,
+    pub(crate) userns: Option<userns::Map>,
     pub(crate) mounts: &'a [mount::Entry<'a>],
     pub(crate) rootfs: Option<&'a Path>,
     pub(crate) cgroup: cgroup::Limits,
@@ -31,6 +32,7 @@ impl<'a> Policy<'a> {
             limits: Limits::new(),
             no_new_privs: false,
             namespaces: namespace::Set::empty(),
+            userns: None,
             mounts: &[],
             rootfs: None,
             cgroup: cgroup::Limits::new(),
@@ -72,6 +74,15 @@ impl<'a> Policy<'a> {
         self
     }
 
+    /// Returns this policy mapping container root through `map` in a user namespace.
+    ///
+    /// A mapped child keeps the supplementary groups of its parent, and those group identities still carry their host access: the map freezes the list, so the child can never drop it, which is why [`Id::groups`] is refused and the policy has to use [`Id::inherit`]. Drop the groups in the parent before spawning when the workload must not keep them.
+    #[must_use = "the policy is the value the caller asked for"]
+    pub const fn userns(mut self, map: userns::Map) -> Self {
+        self.userns = Some(map);
+        self
+    }
+
     /// Returns this policy mounting `entries` in the child, in order.
     #[must_use = "the policy is the value the caller asked for"]
     pub const fn mounts(mut self, entries: &'a [mount::Entry<'a>]) -> Self {
@@ -105,6 +116,11 @@ impl<'a> Policy<'a> {
         };
         for kind in self.namespaces.flags() {
             requirements = requirements.require(namespace_requirement(kind));
+        }
+        if self.userns.is_some() {
+            requirements = requirements
+                .require(Capabilities::USER_NS)
+                .require(Capabilities::UNPRIV_USER_NS);
         }
         if !self.mounts.is_empty() {
             requirements = requirements.require(Capabilities::MOUNT_NS);
@@ -140,6 +156,8 @@ const fn namespace_requirement(kind: namespace::Set) -> Capabilities {
         namespace::Set::IPC => Capabilities::IPC_NS,
         namespace::Set::UTS => Capabilities::UTS_NS,
         namespace::Set::CGROUP => Capabilities::CGROUP_NS,
+        namespace::Set::USER => Capabilities::USER_NS,
+        namespace::Set::PID => Capabilities::PID_NS,
         _ => Capabilities::empty(),
     }
 }

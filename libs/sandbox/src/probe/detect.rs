@@ -93,14 +93,21 @@ fn user_namespaces(root: &Path) -> Capabilities {
     if limit.as_deref().is_some_and(positive) {
         found = found.insert(Capabilities::USER_NS);
     }
+    // Ubuntu 24.04 and later restrict unprivileged user namespaces through AppArmor by default, which leaves the clone flag dead until the restriction is lifted.
+    let restricted = read(
+        root,
+        "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+    )
+    .is_some_and(|text| text.trim() == "1");
     let unprivileged = match read(root, "proc/sys/kernel/unprivileged_userns_clone") {
         Some(text) => text.trim() == "1",
         None => limit.as_deref().is_some_and(positive),
     };
     if unprivileged {
-        found = found
-            .insert(Capabilities::USER_NS)
-            .insert(Capabilities::UNPRIV_USER_NS);
+        found = found.insert(Capabilities::USER_NS);
+        if !restricted {
+            found = found.insert(Capabilities::UNPRIV_USER_NS);
+        }
     }
 
     found

@@ -8,6 +8,7 @@ pub(crate) fn unshare(set: Set) -> Result<(), Errno> {
     unsafe { rustix::thread::unshare_unsafe(flags(set)) }.map_err(Errno::from)
 }
 
+// Only the five child kinds are unshared here: the user and PID namespaces are creation time flags, which `Set::at_creation` picks out and `clone3` takes as `CLONE_NEWUSER` and `CLONE_NEWPID`.
 fn flags(set: Set) -> rustix::thread::UnshareFlags {
     let mut flags = rustix::thread::UnshareFlags::empty();
     if set.contains(Set::MOUNT) {
