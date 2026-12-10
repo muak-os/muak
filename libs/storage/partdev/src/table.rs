@@ -11,8 +11,6 @@ use crate::kernel::Kernel;
 
 /// Reads the GPT from `file`, falling back to the backup copy, without moving its cursor.
 ///
-/// On error the contents of `entries` are unspecified.
-///
 /// # Errors
 ///
 /// Returns an error when both copies are unusable, reporting the most informative

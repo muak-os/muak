@@ -133,8 +133,6 @@ mod tests {
     #[test]
     fn commit_leaves_the_file_cursor_unchanged() {
         // ARRANGE
-        // The crate exposes no cursor position, so the cursor is observed through
-        // a sequential read instead.
         let fixture = Fixture::new(2048);
         let mut entries = [0_u8; ENTRIES_BYTES];
         let gpt = gpt_table(&mut entries, fixture.sectors(), &["EFI"]);
