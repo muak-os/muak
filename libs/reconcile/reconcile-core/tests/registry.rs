@@ -74,6 +74,89 @@ mod tests {
     }
 
     #[test]
+    fn lookup_by_name_matches_plural_singular_and_short_names() {
+        // ARRANGE
+        let registry = Registry::new(&DEFINITIONS);
+        let kind = Kind::new("Link");
+
+        // ACT
+        let by_plural = registry.by_name("links");
+        let by_singular = registry.by_name("link");
+        let by_short = registry.by_name("ln");
+
+        // ASSERT
+        assert_eq!(by_plural.map(|definition| definition.kind), Some(kind));
+        assert_eq!(by_singular.map(|definition| definition.kind), Some(kind));
+        assert_eq!(by_short.map(|definition| definition.kind), Some(kind));
+    }
+
+    #[test]
+    fn lookup_by_name_returns_the_first_match() {
+        // ARRANGE
+        static TIED: [Definition; 2] = [
+            Definition {
+                api_version: ApiVersion::new("muak/v1"),
+                kind: Kind::new("Link"),
+                plural: "links",
+                singular: "link",
+                short_names: &[],
+                spec_type: TypeId::of::<()>(),
+                status_type: TypeId::of::<()>(),
+                make,
+                set_spec,
+                set_status,
+                validate,
+                print_columns: &[],
+                status: false,
+                deprecated: false,
+            },
+            Definition {
+                api_version: ApiVersion::new("muak/v1"),
+                kind: Kind::new("Tie"),
+                plural: "links",
+                singular: "link",
+                short_names: &[],
+                spec_type: TypeId::of::<()>(),
+                status_type: TypeId::of::<()>(),
+                make,
+                set_spec,
+                set_status,
+                validate,
+                print_columns: &[],
+                status: false,
+                deprecated: false,
+            },
+        ];
+        let registry = Registry::new(&TIED);
+
+        // ACT
+        let by_plural = registry.by_name("links");
+        let by_singular = registry.by_name("link");
+
+        // ASSERT
+        assert_eq!(
+            by_plural.map(|definition| definition.kind),
+            Some(Kind::new("Link"))
+        );
+        assert_eq!(
+            by_singular.map(|definition| definition.kind),
+            Some(Kind::new("Link"))
+        );
+    }
+
+    #[test]
+    fn lookup_by_name_misses_return_none() {
+        // ARRANGE
+        let registry = Registry::new(&DEFINITIONS);
+
+        // ACT
+        let missing = registry.by_name("missing");
+
+        // ASSERT
+        assert!(missing.is_none());
+    }
+
+    #[test]
     fn lookup_misses_return_none() {
         // ARRANGE
         let registry = Registry::new(&DEFINITIONS);

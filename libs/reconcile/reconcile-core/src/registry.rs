@@ -30,6 +30,16 @@ impl Registry {
             .find(|definition| definition.api_version == api_version && definition.kind == kind)
     }
 
+    /// Looks up a definition by plural, singular, or short name.
+    #[must_use = "the caller needs the definition"]
+    pub fn by_name(&self, name: &str) -> Option<&'static Definition> {
+        self.definitions.iter().find(|definition| {
+            definition.plural == name
+                || definition.singular == name
+                || definition.short_names.contains(&name)
+        })
+    }
+
     /// Looks up a definition by plural name.
     #[must_use = "the caller needs the definition"]
     pub fn by_plural(&self, plural: &str) -> Option<&'static Definition> {

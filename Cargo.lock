@@ -2161,6 +2161,11 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-toml"
 version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "reconcile-store",
+ "toml",
+]
 
 [[package]]
 name = "reconciled"
