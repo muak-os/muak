@@ -2203,6 +2203,20 @@ dependencies = [
 [[package]]
 name = "reconciled"
 version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "granola",
+ "net-controller",
+ "net-resource",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-runtime",
+ "reconcile-store",
+ "reconcile-toml",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "regex"

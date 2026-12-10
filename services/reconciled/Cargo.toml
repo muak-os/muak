@@ -9,5 +9,29 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["rt", "signal", "time"] }
+
+# Error handling
+anyhow = { workspace = true }
+
+# System calls
+rustix = { workspace = true, features = ["time"] }
+
+# Internal
+granola = { workspace = true }
+net-controller = { workspace = true }
+net-resource = { workspace = true }
+reconcile-api = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-runtime = { workspace = true }
+reconcile-store = { workspace = true }
+reconcile-toml = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
 [lints]
 workspace = true

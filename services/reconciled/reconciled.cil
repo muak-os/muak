@@ -1,0 +1,21 @@
+; Muak SELinux policy: reconciled (resource reconciliation daemon)
+; Domain: reconciled_t
+
+(type reconciled_t)
+(roletype system_r reconciled_t)
+(typeattributeset service_t (reconciled_t))
+(typeattributeset verified_s (reconciled_t))
+
+(type reconciled_exec_t)
+(call declare_exec (reconciled_t reconciled_exec_t))
+
+(allow reconciled_t self (unix_stream_socket (create bind listen accept read write shutdown)))
+
+(call allow_run_rw    (reconciled_t))
+(call allow_state_read (reconciled_t))
+
+(allow reconciled_t tmpfs_t (dir (write add_name remove_name)))
+(typetransition reconciled_t tmpfs_t file muak_run_t)
+
+; Connect to granola to report health.
+(allow reconciled_t granola_t (unix_stream_socket (connectto)))

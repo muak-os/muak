@@ -12,6 +12,7 @@ ARG PKG_APID
 ARG PKG_WORKLOADD
 ARG PKG_TIMED
 ARG PKG_CONSOLED
+ARG PKG_RECONCILED
 ARG PKG_MILLEFEUILLE
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -25,6 +26,7 @@ FROM ${PKG_APID} AS pkg-apid
 FROM ${PKG_WORKLOADD} AS pkg-workloadd
 FROM ${PKG_TIMED} AS pkg-timed
 FROM ${PKG_CONSOLED} AS pkg-consoled
+FROM ${PKG_RECONCILED} AS pkg-reconciled
 FROM ${PKG_MILLEFEUILLE} AS pkg-millefeuille
 FROM ${TOOLCHAIN} AS toolchain
 
@@ -41,6 +43,7 @@ COPY --link --from=pkg-apid       /apid                          /rootfs/sbin/ap
 COPY --link --from=pkg-workloadd  /workloadd                     /rootfs/sbin/workloadd
 COPY --link --from=pkg-timed      /timed                         /rootfs/sbin/timed
 COPY --link --from=pkg-consoled   /consoled                      /rootfs/sbin/consoled
+COPY --link --from=pkg-reconciled /reconciled                    /rootfs/sbin/reconciled
 
 COPY --link --from=services       */*.service /rootfs/etc/services/
 
