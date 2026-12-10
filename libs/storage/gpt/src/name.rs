@@ -112,6 +112,11 @@ impl PartialEq<&str> for Name {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::format;
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

@@ -192,6 +192,10 @@ fn put(header: &mut [u8; GPT_HEADER_SIZE], range: Range<usize>, bytes: &[u8]) {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::format;
+
     use super::*;
 
     fn sample_header() -> GptHeader {

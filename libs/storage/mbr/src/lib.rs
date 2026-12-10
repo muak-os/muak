@@ -1,10 +1,14 @@
 //! No std, safe, sans-io, allocation-free Master Boot Record codec and builders.
 //!
-//! The `std` feature adds the streaming `read`/`write` helpers.
+//! The crate is always `no_std`. The `std` feature only adds the streaming
+//! `read`/`write` helpers and the std-backed `Io` error variant.
 
-#![cfg_attr(not(feature = "std"), no_std)]
+#![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+
+#[cfg(feature = "std")]
+extern crate std;
 
 pub mod error;
 
@@ -174,6 +178,11 @@ fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::format;
+    use alloc::vec::Vec;
+
     use super::*;
 
     fn linux_entry() -> PartitionEntry {

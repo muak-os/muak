@@ -206,6 +206,11 @@ fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec;
+    use alloc::vec::Vec;
+
     use esp::EFI_GUID;
 
     use super::super::name::Name;

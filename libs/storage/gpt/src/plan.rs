@@ -52,7 +52,6 @@ const fn growth_overflow_error() -> GptError {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
     use esp::EFI_GUID;
 

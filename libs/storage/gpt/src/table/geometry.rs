@@ -52,7 +52,6 @@ pub(crate) const fn validate_sector_size(sector_size: u64) -> Result<()> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
     use super::super::{ENTRIES_BYTES, Table};
     use super::*;

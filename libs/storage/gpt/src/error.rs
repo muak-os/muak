@@ -204,6 +204,11 @@ pub type Result<T> = core::result::Result<T, GptError>;
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::format;
+    use alloc::string::ToString as _;
+
     use super::*;
 
     #[test]

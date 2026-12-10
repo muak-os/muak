@@ -161,7 +161,7 @@ impl<'a> Table<'a> {
     #[must_use = "callers need the CRC to encode the GPT header"]
     pub fn entries_crc(&self) -> u32 {
         // Also keeps `crc32fast` used in a `--no-default-features` build
-        // (`unused_dependencies = "deny"`), so this must not be inlined away.
+        // (`unused_dependencies = "deny"`).
         crc32fast::hash(self.entries)
     }
 
@@ -275,6 +275,11 @@ pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::format;
+    use alloc::vec::Vec;
+
     use esp::EFI_GUID;
 
     use super::super::name::Name;

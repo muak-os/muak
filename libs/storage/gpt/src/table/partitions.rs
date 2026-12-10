@@ -37,6 +37,10 @@ impl Iterator for Partitions<'_> {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use esp::EFI_GUID;
 
     use super::super::super::name::Name;
