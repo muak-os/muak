@@ -18,8 +18,8 @@ use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use crate::wire::{
-    ApiErrorJson, ApplyResultJson, DocumentJson, FinalizerJson, ResourceJson, StatusUpdateJson,
-    VersionJson, WatchEventJson,
+    ApiErrorJson, ApplyResultJson, DocumentJson, FinalizerJson, JournalRecordJson, ResourceJson,
+    StatusUpdateJson, VersionJson, WatchEventJson,
 };
 
 const CHANNEL_CAPACITY: usize = 16;
@@ -152,6 +152,23 @@ impl Client {
         self.call(build(Method::GET, &path, Vec::new())?).await
     }
 
+    /// Returns the journal records of a resource in insertion order, oldest
+    /// first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Api`] when the kind is unknown and
+    /// [`ClientError::Io`] when a path segment cannot form a request URI.
+    pub async fn journal(
+        &self,
+        plural: &str,
+        name: &str,
+    ) -> Result<Vec<JournalRecordJson>, ClientError> {
+        let path = path(&["v1", "journal", plural, name]);
+
+        self.call(build(Method::GET, &path, Vec::new())?).await
+    }
+
     /// Returns the resources of a kind.
     ///
     /// # Errors
@@ -162,6 +179,19 @@ impl Client {
         let path = path(&["v1", plural]);
 
         self.call(build(Method::GET, &path, Vec::new())?).await
+    }
+
+    /// Records a journal entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Api`] when the API rejects the entry and
+    /// [`ClientError::Io`] when a path segment cannot form a request URI.
+    pub async fn record_journal(&self, entry: &JournalRecordJson) -> Result<(), ClientError> {
+        let path = path(&["v1", "journal"]);
+
+        self.call_empty(request_json(Method::POST, &path, entry)?)
+            .await
     }
 
     /// Removes a finalizer from a resource.

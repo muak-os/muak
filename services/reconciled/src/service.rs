@@ -57,6 +57,7 @@ impl Reconciled {
             &net_resource::wire::STATUSES,
             &FINALIZERS,
             Box::new(SystemNow::new()),
+            Mutex::new(Vec::new()),
         ));
         let runtime = build(Box::new(Arc::clone(&shared)), registry);
         let mut driver = Driver::new(runtime);

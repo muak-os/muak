@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use reconcile_core::registry::Registry;
-use reconcile_runtime::audit::InMemoryJournal;
+use reconcile_runtime::audit::{JournalEntry, JournalSink};
 use reconcile_runtime::effects::{AnyEffect, EffectResult, Executor};
 use reconcile_runtime::engine::ControllerRuntime;
 use reconcile_runtime::observer::{ObservationBatch, Observer};
@@ -31,7 +31,18 @@ impl Observer for NoopObserver {
     }
 }
 
-/// Builds a runtime with no-op effects and observations.
+struct NoopJournal;
+
+impl JournalSink for NoopJournal {
+    fn record(&mut self, _entry: JournalEntry<'_>) {}
+}
+
+/// Builds a runtime with no-op effects, observations and journal.
+///
+/// The client-visible journal is the transport journal, written by controllers
+/// through the resource API. No in-process controller is registered in this
+/// slice, so the runtime sink discards entries. A future in-process controller
+/// must forward its entries to the transport journal.
 #[must_use = "the runtime must be driven"]
 pub fn build(store: Box<dyn Store>, registry: Registry) -> ControllerRuntime {
     ControllerRuntime::new(
@@ -39,6 +50,6 @@ pub fn build(store: Box<dyn Store>, registry: Registry) -> ControllerRuntime {
         registry,
         Box::new(NoopExecutor),
         Box::new(NoopObserver),
-        Box::new(InMemoryJournal::new()),
+        Box::new(NoopJournal),
     )
 }

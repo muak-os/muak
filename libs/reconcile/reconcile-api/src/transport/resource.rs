@@ -3,7 +3,7 @@
 use core::any::TypeId;
 
 use reconcile_core::definition::Definition;
-use reconcile_core::key::Name;
+use reconcile_core::key::{DEFAULT_NAMESPACE, Key, Name};
 use reconcile_core::meta::{Generation, Timestamp};
 use reconcile_core::registry::Registry;
 use reconcile_core::text::{FieldPath, Reason};
@@ -104,6 +104,10 @@ pub(super) fn definition(
 
 pub(super) fn name(value: &str) -> Result<Name, ApiError> {
     Name::new(value).map_err(|_error| invalid("name", "InvalidName"))
+}
+
+pub(super) fn key(definition: &Definition, value: &str) -> Result<Key, ApiError> {
+    Ok(Key::new(DEFAULT_NAMESPACE, definition.kind, name(value)?))
 }
 
 pub(super) fn spec_json(

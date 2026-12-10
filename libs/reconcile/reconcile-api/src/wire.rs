@@ -78,6 +78,64 @@ pub struct KeyJson {
     pub name: String,
 }
 
+/// Action a controller planned for a resource.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ActionSummaryJson {
+    /// Action that was planned.
+    pub action: String,
+    /// Value the action carries.
+    pub value: String,
+}
+
+/// Effect a controller applied to the host.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EffectSummaryJson {
+    /// Kind of the effect.
+    pub kind: String,
+}
+
+/// Outcome of one reconciliation run.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JournalOutcomeJson {
+    /// The resource converged with no further work.
+    Done,
+    /// The resource must be reconciled again after a delay.
+    Requeue,
+    /// The reconciliation failed and must be retried.
+    Retry,
+    /// The reconciliation failed permanently.
+    Terminal,
+    /// The resource is blocked until an external condition clears.
+    Blocked,
+}
+
+/// Journal record of one reconciliation of a resource.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JournalRecordJson {
+    /// Identifier of the reconciliation run.
+    pub reconcile_id: u64,
+    /// Controller that ran the reconciliation.
+    pub controller: String,
+    /// Resource the reconciliation handled.
+    pub key: KeyJson,
+    /// Generation the controller read.
+    pub generation: u64,
+    /// Generation the status write described.
+    pub observed_generation: u64,
+    /// Outcome of the reconciliation.
+    pub outcome: JournalOutcomeJson,
+    /// Human-readable reason, retry class, or delay; `None` when done.
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// Duration of the reconciliation in milliseconds.
+    pub duration_ms: u64,
+    /// Actions the controller planned.
+    pub actions: Vec<ActionSummaryJson>,
+    /// Effects the controller applied.
+    pub effects: Vec<EffectSummaryJson>,
+}
+
 /// Write precondition sent by a client.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PreconditionJson {
@@ -194,6 +252,14 @@ impl From<PreconditionJson> for Precondition {
         Self {
             uid: value.uid.map(Uid::new),
             resource_version: value.resource_version.map(ResourceVersion::new),
+        }
+    }
+}
+
+impl From<ResourceVersion> for VersionJson {
+    fn from(version: ResourceVersion) -> Self {
+        Self {
+            resource_version: version.get(),
         }
     }
 }

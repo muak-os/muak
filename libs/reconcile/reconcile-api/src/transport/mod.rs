@@ -1,24 +1,26 @@
 //! HTTP/2 transport over a Unix socket.
 
+mod handlers;
+mod journal;
 mod request;
 mod resource;
 mod response;
 mod streaming;
 
+use std::sync::Mutex;
+
 use hyper::body::Incoming;
-use hyper::{Method, Request, Response, StatusCode};
-use reconcile_core::definition::Definition;
-use reconcile_core::key::{DEFAULT_NAMESPACE, Key};
-use reconcile_core::meta::{ResourceVersion, Timestamp};
+use hyper::{Method, Request, Response};
+use reconcile_core::meta::Timestamp;
 use reconcile_core::registry::Registry;
-use reconcile_store::store::{Precondition, Selector, Store};
+use reconcile_store::store::Store;
 use request::{decode_segment, read_json, watch_from};
 use response::Body;
 
-use crate::api::{ResourceService as _, StoreService};
+use crate::api::StoreService;
 use crate::errors::ApiError;
 use crate::specs::{SpecJson, StatusJson};
-use crate::wire::{ApplyResultJson, DocumentJson, FinalizerJson, StatusUpdateJson, VersionJson};
+use crate::wire::{DocumentJson, JournalRecordJson};
 
 /// Source of the timestamps written by the API.
 pub trait Now: Send + Sync {
@@ -40,10 +42,12 @@ pub struct Api<S: Store + Send + 'static> {
     statuses: &'static [&'static dyn StatusJson],
     finalizers: &'static [&'static str],
     now: Box<dyn Now>,
+    journal: Mutex<Vec<JournalRecordJson>>,
 }
 
 impl<S: Store + Send + 'static> Api<S> {
-    /// Builds the transport over a service, a registry and the static codec tables.
+    /// Builds the transport over a service, a registry, the static codec tables,
+    /// the timestamp source and the journal.
     #[must_use = "the API must be served"]
     pub fn new(
         service: StoreService<S>,
@@ -52,6 +56,7 @@ impl<S: Store + Send + 'static> Api<S> {
         statuses: &'static [&'static dyn StatusJson],
         finalizers: &'static [&'static str],
         now: Box<dyn Now>,
+        journal: Mutex<Vec<JournalRecordJson>>,
     ) -> Self {
         Self {
             service,
@@ -60,6 +65,7 @@ impl<S: Store + Send + 'static> Api<S> {
             statuses,
             finalizers,
             now,
+            journal,
         }
     }
 
@@ -69,6 +75,10 @@ impl<S: Store + Send + 'static> Api<S> {
     }
 
     /// Answers one request.
+    ///
+    /// The first path segment `journal` is reserved for the journal endpoints
+    /// before the plural lookup, so a resource kind named `journal` is
+    /// unreachable through this route.
     ///
     /// # Errors
     ///
@@ -85,7 +95,11 @@ impl<S: Store + Send + 'static> Api<S> {
             return Err(ApiError::NotFound);
         }
 
+        let method = &parts.method;
         let plural = segments.next().ok_or(ApiError::NotFound)?;
+        if plural == "journal" {
+            return journal::route(&self.journal, self.registry, method, segments, body).await;
+        }
         let plural = decode_segment(plural).ok_or(ApiError::NotFound)?;
         let definition = resource::definition(self.registry, &plural)?;
         let name = segments
@@ -94,7 +108,6 @@ impl<S: Store + Send + 'static> Api<S> {
             .transpose()?;
         let tail = segments.next();
         let extra = segments.next();
-        let method = &parts.method;
 
         if segments.next().is_some() {
             return Err(ApiError::NotFound);
@@ -103,131 +116,31 @@ impl<S: Store + Send + 'static> Api<S> {
         match (name.as_deref(), tail, extra) {
             (None, None, None) if *method == Method::GET => match watch_from(parts.uri.query()) {
                 Some(from) => Ok(streaming::open(self, definition, from)),
-                None => self.list(definition),
+                None => handlers::list(self, definition),
             },
-            (None, None, None) if *method == Method::POST => {
-                self.apply(definition, &read_json::<Vec<DocumentJson>>(body).await?)
+            (None, None, None) if *method == Method::POST => handlers::apply(
+                self,
+                definition,
+                &read_json::<Vec<DocumentJson>>(body).await?,
+            ),
+            (Some(name), None, None) if *method == Method::GET => {
+                handlers::get(self, definition, name)
             }
-            (Some(name), None, None) if *method == Method::GET => self.get(definition, name),
-            (Some(name), None, None) if *method == Method::DELETE => self.delete(definition, name),
+            (Some(name), None, None) if *method == Method::DELETE => {
+                handlers::delete(self, definition, name)
+            }
             (Some(name), Some("status"), None) if *method == Method::PUT => {
-                self.update_status(definition, name, &read_json(body).await?)
+                handlers::update_status(self, definition, name, &read_json(body).await?)
             }
             (Some(name), Some("finalizers"), None) if *method == Method::POST => {
-                self.add_finalizer(definition, name, read_json(body).await?)
+                handlers::add_finalizer(self, definition, name, read_json(body).await?)
             }
             (Some(name), Some("finalizers"), Some(finalizer)) if *method == Method::DELETE => {
                 let finalizer = decode_segment(finalizer).ok_or(ApiError::NotFound)?;
 
-                self.remove_finalizer(definition, name, &finalizer)
+                handlers::remove_finalizer(self, definition, name, &finalizer)
             }
             _ => Err(ApiError::NotFound),
         }
     }
-
-    fn apply(
-        &self,
-        definition: &Definition,
-        documents: &[DocumentJson],
-    ) -> Result<Response<Body>, ApiError> {
-        let documents = documents
-            .iter()
-            .map(|document| resource::document(document, definition, self.specs))
-            .collect::<Result<Vec<_>, _>>()?;
-        let result = self.service.apply(&documents, self.now.timestamp())?;
-
-        response::json(StatusCode::OK, &ApplyResultJson::from(result))
-    }
-
-    fn add_finalizer(
-        &self,
-        definition: &Definition,
-        name: &str,
-        request: FinalizerJson,
-    ) -> Result<Response<Body>, ApiError> {
-        let finalizer = resource::finalizer(&request.finalizer, self.finalizers)?;
-        let written = self.service.add_finalizer(
-            &key(definition, name)?,
-            finalizer,
-            Precondition::from(request.precondition),
-            self.now.timestamp(),
-        )?;
-
-        response::json(StatusCode::OK, &version_json(written))
-    }
-
-    fn delete(&self, definition: &Definition, name: &str) -> Result<Response<Body>, ApiError> {
-        self.service.delete(
-            &key(definition, name)?,
-            Precondition::default(),
-            self.now.timestamp(),
-        )?;
-
-        Ok(response::empty(StatusCode::NO_CONTENT))
-    }
-
-    fn get(&self, definition: &Definition, name: &str) -> Result<Response<Body>, ApiError> {
-        let view = self.service.get(&key(definition, name)?)?;
-        let view = resource::view(definition, self.specs, self.statuses, &view)?;
-
-        response::json(StatusCode::OK, &view)
-    }
-
-    fn list(&self, definition: &Definition) -> Result<Response<Body>, ApiError> {
-        let views = self.service.list(definition.kind, &Selector::all())?;
-        let resources = views
-            .iter()
-            .map(|view| resource::view(definition, self.specs, self.statuses, view))
-            .collect::<Result<Vec<_>, _>>()?;
-
-        response::json(StatusCode::OK, &resources)
-    }
-
-    fn remove_finalizer(
-        &self,
-        definition: &Definition,
-        name: &str,
-        finalizer: &str,
-    ) -> Result<Response<Body>, ApiError> {
-        let finalizer = resource::finalizer(finalizer, self.finalizers)?;
-        let written = self.service.remove_finalizer(
-            &key(definition, name)?,
-            finalizer,
-            Precondition::default(),
-            self.now.timestamp(),
-        )?;
-
-        response::json(StatusCode::OK, &version_json(written))
-    }
-
-    fn update_status(
-        &self,
-        definition: &Definition,
-        name: &str,
-        update: &StatusUpdateJson,
-    ) -> Result<Response<Body>, ApiError> {
-        let status = resource::status(update, definition, self.statuses)?;
-        let written = self.service.update_status(
-            &key(definition, name)?,
-            status,
-            Precondition::default(),
-            self.now.timestamp(),
-        )?;
-
-        response::json(StatusCode::OK, &version_json(written))
-    }
-}
-
-const fn version_json(version: ResourceVersion) -> VersionJson {
-    VersionJson {
-        resource_version: version.get(),
-    }
-}
-
-fn key(definition: &Definition, name: &str) -> Result<Key, ApiError> {
-    Ok(Key::new(
-        DEFAULT_NAMESPACE,
-        definition.kind,
-        resource::name(name)?,
-    ))
 }

@@ -10,6 +10,7 @@ mod tests {
     use alloc::sync::Arc;
     use core::time::Duration;
     use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
 
     use http_body_util::{BodyExt as _, Full};
     use hyper::body::Bytes;
@@ -20,8 +21,10 @@ mod tests {
     use reconcile_api::server::serve;
     use reconcile_api::transport::{Api, Now};
     use reconcile_api::wire::{
-        ApiErrorJson, FinalizerJson, PreconditionJson, StatusUpdateJson, WatchEventJson,
+        ActionSummaryJson, ApiErrorJson, EffectSummaryJson, FinalizerJson, JournalOutcomeJson,
+        JournalRecordJson, KeyJson, PreconditionJson, StatusUpdateJson, WatchEventJson,
     };
+    use reconcile_core::key::DEFAULT_NAMESPACE;
     use reconcile_core::meta::Timestamp;
     use reconcile_store::in_memory::MemoryStore;
     use serde_json::json;
@@ -55,6 +58,7 @@ mod tests {
                 &STATUSES,
                 &FINALIZERS,
                 now,
+                Mutex::new(Vec::new()),
             ));
             let server = tokio::spawn(run_server(socket.clone(), api));
             let client = connect(&socket).await;
@@ -75,6 +79,38 @@ mod tests {
     impl Drop for Harness {
         fn drop(&mut self) {
             self.server.abort();
+        }
+    }
+
+    fn journal_entry(name: &str) -> JournalRecordJson {
+        JournalRecordJson {
+            reconcile_id: 1,
+            controller: "net".to_owned(),
+            key: KeyJson {
+                namespace: DEFAULT_NAMESPACE.as_str().to_owned(),
+                kind: KIND.as_str().to_owned(),
+                name: name.to_owned(),
+            },
+            generation: 1,
+            observed_generation: 1,
+            outcome: JournalOutcomeJson::Done,
+            detail: None,
+            duration_ms: 3,
+            actions: vec![ActionSummaryJson {
+                action: "add-finalizer".to_owned(),
+                value: "muak.net/link".to_owned(),
+            }],
+            effects: vec![EffectSummaryJson {
+                kind: "link".to_owned(),
+            }],
+        }
+    }
+
+    async fn record_journal_ids(client: &Client, last: u64) {
+        for id in 0..=last {
+            let mut entry = journal_entry("a");
+            entry.reconcile_id = id;
+            client.record_journal(&entry).await.unwrap();
         }
     }
 
@@ -123,7 +159,7 @@ mod tests {
         panic!("the server did not start");
     }
 
-    async fn raw(socket: &Path, body: &[u8]) -> (StatusCode, Vec<u8>) {
+    async fn raw(socket: &Path, method: Method, path: &str, body: &[u8]) -> (StatusCode, Vec<u8>) {
         let stream = UnixStream::connect(socket).await.unwrap();
         let (mut sender, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
             .await
@@ -132,8 +168,8 @@ mod tests {
             let _outcome = connection.await;
         });
         let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/tests")
+            .method(method)
+            .uri(path)
             .body(Full::new(Bytes::copy_from_slice(body)))
             .unwrap();
         let response = sender.send_request(request).await.unwrap();
@@ -356,12 +392,148 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn journal_records_are_returned_by_key() {
+        // ARRANGE
+        let harness = Harness::start().await;
+        let entry = journal_entry("a");
+
+        // ACT
+        harness.client.record_journal(&entry).await.unwrap();
+        let recorded = harness.client.journal("tests", "a").await.unwrap();
+        let missing = harness.client.journal("tests", "b").await.unwrap();
+
+        // ASSERT
+        assert_eq!(recorded, vec![entry]);
+        assert_eq!(missing, []);
+    }
+
+    #[tokio::test]
+    async fn journal_records_are_returned_in_insertion_order() {
+        // ARRANGE
+        let harness = Harness::start().await;
+        let mut first = journal_entry("a");
+        first.reconcile_id = 1;
+        let mut second = journal_entry("a");
+        second.reconcile_id = 2;
+
+        // ACT
+        harness.client.record_journal(&first).await.unwrap();
+        harness.client.record_journal(&second).await.unwrap();
+        let recorded = harness.client.journal("tests", "a").await.unwrap();
+
+        // ASSERT
+        let ids: Vec<u64> = recorded.iter().map(|entry| entry.reconcile_id).collect();
+        assert_eq!(ids, vec![1, 2]);
+    }
+
+    #[tokio::test]
+    async fn journal_per_key_capacity_keeps_the_newest_entries() {
+        // ARRANGE
+        const CAPACITY: u64 = 256;
+        let harness = Harness::start().await;
+
+        // ACT
+        record_journal_ids(&harness.client, CAPACITY).await;
+        let recorded = harness.client.journal("tests", "a").await.unwrap();
+
+        // ASSERT
+        assert_eq!(recorded.len(), usize::try_from(CAPACITY).unwrap());
+        assert_eq!(recorded.first().unwrap().reconcile_id, 1);
+        assert_eq!(recorded.last().unwrap().reconcile_id, CAPACITY);
+    }
+
+    #[tokio::test]
+    async fn journal_unknown_plural_is_not_found() {
+        // ARRANGE
+        let harness = Harness::start().await;
+
+        // ACT
+        let (status, _body) =
+            raw(harness.socket(), Method::GET, "/v1/journal/widgets/a", b"").await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn journal_missing_name_is_not_found() {
+        // ARRANGE
+        let harness = Harness::start().await;
+
+        // ACT
+        let (status, _body) = raw(harness.socket(), Method::GET, "/v1/journal", b"").await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn journal_extra_segment_is_not_found() {
+        // ARRANGE
+        let harness = Harness::start().await;
+
+        // ACT
+        let (status, _body) = raw(
+            harness.socket(),
+            Method::GET,
+            "/v1/journal/tests/a/extra",
+            b"",
+        )
+        .await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn journal_invalid_json_is_a_bad_request() {
+        // ARRANGE
+        let harness = Harness::start().await;
+
+        // ACT
+        let (status, _body) = raw(harness.socket(), Method::POST, "/v1/journal", b"not json").await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn journal_unknown_kind_is_not_found() {
+        // ARRANGE
+        let harness = Harness::start().await;
+        let mut entry = journal_entry("a");
+        entry.key.kind = "Widget".to_owned();
+        let body = serde_json::to_vec(&entry).unwrap();
+
+        // ACT
+        let (status, _body) = raw(harness.socket(), Method::POST, "/v1/journal", &body).await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn journal_non_default_namespace_is_not_found() {
+        // ARRANGE
+        let harness = Harness::start().await;
+        let mut entry = journal_entry("a");
+        entry.key.namespace = "other".to_owned();
+        let body = serde_json::to_vec(&entry).unwrap();
+
+        // ACT
+        let (status, _body) = raw(harness.socket(), Method::POST, "/v1/journal", &body).await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn invalid_json_is_a_bad_request() {
         // ARRANGE
         let harness = Harness::start().await;
 
         // ACT
-        let (status, body) = raw(harness.socket(), b"not json").await;
+        let (status, body) = raw(harness.socket(), Method::POST, "/v1/tests", b"not json").await;
 
         // ASSERT
         let error = serde_json::from_slice::<ApiErrorJson>(&body).unwrap();
