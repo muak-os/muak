@@ -51,6 +51,7 @@ fn link(label: &str, index: u32, state: LinkState) -> Link {
         name: name(label),
         index,
         mac: Mac::default(),
+        mtu: 1500,
         admin: state.admin(),
         carrier: state.carrier(),
         is_virtual: false,

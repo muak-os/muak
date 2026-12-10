@@ -86,6 +86,10 @@ impl net_runtime::Runtime for Failing {
 }
 
 impl net_runtime::Link for Failing {
+    fn delete(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
+        self.mock.delete(name)
+    }
+
     fn detach(&self, port: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
         self.mock.detach(port)
     }
@@ -121,6 +125,10 @@ impl net_runtime::Link for Failing {
         master: &netmodel::Name,
     ) -> impl Future<Output = Result<()>> + Send {
         self.mock.set_master(port, master)
+    }
+
+    fn set_mtu(&self, name: &netmodel::Name, mtu: u32) -> impl Future<Output = Result<()>> + Send {
+        self.mock.set_mtu(name, mtu)
     }
 
     fn set_up(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
@@ -181,6 +189,10 @@ impl net_runtime::Runtime for SlowPhy {
 }
 
 impl net_runtime::Link for SlowPhy {
+    fn delete(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
+        self.mock.delete(name)
+    }
+
     fn detach(&self, port: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
         self.mock.detach(port)
     }
@@ -214,6 +226,10 @@ impl net_runtime::Link for SlowPhy {
         master: &netmodel::Name,
     ) -> impl Future<Output = Result<()>> + Send {
         self.mock.set_master(port, master)
+    }
+
+    fn set_mtu(&self, name: &netmodel::Name, mtu: u32) -> impl Future<Output = Result<()>> + Send {
+        self.mock.set_mtu(name, mtu)
     }
 
     fn set_up(&self, _name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
@@ -250,6 +266,7 @@ fn model_link(text: &str, index: u32, state: netmodel::LinkState) -> netmodel::L
         name: name(text),
         index,
         mac: mac::Mac::default(),
+        mtu: 1500,
         admin: state.admin(),
         carrier: state.carrier(),
         is_virtual: false,

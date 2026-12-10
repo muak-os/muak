@@ -5,6 +5,10 @@ use crate::Link;
 use crate::error::Result;
 
 impl Link for Mock {
+    fn delete(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
+        core::future::ready(self.write(|state| delete(state, name)))
+    }
+
     fn detach(&self, port: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
         core::future::ready(self.write(|state| detach(state, port)))
     }
@@ -42,9 +46,24 @@ impl Link for Mock {
         core::future::ready(self.write(|state| set_master(state, port, master)))
     }
 
+    fn set_mtu(&self, name: &netmodel::Name, mtu: u32) -> impl Future<Output = Result<()>> + Send {
+        core::future::ready(self.write(|state| set_mtu(state, name, mtu)))
+    }
+
     fn set_up(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send {
         core::future::ready(self.write(|state| set_admin_up(state, name)))
     }
+}
+
+fn delete(state: &mut State, name: &netmodel::Name) -> Result<()> {
+    let position = state
+        .links
+        .iter()
+        .position(|link| &link.name == name)
+        .ok_or_else(super::not_found)?;
+    state.links.remove(position);
+
+    Ok(())
 }
 
 fn detach(state: &mut State, port: &netmodel::Name) -> Result<()> {
@@ -64,6 +83,7 @@ fn ensure(state: &mut State, name: &netmodel::Name, spec: netmodel::LinkSpec) ->
     }
 
     let bond = match spec {
+        netmodel::LinkSpec::Dummy => None,
         netmodel::LinkSpec::Bridge { stp } => {
             state.bridges.push((*name, stp));
             None
@@ -93,6 +113,7 @@ fn create_virtual(state: &mut State, name: &netmodel::Name, bond: Option<netmode
         name: *name,
         index,
         mac: mac::Mac::default(),
+        mtu: 1500,
         admin: link_state.admin(),
         carrier: link_state.carrier(),
         is_virtual: true,
@@ -141,6 +162,17 @@ fn set_master(state: &mut State, port: &netmodel::Name, master: &netmodel::Name)
         .find(|link| &link.name == port)
         .ok_or_else(super::not_found)?;
     link.master = Some(index);
+
+    Ok(())
+}
+
+fn set_mtu(state: &mut State, name: &netmodel::Name, mtu: u32) -> Result<()> {
+    let link = state
+        .links
+        .iter_mut()
+        .find(|link| &link.name == name)
+        .ok_or_else(super::not_found)?;
+    link.mtu = mtu;
 
     Ok(())
 }

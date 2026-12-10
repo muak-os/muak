@@ -110,6 +110,8 @@ pub struct Link {
     pub index: u32,
     /// Hardware address.
     pub mac: Mac,
+    /// Maximum transmission unit in bytes.
+    pub mtu: u32,
     /// Administrative state.
     pub admin: AdminState,
     /// Carrier state.
@@ -191,6 +193,8 @@ pub enum InterfaceKind {
 /// Parameters of a link the runtime must ensure exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkSpec {
+    /// A virtual link with no physical backing.
+    Dummy,
     /// A bridge device.
     Bridge {
         /// Whether Spanning Tree Protocol is enabled.

@@ -8,7 +8,7 @@ mod parse;
 
 use core::net::IpAddr;
 
-use netlink_packet_core::{NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage};
+use netlink_packet_core::{NLM_F_DUMP, NLM_F_REQUEST, NetlinkMessage};
 use netlink_packet_route::address::{AddressAttribute, AddressMessage};
 use netlink_packet_route::link::{
     BridgeStpState, InfoBridge, InfoData, InfoKind, InfoVlan, LinkAttribute, LinkFlags, LinkMessage,
@@ -56,6 +56,15 @@ pub fn set_link_down(index: u32) -> Message {
     message::request(RouteNetlinkMessage::SetLink(link), message::modify_flags())
 }
 
+/// Builds a request that sets the maximum transmission unit of the link at `index`.
+#[must_use = "the request must be sent or stored"]
+pub fn set_mtu(index: u32, mtu: u32) -> Message {
+    let mut link = message::link(index);
+    link.attributes.push(LinkAttribute::Mtu(mtu));
+
+    message::request(RouteNetlinkMessage::SetLink(link), message::modify_flags())
+}
+
 /// Builds a request that attaches a slave link to a master link.
 #[must_use = "the request must be sent or stored"]
 pub fn set_master(slave: u32, master: u32) -> Message {
@@ -87,7 +96,7 @@ pub fn create_bridge(name: &Name, stp: bool) -> Message {
         name,
         None,
         InfoKind::Bridge,
-        InfoData::Bridge(vec![InfoBridge::StpState(stp_state)]),
+        Some(InfoData::Bridge(vec![InfoBridge::StpState(stp_state)])),
     )
 }
 
@@ -98,7 +107,7 @@ pub fn create_vlan(name: &Name, parent: u32, id: netmodel::VlanId) -> Message {
         name,
         Some(parent),
         InfoKind::Vlan,
-        InfoData::Vlan(vec![InfoVlan::Id(id.get())]),
+        Some(InfoData::Vlan(vec![InfoVlan::Id(id.get())])),
     )
 }
 
@@ -109,7 +118,22 @@ pub fn create_bond(name: &Name, params: netmodel::bond::Options, primary: Option
         name,
         None,
         InfoKind::Bond,
-        InfoData::Bond(message::bond(&params, primary)),
+        Some(InfoData::Bond(message::bond(&params, primary))),
+    )
+}
+
+/// Builds a request that creates a dummy link.
+#[must_use = "the request must be sent or stored"]
+pub fn create_dummy(name: &Name) -> Message {
+    message::create(name, None, InfoKind::Dummy, None)
+}
+
+/// Builds a request that removes the link at `index`.
+#[must_use = "the request must be sent or stored"]
+pub fn delete_link(index: u32) -> Message {
+    message::request(
+        RouteNetlinkMessage::DelLink(message::link(index)),
+        message::ack_flags(),
     )
 }
 
@@ -173,7 +197,7 @@ pub fn remove_address(index: u32, address: IpAddr, prefix_len: u8) -> Message {
 
     message::request(
         RouteNetlinkMessage::DelAddress(message),
-        NLM_F_REQUEST | NLM_F_ACK,
+        message::ack_flags(),
     )
 }
 
@@ -191,7 +215,7 @@ pub fn add_route(index: u32, gateway: IpAddr) -> Message {
 pub fn remove_route(index: u32, gateway: IpAddr) -> Message {
     message::request(
         RouteNetlinkMessage::DelRoute(message::route(index, gateway)),
-        NLM_F_REQUEST | NLM_F_ACK,
+        message::ack_flags(),
     )
 }
 
@@ -254,6 +278,7 @@ mod tests {
     const RTM_GETADDR: u16 = 22;
     const RTM_NEWROUTE: u16 = 24;
     const RTM_DELROUTE: u16 = 25;
+    const RTM_DELLINK: u16 = 17;
 
     fn emitted(message: &Message) -> Vec<u8> {
         let mut buffer = vec![0_u8; message.buffer_len()];
@@ -367,6 +392,66 @@ mod tests {
 
         // ASSERT
         assert_eq!(link.attributes, vec![LinkAttribute::Controller(0)]);
+    }
+
+    #[test]
+    fn set_mtu_carries_the_mtu_attribute() {
+        // ARRANGE
+        let message = set_mtu(7, 1400);
+
+        // ACT
+        let RouteNetlinkMessage::SetLink(ref link) = *inner(&message) else {
+            panic!("expected SetLink");
+        };
+
+        // ASSERT
+        assert_eq!(message.header.message_type, RTM_SETLINK);
+        assert_eq!(link.header.index, 7);
+        assert_eq!(link.attributes, vec![LinkAttribute::Mtu(1400)]);
+    }
+
+    #[test]
+    fn delete_link_requests_delete_by_index() {
+        // ARRANGE
+        let message = delete_link(7);
+
+        // ACT
+        let RouteNetlinkMessage::DelLink(ref link) = *inner(&message) else {
+            panic!("expected DelLink");
+        };
+
+        // ASSERT
+        assert_eq!(message.header.message_type, RTM_DELLINK);
+        assert_eq!(message.header.flags, NLM_F_REQUEST | NLM_F_ACK);
+        assert_eq!(link.header.index, 7);
+    }
+
+    #[test]
+    fn create_dummy_builds_newlink_with_kind_only() {
+        // ARRANGE
+        let name = Name::new("muak-dummy0").expect("valid name");
+
+        // ACT
+        let message = create_dummy(&name);
+
+        // ASSERT
+        assert_eq!(message.header.message_type, RTM_NEWLINK);
+        assert_eq!(
+            message.header.flags,
+            NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
+        );
+        let RouteNetlinkMessage::NewLink(ref link) = *inner(&message) else {
+            panic!("expected NewLink");
+        };
+        assert_eq!(link.header.flags, LinkFlags::Up);
+        assert_eq!(link.header.change_mask, LinkFlags::Up);
+        assert_eq!(
+            link.attributes,
+            vec![
+                LinkAttribute::IfName("muak-dummy0".to_owned()),
+                LinkAttribute::LinkInfo(vec![LinkInfo::Kind(InfoKind::Dummy)]),
+            ]
+        );
     }
 
     #[test]
