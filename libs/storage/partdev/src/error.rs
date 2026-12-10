@@ -24,7 +24,7 @@ pub enum PartdevError {
 
     /// Reports a device smaller than one sector of its table.
     #[error("the disk size is smaller than one sector")]
-    UnknownDeviceSize,
+    DeviceTooSmall,
 }
 
 /// Shared result type for partdev operations.

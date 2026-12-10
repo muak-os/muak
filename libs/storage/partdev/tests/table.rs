@@ -103,7 +103,7 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(result, Err(PartdevError::UnknownDeviceSize)),
+            matches!(result, Err(PartdevError::DeviceTooSmall)),
             "a device without a single sector would place the backup GPT at byte 0"
         );
     }
@@ -121,7 +121,7 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(result, Err(PartdevError::UnknownDeviceSize)),
+            matches!(result, Err(PartdevError::DeviceTooSmall)),
             "{device_size} bytes are less than one 4096-byte sector"
         );
     }

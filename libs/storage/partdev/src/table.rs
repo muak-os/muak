@@ -36,7 +36,7 @@ pub fn read<'a>(file: &File, entries: &'a mut [u8; ENTRIES_BYTES]) -> Result<Tab
 pub fn commit(file: &File, table: &Table<'_>, device_size: u64) -> Result<()> {
     let sector_count = device_size.checked_div(table.sector_size()).unwrap_or(0);
     if sector_count == 0 {
-        return Err(PartdevError::UnknownDeviceSize);
+        return Err(PartdevError::DeviceTooSmall);
     }
 
     gpt::io::write_primary(table, sector_count, &mut io::Positioned::at(file, 0))?;
