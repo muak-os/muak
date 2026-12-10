@@ -11,10 +11,7 @@ categories.workspace = true
 
 [features]
 default = ["std", "alloc"]
-# Enables the streaming `read` helper, which needs the `alloc`-hosted `Read` trait.
 alloc = []
-# Only switches on crc32fast's runtime CPU detection and thiserror's std support;
-# no API is gated on it.
 std = ["crc32fast/std", "thiserror/std"]
 
 [dependencies]

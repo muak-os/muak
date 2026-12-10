@@ -17,9 +17,7 @@ use super::partition::{Partition, slot_range};
 pub const ENTRIES_BYTES: usize = 0x4000;
 /// Number of partition entry slots in a GPT table.
 pub(crate) const ENTRIES_COUNT: usize = 128;
-/// Size in bytes of a single partition entry.
-///
-/// Must match `partition::ENTRY_BYTES`.
+/// Size in bytes of a single partition entry that must match `partition::ENTRY_BYTES`.
 pub(crate) const ENTRY_SIZE: u32 = 128;
 
 /// An in-memory GPT partition table borrowing its caller-owned entries buffer.
@@ -154,13 +152,8 @@ impl<'a> Table<'a> {
     }
 
     /// Returns the CRC32 of the partition entries array.
-    ///
-    /// This is the sans-io way for a caller to obtain the entries CRC that the
-    /// GPT header must record.
     #[must_use = "callers need the CRC to encode the GPT header"]
     pub fn entries_crc(&self) -> u32 {
-        // Also keeps `crc32fast` used in a `--no-default-features` build
-        // (`unused_dependencies = "deny"`).
         crc32fast::hash(self.entries)
     }
 
@@ -256,9 +249,6 @@ impl fmt::Debug for Table<'_> {
 }
 
 /// Returns the highest LBA a partition may occupy on a disk with this geometry.
-///
-/// The result leaves room for the primary partition entries array at LBA 2 and
-/// the backup header at the last LBA.
 ///
 /// # Errors
 ///

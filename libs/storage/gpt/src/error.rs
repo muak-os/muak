@@ -72,10 +72,6 @@ pub enum GptError {
     #[error("disk size overflowed")]
     DiskSizeOverflow,
     /// The sector size is smaller than the 512-byte protective MBR and GPT header.
-    ///
-    /// Both the protective MBR and a GPT header sector are 512-byte structures,
-    /// so a table on smaller sectors cannot be written without overflowing its
-    /// declared region.
     #[error("sector size {0} is smaller than the 512-byte protective MBR and GPT header")]
     SectorSizeTooSmall(u64),
     /// The disk is too small to hold a GPT plus its backup.
@@ -102,20 +98,12 @@ pub enum GptError {
     #[error("partition {0} is already not set")]
     PartitionSlotEmpty(u32),
     /// The encoded partition name exceeds the on-disk capacity.
-    ///
-    /// This is a request-validation error kept outside [`GptError::Placement`]
-    /// on purpose: callers that retry by growing the disk on
-    /// [`GptError::Placement`] (such as `gpt::plan::smallest_disk`) must not
-    /// loop on an invalid name.
     #[error("GPT partition name is {units} UTF-16 units, the maximum is 36")]
     NameTooLong {
         /// Number of UTF-16 units in the rejected name.
         units: usize,
     },
     /// The partition name contains a NUL that would truncate it on disk.
-    ///
-    /// This is a request-validation error kept outside [`GptError::Placement`]
-    /// on purpose, for the same reason as [`GptError::NameTooLong`].
     #[error("GPT partition name contains a NUL character")]
     NameContainsNul,
     /// Wraps invalid partition placement requests.

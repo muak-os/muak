@@ -1,10 +1,4 @@
 //! GPT streaming I/O.
-//!
-//! [`write_primary`] and [`write_backup`] write the caller's entries buffer
-//! verbatim, so a read-then-write round trip preserves the original entry bytes
-//! (including non-canonical padding) instead of re-encoding them.
-//!
-//! `read` requires the `alloc` feature.
 
 #[cfg(feature = "alloc")]
 use alloc::io::Read;
