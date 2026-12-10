@@ -179,10 +179,18 @@ mod tests {
     extern crate alloc;
 
     use alloc::format;
-    #[cfg(feature = "alloc")]
     use alloc::vec::Vec;
 
     use super::*;
+
+    fn efi_entry() -> PartitionEntry {
+        PartitionEntry {
+            bootable: true,
+            partition_type: MBR_EFI_SYSTEM_TYPE,
+            starting_lba: 2048,
+            size_lba: 4096,
+        }
+    }
 
     fn linux_entry() -> PartitionEntry {
         PartitionEntry {
@@ -211,6 +219,28 @@ mod tests {
         assert_eq!(bytes.get(4), Some(&0x83));
         assert_eq!(bytes.get(8..12), Some(&1_u32.to_le_bytes()[..]));
         assert_eq!(bytes.get(12..16), Some(&7_u32.to_le_bytes()[..]));
+    }
+
+    #[test]
+    fn to_bytes_embeds_bootable_entry_fields() {
+        // ARRANGE
+        let entry = efi_entry();
+
+        // ACT
+        let encoded = entry.to_bytes();
+
+        // ASSERT
+        assert_eq!(encoded.len(), MBR_ENTRY_SIZE);
+        assert_eq!(encoded.first(), Some(&u8::from(entry.bootable)));
+        assert_eq!(encoded.get(4), Some(&MBR_EFI_SYSTEM_TYPE));
+        assert_eq!(
+            encoded.get(8..12),
+            Some(entry.starting_lba.to_le_bytes().as_slice())
+        );
+        assert_eq!(
+            encoded.get(12..16),
+            Some(entry.size_lba.to_le_bytes().as_slice())
+        );
     }
 
     #[cfg(feature = "alloc")]
@@ -265,9 +295,35 @@ mod tests {
         let mbr = bytes(&entry);
 
         // ASSERT
+        assert_eq!(mbr.len(), MBR_BYTES);
         assert_eq!(mbr.get(MBR_PARTITION_ENTRY_OFFSET + 4), Some(&0x83));
         assert_eq!(mbr.get(MBR_BYTES - 2), Some(&0x55));
         assert_eq!(mbr.get(MBR_BYTES - 1), Some(&0xAA));
+    }
+
+    #[test]
+    fn write_emits_a_full_sector_with_signature_and_entry_type() {
+        // ARRANGE
+        let entry = efi_entry();
+        let mut entries = [None; MBR_ENTRIES];
+        if let Some(slot) = entries.first_mut() {
+            *slot = Some(entry);
+        }
+        let mut sector = Vec::new();
+
+        // ACT
+        write(&mut sector, &entries).expect("write must succeed");
+
+        // ASSERT
+        assert_eq!(sector.len(), MBR_BYTES);
+        assert_eq!(
+            sector.get(MBR_BYTES - 2..MBR_BYTES),
+            Some(MBR_BOOT_SIGNATURE.as_slice())
+        );
+        assert_eq!(
+            sector.get(MBR_PARTITION_ENTRY_OFFSET + 4),
+            Some(&MBR_EFI_SYSTEM_TYPE)
+        );
     }
 
     #[cfg(feature = "alloc")]
