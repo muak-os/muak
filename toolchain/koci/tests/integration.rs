@@ -13,6 +13,7 @@ mod tests {
     use core::time::Duration;
     use std::collections::HashMap;
     use std::io::Read as _;
+    use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
     use std::process::Command;
     use std::sync::Mutex;
@@ -222,6 +223,43 @@ mod tests {
             .collect()
     }
 
+    fn serve_structural_layer() -> MockRegistry {
+        let layer = structural_layer_archive().expect("build structural layer archive");
+        let layer_digest = sha256_digest(&layer);
+        let manifest = manifest_json(&layer_digest, layer.len()).expect("build manifest json");
+        MockRegistry::start(HashMap::from([
+            get("/v2/repo/manifests/test", HttpResponse::json(manifest)),
+            get(
+                format!("/v2/repo/blobs/{layer_digest}"),
+                HttpResponse::octet_stream(layer),
+            ),
+        ]))
+        .expect("start mock registry")
+    }
+
+    fn assert_structural_tree(root: &Path) {
+        let public = root.join("tmp");
+        let private = root.join("private");
+        let public_meta = std::fs::symlink_metadata(&public).expect("stat public dir");
+        assert!(public_meta.is_dir(), "tmp must be a directory");
+        assert_eq!(public_meta.permissions().mode() & 0o7777, 0o1777);
+        let private_meta = std::fs::symlink_metadata(&private).expect("stat private dir");
+        assert!(private_meta.is_dir(), "private must be a directory");
+        assert_eq!(private_meta.permissions().mode() & 0o7777, 0o700);
+        assert_eq!(
+            std::fs::read(public.join("note")).expect("read note"),
+            b"inside\n"
+        );
+        assert_eq!(
+            std::fs::read(root.join("run/keep")).expect("read run/keep"),
+            b"kept\n"
+        );
+        assert!(
+            std::fs::symlink_metadata(root.join("run/fifo")).is_err(),
+            "fifo must not be materialized"
+        );
+    }
+
     #[test]
     fn stream_files_yields_files_from_single_layer() {
         // ARRANGE
@@ -351,6 +389,30 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn stream_files_extracts_directories_and_skips_special_files() {
+        // ARRANGE
+        let registry = serve_structural_layer();
+        let workspace = TempDir::new().expect("create temp dir");
+        let mut tree = pull::extract::Tree::new(workspace.path());
+
+        // ACT
+        let resolution = pull::files(
+            &registry.reference("repo", "test"),
+            &Arch::Amd64,
+            None,
+            Strategy::Network,
+            &Noop,
+            |entry| tree.write(entry),
+        )
+        .expect("extract files should succeed");
+        tree.finish().expect("finish tree");
+
+        // ASSERT
+        assert_eq!(resolution.layers, 1);
+        assert_structural_tree(workspace.path());
     }
 
     #[test]
@@ -1371,6 +1433,36 @@ mod tests {
             std::fs::read_to_string(output_dir.join("etc/arch")).expect("read extracted file"),
             "arm64\n"
         );
+    }
+
+    #[test]
+    fn cli_pull_applies_directory_modes_to_disk() {
+        // ARRANGE
+        let workspace = TempDir::new().expect("create temp dir");
+        let output_dir = workspace.path().join("out");
+        let registry = serve_structural_layer();
+
+        // ACT
+        let output = Command::new(koci_bin())
+            .arg("pull")
+            .arg("--image")
+            .arg(registry.reference("repo", "test"))
+            .arg("--output")
+            .arg(&output_dir)
+            .arg("--arch")
+            .arg("amd64")
+            .output()
+            .expect("run koci pull");
+
+        // ASSERT
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("Pulled 1 layers"), "stdout: {stdout}");
+        assert_structural_tree(&output_dir);
     }
 
     #[test]

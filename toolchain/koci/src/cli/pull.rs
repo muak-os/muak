@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::Result;
+use koci::progress::Reporter;
 use koci::pull;
 use koci::signature::Verification;
 use oci::arch;
@@ -76,19 +77,36 @@ pub(crate) fn run(args: Args, console: &Console) -> Result<()> {
 
     let started = Instant::now();
     let resolution = progress::tracked(console, "pull image", |reporter| {
-        pull::files(
+        extract(
+            &output,
             &image,
-            &target_arch,
+            target_arch,
             verification.as_ref(),
             strategy,
             reporter,
-            |entry| pull::extract::write(entry, &output),
         )
     })?;
 
     print_summary(&resolution, &output, started.elapsed(), console);
 
     Ok(())
+}
+
+fn extract(
+    output: &Path,
+    image: &str,
+    arch: Arch,
+    verification: Option<&Verification<'_>>,
+    strategy: pull::Strategy,
+    reporter: &dyn Reporter,
+) -> koci::error::Result<pull::Resolution> {
+    let mut tree = pull::extract::Tree::new(output);
+    let resolution = pull::files(image, &arch, verification, strategy, reporter, |entry| {
+        tree.write(entry)
+    })?;
+    tree.finish()?;
+
+    Ok(resolution)
 }
 
 fn print_summary(

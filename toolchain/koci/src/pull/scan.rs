@@ -33,6 +33,7 @@ pub(crate) enum EntryInfo<'a> {
     File(&'a Path, u64, Meta),
     Symlink(&'a Path, &'a Path, Meta),
     HardLink(&'a Path, &'a Path, Meta),
+    Dir(&'a Path, Meta),
 }
 
 impl EntryInfo<'_> {
@@ -40,7 +41,10 @@ impl EntryInfo<'_> {
     pub(crate) const fn path(&self) -> Option<&Path> {
         match *self {
             Self::Skip | Self::Whiteout(_) => None,
-            Self::File(path, ..) | Self::Symlink(path, ..) | Self::HardLink(path, ..) => Some(path),
+            Self::File(path, ..)
+            | Self::Symlink(path, ..)
+            | Self::HardLink(path, ..)
+            | Self::Dir(path, ..) => Some(path),
         }
     }
 }
@@ -67,7 +71,7 @@ pub(crate) fn classify_tar_entry<'a>(
     }
 
     if entry_type.is_dir() {
-        return Ok(EntryInfo::Skip);
+        return Ok(EntryInfo::Dir(&scratch.path, meta_of(header)));
     }
 
     let meta = meta_of(header);
@@ -87,6 +91,10 @@ pub(crate) fn classify_tar_entry<'a>(
             ));
         }
         return Ok(EntryInfo::HardLink(&scratch.path, &scratch.link, meta));
+    }
+
+    if entry_type.is_character_special() || entry_type.is_block_special() || entry_type.is_fifo() {
+        return Ok(EntryInfo::Skip);
     }
 
     if !entry_type.is_file() {
@@ -139,6 +147,7 @@ pub(crate) fn handle_file_entry<R: Read>(
         EntryInfo::File(path, size, meta) => (path, Kind::File, size, None, meta),
         EntryInfo::Symlink(path, target, meta) => (path, Kind::Symlink, 0, Some(target), meta),
         EntryInfo::HardLink(path, target, meta) => (path, Kind::HardLink, 0, Some(target), meta),
+        EntryInfo::Dir(path, meta) => (path, Kind::Dir, 0, None, meta),
     };
     handler(FileEntry {
         path: path_string(path),
@@ -210,6 +219,23 @@ mod tests {
         archive.into_inner().expect("finish archive")
     }
 
+    fn typed_layer(entry_type: EntryType, path: &str) -> Vec<u8> {
+        let mut archive = Builder::new(Vec::new());
+        let mut header = Header::new_gnu();
+        header.set_entry_type(entry_type);
+        header.set_size(0);
+        header.set_mode(0o755);
+        header.set_uid(1000);
+        header.set_gid(1000);
+        header.set_mtime(1234);
+        header.set_cksum();
+        archive
+            .append_data(&mut header, path, std::io::empty())
+            .expect("append typed entry");
+
+        archive.into_inner().expect("finish archive")
+    }
+
     fn link_layer(entry_type: EntryType, path: &str, target: &str) -> Vec<u8> {
         let mut archive = Builder::new(Vec::new());
         let mut header = Header::new_gnu();
@@ -246,6 +272,14 @@ mod tests {
             EntryInfo::HardLink(path, target, _) => {
                 format!("hardlink:{}:{}", path.display(), target.display())
             }
+            EntryInfo::Dir(path, meta) => format!(
+                "dir:{}:{:o}:{}:{}:{}",
+                path.display(),
+                meta.mode,
+                meta.uid,
+                meta.gid,
+                meta.mtime
+            ),
         }
     }
 
@@ -387,6 +421,57 @@ mod tests {
         assert_eq!(
             seen,
             Some((Kind::Symlink, Some("/run/resolv.conf".to_owned())))
+        );
+    }
+
+    #[test]
+    fn classify_tar_entry_keeps_directory_metadata() {
+        // ARRANGE
+        let layer = typed_layer(EntryType::Directory, "tmp");
+
+        // ACT
+        let classified = classify_all(&layer);
+
+        // ASSERT
+        assert_eq!(classified, vec!["dir:tmp:755:1000:1000:1234"]);
+    }
+
+    #[test]
+    fn classify_tar_entry_skips_nodes_without_privileges() {
+        // ARRANGE
+        let fifo = typed_layer(EntryType::Fifo, "run/fifo");
+        let device = typed_layer(EntryType::Char, "dev/null");
+
+        // ACT
+        let fifo_classified = classify_all(&fifo);
+        let device_classified = classify_all(&device);
+
+        // ASSERT
+        assert_eq!(fifo_classified, vec!["skip"]);
+        assert_eq!(device_classified, vec!["skip"]);
+    }
+
+    #[test]
+    fn classify_tar_entry_rejects_unknown_entry_types() {
+        // ARRANGE
+        let layer = typed_layer(EntryType::new(b'Z'), "weird");
+        let mut scratch = Scratch::new();
+        let mut archive = Archive::new(Cursor::new(layer));
+        let entry = archive
+            .entries()
+            .expect("iterate entries")
+            .next()
+            .expect("one entry")
+            .expect("read entry");
+
+        // ACT
+        let error = classify_tar_entry(&entry, &mut scratch).expect_err("unknown must fail");
+
+        // ASSERT
+        assert!(
+            error
+                .to_string()
+                .contains("Unsupported OCI layer entry type")
         );
     }
 }

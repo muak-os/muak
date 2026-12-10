@@ -230,6 +230,9 @@ fn add_entry(
     if !include(&entry) {
         return Ok(());
     }
+    if entry.kind == Kind::Dir {
+        return Ok(());
+    }
     if entry.kind != Kind::File {
         return Err(KociError::LayerExtractionError(format!(
             "payload layers support only regular files: {}",

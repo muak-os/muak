@@ -274,6 +274,63 @@ pub(crate) fn linked_layer_archive() -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(encoder.finish()?)
 }
 
+/// A gzip layer holding a public directory with a file, a private directory,
+/// a `run` directory with a regular file, and a fifo that cannot be
+/// materialized without privileges.
+pub(crate) fn structural_layer_archive() -> Result<Vec<u8>, Box<dyn Error>> {
+    let encoder = GzEncoder::new(Vec::new(), Compression::default());
+    let mut archive = Builder::new(encoder);
+
+    let mut public = Header::new_gnu();
+    public.set_entry_type(EntryType::Directory);
+    public.set_size(0);
+    public.set_mode(0o1777);
+    public.set_uid(1000);
+    public.set_gid(1000);
+    public.set_mtime(1234);
+    public.set_cksum();
+    archive.append_data(&mut public, "tmp", std::io::empty())?;
+
+    let mut note = Header::new_gnu();
+    note.set_size(7);
+    note.set_mode(0o644);
+    note.set_uid(1000);
+    note.set_gid(1000);
+    note.set_mtime(1234);
+    note.set_cksum();
+    archive.append_data(&mut note, "tmp/note", &b"inside\n"[..])?;
+
+    let mut private = Header::new_gnu();
+    private.set_entry_type(EntryType::Directory);
+    private.set_size(0);
+    private.set_mode(0o700);
+    private.set_uid(1000);
+    private.set_gid(1000);
+    private.set_mtime(1234);
+    private.set_cksum();
+    archive.append_data(&mut private, "private", std::io::empty())?;
+
+    let mut kept = Header::new_gnu();
+    kept.set_size(5);
+    kept.set_mode(0o644);
+    kept.set_uid(1000);
+    kept.set_gid(1000);
+    kept.set_mtime(1234);
+    kept.set_cksum();
+    archive.append_data(&mut kept, "run/keep", &b"kept\n"[..])?;
+
+    let mut fifo = Header::new_gnu();
+    fifo.set_entry_type(EntryType::Fifo);
+    fifo.set_size(0);
+    fifo.set_mode(0o644);
+    fifo.set_cksum();
+    archive.append_data(&mut fifo, "run/fifo", std::io::empty())?;
+
+    let encoder = archive.into_inner()?;
+
+    Ok(encoder.finish()?)
+}
+
 #[must_use = "the test needs the digest to address the blob"]
 pub(crate) fn sha256_digest(bytes: &[u8]) -> String {
     format!("sha256:{}", oci::digest::sha256_hex(bytes))

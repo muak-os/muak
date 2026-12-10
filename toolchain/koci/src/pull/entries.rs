@@ -11,6 +11,8 @@ pub enum Kind {
     Symlink,
     /// A hard link whose image-relative target is [`FileEntry::link`].
     HardLink,
+    /// A directory whose metadata is applied after its children exist.
+    Dir,
 }
 
 /// POSIX metadata carried by an image entry.
@@ -32,12 +34,12 @@ pub struct FileEntry<'a> {
     pub path: String,
     /// Filesystem object kind.
     pub kind: Kind,
-    /// Size in bytes of the streamed data, zero for links.
+    /// Size in bytes of the streamed data, zero for links and directories.
     pub size: u64,
     /// Symlink target bytes, or the image-relative hard link target path.
     pub link: Option<String>,
     /// POSIX metadata of the entry.
     pub meta: Meta,
-    /// Readable stream for file data, empty for links.
+    /// Readable stream for file data, empty for links and directories.
     pub reader: &'a mut dyn Read,
 }
