@@ -9,5 +9,14 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Internal
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+
 [lints]
 workspace = true
