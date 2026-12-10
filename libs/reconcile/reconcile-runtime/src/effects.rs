@@ -2,6 +2,8 @@
 
 use reconcile_core::text::Reason;
 
+use crate::outcome::RetryClass;
+
 /// Effect that can describe itself for the journal.
 pub trait AnyEffect {
     /// Returns the journal summary of the effect.
@@ -21,9 +23,13 @@ pub enum EffectResult {
     /// The effect completed successfully.
     Succeeded,
     /// The effect failed with `reason`.
+    ///
+    /// `class` is the retry class the executor assigns to the failure.
     Failed {
         /// Failure reason.
         reason: Reason,
+        /// Retry class that selects the queue behavior.
+        class: RetryClass,
     },
 }
 

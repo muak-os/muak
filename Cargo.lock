@@ -1493,6 +1493,12 @@ dependencies = [
 [[package]]
 name = "net-controller"
 version = "0.0.0"
+dependencies = [
+ "net-resource",
+ "reconcile-core",
+ "reconcile-runtime",
+ "reconcile-store",
+]
 
 [[package]]
 name = "net-loop"

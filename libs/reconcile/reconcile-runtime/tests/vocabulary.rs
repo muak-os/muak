@@ -454,13 +454,18 @@ mod tests {
         let error = ReconcileError::new(Reason::new("Failed"));
         let failure = EffectResult::Failed {
             reason: Reason::new("boom"),
+            class: RetryClass::Transient,
         };
 
         // ACT
         let same = report.outcome == retry;
         let failure_reason = match failure {
-            EffectResult::Failed { reason } => reason,
+            EffectResult::Failed { reason, .. } => reason,
             EffectResult::Succeeded => Reason::new("none"),
+        };
+        let failure_class = match failure {
+            EffectResult::Failed { class, .. } => class,
+            EffectResult::Succeeded => RetryClass::Permanent,
         };
         let different = Outcome::Done != retry;
         let terminal = Outcome::Terminal {
@@ -477,6 +482,7 @@ mod tests {
         assert_ne!(RetryClass::Transient, RetryClass::Permanent);
         assert_eq!(error.reason, Reason::new("Failed"));
         assert_eq!(failure_reason, Reason::new("boom"));
+        assert_eq!(failure_class, RetryClass::Transient);
         assert_ne!(terminal, blocked);
         assert_eq!(report.actions, Vec::<ActionSummary>::new());
         assert_eq!(report.effects, Vec::<EffectSummary>::new());

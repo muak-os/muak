@@ -264,6 +264,7 @@ mod tests {
                 machine,
                 last_effect: EffectResult::Failed {
                     reason: Reason::new("Initial"),
+                    class: RetryClass::Transient,
                 },
             }
         }

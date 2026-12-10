@@ -9,5 +9,12 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# Internal
+net-resource = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-runtime = { workspace = true }
+reconcile-store = { workspace = true }
+
 [lints]
 workspace = true

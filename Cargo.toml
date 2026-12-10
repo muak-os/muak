@@ -131,6 +131,7 @@ tui = { path = "libs/tui", default-features = false }
 reconcile-api = { path = "libs/reconcile/reconcile-api" }
 reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
 reconcile-queue = { path = "libs/reconcile/reconcile-queue" }
+reconcile-runtime = { path = "libs/reconcile/reconcile-runtime" }
 reconcile-store = { path = "libs/reconcile/reconcile-store" }
 reconcile-toml = { path = "libs/reconcile/reconcile-toml" }
 
@@ -149,6 +150,7 @@ netlink-linux = { path = "libs/network/netlink-linux" }
 net-loop = { path = "libs/network/net-loop" }
 netmodel = { path = "libs/network/netmodel" }
 net-observe = { path = "libs/network/net-observe" }
+net-resource = { path = "libs/network/net-resource" }
 net-runtime = { path = "libs/network/net-runtime", default-features = false }
 net-runtime-tokio = { path = "libs/network/net-runtime-tokio" }
 net-supervisor = { path = "libs/network/net-supervisor", default-features = false }
