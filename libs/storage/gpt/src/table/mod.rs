@@ -6,9 +6,7 @@ pub(crate) mod geometry;
 
 use core::fmt;
 
-use self::geometry::{
-    entries_sector_count, first_usable_lba_for, primary_gpt_region_size, validate_sector_size,
-};
+use self::geometry::{first_usable_lba_for, primary_gpt_region_size, validate_sector_size};
 use super::error::{GptError, Result};
 use super::header::GptHeader;
 use super::partition::{Partition, slot_range};
@@ -105,11 +103,7 @@ impl<'a> Table<'a> {
     /// (partition entries + header) should be placed.
     #[must_use = "callers need the offset to write the backup GPT"]
     pub fn backup_data_offset(&self, sector_count: u64) -> u64 {
-        let entries_sectors = entries_sector_count(self.sector_size);
-        sector_count
-            .saturating_sub(1)
-            .saturating_sub(entries_sectors)
-            .saturating_mul(self.sector_size)
+        backup_offset(sector_count, self.sector_size)
     }
 
     /// Returns `true` when the table contains any used partition.
@@ -256,6 +250,12 @@ impl fmt::Debug for Table<'_> {
 /// too small for a GPT.
 pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
     geometry::last_usable_lba_for(sector_count, sector_size)
+}
+
+/// Returns the byte offset of the backup partition entries for a disk with this geometry.
+#[must_use = "callers need the offset to locate the backup GPT"]
+pub fn backup_offset(sector_count: u64, sector_size: u64) -> u64 {
+    geometry::backup_offset(sector_count, sector_size)
 }
 
 #[cfg(test)]
@@ -524,6 +524,28 @@ mod tests {
 
         // ASSERT
         assert!(matches!(result, Err(GptError::DiskTooSmall { .. })));
+    }
+
+    #[test]
+    fn backup_offset_places_the_backup_entries_before_the_last_sector() {
+        // ARRANGE
+        let cases = [
+            (2048_u64, 512_u64, 1_031_680_u64),
+            (256, 4096, 1_028_096),
+            (33, 512, 0),
+            (32, 512, 0),
+        ];
+
+        // ACT
+        for (sector_count, sector_size, expected) in cases {
+            let offset = backup_offset(sector_count, sector_size);
+
+            // ASSERT
+            assert_eq!(
+                offset, expected,
+                "backup offset for {sector_count} sectors of {sector_size} bytes"
+            );
+        }
     }
 
     #[test]

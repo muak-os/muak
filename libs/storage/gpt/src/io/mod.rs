@@ -1,6 +1,9 @@
 //! GPT streaming I/O.
 
 #[cfg(feature = "alloc")]
+mod backup;
+
+#[cfg(feature = "alloc")]
 use alloc::io::Read;
 use core::io::Write;
 
@@ -20,7 +23,8 @@ const PAD_CHUNK_BYTES: usize = 4096;
 
 /// Reads a GPT table from a forward-only reader into `entries`.
 ///
-/// Only the primary GPT copy is read; the backup copy is not consulted.
+/// Only the primary GPT copy is read; use [`read_backup`] to recover a table
+/// from an intact backup copy.
 /// The sector size is probed (512 then 4096 bytes) like the GPT spec allows.
 /// On error the contents of `entries` are unspecified.
 ///
@@ -75,6 +79,28 @@ pub fn read<'a, R: Read>(
         sector_size,
         header.disk_guid,
     )
+}
+
+/// Reads the backup GPT from a forward-only reader positioned at the backup entries.
+///
+/// The backup copy stores the partition entries first, then the header in the
+/// disk's last LBA. `sector_count` must be the same `device_size / sector_size`
+/// used to compute the offset, and the caller must position `reader` at
+/// [`super::table::backup_offset`]`(sector_count, sector_size)`; the reader must
+/// not rewind.
+///
+/// # Errors
+///
+/// Returns an error when the stream is truncated, the entries geometry does not
+/// match the disk, or the header or entries are corrupt.
+#[cfg(feature = "alloc")]
+pub fn read_backup<'a, R: Read>(
+    reader: &mut R,
+    sector_count: u64,
+    sector_size: u64,
+    entries: &'a mut [u8; ENTRIES_BYTES],
+) -> Result<Table<'a>> {
+    backup::read(reader, sector_count, sector_size, entries)
 }
 
 /// Writes the protective MBR, GPT header, and partition entries sequentially.
@@ -160,21 +186,10 @@ fn write_padding<W: Write>(writer: &mut W, mut remaining: u64) -> Result<()> {
 
 #[cfg(feature = "alloc")]
 fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
-    if header.entries_count != u32::try_from(ENTRIES_COUNT).unwrap_or(0) {
-        return Err(GptError::UnsupportedEntryCount(header.entries_count));
-    }
-    if header.entries_size != ENTRY_SIZE {
-        return Err(GptError::UnsupportedEntrySize(header.entries_size));
-    }
+    validate_entries_geometry(header)?;
 
     if header.entries_lba != 2 {
         return Err(GptError::PrimaryEntriesNotAtLba2(header.entries_lba));
-    }
-    if header.first_usable_lba > header.last_usable_lba {
-        return Err(GptError::UsableRangeInverted {
-            first: header.first_usable_lba,
-            last: header.last_usable_lba,
-        });
     }
 
     let minimum_first_usable = first_usable_lba_for(sector_size);
@@ -182,6 +197,24 @@ fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
         return Err(GptError::FirstUsableOverlapsEntries {
             first: header.first_usable_lba,
             minimum: minimum_first_usable,
+        });
+    }
+
+    Ok(())
+}
+
+#[cfg(feature = "alloc")]
+fn validate_entries_geometry(header: &GptHeader) -> Result<()> {
+    if header.entries_count != u32::try_from(ENTRIES_COUNT).unwrap_or(0) {
+        return Err(GptError::UnsupportedEntryCount(header.entries_count));
+    }
+    if header.entries_size != ENTRY_SIZE {
+        return Err(GptError::UnsupportedEntrySize(header.entries_size));
+    }
+    if header.first_usable_lba > header.last_usable_lba {
+        return Err(GptError::UsableRangeInverted {
+            first: header.first_usable_lba,
+            last: header.last_usable_lba,
         });
     }
 
@@ -221,6 +254,8 @@ mod tests {
 
     use super::super::name::Name;
     use super::super::partition::{LINUX_FS_GUID, Partition};
+    #[cfg(feature = "alloc")]
+    use super::super::table::backup_offset;
     use super::super::table::geometry::{entries_sector_count, primary_gpt_region_size};
     use super::*;
 
@@ -770,5 +805,193 @@ mod tests {
         assert_eq!(used.len(), 2);
         assert_eq!(used.first().map(|entry| entry.0), Some(1));
         assert_eq!(used.get(1).map(|entry| entry.0), Some(2));
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn read_backup_recovers_the_table_after_primary_damage() {
+        // ARRANGE
+        let sector_count = 8 * 2048;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+        let backup_start = backup_offset(sector_count, 512);
+        let mut disk = Vec::new();
+        write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
+        disk.resize(usize::try_from(backup_start).unwrap_or(0), 0);
+        write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
+        if let Some(byte) = disk.get_mut(512 + 40) {
+            *byte = byte.wrapping_add(1);
+        }
+
+        // ACT
+        let mut reader: &[u8] = &disk;
+        assert!(
+            read(&mut reader, &mut read_entries).is_err(),
+            "the corrupted primary header must not be read"
+        );
+        let start = usize::try_from(backup_start).unwrap_or(0);
+        let mut reader: &[u8] = disk.get(start..).unwrap_or(&[]);
+        let recovered = read_backup(&mut reader, sector_count, 512, &mut read_entries)
+            .expect("the backup copy must be readable");
+
+        // ASSERT
+        let partition = recovered.partition(1).expect("partition must exist");
+        assert_eq!(partition.type_guid, EFI_GUID);
+        assert_eq!(partition.starting_lba, 2048);
+        assert_eq!(partition.ending_lba, 4095);
+        assert_eq!(partition.name, "EFI");
+        assert_eq!(recovered.sector_size(), 512);
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn read_backup_rejects_corrupt_entries() {
+        // ARRANGE
+        let sector_count = 8 * 2048;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+        let backup_start = backup_offset(sector_count, 512);
+        let start = usize::try_from(backup_start).unwrap_or(0);
+        let mut disk = Vec::new();
+        write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
+        disk.resize(start, 0);
+        write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
+        if let Some(byte) = disk.get_mut(start) {
+            *byte = byte.wrapping_add(1);
+        }
+
+        // ACT
+        let mut reader: &[u8] = disk.get(start..).unwrap_or(&[]);
+        let result = read_backup(&mut reader, sector_count, 512, &mut read_entries);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::EntriesCrc { .. })));
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn read_backup_rejects_a_header_at_the_wrong_entries_lba() {
+        // ARRANGE
+        let sector_count = 8 * 2048;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let table = sample_table(&mut table_entries);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+        let backup_start = backup_offset(sector_count, 512);
+        let start = usize::try_from(backup_start).unwrap_or(0);
+        let header_at = start.saturating_add(ENTRIES_BYTES);
+        let mut disk = Vec::new();
+        write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
+        disk.resize(start, 0);
+        write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
+        let wrong_lba = 5_u64;
+        if let Some(field) =
+            disk.get_mut(header_at.saturating_add(72)..header_at.saturating_add(80))
+        {
+            field.copy_from_slice(&wrong_lba.to_le_bytes());
+        }
+        let mut protected = [0_u8; 92];
+        if let Some(source) = disk.get(header_at..header_at.saturating_add(92)) {
+            protected.copy_from_slice(source);
+        }
+        if let Some(crc) = protected.get_mut(16..20) {
+            crc.copy_from_slice(&[0_u8; 4]);
+        }
+        let header_crc = crc32fast::hash(&protected);
+        if let Some(field) =
+            disk.get_mut(header_at.saturating_add(16)..header_at.saturating_add(20))
+        {
+            field.copy_from_slice(&header_crc.to_le_bytes());
+        }
+
+        // ACT
+        let mut reader: &[u8] = disk.get(start..).unwrap_or(&[]);
+        let result = read_backup(&mut reader, sector_count, 512, &mut read_entries);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::BackupEntriesLba { actual: 5, .. })
+        ));
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn read_backup_reads_a_4096_byte_sector_table() {
+        // ARRANGE
+        let sector_count = 256;
+        let sector_size = 4096;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut table = Table::create(&mut table_entries, sector_count, sector_size, [0xCD; 16])
+            .expect("table must be created");
+        table.set_partition(
+            1,
+            &Partition {
+                type_guid: EFI_GUID,
+                unique_guid: [0xAB; 16],
+                starting_lba: 6,
+                ending_lba: 100,
+                attributes: 0,
+                name: name("EFI"),
+            },
+        );
+        let backup_start = backup_offset(sector_count, sector_size);
+        let start = usize::try_from(backup_start).unwrap_or(0);
+        let mut disk = Vec::new();
+        write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
+        disk.resize(start, 0);
+        write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
+        if let Some(byte) = disk.get_mut(4096 + 40) {
+            *byte = byte.wrapping_add(1);
+        }
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let mut reader: &[u8] = disk.get(start..).unwrap_or(&[]);
+        let recovered = read_backup(&mut reader, sector_count, sector_size, &mut read_entries)
+            .expect("the 4096-byte sector backup must be readable");
+
+        // ASSERT
+        assert_eq!(recovered.sector_size(), 4096);
+        assert_eq!(recovered.partition(1).expect("partition").name, "EFI");
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn read_backup_handles_non_power_of_two_sectors() {
+        // ARRANGE
+        let sector_count = 1000;
+        let sector_size = 520;
+        let mut table_entries = [0_u8; ENTRIES_BYTES];
+        let mut table = Table::create(&mut table_entries, sector_count, sector_size, [0xCD; 16])
+            .expect("table must be created");
+        table.set_partition(
+            1,
+            &Partition {
+                type_guid: EFI_GUID,
+                unique_guid: [0xAB; 16],
+                starting_lba: 34,
+                ending_lba: 100,
+                attributes: 0,
+                name: name("EFI"),
+            },
+        );
+        let backup_start = backup_offset(sector_count, sector_size);
+        let start = usize::try_from(backup_start).unwrap_or(0);
+        let mut disk = Vec::new();
+        write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
+        disk.resize(start, 0);
+        write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let mut reader: &[u8] = disk.get(start..).unwrap_or(&[]);
+        let recovered = read_backup(&mut reader, sector_count, sector_size, &mut read_entries)
+            .expect("520-byte sector backup must skip the entries padding");
+
+        // ASSERT
+        assert_eq!(recovered.sector_size(), 520);
+        assert_eq!(recovered.partition(1).expect("partition").name, "EFI");
     }
 }

@@ -5,8 +5,12 @@ pub mod common;
 #[cfg(test)]
 mod tests {
     use std::io::Read as _;
+    use std::os::unix::fs::FileExt as _;
 
-    use gpt::table::{ENTRIES_BYTES, Table};
+    use gpt::error::GptError;
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
+    use gpt::table::{ENTRIES_BYTES, Table, backup_offset};
     use partdev::error::PartdevError;
     use partdev::table;
 
@@ -166,6 +170,101 @@ mod tests {
         let result = table::read(fixture.file(), &mut entries);
 
         // ASSERT
-        assert!(result.is_err(), "a blank device carries no GPT");
+        assert!(
+            matches!(result, Err(PartdevError::Table(GptError::InvalidSignature))),
+            "a blank device carries no GPT"
+        );
+    }
+
+    #[test]
+    fn read_on_a_device_too_small_for_a_backup_errors_with_invalid_signature() {
+        // ARRANGE
+        let fixture = Fixture::new(20);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let result = table::read(fixture.file(), &mut entries);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(PartdevError::Table(GptError::InvalidSignature))),
+            "a device too small for a GPT must not turn the missing signature into an I/O error"
+        );
+    }
+
+    #[test]
+    fn read_falls_back_to_the_backup_gpt() {
+        // ARRANGE
+        let fixture = Fixture::new(2048);
+        fixture.write_gpt(&["EFI"]);
+        corrupt(fixture.file(), 512);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let gpt = table::read(fixture.file(), &mut entries).expect("read the backup GPT");
+
+        // ASSERT
+        let partition = gpt.partition(1).expect("partition 1");
+        assert_eq!(partition.name, "EFI");
+        assert_eq!(partition.starting_lba, 2048);
+    }
+
+    #[test]
+    fn read_falls_back_to_the_backup_gpt_with_4096_byte_sectors() {
+        // ARRANGE
+        let fixture = Fixture::new(2048);
+        let byte_len = fixture.byte_len();
+        let sectors = byte_len.checked_div(SECTOR_4K).unwrap_or(0);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut gpt =
+            Table::create(&mut entries, sectors, SECTOR_4K, [0xCD; 16]).expect("create table");
+        gpt.set_partition(
+            1,
+            &Partition {
+                type_guid: LINUX_FS_GUID,
+                unique_guid: [0xAB; 16],
+                starting_lba: 6,
+                ending_lba: 100,
+                attributes: 0,
+                name: Name::new("EFI").expect("valid name"),
+            },
+        );
+        table::commit(fixture.file(), &gpt, byte_len).expect("commit");
+        corrupt(fixture.file(), SECTOR_4K + 40);
+        let mut read_entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let table = table::read(fixture.file(), &mut read_entries).expect("read the backup GPT");
+
+        // ASSERT
+        assert_eq!(table.sector_size(), SECTOR_4K);
+        assert_eq!(table.partition(1).expect("partition 1").name, "EFI");
+    }
+
+    #[test]
+    fn read_reports_the_damaged_copy_when_both_are_corrupt() {
+        // ARRANGE
+        let fixture = Fixture::new(2048);
+        fixture.write_gpt(&["EFI"]);
+        corrupt(fixture.file(), 512);
+        let backup_header = backup_offset(fixture.sectors(), 512)
+            .saturating_add(u64::try_from(ENTRIES_BYTES).unwrap_or(0));
+        corrupt(fixture.file(), backup_header.saturating_add(40));
+        let mut entries = [0_u8; ENTRIES_BYTES];
+
+        // ACT
+        let result = table::read(fixture.file(), &mut entries);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(PartdevError::Table(GptError::HeaderCrc { .. }))),
+            "the damaged backup copy must win over the absent primary signature"
+        );
+    }
+
+    fn corrupt(file: &std::fs::File, offset: u64) {
+        let original = read_at(file, offset, 1);
+        let byte = original.first().copied().unwrap_or(0).wrapping_add(1);
+        file.write_all_at(&[byte], offset).expect("corrupt byte");
     }
 }

@@ -41,6 +41,14 @@ pub enum GptError {
     /// The primary partition entries are not located at LBA 2.
     #[error("primary GPT entries must start at LBA 2 (got {0})")]
     PrimaryEntriesNotAtLba2(u64),
+    /// The backup partition entries are not located where the disk geometry puts them.
+    #[error("backup GPT entries must start at LBA {expected} (got {actual})")]
+    BackupEntriesLba {
+        /// LBA the disk geometry reserves for the backup entries array.
+        expected: u64,
+        /// Entries LBA stored in the backup header.
+        actual: u64,
+    },
     /// The header's first usable LBA is greater than its last usable LBA.
     #[error("GPT usable LBA range is inverted (first {first}, last {last})")]
     UsableRangeInverted {

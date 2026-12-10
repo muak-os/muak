@@ -41,6 +41,14 @@ pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
     first_usable_lba_for(sector_size).saturating_mul(sector_size)
 }
 
+/// Returns the byte offset of the backup partition entries array.
+pub(crate) fn backup_offset(sector_count: u64, sector_size: u64) -> u64 {
+    sector_count
+        .saturating_sub(1)
+        .saturating_sub(entries_sector_count(sector_size))
+        .saturating_mul(sector_size)
+}
+
 /// Returns an error when `sector_size` cannot hold the 512-byte GPT structures.
 pub(crate) const fn validate_sector_size(sector_size: u64) -> Result<()> {
     if sector_size < 512 {

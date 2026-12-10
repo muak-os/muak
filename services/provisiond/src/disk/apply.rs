@@ -111,10 +111,6 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
 
 /// Loads the table to place into, creating an empty one when `wipe` is set.
 ///
-/// `device_size` is the size of the device in bytes. A wiped disk gets a
-/// 512-byte-sector table because `blockdev` exposes no logical sector size, so a
-/// device already formatted for 4096-byte sectors is only preserved without a wipe.
-///
 /// # Errors
 ///
 /// Returns an error when the table is unreadable or larger than the device.

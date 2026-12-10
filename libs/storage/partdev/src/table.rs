@@ -1,33 +1,80 @@
 //! Reading and writing the GPT that lives on a device.
-//!
-//! Every byte count crossing this boundary is expressed in bytes. The number of
-//! sectors is only derived here, from the sector size of the table itself,
-//! because the GPT codecs interpret a sector count in the units of the table.
 
 use std::fs::File;
 
 use blockdev::io;
+use gpt::error::GptError;
 use gpt::table::{ENTRIES_BYTES, Table};
 
 use crate::error::{PartdevError, Result};
 use crate::kernel::Kernel;
 
-/// Reads the primary GPT from `file` without moving its cursor.
+/// Reads the GPT from `file`, falling back to the backup copy, without moving its cursor.
+///
 /// On error the contents of `entries` are unspecified.
 ///
 /// # Errors
 ///
-/// Returns an error when the stream is truncated or the header or entries are corrupt.
+/// Returns an error when both copies are unusable, reporting the most informative
+/// of the two failures.
 pub fn read<'a>(file: &File, entries: &'a mut [u8; ENTRIES_BYTES]) -> Result<Table<'a>> {
     let mut positioned = io::Positioned::at(file, 0);
+    let mut error = match gpt::io::read(&mut positioned, &mut *entries) {
+        Ok(table) => return Ok(table),
+        Err(error) => error,
+    };
 
-    Ok(gpt::io::read(&mut positioned, entries)?)
+    let Ok(size) = device_size(file) else {
+        return Err(error.into());
+    };
+
+    for sector_size in [512_u64, 4096] {
+        let sector_count = size.checked_div(sector_size).unwrap_or(0);
+        if gpt::table::last_usable_lba_for(sector_count, sector_size).is_err() {
+            continue;
+        }
+        let offset = gpt::table::backup_offset(sector_count, sector_size);
+        let mut positioned = io::Positioned::at(file, offset);
+        match gpt::io::read_backup(&mut positioned, sector_count, sector_size, &mut *entries) {
+            Ok(table) => return Ok(table),
+            Err(candidate) if rank(&candidate) > rank(&error) => error = candidate,
+            Err(_) => {}
+        }
+    }
+
+    Err(error.into())
+}
+
+const fn rank(error: &GptError) -> u8 {
+    match *error {
+        GptError::InvalidSignature => 0,
+        GptError::BackupEntriesLba { .. } | GptError::Io(_) => 1,
+        GptError::UnsupportedRevision(_)
+        | GptError::HeaderTooSmall(_)
+        | GptError::HeaderCrc { .. }
+        | GptError::HeaderTruncated
+        | GptError::EntriesLbaOverflow
+        | GptError::UnsupportedEntryCount(_)
+        | GptError::UnsupportedEntrySize(_)
+        | GptError::PrimaryEntriesNotAtLba2(_)
+        | GptError::UsableRangeInverted { .. }
+        | GptError::FirstUsableOverlapsEntries { .. }
+        | GptError::EntriesCrc { .. }
+        | GptError::StreamEnded
+        | GptError::DiskSizeOverflow
+        | GptError::SectorSizeTooSmall(_)
+        | GptError::DiskTooSmall { .. }
+        | GptError::LastUsableExceedsDisk { .. }
+        | GptError::InvalidPartitionNumber(_)
+        | GptError::PartitionNumberOutOfRange(_)
+        | GptError::PartitionSlotEmpty(_)
+        | GptError::NameTooLong { .. }
+        | GptError::NameContainsNul
+        | GptError::Placement(_) => 2,
+    }
 }
 
 /// Writes the primary and backup GPT to `file`, then flushes it to disk.
-///
-/// `device_size` is the size of the device in bytes; it is converted to the
-/// sector units of `table` before the backup GPT is placed.
 ///
 /// # Errors
 ///
