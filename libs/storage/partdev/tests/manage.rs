@@ -4,6 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
+    use gpt::table::ENTRIES_BYTES;
     use partdev::{manage, table};
 
     use super::common::{Fixture, read_at};
@@ -88,7 +89,8 @@ mod tests {
             result.is_err(),
             "the kernel must reject a table re-read on a temp file"
         );
-        let gpt = table::read(fixture.file()).expect("GPT must stay readable");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = table::read(fixture.file(), &mut entries).expect("GPT must stay readable");
         assert!(!gpt.is_partition_used(2), "deleted partition must be gone");
         assert!(gpt.is_partition_used(1), "kept partition must survive");
 

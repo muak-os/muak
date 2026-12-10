@@ -15,7 +15,8 @@ thiserror = { workspace = true }
 
 # Internal
 esp = { workspace = true }
-parttable = { workspace = true }
+gpt = { workspace = true, default-features = false, features = ["std", "alloc"] }
+mbr = { workspace = true, default-features = false }
 
 [lints]
 workspace = true

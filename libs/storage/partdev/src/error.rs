@@ -1,5 +1,6 @@
 //! Error types and shared result alias.
 
+use gpt::error::GptError;
 use thiserror::Error;
 
 /// Errors returned by partdev operations.
@@ -15,15 +16,15 @@ pub enum PartdevError {
 
     /// Wraps partition table encoding and decoding failures.
     #[error("partition table error: {0}")]
-    Table(#[from] parttable::error::ParttableError),
+    Table(#[from] GptError),
 
     /// Wraps block device inspection failures.
     #[error("block device error: {0}")]
     Device(#[from] blockdev::error::BlockdevError),
 
-    /// Reports a device whose sector count is unknown.
-    #[error("the disk sector count is unknown")]
-    UnknownSectorCount,
+    /// Reports a device smaller than one sector of its table.
+    #[error("the disk size is smaller than one sector")]
+    DeviceTooSmall,
 }
 
 /// Shared result type for partdev operations.

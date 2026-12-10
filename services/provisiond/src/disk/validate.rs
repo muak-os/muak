@@ -4,11 +4,12 @@ use ::disk::plan::Plan;
 use ::disk::role::Role;
 use ::disk::sizes::EPHEMERAL_MIN_SIZE;
 use anyhow::{Context as _, Result, bail};
+use gpt::layout::Placement;
+use gpt::table::ENTRIES_BYTES;
 use partdev::table;
-use parttable::gpt::layout::Placement;
 
 use super::apply;
-use super::constants::{MB, SECTOR_SIZE};
+use super::constants::MB;
 
 /// Validates that a disk can hold the plan by dry-running the exact placement.
 ///
@@ -20,22 +21,24 @@ use super::constants::{MB, SECTOR_SIZE};
 pub(crate) fn fits_plan(disk: &str, plan: &Plan) -> Result<()> {
     let file =
         File::open(disk).with_context(|| format!("Failed to open '{disk}' for size probe"))?;
-    let sector_count = table::sector_count(&file)?;
+    let device_size = table::device_size(&file)?;
 
-    let mut gpt = apply::load_table(&file, sector_count, plan.wipe)?;
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let mut gpt = apply::load_table(&file, device_size, plan.wipe, &mut entries)?;
     let created = apply::place_all(&mut gpt, plan).with_context(|| {
-        let mib = sector_count
-            .saturating_mul(SECTOR_SIZE)
-            .checked_div(MB)
-            .unwrap_or(0);
+        let mib = device_size.checked_div(MB).unwrap_or(0);
 
         format!("Disk '{disk}' cannot hold the layout ({mib} MiB available)")
     })?;
 
-    ensure_ephemeral_minimum(disk, created)
+    ensure_ephemeral_minimum(disk, gpt.sector_size(), created)
 }
 
-fn ensure_ephemeral_minimum(disk: &str, created: Vec<(Placement, Option<Role>)>) -> Result<()> {
+fn ensure_ephemeral_minimum(
+    disk: &str,
+    sector_size: u64,
+    created: Vec<(Placement, Option<Role>)>,
+) -> Result<()> {
     let minimum = EPHEMERAL_MIN_SIZE.checked_div(MB).unwrap_or(0);
 
     for (placement, role) in created {
@@ -43,7 +46,7 @@ fn ensure_ephemeral_minimum(disk: &str, created: Vec<(Placement, Option<Role>)>)
             continue;
         }
 
-        let bytes = apply::partition_bytes(&placement.partition);
+        let bytes = apply::partition_bytes(&placement.partition, sector_size);
         if bytes < EPHEMERAL_MIN_SIZE {
             bail!(
                 "EPHEMERAL on '{disk}' resolves to {} MiB, below the {minimum} MiB minimum",
@@ -58,10 +61,12 @@ fn ensure_ephemeral_minimum(disk: &str, created: Vec<(Placement, Option<Role>)>)
 #[cfg(test)]
 mod tests {
     use ::disk::plan::{PartitionSpec, Size};
-    use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-    use parttable::gpt::table::Table;
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
+    use gpt::table::Table;
     use tempfile::NamedTempFile;
 
+    use super::super::constants::SECTOR_SIZE;
     use super::*;
 
     fn path(disk: &NamedTempFile) -> &str {
@@ -99,21 +104,24 @@ mod tests {
 
     fn disk_with_foreign_partition(sector_count: u64) -> NamedTempFile {
         let disk = disk_image(sector_count);
-        let mut table = Table::create(sector_count, SECTOR_SIZE, [0xff; 16]).expect("table");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sector_count, SECTOR_SIZE, [0xff; 16]).expect("table");
 
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: LINUX_FS_GUID,
                 unique_guid: [1_u8; 16],
                 starting_lba: 2048,
                 ending_lba: 4095,
                 attributes: 0,
-                name: "Apple_APFS".to_owned(),
+                name: Name::new("Apple_APFS").expect("name"),
             },
         );
 
-        table::commit(disk.as_file(), &table, sector_count).expect("commit table");
+        let device_size = sector_count.saturating_mul(SECTOR_SIZE);
+        table::commit(disk.as_file(), &table, device_size).expect("commit table");
 
         disk
     }

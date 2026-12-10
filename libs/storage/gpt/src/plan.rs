@@ -1,8 +1,9 @@
 //! Shared GPT planning.
 
+use super::error::{GptError, PlacementError, Result};
 use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest};
-use super::table::{Table, primary_gpt_region_size};
-use crate::error::{ParttableError, Result};
+use super::table::geometry::primary_gpt_region_size;
+use super::table::{ENTRIES_BYTES, Table};
 
 /// The standard 512-byte sector size used across Muak disk images.
 pub const SECTOR_SIZE: u64 = 512;
@@ -28,14 +29,15 @@ pub fn smallest_disk(
     sector_size: u64,
     step_sectors: u64,
     disk_guid: [u8; 16],
-    request: &PlacementRequest,
+    request: &PlacementRequest<'_>,
 ) -> Result<u64> {
     let mut sector_count = base_sectors;
+    let mut entries = [0_u8; ENTRIES_BYTES];
     loop {
-        let mut table = Table::create(sector_count, sector_size, disk_guid)?;
+        let mut table = Table::create(&mut entries, sector_count, sector_size, disk_guid)?;
         match request.place(&mut table, sector_size) {
             Ok(_) => return Ok(sector_count),
-            Err(ParttableError::InvalidPlacement(_)) => {
+            Err(GptError::Placement(_)) => {
                 sector_count = sector_count
                     .checked_add(step_sectors)
                     .ok_or_else(growth_overflow_error)?;
@@ -45,8 +47,8 @@ pub fn smallest_disk(
     }
 }
 
-fn growth_overflow_error() -> ParttableError {
-    ParttableError::InvalidPlacement("disk sector count overflowed while growing".to_owned())
+const fn growth_overflow_error() -> GptError {
+    GptError::Placement(PlacementError::DiskGrowthOverflow)
 }
 
 #[cfg(test)]
@@ -62,8 +64,14 @@ mod tests {
     #[test]
     fn primary_gpt_size_matches_table_geometry() {
         // ARRANGE
-        let table = Table::create(ALIGN_1_MIB_SECTORS * 2, SECTOR_SIZE, DISK_GUID)
-            .expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = Table::create(
+            &mut entries,
+            ALIGN_1_MIB_SECTORS * 2,
+            SECTOR_SIZE,
+            DISK_GUID,
+        )
+        .expect("table must be created");
 
         // ACT
         let from_table = table.primary_gpt_size();
@@ -168,7 +176,7 @@ mod tests {
         );
 
         // ASSERT
-        assert!(matches!(result, Err(ParttableError::Gpt(_))));
+        assert!(matches!(result, Err(GptError::DiskTooSmall { .. })));
     }
 
     #[test]
@@ -190,8 +198,9 @@ mod tests {
         );
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message.contains("overflowed"))
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::DiskGrowthOverflow))
+        ));
     }
 }

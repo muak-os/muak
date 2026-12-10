@@ -1,23 +1,30 @@
-//! Integration tests for the public API of the parttable library.
+//! Integration tests for the public API of the gpt library.
 
 #[cfg(test)]
 mod tests {
     use esp::EFI_GUID;
-    use parttable::error::ParttableError;
-    use parttable::gpt::io;
-    use parttable::gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
-    use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-    use parttable::gpt::table::Table;
+    use gpt::error::{GptError, PlacementError};
+    use gpt::io;
+    use gpt::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Slot, Start};
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
+    use gpt::table::{ENTRIES_BYTES, Table};
 
     fn sector_count(bytes: usize, sector_size: u64) -> u64 {
         u64::try_from(bytes).unwrap_or(0).div_ceil(sector_size)
+    }
+
+    fn name(source: &str) -> Name {
+        Name::new(source).expect("valid name")
     }
 
     #[test]
     fn gpt_write_and_reread_via_sequential_api() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         let request = PlacementRequest {
             slot: Slot::Exact(1),
             start: Start::AfterLastUsed,
@@ -26,7 +33,7 @@ mod tests {
             type_guid: EFI_GUID,
             unique_guid: [0xAB; 16],
             attributes: 0,
-            name: "EFI".to_owned(),
+            name: "EFI",
         };
 
         // ACT
@@ -48,16 +55,18 @@ mod tests {
     fn gpt_api_reports_after_last_used_overflow() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: EFI_GUID,
                 unique_guid: [0xAA; 16],
                 starting_lba: u64::MAX - 1,
                 ending_lba: u64::MAX,
                 attributes: 0,
-                name: "MAX".to_owned(),
+                name: name("MAX"),
             },
         );
         let request = PlacementRequest {
@@ -68,32 +77,37 @@ mod tests {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBB; 16],
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: "BULK",
         };
 
         // ACT
         let result = request.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition start LBA overflowed after last used partition")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(
+                PlacementError::StartOverflowAfterLastUsed
+            ))
+        ));
     }
 
     #[test]
     fn gpt_api_reports_after_partition_overflow() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         table.set_partition(
             1,
-            Partition {
+            &Partition {
                 type_guid: EFI_GUID,
                 unique_guid: [0xAA; 16],
                 starting_lba: u64::MAX - 1,
                 ending_lba: u64::MAX,
                 attributes: 0,
-                name: "MAX".to_owned(),
+                name: name("MAX"),
             },
         );
         let request = PlacementRequest {
@@ -104,23 +118,28 @@ mod tests {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBB; 16],
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: "BULK",
         };
 
         // ACT
         let result = request.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition start LBA overflowed after partition 1")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(
+                PlacementError::StartOverflowAfterPartition(1)
+            ))
+        ));
     }
 
     #[test]
     fn gpt_api_reports_end_lba_overflow() {
         // ARRANGE
         let sc = sector_count(16 * 1024 * 1024, 512);
-        let mut table = Table::create(sc, 512, [0xCD; 16]).expect("table must be created");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sc, 512, [0xCD; 16]).expect("table must be created");
         let request = PlacementRequest {
             slot: Slot::Exact(1),
             start: Start::AtOrAfter(u64::MAX),
@@ -129,15 +148,16 @@ mod tests {
             type_guid: LINUX_FS_GUID,
             unique_guid: [0xBB; 16],
             attributes: 0,
-            name: "BULK".to_owned(),
+            name: "BULK",
         };
 
         // ACT
         let result = request.place(&mut table, 512);
 
         // ASSERT
-        assert!(
-            matches!(result, Err(ParttableError::InvalidPlacement(message)) if message == "partition end LBA overflowed")
-        );
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::EndOverflow))
+        ));
     }
 }

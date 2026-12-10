@@ -11,7 +11,6 @@ mod tests {
     use blockdev::kernel::Kernel as _;
     use blockdev::linux::Linux;
     use blockdev::types::Disk;
-    use parttable::gpt;
 
     use crate::common::Fixture;
 

@@ -5,12 +5,12 @@ use std::fs::{File, OpenOptions};
 use ::disk::document;
 use ::disk::plan::{Plan, Size};
 use ::disk::role::Role;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use blockdev::device;
+use gpt::layout::{Placement, PlacementRequest, Size as PlacementSize, Start};
+use gpt::partition::Partition as GptPartition;
+use gpt::table::{ENTRIES_BYTES, Table, last_usable_lba_for};
 use partdev::{clear, kernel};
-use parttable::gpt::layout::{Placement, PlacementRequest, Size as PlacementSize, Start};
-use parttable::gpt::partition::Partition as GptPartition;
-use parttable::gpt::table::Table;
 
 use super::constants::SECTOR_SIZE;
 use super::format::wait_for_device;
@@ -75,12 +75,13 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
     }
 
     let file = open_disk_rw(disk)?;
-    let sector_count = partdev::table::sector_count(&file)?;
-    let mut gpt = load_table(&file, sector_count, plan.wipe)?;
+    let device_size = partdev::table::device_size(&file)?;
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let mut gpt = load_table(&file, device_size, plan.wipe, &mut entries)?;
 
     let created = place_all(&mut gpt, plan)?;
 
-    partdev::table::commit(&file, &gpt, sector_count)?;
+    partdev::table::commit(&file, &gpt, device_size)?;
     drop(file);
 
     kmsg::info!("Re-reading partition table of {}", disk);
@@ -94,9 +95,9 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
         wait_for_device(&path)?;
         applied.push(AppliedPartition {
             role,
-            name: placement.partition.name.clone(),
+            name: placement.partition.name.to_string(),
             type_guid: document::guid(&placement.partition.type_guid),
-            size_bytes: partition_bytes(&placement.partition),
+            size_bytes: partition_bytes(&placement.partition, gpt.sector_size()),
             device: path,
         });
     }
@@ -113,12 +114,22 @@ pub(crate) fn plan(disk: &str, plan: &Plan) -> Result<AppliedPlan> {
 /// # Errors
 ///
 /// Returns an error when the table is unreadable or larger than the device.
-pub(crate) fn load_table(file: &File, sector_count: u64, wipe: bool) -> Result<Table> {
+pub(crate) fn load_table<'a>(
+    file: &File,
+    device_size: u64,
+    wipe: bool,
+    entries: &'a mut [u8; ENTRIES_BYTES],
+) -> Result<Table<'a>> {
     if wipe {
-        return Ok(Table::create(sector_count, SECTOR_SIZE, DISK_GUID)?);
+        return Ok(Table::create(
+            entries,
+            device_size.checked_div(SECTOR_SIZE).unwrap_or(0),
+            SECTOR_SIZE,
+            DISK_GUID,
+        )?);
     }
 
-    let table = partdev::table::read(file).map_err(|error| {
+    let table = partdev::table::read(file, entries).map_err(|error| {
         anyhow!("no partition table found; cannot append to a blank disk: {error}")
     })?;
 
@@ -129,12 +140,12 @@ pub(crate) fn load_table(file: &File, sector_count: u64, wipe: bool) -> Result<T
         bail!("disk already holds a Muak STATE partition; wipe it before applying a plan");
     }
 
-    let device = Table::create(sector_count, SECTOR_SIZE, DISK_GUID)?;
-    if table.last_usable_lba() > device.last_usable_lba() {
+    let sectors = device_size.checked_div(table.sector_size()).unwrap_or(0);
+    if table.last_usable_lba() > last_usable_lba_for(sectors, table.sector_size())? {
         bail!(
             "partition table claims usable LBA {} but the device only has {} sectors",
             table.last_usable_lba(),
-            sector_count
+            sectors
         );
     }
 
@@ -146,7 +157,10 @@ pub(crate) fn load_table(file: &File, sector_count: u64, wipe: bool) -> Result<T
 /// # Errors
 ///
 /// Returns an error when a partition cannot be placed or does not fit.
-pub(crate) fn place_all(gpt: &mut Table, plan: &Plan) -> Result<Vec<(Placement, Option<Role>)>> {
+pub(crate) fn place_all(
+    gpt: &mut Table<'_>,
+    plan: &Plan,
+) -> Result<Vec<(Placement, Option<Role>)>> {
     let mut created = Vec::new();
 
     for spec in &plan.partitions {
@@ -157,20 +171,23 @@ pub(crate) fn place_all(gpt: &mut Table, plan: &Plan) -> Result<Vec<(Placement, 
             placement_size(spec.size),
         )
         .start(Start::AfterLastUsed);
-        let placement = request.place(gpt, SECTOR_SIZE)?;
+        let placement = request
+            .place(gpt, gpt.sector_size())
+            .with_context(|| format!("cannot place partition '{}'", spec.name))?;
         created.push((placement, spec.role));
     }
 
     Ok(created)
 }
 
-/// Resolved size of a placed partition in bytes, or zero when the LBAs overflow.
-pub(crate) fn partition_bytes(partition: &GptPartition) -> u64 {
+/// Resolved size of a placed partition in bytes for `sector_size` byte sectors,
+/// or zero when the LBAs overflow.
+pub(crate) fn partition_bytes(partition: &GptPartition, sector_size: u64) -> u64 {
     partition
         .ending_lba
         .checked_sub(partition.starting_lba)
         .and_then(|spans| spans.checked_add(1))
-        .and_then(|lbas| lbas.checked_mul(SECTOR_SIZE))
+        .and_then(|lbas| lbas.checked_mul(sector_size))
         .unwrap_or(0)
 }
 
@@ -187,7 +204,9 @@ fn open_disk_rw(disk: &str) -> Result<File> {
 
 #[cfg(test)]
 mod tests {
-    use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
+    use ::disk::plan::PartitionSpec;
+    use gpt::name::Name;
+    use gpt::partition::{LINUX_FS_GUID, Partition};
     use tempfile::NamedTempFile;
 
     use super::*;
@@ -198,25 +217,28 @@ mod tests {
         disk.as_file()
             .set_len(sector_count.saturating_mul(SECTOR_SIZE))
             .expect("resize");
-        let mut table = Table::create(sector_count, SECTOR_SIZE, DISK_GUID).expect("table");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, sector_count, SECTOR_SIZE, DISK_GUID).expect("table");
 
         for (index, name) in names.iter().enumerate() {
             let offset = u64::try_from(index).unwrap_or(0);
             let starting_lba = 2048_u64.saturating_add(offset.saturating_mul(4096));
             table.set_partition(
                 u32::try_from(offset.saturating_add(1)).unwrap_or(0),
-                Partition {
+                &Partition {
                     type_guid: LINUX_FS_GUID,
                     unique_guid: [u8::try_from(offset).unwrap_or(0); 16],
                     starting_lba,
                     ending_lba: starting_lba.saturating_add(4095),
                     attributes: 0,
-                    name: (*name).to_owned(),
+                    name: Name::new(name).expect("name"),
                 },
             );
         }
 
-        partdev::table::commit(disk.as_file(), &table, sector_count).expect("commit table");
+        let device_size = sector_count.saturating_mul(SECTOR_SIZE);
+        partdev::table::commit(disk.as_file(), &table, device_size).expect("commit table");
 
         disk
     }
@@ -230,6 +252,31 @@ mod tests {
     }
 
     #[test]
+    fn place_all_rejects_over_long_partition_name() {
+        // ARRANGE
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table =
+            Table::create(&mut entries, 0x0002_0000, SECTOR_SIZE, DISK_GUID).expect("table");
+        let name = "A".repeat(37);
+        let plan = Plan::wiped(vec![PartitionSpec::create(
+            Role::State,
+            &name,
+            LINUX_FS_GUID,
+            Size::Fixed(1024 * 1024),
+        )]);
+
+        // ACT
+        let result = place_all(&mut table, &plan);
+
+        // ASSERT
+        assert!(result.is_err(), "an over-long name must fail placement");
+        assert!(
+            !table.has_used_partitions(),
+            "a rejected name must not mutate the table"
+        );
+    }
+
+    #[test]
     fn load_table_rejects_geometry_larger_than_device() {
         // ARRANGE
         let disk = disk_with_table(0x0002_0000, &[]);
@@ -237,14 +284,17 @@ mod tests {
             .set_len(32 * 1024 * 1024)
             .expect("truncate disk");
         let file = open(&disk);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let result = load_table(&file, 0x0001_0000, false);
+        let result = load_table(&file, 32 * 1024 * 1024, false, &mut entries);
 
         // ASSERT
+        let error = result.expect_err("a table authored for a larger disk must not be appended to");
+        let message = error.to_string();
         assert!(
-            result.is_err(),
-            "a table authored for a larger disk must not be appended to"
+            message.contains("131038") && message.contains("65536"),
+            "the failure must report the table and device geometry, got {message}"
         );
     }
 
@@ -253,9 +303,15 @@ mod tests {
         // ARRANGE
         let disk = disk_with_table(0x0002_0000, &[Role::State.gpt_name()]);
         let file = open(&disk);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let result = load_table(&file, 0x0002_0000, false);
+        let result = load_table(
+            &file,
+            0x0002_0000_u64.saturating_mul(SECTOR_SIZE),
+            false,
+            &mut entries,
+        );
 
         // ASSERT
         assert!(
@@ -269,9 +325,16 @@ mod tests {
         // ARRANGE
         let disk = disk_with_table(0x0002_0000, &["Apple_APFS"]);
         let file = open(&disk);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let table = load_table(&file, 0x0002_0000, false).expect("foreign table must load");
+        let table = load_table(
+            &file,
+            0x0002_0000_u64.saturating_mul(SECTOR_SIZE),
+            false,
+            &mut entries,
+        )
+        .expect("foreign table must load");
 
         // ASSERT
         assert!(

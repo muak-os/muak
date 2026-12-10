@@ -252,7 +252,7 @@ dependencies = [
 name = "blockdev"
 version = "0.0.0"
 dependencies = [
- "parttable",
+ "gpt",
  "rustix",
  "tempfile",
  "thiserror",
@@ -545,8 +545,8 @@ dependencies = [
 name = "disk"
 version = "0.0.0"
 dependencies = [
+ "gpt",
  "medium",
- "parttable",
  "serde",
  "tempfile",
  "thiserror",
@@ -811,6 +811,16 @@ dependencies = [
  "libc",
  "r-efi",
  "rand_core",
+]
+
+[[package]]
+name = "gpt"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "esp",
+ "mbr",
+ "thiserror",
 ]
 
 [[package]]
@@ -1326,6 +1336,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
+name = "mbr"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "medium"
 version = "0.0.0"
 dependencies = [
@@ -1410,7 +1427,8 @@ name = "miso"
 version = "0.0.0"
 dependencies = [
  "esp",
- "parttable",
+ "gpt",
+ "mbr",
  "thiserror",
 ]
 
@@ -1720,18 +1738,10 @@ name = "partdev"
 version = "0.0.0"
 dependencies = [
  "blockdev",
- "parttable",
+ "gpt",
+ "mbr",
  "rustix",
  "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "parttable"
-version = "0.0.0"
-dependencies = [
- "crc32fast",
- "esp",
  "thiserror",
 ]
 
@@ -2025,15 +2035,16 @@ dependencies = [
  "fatfs",
  "firmware",
  "fs-atomic-linux",
+ "gpt",
  "granola",
  "kmsg",
  "koci",
  "libc",
  "luks-seal",
  "luks2",
+ "mbr",
  "medium",
  "partdev",
- "parttable",
  "pki",
  "prost",
  "protox",

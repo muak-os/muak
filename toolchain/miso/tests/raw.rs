@@ -7,10 +7,11 @@ mod tests {
     use esp::arch::Arch;
     use esp::layout::compute;
     use esp::{EFI_GUID, FileMeta};
+    use gpt::io;
+    use gpt::layout::ALIGN_1_MIB_SECTORS;
+    use gpt::protective::MBR_TYPE;
+    use gpt::table::ENTRIES_BYTES;
     use miso::raw;
-    use parttable::gpt::io;
-    use parttable::gpt::layout::ALIGN_1_MIB_SECTORS;
-    use parttable::mbr::MBR_PROTECTIVE_GPT_TYPE;
 
     const GPT_HEADER_OFFSET: usize = 512;
     const GPT_DISK_GUID_OFFSET: usize = 56;
@@ -88,7 +89,8 @@ mod tests {
 
         // ASSERT
         let mut cursor = Cursor::new(img);
-        let gpt = io::read(&mut cursor).expect("image must contain a valid GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = io::read(&mut cursor, &mut entries).expect("image must contain a valid GPT");
         assert!(
             gpt.has_used_partitions(),
             "GPT must have at least one partition"
@@ -103,7 +105,7 @@ mod tests {
         // ASSERT
         assert_eq!(byte_at(&img, 510), 0x55);
         assert_eq!(byte_at(&img, 511), 0xAA);
-        assert_eq!(byte_at(&img, 450), MBR_PROTECTIVE_GPT_TYPE);
+        assert_eq!(byte_at(&img, 450), MBR_TYPE);
     }
 
     #[test]
@@ -113,7 +115,8 @@ mod tests {
 
         // ASSERT
         let mut cursor = Cursor::new(img);
-        let gpt = io::read(&mut cursor).expect("valid GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = io::read(&mut cursor, &mut entries).expect("valid GPT");
         let part = gpt.partition(1).expect("must have partition");
         assert_eq!(part.type_guid, EFI_GUID);
     }
@@ -123,9 +126,10 @@ mod tests {
         // ARRANGE
         let img = build_raw(1024);
         let mut cursor = Cursor::new(&img);
+        let mut entries = [0_u8; ENTRIES_BYTES];
 
         // ACT
-        let gpt = io::read(&mut cursor).expect("valid GPT");
+        let gpt = io::read(&mut cursor, &mut entries).expect("valid GPT");
         let part = gpt.partition(1).expect("must have partition");
         let disk_guid = guid_at(&img, GPT_HEADER_OFFSET.saturating_add(GPT_DISK_GUID_OFFSET));
 
@@ -181,9 +185,10 @@ mod tests {
 
         // ASSERT
         let mut cursor = Cursor::new(img);
-        let gpt = io::read(&mut cursor).expect("valid GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = io::read(&mut cursor, &mut entries).expect("valid GPT");
         let part = gpt.partition(1).expect("must have partition");
-        assert_eq!(part.name.as_str(), "EFI");
+        assert_eq!(part.name, "EFI");
     }
 
     #[test]
@@ -193,7 +198,8 @@ mod tests {
 
         // ASSERT
         let mut cursor = Cursor::new(img);
-        let gpt = io::read(&mut cursor).expect("valid GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = io::read(&mut cursor, &mut entries).expect("valid GPT");
         assert!(gpt.has_used_partitions());
     }
 
@@ -224,12 +230,13 @@ mod tests {
 
         // ASSERT
         let mut cursor = Cursor::new(&img);
-        let gpt = io::read(&mut cursor).expect("image must contain a valid GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let gpt = io::read(&mut cursor, &mut entries).expect("image must contain a valid GPT");
         let part = gpt.partition(1).expect("must have partition");
         let one_mib = usize::try_from(ALIGN_1_MIB_SECTORS * 512).expect("1 MiB must fit in usize");
 
         assert_eq!(part.type_guid, EFI_GUID);
-        assert_eq!(part.name.as_str(), "EFI");
+        assert_eq!(part.name, "EFI");
         assert_eq!(part.starting_lba.rem_euclid(ALIGN_1_MIB_SECTORS), 0);
         assert_eq!(
             img.len().rem_euclid(one_mib),

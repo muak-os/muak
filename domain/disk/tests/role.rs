@@ -4,7 +4,7 @@
 mod tests {
     use disk::role::Role;
     use disk::sizes::ESP_TYPE_GUID;
-    use parttable::gpt::partition::LINUX_FS_GUID;
+    use gpt::partition::LINUX_FS_GUID;
     use serde::Deserialize;
 
     #[test]

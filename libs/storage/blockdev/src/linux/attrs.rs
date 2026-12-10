@@ -3,8 +3,6 @@
 use std::fs;
 use std::path::Path;
 
-use parttable::gpt;
-
 /// Returns the value of the first `PARTNAME=` line of a `uevent` file.
 pub(crate) fn partname(content: &str) -> String {
     content

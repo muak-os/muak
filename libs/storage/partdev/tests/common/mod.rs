@@ -5,9 +5,10 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
-use parttable::gpt::partition::{LINUX_FS_GUID, Partition};
-use parttable::gpt::table::Table;
-use parttable::mbr::PartitionEntry;
+use gpt::name::Name;
+use gpt::partition::{LINUX_FS_GUID, Partition};
+use gpt::table::{ENTRIES_BYTES, Table};
+use mbr::PartitionEntry;
 use tempfile::NamedTempFile;
 
 /// Size in bytes of one GPT sector used by the fixtures.
@@ -57,13 +58,19 @@ impl Fixture {
         self.sectors
     }
 
+    /// Returns the size of the image in bytes.
+    #[must_use = "the test needs the byte length the table boundary expects"]
+    pub fn byte_len(&self) -> u64 {
+        self.sectors.saturating_mul(SECTOR_BYTES)
+    }
+
     /// Overwrites the whole image with `byte`.
     ///
     /// # Panics
     ///
     /// Panics when the image cannot be written.
     pub fn fill(&self, byte: u8) {
-        let length = usize::try_from(self.sectors.saturating_mul(SECTOR_BYTES)).unwrap_or(0);
+        let length = usize::try_from(self.byte_len()).unwrap_or(0);
         let data = vec![byte; length];
         self.file
             .as_file()
@@ -77,8 +84,9 @@ impl Fixture {
     ///
     /// Panics when the table cannot be built or committed.
     pub fn write_gpt(&self, names: &[&str]) {
-        let table = gpt_table(self.sectors, names);
-        partdev::table::commit(self.file.as_file(), &table, self.sectors).expect("commit GPT");
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let table = gpt_table(&mut entries, self.sectors, names);
+        partdev::table::commit(self.file.as_file(), &table, self.byte_len()).expect("commit GPT");
     }
 
     /// Writes a single-entry MBR.
@@ -94,7 +102,7 @@ impl Fixture {
             size_lba: 1,
         };
         let mut file = self.file.as_file();
-        parttable::mbr::write(&mut file, &[Some(entry), None, None, None]).expect("write MBR");
+        mbr::write(&mut file, &[Some(entry), None, None, None]).expect("write MBR");
     }
 
     /// Reads the whole image.
@@ -104,7 +112,7 @@ impl Fixture {
     /// Panics when the image cannot be read.
     #[must_use = "the test needs the image bytes to assert on"]
     pub fn read_all(&self) -> Vec<u8> {
-        let length = usize::try_from(self.sectors.saturating_mul(SECTOR_BYTES)).unwrap_or(0);
+        let length = usize::try_from(self.byte_len()).unwrap_or(0);
         let mut data = vec![0_u8; length];
         self.file
             .as_file()
@@ -121,21 +129,26 @@ impl Fixture {
 ///
 /// Panics when the table cannot be created for `sectors`.
 #[must_use = "the test needs the table to write and read back"]
-pub fn gpt_table(sectors: u64, names: &[&str]) -> Table {
-    let mut table = Table::create(sectors, SECTOR_BYTES, [0xCD; 16]).expect("create table");
+pub fn gpt_table<'a>(
+    entries: &'a mut [u8; ENTRIES_BYTES],
+    sectors: u64,
+    names: &[&str],
+) -> Table<'a> {
+    let mut table =
+        Table::create(entries, sectors, SECTOR_BYTES, [0xCD; 16]).expect("create table");
 
     for (index, name) in names.iter().enumerate() {
         let offset = u64::try_from(index).unwrap_or(0);
         let starting_lba = 2048_u64.saturating_add(offset.saturating_mul(4096));
         table.set_partition(
             u32::try_from(offset.saturating_add(1)).unwrap_or(0),
-            Partition {
+            &Partition {
                 type_guid: LINUX_FS_GUID,
                 unique_guid: [u8::try_from(offset).unwrap_or(0); 16],
                 starting_lba,
                 ending_lba: starting_lba.saturating_add(4095),
                 attributes: 0,
-                name: (*name).to_owned(),
+                name: Name::new(name).expect("name"),
             },
         );
     }

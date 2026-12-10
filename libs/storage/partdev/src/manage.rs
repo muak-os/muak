@@ -3,7 +3,7 @@
 use std::fs::{File, OpenOptions};
 
 use blockdev::io;
-use parttable::mbr;
+use gpt::table::ENTRIES_BYTES;
 
 use crate::error::Result;
 use crate::kernel::Kernel;
@@ -16,7 +16,8 @@ use crate::table;
 /// Returns an error when the device cannot be opened.
 pub fn is_non_empty(device: &str) -> Result<bool> {
     let file = File::open(device)?;
-    if table::read(&file).is_ok() {
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    if table::read(&file, &mut entries).is_ok() {
         return Ok(true);
     }
 
@@ -33,7 +34,8 @@ pub fn is_non_empty(device: &str) -> Result<bool> {
 /// Returns an error when the device cannot be opened.
 pub fn partition_number(device: &str, name: &str) -> Result<Option<u32>> {
     let file = File::open(device)?;
-    let Ok(gpt) = table::read(&file) else {
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let Ok(gpt) = table::read(&file, &mut entries) else {
         return Ok(None);
     };
 
@@ -61,7 +63,8 @@ pub fn delete_partitions(disk: &str, numbers: &[u32]) -> Result<()> {
 /// or written, or the kernel rejects the re-read.
 pub fn delete_partitions_in<K: Kernel>(kernel: &K, disk: &str, numbers: &[u32]) -> Result<()> {
     let file = OpenOptions::new().read(true).write(true).open(disk)?;
-    let mut gpt = table::read(&file)?;
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let mut gpt = table::read(&file, &mut entries)?;
 
     for &number in numbers {
         if !gpt.is_partition_used(number) {
@@ -71,8 +74,8 @@ pub fn delete_partitions_in<K: Kernel>(kernel: &K, disk: &str, numbers: &[u32]) 
         gpt.remove_partition(number)?;
     }
 
-    let sectors = table::sector_count_in(kernel, &file)?;
-    table::commit(&file, &gpt, sectors)?;
+    let device_size = table::device_size_in(kernel, &file)?;
+    table::commit(&file, &gpt, device_size)?;
     drop(file);
 
     kernel.rescan(disk)

@@ -5,7 +5,7 @@ mod tests {
     use disk::plan::{PartitionSpec, Plan, Size};
     use disk::role::Role;
     use disk::sizes::ESP_TYPE_GUID;
-    use parttable::gpt::partition::LINUX_FS_GUID;
+    use gpt::partition::LINUX_FS_GUID;
 
     #[test]
     fn create_spec_sets_role_name_and_size() {

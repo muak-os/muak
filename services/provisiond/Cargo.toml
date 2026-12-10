@@ -37,6 +37,7 @@ esp = { workspace = true }
 fatfs = { workspace = true }
 firmware = { workspace = true, features = ["linux"] }
 fs-atomic-linux = { workspace = true }
+gpt = { workspace = true, default-features = false }
 granola = { workspace = true }
 kmsg = { workspace = true }
 koci = { workspace = true, features = ["pull"] }
@@ -44,7 +45,6 @@ luks-seal = { workspace = true }
 luks2 = { workspace = true }
 medium = { workspace = true }
 partdev = { workspace = true, features = ["linux"] }
-parttable = { workspace = true }
 pki = { workspace = true }
 sbolt = { workspace = true }
 secureboot = { workspace = true }
@@ -60,6 +60,7 @@ libc = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+mbr = { workspace = true, default-features = false }
 tempfile = { workspace = true }
 
 [build-dependencies]

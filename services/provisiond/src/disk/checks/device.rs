@@ -50,7 +50,6 @@ pub(crate) fn empty(disk: &Disk, force: bool) -> Check {
 mod tests {
     use std::io::Write as _;
 
-    use parttable::mbr;
     use tempfile::NamedTempFile;
 
     use super::*;

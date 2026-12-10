@@ -1,6 +1,6 @@
 [package]
-name = "parttable"
-description = "Parsing and manipulating GPT & MBR partition tables"
+name = "mbr"
+description = "No std, safe, sans-io, allocation-free MBR primary partition entry codec and sector builders"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,15 +9,13 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+default = ["alloc"]
+alloc = []
+
 [dependencies]
 # Error handling
-thiserror = { workspace = true }
-
-# Filesystem
-crc32fast = { workspace = true }
-
-[dev-dependencies]
-esp = { workspace = true }
+thiserror = { workspace = true, default-features = false }
 
 [lints]
 workspace = true
