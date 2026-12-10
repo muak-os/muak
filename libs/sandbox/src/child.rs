@@ -15,6 +15,8 @@ use crate::stage::Stage;
 #[cfg(feature = "limits")]
 use crate::sys::linux::limits;
 use crate::sys::linux::{credentials, spawn};
+#[cfg(feature = "namespaces")]
+use crate::userns;
 
 type Failure = (Stage, Errno);
 
@@ -66,8 +68,14 @@ fn apply(policy: &Policy<'_>) -> Result<(), Failure> {
     trap(Stage::Signals, spawn::reset_signals())?;
 
     #[cfg(feature = "namespaces")]
-    if !policy.namespaces.is_empty() {
-        trap(Stage::Namespaces, namespace::apply(policy.namespaces))?;
+    {
+        let unshared = policy.namespaces.in_child();
+        if !unshared.is_empty() {
+            trap(Stage::Namespaces, namespace::apply(unshared))?;
+        }
+        if let Some(map) = policy.userns {
+            trap(Stage::Namespaces, userns::apply(map))?;
+        }
     }
 
     #[cfg(feature = "mounts")]
@@ -286,6 +294,11 @@ mod tests {
         let policy = Policy::new()
             .id(Id::new(uid, gid).groups(&groups))
             .caps(Caps::all());
+        // The map write runs here too, so the counted path covers it; it fails as expected because the forked child is not in a user namespace of its own.
+        #[cfg(feature = "namespaces")]
+        let policy = policy
+            .namespaces(namespace::Set::USER)
+            .userns(userns::Map::root_to(uid, gid));
         let (read, write) = spawn::pipe().unwrap();
         let write_fd = write.as_raw_fd();
 
