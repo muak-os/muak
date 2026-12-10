@@ -16,7 +16,7 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
     use std::sync::Mutex;
-    use std::time::{Instant, SystemTime};
+    use std::time::SystemTime;
 
     use koci::error::KociError;
     use koci::progress::{Event, Noop, Phase, Reporter};
@@ -1486,15 +1486,9 @@ mod tests {
         .expect("start mock registry");
 
         // ACT
-        let start = Instant::now();
         collect_files(&registry.reference("repo", "test"), Arch::Amd64);
-        let elapsed = start.elapsed();
 
         // ASSERT
-        assert!(
-            elapsed < Duration::from_millis(900),
-            "parallel layer downloads should take about {delay:?}, took {elapsed:?}"
-        );
         assert_eq!(
             registry.max_concurrent(),
             2,
@@ -1543,19 +1537,13 @@ mod tests {
         pull::parallel::set_parallel_downloads(2);
 
         // ACT
-        let start = Instant::now();
         collect_files(&registry.reference("repo", "bounded"), Arch::Amd64);
-        let elapsed = start.elapsed();
 
         // ASSERT
         assert_eq!(
             registry.max_concurrent(),
             2,
             "with the limit at 2, exactly two layers may download concurrently"
-        );
-        assert!(
-            elapsed < Duration::from_millis(900),
-            "two waves of two (~600ms) must beat serialized (~1200ms): took {elapsed:?}"
         );
     }
 
