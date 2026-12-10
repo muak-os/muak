@@ -10,7 +10,6 @@ use self::geometry::{
     entries_sector_count, first_usable_lba_for, primary_gpt_region_size, validate_sector_size,
 };
 use super::error::{GptError, Result};
-#[cfg(feature = "std")]
 use super::header::GptHeader;
 use super::partition::{Partition, slot_range};
 
@@ -205,7 +204,7 @@ impl<'a> Table<'a> {
     /// # Errors
     ///
     /// Returns an error when `sector_size` is smaller than 512 bytes.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "alloc")]
     pub(crate) fn from_entries(
         entries: &'a mut [u8; ENTRIES_BYTES],
         first_usable_lba: u64,
@@ -225,14 +224,12 @@ impl<'a> Table<'a> {
     }
 
     /// Returns the caller-owned partition entries buffer.
-    #[cfg(feature = "std")]
     #[must_use = "callers need the entries bytes to compute the entries CRC"]
     pub(crate) const fn entries(&self) -> &[u8; ENTRIES_BYTES] {
         self.entries
     }
 
     /// Returns the header fields used when encoding this table.
-    #[cfg(feature = "std")]
     #[must_use = "callers need the header to encode the table"]
     pub(crate) fn to_header(&self) -> GptHeader {
         GptHeader {
@@ -242,7 +239,6 @@ impl<'a> Table<'a> {
             disk_guid: self.disk_guid,
             entries_count: u32::try_from(ENTRIES_COUNT).unwrap_or(0),
             entries_size: ENTRY_SIZE,
-            entries_crc: 0,
         }
     }
 }
@@ -273,7 +269,7 @@ pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 

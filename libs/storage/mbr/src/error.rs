@@ -14,9 +14,8 @@ pub enum MbrError {
     BootSignature,
 
     /// Wraps underlying I/O failures.
-    #[cfg(feature = "std")]
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[from] core::io::Error),
 }
 
 /// Shared result type for MBR operations.

@@ -2,6 +2,7 @@
 
 use core::ops::Range;
 
+#[cfg(feature = "alloc")]
 use super::error::{GptError, Result};
 
 /// Size of the GPT header in bytes (the CRC-protected region).
@@ -37,17 +38,16 @@ pub(crate) struct GptHeader {
     pub entries_count: u32,
     /// Size in bytes of each partition entry.
     pub entries_size: u32,
-    /// CRC32 of the partition entries array.
-    pub entries_crc: u32,
 }
 
 impl GptHeader {
-    /// Parses and validates a 512-byte GPT header sector.
+    /// Parses a 512-byte GPT header sector, returning the header and the recorded entries CRC.
     ///
     /// # Errors
     ///
     /// Returns an error when the signature, revision, size, or header CRC is invalid.
-    pub(crate) fn parse(sector: &[u8; 512]) -> Result<Self> {
+    #[cfg(feature = "alloc")]
+    pub(crate) fn parse(sector: &[u8; 512]) -> Result<(Self, u32)> {
         let signature = field(sector, HDR_SIGNATURE)?;
         if signature != b"EFI PART" {
             return Err(GptError::InvalidSignature);
@@ -81,15 +81,16 @@ impl GptHeader {
         let mut disk_guid = [0_u8; 16];
         disk_guid.copy_from_slice(disk_guid_bytes);
 
-        Ok(Self {
+        let header = Self {
             entries_lba: le_u64(sector, HDR_ENTRIES_LBA)?,
             first_usable_lba: le_u64(sector, HDR_FIRST_USABLE)?,
             last_usable_lba: le_u64(sector, HDR_LAST_USABLE)?,
             disk_guid,
             entries_count: le_u32(sector, HDR_ENTRIES_COUNT)?,
             entries_size: le_u32(sector, HDR_ENTRY_SIZE)?,
-            entries_crc: le_u32(sector, HDR_ENTRIES_CRC)?,
-        })
+        };
+
+        Ok((header, le_u32(sector, HDR_ENTRIES_CRC)?))
     }
 
     /// Encodes a full 512-byte GPT header sector for the primary or backup copy.
@@ -163,10 +164,12 @@ impl GptHeader {
     }
 }
 
+#[cfg(feature = "alloc")]
 fn field(sector: &[u8; 512], range: Range<usize>) -> Result<&[u8]> {
     sector.get(range).ok_or(GptError::HeaderTruncated)
 }
 
+#[cfg(feature = "alloc")]
 fn le_u32(sector: &[u8; 512], range: Range<usize>) -> Result<u32> {
     let bytes: [u8; 4] = field(sector, range)?
         .try_into()
@@ -175,6 +178,7 @@ fn le_u32(sector: &[u8; 512], range: Range<usize>) -> Result<u32> {
     Ok(u32::from_le_bytes(bytes))
 }
 
+#[cfg(feature = "alloc")]
 fn le_u64(sector: &[u8; 512], range: Range<usize>) -> Result<u64> {
     let bytes: [u8; 8] = field(sector, range)?
         .try_into()
@@ -190,7 +194,7 @@ fn put(header: &mut [u8; GPT_HEADER_SIZE], range: Range<usize>, bytes: &[u8]) {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 
@@ -206,7 +210,6 @@ mod tests {
             disk_guid: [0xCD; 16],
             entries_count: 128,
             entries_size: 128,
-            entries_crc: 0xDEAD_BEEF,
         }
     }
 
@@ -217,7 +220,7 @@ mod tests {
 
         // ACT
         let sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
-        let decoded = GptHeader::parse(&sector).expect("header must parse");
+        let (decoded, entries_crc) = GptHeader::parse(&sector).expect("header must parse");
 
         // ASSERT
         assert_eq!(decoded.entries_lba, header.entries_lba);
@@ -226,7 +229,7 @@ mod tests {
         assert_eq!(decoded.disk_guid, header.disk_guid);
         assert_eq!(decoded.entries_count, header.entries_count);
         assert_eq!(decoded.entries_size, header.entries_size);
-        assert_eq!(decoded.entries_crc, header.entries_crc);
+        assert_eq!(entries_crc, 0xDEAD_BEEF);
     }
 
     #[test]

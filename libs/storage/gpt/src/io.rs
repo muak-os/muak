@@ -3,14 +3,23 @@
 //! [`write_primary`] and [`write_backup`] write the caller's entries buffer
 //! verbatim, so a read-then-write round trip preserves the original entry bytes
 //! (including non-canonical padding) instead of re-encoding them.
+//!
+//! `read` requires the `alloc` feature.
 
-use std::io::{Read, Write};
+#[cfg(feature = "alloc")]
+use alloc::io::Read;
+use core::io::Write;
 
 use super::error::{GptError, Result};
+#[cfg(feature = "alloc")]
 use super::header::GptHeader;
 use super::protective;
-use super::table::geometry::{entries_region_bytes, first_usable_lba_for};
-use super::table::{ENTRIES_BYTES, ENTRIES_COUNT, ENTRY_SIZE, Table};
+use super::table::geometry::entries_region_bytes;
+#[cfg(feature = "alloc")]
+use super::table::geometry::first_usable_lba_for;
+use super::table::{ENTRIES_BYTES, Table};
+#[cfg(feature = "alloc")]
+use super::table::{ENTRIES_COUNT, ENTRY_SIZE};
 
 // Bytes of zero padding written in one chunk.
 const PAD_CHUNK_BYTES: usize = 4096;
@@ -25,6 +34,7 @@ const PAD_CHUNK_BYTES: usize = 4096;
 ///
 /// Returns an error when the stream is truncated, the header or entries are
 /// corrupt, or the entries geometry is unsupported.
+#[cfg(feature = "alloc")]
 pub fn read<'a, R: Read>(
     reader: &mut R,
     entries: &'a mut [u8; ENTRIES_BYTES],
@@ -44,7 +54,7 @@ pub fn read<'a, R: Read>(
         sector_size = 4096;
     }
 
-    let header = GptHeader::parse(&buffer)?;
+    let (header, entries_crc) = GptHeader::parse(&buffer)?;
     validate_geometry(&header, sector_size)?;
 
     let entries_offset = header
@@ -57,10 +67,10 @@ pub fn read<'a, R: Read>(
 
     reader.read_exact(entries)?;
     let computed_crc = crc32fast::hash(entries);
-    if header.entries_crc != computed_crc {
+    if entries_crc != computed_crc {
         return Err(GptError::EntriesCrc {
             expected: computed_crc,
-            actual: header.entries_crc,
+            actual: entries_crc,
         });
     }
 
@@ -154,6 +164,7 @@ fn write_padding<W: Write>(writer: &mut W, mut remaining: u64) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "alloc")]
 fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
     if header.entries_count != u32::try_from(ENTRIES_COUNT).unwrap_or(0) {
         return Err(GptError::UnsupportedEntryCount(header.entries_count));
@@ -183,6 +194,7 @@ fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "alloc")]
 fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
     let mut scratch = [0_u8; 4096];
 
@@ -191,7 +203,7 @@ fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
         let buffer = scratch.get_mut(..chunk).unwrap_or(&mut []);
         let read = match reader.read(buffer) {
             Ok(read) => read,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == core::io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error.into()),
         };
         if read == 0 {
@@ -204,7 +216,7 @@ fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 
@@ -224,7 +236,7 @@ mod tests {
     }
 
     impl Read for InterruptOnce<'_> {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        fn read(&mut self, buf: &mut [u8]) -> core::io::Result<usize> {
             interrupt_or_fill(&mut self.interrupted, &mut self.remaining, buf)
         }
     }
@@ -233,16 +245,13 @@ mod tests {
         interrupted: &mut bool,
         remaining: &mut &[u8],
         buf: &mut [u8],
-    ) -> std::io::Result<usize> {
+    ) -> core::io::Result<usize> {
         if *interrupted {
             return Ok(fill_once(remaining, buf));
         }
         *interrupted = true;
 
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Interrupted,
-            "interrupted",
-        ))
+        Err(core::io::Error::from(core::io::ErrorKind::Interrupted))
     }
 
     fn fill_once(remaining: &mut &[u8], buf: &mut [u8]) -> usize {

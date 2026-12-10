@@ -122,9 +122,8 @@ pub enum GptError {
     #[error("invalid partition placement: {0}")]
     Placement(#[from] PlacementError),
     /// Wraps underlying I/O failures.
-    #[cfg(feature = "std")]
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[from] core::io::Error),
 }
 
 /// Errors returned when placing a partition into a GPT.
@@ -202,7 +201,7 @@ pub enum PlacementError {
 pub type Result<T> = core::result::Result<T, GptError>;
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 

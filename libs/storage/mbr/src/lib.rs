@@ -1,23 +1,24 @@
 //! No std, safe, sans-io, allocation-free Master Boot Record codec and builders.
-//!
-//! The crate is always `no_std`. The `std` feature only adds the streaming
-//! `read`/`write` helpers and the std-backed `Io` error variant.
 
 #![no_std]
+#![cfg_attr(feature = "alloc", feature(alloc_io))]
+#![feature(core_io)]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-#[cfg(feature = "std")]
-extern crate std;
+#[cfg(feature = "alloc")]
+extern crate alloc;
 
 pub mod error;
 
+#[cfg(feature = "alloc")]
+use alloc::io::Read;
+use core::io::Write;
 use core::ops::Range;
-#[cfg(feature = "std")]
-use std::io::{Read, Write};
 
-#[cfg(feature = "std")]
-use crate::error::{MbrError, Result};
+#[cfg(feature = "alloc")]
+use crate::error::MbrError;
+use crate::error::Result;
 
 /// The byte offset of the first MBR partition entry.
 pub const MBR_PARTITION_ENTRY_OFFSET: usize = 446;
@@ -34,9 +35,8 @@ pub const MBR_BYTES: usize = 512;
 /// Size of a single MBR partition entry in bytes.
 pub const MBR_ENTRY_SIZE: usize = 16;
 
-// Number of MBR partition entry slots.
-#[cfg(feature = "std")]
-const MBR_ENTRIES: usize = 4;
+/// Number of MBR partition entry slots.
+pub const MBR_ENTRIES: usize = 4;
 
 /// A single MBR partition entry in LBA form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +67,7 @@ impl PartitionEntry {
     }
 
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "alloc")]
     pub(crate) fn decode(bytes: &[u8; MBR_ENTRY_SIZE]) -> Option<Self> {
         let partition_type = *bytes.get(4)?;
         if partition_type == 0 {
@@ -106,7 +106,6 @@ pub fn bytes(entry: &PartitionEntry) -> [u8; MBR_BYTES] {
 /// # Errors
 ///
 /// Returns an error when writing the data fails.
-#[cfg(feature = "std")]
 pub fn write<W: Write>(
     writer: &mut W,
     entries: &[Option<PartitionEntry>; MBR_ENTRIES],
@@ -138,7 +137,7 @@ pub fn write<W: Write>(
 /// # Errors
 ///
 /// Returns an error when the sector cannot be read or the boot signature is missing.
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; MBR_ENTRIES]> {
     let mut sector = [0_u8; MBR_BYTES];
     reader.read_exact(&mut sector)?;
@@ -168,7 +167,7 @@ fn put(bytes: &mut [u8], range: Range<usize>, data: &[u8]) {
     }
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
     let value: [u8; 4] = bytes.get(range)?.try_into().ok()?;
 
@@ -176,7 +175,7 @@ fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 

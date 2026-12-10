@@ -110,7 +110,7 @@ impl PartialEq<&str> for Name {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 

@@ -32,7 +32,6 @@ pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
 }
 
 /// Returns the size in bytes of the GPT partition entry array region.
-#[cfg(feature = "std")]
 pub(crate) fn entries_region_bytes(sector_size: u64) -> u64 {
     entries_sector_count(sector_size).saturating_mul(sector_size)
 }

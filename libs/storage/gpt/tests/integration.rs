@@ -1,7 +1,5 @@
 //! Integration tests for the public API of the gpt library.
 
-#![cfg(feature = "std")]
-
 #[cfg(test)]
 mod tests {
     use esp::EFI_GUID;

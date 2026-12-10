@@ -15,7 +15,7 @@ thiserror = { workspace = true }
 
 # Internal
 esp = { workspace = true }
-gpt = { workspace = true, default-features = false, features = ["std"] }
+gpt = { workspace = true, default-features = false, features = ["std", "alloc"] }
 mbr = { workspace = true, default-features = false }
 
 [lints]

@@ -120,7 +120,6 @@ fn put(slot: &mut [u8], range: Range<usize>, data: &[u8]) {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
     use super::*;
 

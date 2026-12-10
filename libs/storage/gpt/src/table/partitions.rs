@@ -35,7 +35,7 @@ impl Iterator for Partitions<'_> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
+#[cfg(feature = "alloc")]
 mod tests {
     extern crate alloc;
 

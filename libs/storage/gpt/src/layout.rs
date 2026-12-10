@@ -237,7 +237,6 @@ fn nonzero_lbas(lbas: u64) -> Result<u64> {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
     use esp::EFI_GUID;
 

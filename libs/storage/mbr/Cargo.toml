@@ -10,9 +10,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-default = ["std"]
-# Enables the streaming read and write helpers built on std::io.
-std = ["thiserror/std"]
+default = ["alloc"]
+alloc = []
 
 [dependencies]
 # Error handling
