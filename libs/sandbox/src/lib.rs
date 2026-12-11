@@ -17,6 +17,7 @@ pub mod rootfs;
 pub mod spawn;
 pub mod stage;
 pub mod sys;
+pub mod userns;
 
 #[cfg(feature = "spawn")]
 pub(crate) mod child;

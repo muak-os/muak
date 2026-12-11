@@ -200,7 +200,19 @@ impl fmt::Display for Capabilities {
 #[cfg(feature = "probe")]
 #[must_use = "probing has no effect beyond the answer"]
 pub fn current() -> Capabilities {
-    at(Path::new("/"))
+    let found = at(Path::new("/"));
+    if found.contains(Capabilities::USER_NS) && privileged() {
+        return found.insert(Capabilities::UNPRIV_USER_NS);
+    }
+
+    found
+}
+
+// The AppArmor restriction covers only callers without `CAP_SYS_ADMIN` in the initial user namespace, so a root process keeps the unprivileged path open where the file closes it for everyone else.
+#[cfg(feature = "probe")]
+fn privileged() -> bool {
+    // SAFETY: `geteuid` reads process state and dereferences no pointer.
+    unsafe { libc::geteuid() == 0 }
 }
 
 /// Returns the capabilities inferred from the tree at `root` plus those of the running kernel.

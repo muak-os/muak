@@ -100,6 +100,8 @@ impl Child {
 
     /// Delivers `signal` to the child.
     ///
+    /// A child created with [`Set::PID`](crate::namespace::Set::PID) is process one of its namespace, so it ignores every signal it has no handler for and this call still reports success: only a workload that installs a handler stops gracefully.
+    ///
     /// # Errors
     ///
     /// Returns [`SandboxError::Io`] when the kernel refuses the signal.
@@ -108,6 +110,8 @@ impl Child {
     }
 
     /// Delivers `SIGKILL` to the child.
+    ///
+    /// `SIGKILL` reaches process one of a PID namespace even though an unhandled signal does not, so this is the only stop that always works, see [`Set::PID`](crate::namespace::Set::PID).
     ///
     /// # Errors
     ///
@@ -146,7 +150,7 @@ pub fn run(
     let files = [raw(cmd.stdin), raw(cmd.stdout), raw(cmd.stderr)];
     let report_fd = write.as_raw_fd();
 
-    let cloned = spawn::clone3(cgroup).map_err(SandboxError::Io)?;
+    let cloned = spawn::clone3(resolved.policy.namespaces, cgroup).map_err(SandboxError::Io)?;
     let (raw_pid, pidfd) = match cloned {
         // SAFETY: this is the child created by the clone above, where the command pointers, passed descriptors and report descriptor are valid and `exec` never returns.
         spawn::Cloned::Child => unsafe {
