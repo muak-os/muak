@@ -51,6 +51,7 @@ fn link(label: &str, index: u32, state: LinkState) -> Link {
         name: name(label),
         index,
         mac: Mac::default(),
+        mtu: 1500,
         admin: state.admin(),
         carrier: state.carrier(),
         is_virtual: false,
@@ -795,6 +796,7 @@ fn reconcile_heals_without_requeuing_a_satisfied_bridge() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -840,6 +842,7 @@ fn satisfied_reconcile_journals_no_operator_observations() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -1080,6 +1083,7 @@ fn link_ready_registers_the_link() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -1469,6 +1473,7 @@ fn transient_owner_without_a_link_is_deferred_until_the_snapshot() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -1592,6 +1597,7 @@ fn repeated_link_ready_journals_the_link_once() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -1602,6 +1608,7 @@ fn repeated_link_ready_journals_the_link_once() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -1790,6 +1797,7 @@ fn vlan_link_is_ensured_after_its_bridge() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     ));
@@ -1800,6 +1808,7 @@ fn vlan_link_is_ensured_after_its_bridge() {
             name: name("br0.100"),
             index: 6,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     ));
@@ -1894,6 +1903,7 @@ fn reconcile_ensures_the_vlan_again_when_it_is_gone() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -1904,6 +1914,7 @@ fn reconcile_ensures_the_vlan_again_when_it_is_gone() {
             name: name("br0.100"),
             index: 6,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -2038,6 +2049,7 @@ fn vlan_addresses_are_configured_as_soon_as_the_link_is_ready() {
             name: name("br0.100"),
             index: 6,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -2118,6 +2130,7 @@ fn bridge_stays_the_layer_three_owner_when_a_vlan_becomes_ready() {
             name: name("br0"),
             index: 5,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -2129,6 +2142,7 @@ fn bridge_stays_the_layer_three_owner_when_a_vlan_becomes_ready() {
             name: name("br0.100"),
             index: 6,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -2542,6 +2556,7 @@ fn reconcile_ensures_the_bond_again_when_it_is_gone() {
             name: name("bond0"),
             index: 4,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );
@@ -2717,6 +2732,7 @@ fn bond_ports_are_not_configured() {
             name: name("bond0"),
             index: 4,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     ));
@@ -2771,6 +2787,7 @@ fn deleted_bond_re_enslaves_its_ports_on_recovery() {
             name: name("bond0"),
             index: 4,
             mac: Mac::default(),
+            mtu: 1500,
             state: LinkState::Up,
         },
     );

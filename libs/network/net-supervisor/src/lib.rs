@@ -95,6 +95,8 @@ pub enum Input<'a> {
         index: u32,
         /// Hardware address.
         mac: mac::Mac,
+        /// Maximum transmission unit in bytes.
+        mtu: u32,
         /// Current link state.
         state: netmodel::LinkState,
     },

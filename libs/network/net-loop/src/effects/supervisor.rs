@@ -56,6 +56,7 @@ pub(crate) async fn apply<R: net_runtime::Runtime>(
                 name,
                 index: link.index,
                 mac: link.mac,
+                mtu: link.mtu,
                 state: link.state(),
             });
         }

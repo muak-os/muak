@@ -29,6 +29,7 @@ pub(crate) fn link_with_parts(
         name: Name::new(name).expect("valid name"),
         index,
         mac: Mac::default(),
+        mtu: 1500,
         admin,
         carrier,
         is_virtual: false,

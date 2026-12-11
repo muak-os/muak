@@ -32,6 +32,15 @@ impl SocketId {
 
 /// Link control capability.
 pub trait Link {
+    /// Removes the link named `name`.
+    ///
+    /// Removing a link that does not exist is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the removal fails.
+    fn delete(&self, name: &netmodel::Name) -> impl Future<Output = Result<()>> + Send;
+
     /// Detaches a port link from its master.
     ///
     /// # Errors
@@ -84,6 +93,13 @@ pub trait Link {
         port: &netmodel::Name,
         master: &netmodel::Name,
     ) -> impl Future<Output = Result<()>> + Send;
+
+    /// Sets the maximum transmission unit of the link named `name`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the link does not exist or the change fails.
+    fn set_mtu(&self, name: &netmodel::Name, mtu: u32) -> impl Future<Output = Result<()>> + Send;
 
     /// Administratively brings a link up.
     ///

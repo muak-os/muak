@@ -29,6 +29,7 @@ pub(crate) fn on_link_ready(
     name: &netmodel::Name,
     index: u32,
     mac: mac::Mac,
+    mtu: u32,
     state: netmodel::LinkState,
 ) {
     supervisor.known.insert(*name);
@@ -40,7 +41,7 @@ pub(crate) fn on_link_ready(
     {
         supervisor.state.l3_owner = Some(*name);
     }
-    upsert_link(supervisor, name, index, mac, state);
+    upsert_link(supervisor, name, index, mac, mtu, state);
     provision::configure_link(supervisor, name);
     dns::flush(supervisor);
 }
@@ -71,11 +72,13 @@ fn upsert_link(
     name: &netmodel::Name,
     index: u32,
     mac: mac::Mac,
+    mtu: u32,
     state: netmodel::LinkState,
 ) {
     if let Some(link) = supervisor.links.iter_mut().find(|link| &link.name == name) {
         link.admin = state.admin();
         link.carrier = state.carrier();
+        link.mtu = mtu;
         return;
     }
 
@@ -83,10 +86,57 @@ fn upsert_link(
         name: *name,
         index,
         mac,
+        mtu,
         admin: state.admin(),
         carrier: state.carrier(),
         is_virtual: false,
         master: None,
         bond: None,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_link_ready;
+    use crate::Supervisor;
+
+    fn recorded_mtu(supervisor: &Supervisor, name: &netmodel::Name) -> u32 {
+        supervisor
+            .links
+            .iter()
+            .find(|link| &link.name == name)
+            .expect("link should be recorded")
+            .mtu
+    }
+
+    #[test]
+    fn on_link_ready_upserts_the_reported_mtu() {
+        // ARRANGE
+        let mut supervisor = Supervisor::new(netmodel::Config::default());
+        let name = netmodel::Name::new("eth0").expect("valid name");
+
+        // ACT
+        on_link_ready(
+            &mut supervisor,
+            &name,
+            2,
+            mac::Mac::default(),
+            9000,
+            netmodel::LinkState::Up,
+        );
+        let created = recorded_mtu(&supervisor, &name);
+        on_link_ready(
+            &mut supervisor,
+            &name,
+            2,
+            mac::Mac::default(),
+            1400,
+            netmodel::LinkState::Up,
+        );
+        let updated = recorded_mtu(&supervisor, &name);
+
+        // ASSERT
+        assert_eq!(created, 9000);
+        assert_eq!(updated, 1400);
+    }
 }
