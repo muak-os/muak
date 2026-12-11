@@ -1,0 +1,36 @@
+[package]
+name = "reconcile-api"
+description = "Resource API service traits and transport errors"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net", "rt", "sync"] }
+tokio-stream = { workspace = true }
+
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# HTTP
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+
+# Internal
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+
+[dev-dependencies]
+reconcile-test = { path = "../reconcile-test" }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

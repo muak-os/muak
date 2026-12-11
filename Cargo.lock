@@ -1451,10 +1451,16 @@ dependencies = [
  "config",
  "hyper",
  "hyper-util",
+ "net-resource",
  "pki",
  "prost",
  "protox",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-test",
+ "reconcile-toml",
  "rustls",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -1491,6 +1497,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "net-controller"
+version = "0.0.0"
+dependencies = [
+ "net-resource",
+ "reconcile-core",
+ "reconcile-runtime",
+ "reconcile-store",
+]
+
+[[package]]
 name = "net-loop"
 version = "0.0.0"
 dependencies = [
@@ -1514,6 +1530,20 @@ version = "0.0.0"
 dependencies = [
  "mac",
  "netmodel",
+]
+
+[[package]]
+name = "net-resource"
+version = "0.0.0"
+dependencies = [
+ "netmodel",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "reconcile-toml",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -1650,12 +1680,18 @@ dependencies = [
  "granola",
  "kmsg",
  "mac",
+ "net-controller",
  "net-loop",
  "net-observe",
+ "net-resource",
  "net-runtime",
  "net-runtime-tokio",
  "net-supervisor",
  "netmodel",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-runtime",
+ "reconcile-test",
  "tempfile",
  "tokio",
 ]
@@ -2117,6 +2153,86 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "reconcile-api"
+version = "0.0.0"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "reconcile-core",
+ "reconcile-store",
+ "reconcile-test",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+]
+
+[[package]]
+name = "reconcile-core"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-queue"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-runtime"
+version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "reconcile-queue",
+ "reconcile-store",
+]
+
+[[package]]
+name = "reconcile-store"
+version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+]
+
+[[package]]
+name = "reconcile-test"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "reconcile-toml"
+version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "reconcile-store",
+ "toml",
+]
+
+[[package]]
+name = "reconciled"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "granola",
+ "net-controller",
+ "net-resource",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-runtime",
+ "reconcile-store",
+ "reconcile-toml",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "regex"

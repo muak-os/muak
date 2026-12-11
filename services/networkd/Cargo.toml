@@ -13,6 +13,13 @@ categories.workspace = true
 default = ["ipv4", "ipv6"]
 ipv4 = ["net-loop/ipv4", "net-supervisor/ipv4"]
 ipv6 = ["net-loop/ipv6", "net-supervisor/ipv6"]
+link-resource = [
+    "dep:net-controller",
+    "dep:net-resource",
+    "dep:reconcile-api",
+    "dep:reconcile-core",
+    "dep:reconcile-runtime",
+]
 
 [dependencies]
 # Asynchronous
@@ -26,16 +33,22 @@ config = { workspace = true }
 fs-atomic-linux = { workspace = true }
 granola = { workspace = true }
 kmsg = { workspace = true }
+net-controller = { workspace = true, optional = true }
 net-loop = { workspace = true, default-features = false }
+net-resource = { workspace = true, optional = true }
 net-runtime = { workspace = true, default-features = false }
 net-runtime-tokio = { workspace = true }
 net-supervisor = { workspace = true, default-features = false }
 netmodel = { workspace = true }
 net-observe = { workspace = true }
+reconcile-api = { workspace = true, optional = true }
+reconcile-core = { workspace = true, optional = true }
+reconcile-runtime = { workspace = true, optional = true }
 
 [dev-dependencies]
 mac = { workspace = true, default-features = false }
 net-runtime = { workspace = true, default-features = false, features = ["mock"] }
+reconcile-test = { path = "../../libs/reconcile/reconcile-test" }
 tempfile = { workspace = true }
 
 [lints]

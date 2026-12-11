@@ -225,6 +225,7 @@ mod tests {
             name: *name,
             index,
             mac: mac::Mac::default(),
+            mtu: 1500,
             admin: state.admin(),
             carrier: state.carrier(),
             is_virtual: false,
@@ -642,6 +643,88 @@ mod tests {
         assert!(bond_link.bond.is_some());
         assert_eq!(links.len(), 4);
         assert_eq!(links.iter().filter(|link| link.is_virtual).count(), 3);
+    }
+
+    #[test]
+    fn ensure_link_creates_a_dummy_virtual_link() {
+        // ARRANGE
+        let mock = runtime();
+        let name = netmodel::Name::new("muak-dummy0").expect("valid name");
+
+        // ACT
+        block_on(Link::ensure_link(&mock, &name, netmodel::LinkSpec::Dummy)).expect("create dummy");
+        let created = block_on(Link::link(&mock, &name)).expect("link query");
+
+        // ASSERT
+        let created = created.expect("dummy link");
+        assert!(created.is_virtual);
+        assert_eq!(created.mtu, 1500);
+        assert_eq!(created.bond, None);
+        assert_eq!(mock.bridge_stp(&name), None);
+        assert_eq!(mock.vlan(&name), None);
+        assert_eq!(mock.bond(&name), None);
+    }
+
+    #[test]
+    fn set_mtu_updates_the_observed_mtu() {
+        // ARRANGE
+        let mock = runtime();
+        let name = netmodel::Name::new("eth0").expect("valid name");
+        mock.set_link(link(&name, 3));
+
+        // ACT
+        block_on(Link::set_mtu(&mock, &name, 1400)).expect("set mtu");
+        let updated = block_on(Link::link(&mock, &name)).expect("link query");
+
+        // ASSERT
+        assert_eq!(updated.expect("known link").mtu, 1400);
+    }
+
+    #[test]
+    fn set_mtu_requires_a_known_link() {
+        // ARRANGE
+        let mock = runtime();
+        let unknown = netmodel::Name::new("eth9").expect("valid name");
+
+        // ACT
+        let result = block_on(Link::set_mtu(&mock, &unknown, 1400));
+
+        // ASSERT
+        assert_eq!(
+            kind(result.expect_err("unknown link")),
+            std::io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn delete_removes_the_link() {
+        // ARRANGE
+        let mock = runtime();
+        let name = netmodel::Name::new("muak-dummy0").expect("valid name");
+        mock.set_link(link(&name, 3));
+
+        // ACT
+        block_on(Link::delete(&mock, &name)).expect("delete link");
+        let remaining = block_on(Link::link(&mock, &name)).expect("link query");
+
+        // ASSERT
+        assert!(remaining.is_none());
+    }
+
+    #[test]
+    fn delete_of_a_missing_link_is_not_found() {
+        // ARRANGE
+        let mock = runtime();
+        let unknown = netmodel::Name::new("eth9").expect("valid name");
+
+        // ACT
+        let result = block_on(Link::delete(&mock, &unknown));
+
+        // ASSERT
+        assert_eq!(
+            kind(result.expect_err("unknown link")),
+            std::io::ErrorKind::NotFound
+        );
     }
 
     #[test]

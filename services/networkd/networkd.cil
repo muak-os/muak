@@ -20,6 +20,9 @@
 (call allow_run_rw        (network_t))
 (call allow_state_read    (network_t))
 
+; Connect to the reconciled resource API socket.
+(allow network_t reconciled_t (unix_stream_socket (connectto)))
+
 (allow network_t tmpfs_t (dir (write add_name remove_name)))
 (typetransition network_t tmpfs_t file muak_run_t)
 

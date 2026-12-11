@@ -1,0 +1,19 @@
+[package]
+name = "reconcile-runtime"
+description = "Controller machines, reconciliation runtime and driver"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Internal
+reconcile-core = { workspace = true }
+reconcile-queue = { workspace = true }
+reconcile-store = { workspace = true }
+
+[lints]
+workspace = true

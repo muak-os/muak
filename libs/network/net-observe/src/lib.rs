@@ -315,6 +315,7 @@ mod tests {
             name: name("eth0"),
             index: 2,
             mac: mac::Mac::default(),
+            mtu: 1500,
             admin: netmodel::AdminState::Up,
             carrier: netmodel::CarrierState::Down,
             is_virtual: false,

@@ -10,6 +10,7 @@ pub mod logs;
 pub mod power;
 pub mod process;
 pub mod reset;
+pub mod resources;
 pub mod rollback;
 pub mod security;
 pub mod service;
@@ -24,6 +25,7 @@ use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 
+use crate::cli::{Cli, Commands};
 use crate::client::log_service::log_service_client::LogServiceClient;
 use crate::client::process_service::process_service_client::ProcessServiceClient;
 use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
@@ -33,7 +35,6 @@ use crate::client::version_service::GetVersionRequest;
 use crate::client::version_service::version_service_client::VersionServiceClient;
 use crate::client::vm_service::vm_service_client::VmServiceClient;
 use crate::client::{connect, connect_tls_insecure};
-use crate::{Cli, Commands};
 
 /// Resolves the connection based on CLI flags and config.
 ///
@@ -109,7 +110,12 @@ async fn run_version_preflight(channel: Channel, console: &Console) {
 }
 
 /// Routes CLI commands to their handlers.
-pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns the error of the dispatched command when it fails after routing,
+/// including connection, API, and rendering failures.
+pub async fn run(cli: Cli, console: &Console) -> Result<()> {
     if handle_offline_cmd(&cli, console).await? {
         return Ok(());
     }
@@ -183,6 +189,31 @@ async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
                 Role::Warn,
                 "Existing credentials found for this server. Remove the context to reinstall.",
             )?;
+            Ok(true)
+        }
+        Commands::Apply { file } => {
+            resources::apply::handle(&cli.socket, &file, console).await?;
+            Ok(true)
+        }
+        Commands::Get {
+            resource,
+            name,
+            output,
+        } => {
+            resources::get::handle(&cli.socket, &resource, name.as_deref(), output, console)
+                .await?;
+            Ok(true)
+        }
+        Commands::Watch { resource, output } => {
+            resources::watch::handle(&cli.socket, &resource, output, console).await?;
+            Ok(true)
+        }
+        Commands::Delete { resource, name } => {
+            resources::delete::handle(&cli.socket, &resource, &name, console).await?;
+            Ok(true)
+        }
+        Commands::Describe { resource, name } => {
+            resources::describe::handle(&cli.socket, &resource, &name, console).await?;
             Ok(true)
         }
         Commands::Config { .. }
@@ -312,6 +343,13 @@ async fn handle_cmd(
             power::shutdown(&mut client, console, yes).await
         }
         Commands::Version => version::handle(channel, console).await,
+        // Resource commands are always dispatched by `handle_offline_cmd` before
+        // the online path, so this arm only guards the match exhaustiveness.
+        Commands::Apply { .. }
+        | Commands::Get { .. }
+        | Commands::Watch { .. }
+        | Commands::Delete { .. }
+        | Commands::Describe { .. } => bail!("resource commands are handled offline"),
         Commands::Context { .. } => bail!("Command not handled"),
     }
 }

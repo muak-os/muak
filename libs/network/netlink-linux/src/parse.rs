@@ -23,6 +23,7 @@ pub(crate) fn link(message: &RouteNetlinkMessage) -> Option<Link> {
         name: link_name(message)?,
         index: message.header.index,
         mac: link_mac(message),
+        mtu: link_mtu(message),
         admin,
         carrier,
         is_virtual: is_virtual_link(message),
@@ -108,6 +109,19 @@ fn link_mac_array(message: &LinkMessage) -> Option<[u8; 6]> {
 
 fn link_mac(message: &LinkMessage) -> Mac {
     link_mac_array(message).map_or_else(Mac::default, Mac::new)
+}
+
+fn link_mtu(message: &LinkMessage) -> u32 {
+    message
+        .attributes
+        .iter()
+        .find_map(|attribute| {
+            let LinkAttribute::Mtu(mtu) = *attribute else {
+                return None;
+            };
+            Some(mtu)
+        })
+        .unwrap_or_default()
 }
 
 fn is_virtual_link(message: &LinkMessage) -> bool {
@@ -243,6 +257,7 @@ mod tests {
         message
             .attributes
             .push(LinkAttribute::Address(vec![1, 2, 3, 4, 5, 6]));
+        message.attributes.push(LinkAttribute::Mtu(1400));
         message.attributes.push(LinkAttribute::Controller(3));
         message
             .attributes
@@ -264,6 +279,7 @@ mod tests {
                 name: "eth0".parse().expect("valid name"),
                 index: 7,
                 mac: Mac::new([1, 2, 3, 4, 5, 6]),
+                mtu: 1400,
                 admin: AdminState::Up,
                 carrier: CarrierState::Up,
                 is_virtual: true,
@@ -271,6 +287,23 @@ mod tests {
                 bond: None,
             })
         );
+    }
+
+    #[test]
+    fn parse_link_defaults_missing_mtu_to_zero() {
+        // ARRANGE
+        let message = RouteNetlinkMessage::NewLink(link_message(
+            7,
+            "eth0",
+            LinkFlags::Up,
+            LinkFlags::empty(),
+        ));
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(parsed.map(|link| link.mtu), Some(0));
     }
 
     #[test]

@@ -83,6 +83,7 @@ fn upsert_link(
         name: *name,
         index,
         mac,
+        mtu: 1500,
         admin: state.admin(),
         carrier: state.carrier(),
         is_virtual: false,
