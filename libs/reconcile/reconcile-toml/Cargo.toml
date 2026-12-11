@@ -1,0 +1,21 @@
+[package]
+name = "reconcile-toml"
+description = "TOML document codec for reconcile resources"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Internal
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+
+# Encoding
+toml = { workspace = true }
+
+[lints]
+workspace = true
