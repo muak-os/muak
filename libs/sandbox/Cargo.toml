@@ -10,7 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-default = ["linux", "probe", "spawn", "namespaces"]
+default = ["linux", "probe", "spawn", "namespaces", "mounts"]
 linux = ["dep:rustix"]
 mock = []
 probe = ["linux", "dep:libc"]
