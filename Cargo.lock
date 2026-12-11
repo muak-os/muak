@@ -1691,6 +1691,7 @@ dependencies = [
  "reconcile-api",
  "reconcile-core",
  "reconcile-runtime",
+ "reconcile-test",
  "tempfile",
  "tokio",
 ]

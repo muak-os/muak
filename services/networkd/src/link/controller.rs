@@ -1,52 +1,98 @@
 //! Link controller loop: watch, reconcile, execute, and reschedule.
 
-use core::hash::BuildHasher;
 use core::time::Duration;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
-use net_controller::effects::{EffectId, LinkEffect};
-use net_controller::logic::{LinkInput, LinkMachine};
-use net_resource::model::{Link, LinkSpec, LinkStatus};
+use net_controller::effects::EffectId;
+use net_controller::logic::LinkMachine;
 use net_runtime::Runtime;
-use reconcile_api::remote::{Client, ClientError};
+use reconcile_api::remote::Client;
 use reconcile_api::wire::WatchEventJson;
 use reconcile_core::key::Key;
 use reconcile_core::meta::Timestamp;
-use reconcile_core::resource::Resource as _;
-use reconcile_runtime::audit::{JournalEntry, JournalSink};
 use reconcile_runtime::effects::EffectResult;
-use reconcile_runtime::machine::Machine as _;
 use reconcile_runtime::outcome::{Outcome, RetryClass};
-use reconcile_runtime::stages::StepBuffer;
 
-use super::{executor, observer, resource};
+use super::{journal, reconcile, resource};
 
 const CONNECT_RETRY: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(1);
 
-struct NoopJournal;
+struct State {
+    machine: LinkMachine,
+    effects: HashMap<Key, (EffectId, EffectResult)>,
+    pending: HashMap<Key, Instant>,
+    reconcile_id: u64,
+    start: Instant,
+}
 
-impl JournalSink for NoopJournal {
-    fn record(&mut self, _entry: JournalEntry<'_>) {}
+impl State {
+    fn new(start: Instant) -> Self {
+        Self {
+            machine: LinkMachine::new(),
+            effects: HashMap::new(),
+            pending: HashMap::new(),
+            reconcile_id: 0,
+            start,
+        }
+    }
+
+    async fn reconcile_key<R: Runtime>(
+        &mut self,
+        client: &Client,
+        runtime: &R,
+        key: &Key,
+    ) -> anyhow::Result<()> {
+        let now = Instant::now();
+        let elapsed = now.saturating_duration_since(self.start);
+        let stamp = Timestamp::new(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
+        let outcome = reconcile::once(
+            client,
+            runtime,
+            &mut self.machine,
+            &mut self.effects,
+            key,
+            now,
+            stamp,
+        )
+        .await;
+        let _removed = self.pending.remove(key);
+        self.reconcile_id = self.reconcile_id.saturating_add(1);
+
+        match outcome {
+            Ok(report) => {
+                journal::post(client, self.reconcile_id, &report).await;
+                reschedule(&mut self.pending, key, now, report.outcome);
+            }
+            Err(error) => {
+                kmsg::warn!("link reconcile failed for {}: {error}", key.name.as_str());
+                schedule(&mut self.pending, key, now, RETRY);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn forget(&mut self, key: &Key) {
+        let _removed = self.pending.remove(key);
+        let _removed = self.effects.remove(key);
+    }
 }
 
 /// Runs the link controller against the resource API socket.
 ///
 /// # Errors
 ///
-/// Returns the error the API client or a machine step reports.
+/// Returns the error the API client reports while opening the watch stream.
 pub async fn run<R: Runtime + Send + Sync>(socket: &str, runtime: R) -> anyhow::Result<()> {
     let client = connect(socket).await;
     let mut events = client.watch(resource::PLURAL, 0).await?;
-    let mut machine = LinkMachine::new();
-    let mut effects: HashMap<Key, (EffectId, EffectResult)> = HashMap::new();
-    let mut pending: HashMap<Key, Instant> = HashMap::new();
-    let start = Instant::now();
+    let mut state = State::new(Instant::now());
 
     loop {
-        let due = pending.values().copied().min();
+        let due = state.pending.values().copied().min();
         let wake = async {
             match due {
                 Some(instant) => tokio::time::sleep_until(instant.into()).await,
@@ -66,12 +112,12 @@ pub async fn run<R: Runtime + Send + Sync>(socket: &str, runtime: R) -> anyhow::
                         return Ok(());
                     }
                 };
-                if let Err(error) = handle_event(event, &client, &runtime, &mut machine, &mut effects, &mut pending, start).await {
+                if let Err(error) = handle_event(event, &client, &runtime, &mut state).await {
                     kmsg::warn!("link event handling failed: {error}");
                 }
             }
             () = wake => {
-                if let Err(error) = reconcile_due(&client, &runtime, &mut machine, &mut effects, &mut pending, start).await {
+                if let Err(error) = reconcile_due(&client, &runtime, &mut state).await {
                     kmsg::warn!("link reconcile sweep failed: {error}");
                 }
             }
@@ -79,78 +125,26 @@ pub async fn run<R: Runtime + Send + Sync>(socket: &str, runtime: R) -> anyhow::
     }
 }
 
-/// Reconciles one link resource once and applies the machine output.
-///
-/// # Errors
-///
-/// Returns the error the API client or a machine step reports.
-pub async fn reconcile_once<R: Runtime, S: BuildHasher>(
-    client: &Client,
-    runtime: &R,
-    machine: &mut LinkMachine,
-    effects: &mut HashMap<Key, (EffectId, EffectResult), S>,
-    key: &Key,
-    now: Instant,
-    timestamp: Timestamp,
-) -> anyhow::Result<Outcome> {
-    let view = match client.get(resource::PLURAL, key.name.as_str()).await {
-        Ok(view) => view,
-        Err(ClientError::Api(error)) if error.code == "not-found" => return Ok(Outcome::Done),
-        Err(error) => return Err(error.into()),
-    };
-    let name = resource::key(&view)?;
-    let meta = resource::meta(&view, &name);
-    let spec = resource::spec(&view)?;
-    let Ok(mut observed) = observer::observe(runtime, &key.name).await else {
-        return Ok(Outcome::Retry {
-            class: RetryClass::Transient,
-        });
-    };
-    observed.conditions = resource::status(&view)?.conditions;
-    let link = Link::new(meta, spec, observed.clone());
-    let input = LinkInput {
-        key: *key,
-        link: Some(link),
-        effect: effects.remove(key),
-        timestamp,
-    };
-    let mut buffer: StepBuffer<LinkSpec, LinkStatus, LinkEffect> = StepBuffer::new();
-    let mut journal = NoopJournal;
-    let outcome = machine
-        .step(now, input, &mut buffer, &mut journal)
-        .map_err(|error| anyhow::anyhow!("link machine step failed: {error}"))?;
-
-    resource::apply_status(client, &view, &mut observed, &buffer).await?;
-    resource::apply_actions(client, key, &buffer).await?;
-    executor::apply_effects(runtime, key, effects, &buffer).await;
-
-    Ok(outcome)
-}
-
-async fn handle_event<R: Runtime, S: BuildHasher>(
+async fn handle_event<R: Runtime>(
     event: WatchEventJson,
     client: &Client,
     runtime: &R,
-    machine: &mut LinkMachine,
-    effects: &mut HashMap<Key, (EffectId, EffectResult), S>,
-    pending: &mut HashMap<Key, Instant>,
-    start: Instant,
+    state: &mut State,
 ) -> anyhow::Result<()> {
     match event {
         WatchEventJson::Added { resource } | WatchEventJson::Modified { new: resource, .. } => {
             let key = resource::key(&resource)?;
-            reconcile_key(client, runtime, machine, effects, pending, &key, start).await?;
+            state.reconcile_key(client, runtime, &key).await?;
         }
         WatchEventJson::Deleted { resource } => {
             let key = resource::key(&resource)?;
-            let _removed = pending.remove(&key);
-            let _removed = effects.remove(&key);
+            state.forget(&key);
         }
         WatchEventJson::Bookmark { .. } => {}
         WatchEventJson::Resync => {
             for view in client.list(resource::PLURAL).await? {
                 let key = resource::key(&view)?;
-                reconcile_key(client, runtime, machine, effects, pending, &key, start).await?;
+                state.reconcile_key(client, runtime, &key).await?;
             }
         }
     }
@@ -158,62 +152,41 @@ async fn handle_event<R: Runtime, S: BuildHasher>(
     Ok(())
 }
 
-async fn reconcile_due<R: Runtime, S: BuildHasher>(
+async fn reconcile_due<R: Runtime>(
     client: &Client,
     runtime: &R,
-    machine: &mut LinkMachine,
-    effects: &mut HashMap<Key, (EffectId, EffectResult), S>,
-    pending: &mut HashMap<Key, Instant>,
-    start: Instant,
+    state: &mut State,
 ) -> anyhow::Result<()> {
     let now = Instant::now();
-    let due: Vec<Key> = pending
+    let due: Vec<Key> = state
+        .pending
         .iter()
         .filter(|&(_, instant)| *instant <= now)
         .map(|(key, _)| *key)
         .collect();
 
     for key in due {
-        let _removed = pending.remove(&key);
-        reconcile_key(client, runtime, machine, effects, pending, &key, start).await?;
+        state.reconcile_key(client, runtime, &key).await?;
     }
 
     Ok(())
 }
 
-async fn reconcile_key<R: Runtime, S: BuildHasher>(
-    client: &Client,
-    runtime: &R,
-    machine: &mut LinkMachine,
-    effects: &mut HashMap<Key, (EffectId, EffectResult), S>,
-    pending: &mut HashMap<Key, Instant>,
-    key: &Key,
-    start: Instant,
-) -> anyhow::Result<()> {
-    let now = Instant::now();
-    let elapsed = now.saturating_duration_since(start);
-    let stamp = Timestamp::new(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
-    let outcome = reconcile_once(client, runtime, machine, effects, key, now, stamp).await;
-
-    // A key is only tracked again when its outcome asks for another pass.
-    let _removed = pending.remove(key);
-
+fn reschedule(pending: &mut HashMap<Key, Instant>, key: &Key, now: Instant, outcome: Outcome) {
     match outcome {
-        Ok(Outcome::Requeue { after }) => schedule(pending, key, now, after),
-        Ok(Outcome::Retry {
+        Outcome::Requeue { after } => schedule(pending, key, now, after),
+        Outcome::Retry {
             class: RetryClass::Transient,
-        }) => schedule(pending, key, now, RETRY),
-        Ok(Outcome::Blocked { until, .. }) => {
+        } => schedule(pending, key, now, RETRY),
+        Outcome::Blocked { until, .. } => {
             let _inserted = pending.insert(*key, until);
         }
-        Ok(_) => {}
-        Err(error) => {
-            kmsg::warn!("link reconcile failed for {}: {error}", key.name.as_str());
-            schedule(pending, key, now, RETRY);
+        Outcome::Done
+        | Outcome::Retry {
+            class: RetryClass::Permanent,
         }
+        | Outcome::Terminal { .. } => {}
     }
-
-    Ok(())
 }
 
 fn schedule(pending: &mut HashMap<Key, Instant>, key: &Key, now: Instant, delay: Duration) {

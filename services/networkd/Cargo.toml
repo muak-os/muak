@@ -48,6 +48,7 @@ reconcile-runtime = { workspace = true, optional = true }
 [dev-dependencies]
 mac = { workspace = true, default-features = false }
 net-runtime = { workspace = true, default-features = false, features = ["mock"] }
+reconcile-test = { path = "../../libs/reconcile/reconcile-test" }
 tempfile = { workspace = true }
 
 [lints]
