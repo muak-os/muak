@@ -62,7 +62,6 @@ pub fn set_mtu(index: u32, mtu: u32) -> Message {
     let mut link = message::link(index);
     link.attributes.push(LinkAttribute::Mtu(mtu));
 
-    // `rtnl_setlink` ignores `nlmsg_flags`, so the `SetLink` builders reuse `modify_flags()`.
     message::request(RouteNetlinkMessage::SetLink(link), message::modify_flags())
 }
 

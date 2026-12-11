@@ -34,8 +34,6 @@ impl SocketId {
 pub trait Link {
     /// Removes the link named `name`.
     ///
-    /// Removing a link that does not exist is a no-op.
-    ///
     /// # Errors
     ///
     /// Returns an error when the removal fails.

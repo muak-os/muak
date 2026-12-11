@@ -10,7 +10,6 @@ use netmodel::{Address, Link, LinkEvent, LinkState, Name, bond};
 
 use crate::carrier;
 
-/// MTU reported when a link message does not carry an `IFLA_MTU` attribute.
 const DEFAULT_MTU: u32 = 1500;
 
 pub(crate) fn link(message: &RouteNetlinkMessage) -> Option<Link> {
@@ -115,8 +114,6 @@ fn link_mac(message: &LinkMessage) -> Mac {
 }
 
 fn link_mtu(message: &LinkMessage) -> u32 {
-    // The kernel always reports IFLA_MTU, so the fallback only guards against malformed or
-    // hand-built messages.
     message
         .attributes
         .iter()
