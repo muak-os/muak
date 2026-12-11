@@ -183,6 +183,12 @@ pub enum Commands {
         /// Resource name.
         name: String,
     },
+    Describe {
+        /// Resource kind: plural, singular, short name, or kind.
+        resource: String,
+        /// Resource name.
+        name: String,
+    },
     Version,
 }
 
@@ -596,6 +602,22 @@ mod tests {
         // ACT
         let Commands::Delete { resource, name } = cli.command else {
             panic!("expected the delete command");
+        };
+
+        // ASSERT
+        assert_eq!(resource, "link");
+        assert_eq!(name, "muak-dummy0");
+    }
+
+    #[test]
+    fn describe_parses_the_resource_and_name() {
+        // ARRANGE
+        let cli = Cli::try_parse_from(["muakctl", "describe", "link", "muak-dummy0"])
+            .expect("parse describe");
+
+        // ACT
+        let Commands::Describe { resource, name } = cli.command else {
+            panic!("expected the describe command");
         };
 
         // ASSERT

@@ -7,8 +7,17 @@ mod tests {
     use core::time::Duration;
     use std::io::Write as _;
 
-    use muakctl::commands::resources::{OutputFormat, apply, delete, get, lookup, watch};
-    use reconcile_api::wire::{StatusUpdateJson, WatchEventJson};
+    use muakctl::commands::resources::{OutputFormat, apply, delete, describe, get, lookup, watch};
+    use net_resource::model::LinkStatus;
+    use net_resource::wire::LINK_STATUS_JSON;
+    use reconcile_api::specs::StatusJson as _;
+    use reconcile_api::wire::{
+        ActionSummaryJson, EffectSummaryJson, JournalOutcomeJson, JournalRecordJson, KeyJson,
+        StatusUpdateJson, WatchEventJson,
+    };
+    use reconcile_core::condition::{Condition, Set, State, Type};
+    use reconcile_core::meta::{Generation, Timestamp};
+    use reconcile_core::text::{Message, Reason};
     use tui::console::Console;
     use tui::output::Flags;
     use tui::screen::ansi::Ansi;
@@ -204,6 +213,83 @@ mtu = 1500
         // ASSERT
         assert!(json.contains("\"type\":\"bookmark\""));
         assert!(json.contains("\"version\":7"));
+    }
+
+    #[tokio::test]
+    async fn describe_renders_conditions_and_journal() {
+        // ARRANGE
+        let server = start().await.unwrap();
+        let client = server.client().await.unwrap();
+        apply::send(&client, vec![link("muak-dummy0", true)])
+            .await
+            .unwrap();
+        let mut conditions = Set::default();
+        let condition = Condition {
+            type_: Type::READY,
+            status: State::True,
+            reason: Reason::new("DummyPresent"),
+            message: Message::new("Dummy link present"),
+            observed_generation: Generation::new(1),
+            last_transition_time: Timestamp::new(10),
+        };
+        assert!(conditions.set(condition, Timestamp::new(10)));
+        let status = LinkStatus {
+            ready: true,
+            admin: true,
+            mtu: Some(1500),
+            conditions,
+        };
+        client
+            .update_status(
+                "links",
+                "muak-dummy0",
+                &StatusUpdateJson {
+                    observed_generation: 1,
+                    status: LINK_STATUS_JSON.encode(&status).unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+        let record = JournalRecordJson {
+            reconcile_id: 7,
+            controller: String::from("networkd"),
+            key: KeyJson {
+                namespace: String::from("default"),
+                kind: String::from("Link"),
+                name: String::from("muak-dummy0"),
+            },
+            generation: 1,
+            observed_generation: 1,
+            outcome: JournalOutcomeJson::Done,
+            detail: None,
+            duration_ms: 3,
+            actions: vec![ActionSummaryJson {
+                action: String::from("ensure"),
+                value: String::from("muak-dummy0"),
+            }],
+            effects: vec![EffectSummaryJson {
+                kind: String::from("link"),
+            }],
+        };
+        client.record_journal(&record).await.unwrap();
+        let definition = lookup("links").unwrap();
+
+        // ACT
+        let description = describe::load(&client, definition, "muak-dummy0")
+            .await
+            .unwrap();
+        let rendered = describe::render(&description).unwrap();
+
+        // ASSERT
+        assert!(rendered.contains("name: muak-dummy0"), "{rendered}");
+        assert!(rendered.contains("TYPE"), "{rendered}");
+        assert!(rendered.contains("Ready"), "{rendered}");
+        assert!(rendered.contains("True"), "{rendered}");
+        assert!(rendered.contains("DummyPresent"), "{rendered}");
+        assert!(rendered.contains("reconcile_id: 7"), "{rendered}");
+        assert!(rendered.contains("outcome: done"), "{rendered}");
+        assert!(rendered.contains("detail: -"), "{rendered}");
+        assert!(rendered.contains("ensure=muak-dummy0"), "{rendered}");
     }
 
     #[tokio::test]

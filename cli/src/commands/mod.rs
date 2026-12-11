@@ -212,6 +212,10 @@ async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
             resources::delete::handle(&cli.socket, &resource, &name, console).await?;
             Ok(true)
         }
+        Commands::Describe { resource, name } => {
+            resources::describe::handle(&cli.socket, &resource, &name, console).await?;
+            Ok(true)
+        }
         Commands::Config { .. }
         | Commands::Auth { action: Some(_) }
         | Commands::Install { .. }
@@ -344,7 +348,8 @@ async fn handle_cmd(
         Commands::Apply { .. }
         | Commands::Get { .. }
         | Commands::Watch { .. }
-        | Commands::Delete { .. } => bail!("resource commands are handled offline"),
+        | Commands::Delete { .. }
+        | Commands::Describe { .. } => bail!("resource commands are handled offline"),
         Commands::Context { .. } => bail!("Command not handled"),
     }
 }
