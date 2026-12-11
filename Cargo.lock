@@ -2119,6 +2119,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "reconcile-core"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-store"
+version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+]
+
+[[package]]
+name = "reconcile-toml"
+version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "reconcile-store",
+ "toml",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
