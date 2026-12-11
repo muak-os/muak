@@ -28,6 +28,7 @@ reconcile-core = { workspace = true }
 reconcile-store = { workspace = true }
 
 [dev-dependencies]
+reconcile-test = { path = "../reconcile-test" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 

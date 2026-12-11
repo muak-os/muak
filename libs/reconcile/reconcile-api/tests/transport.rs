@@ -5,12 +5,8 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    extern crate alloc;
-
-    use alloc::sync::Arc;
     use core::time::Duration;
-    use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
+    use std::path::Path;
 
     use http_body_util::{BodyExt as _, Full};
     use hyper::body::Bytes;
@@ -18,67 +14,37 @@ mod tests {
     use hyper::{Method, Request, StatusCode};
     use hyper_util::rt::{TokioExecutor, TokioIo};
     use reconcile_api::remote::{Client, ClientError};
-    use reconcile_api::server::serve;
-    use reconcile_api::transport::{Api, Now};
     use reconcile_api::wire::{
         ActionSummaryJson, ApiErrorJson, EffectSummaryJson, FinalizerJson, JournalOutcomeJson,
         JournalRecordJson, KeyJson, PreconditionJson, StatusUpdateJson, WatchEventJson,
     };
     use reconcile_core::key::DEFAULT_NAMESPACE;
-    use reconcile_core::meta::Timestamp;
-    use reconcile_store::in_memory::MemoryStore;
+    use reconcile_test::Server;
     use serde_json::json;
-    use tempfile::TempDir;
     use tokio::net::UnixStream;
-    use tokio::task::JoinHandle;
-    use tokio::time::{sleep, timeout};
+    use tokio::time::timeout;
 
-    use crate::common::{
-        FINALIZER, FINALIZERS, KIND, SPECS, STATUSES, document_json, registry, service,
-    };
+    use crate::common::{FINALIZER, FINALIZERS, KIND, SPECS, STATUSES, document_json, registry};
 
     const WAIT: Duration = Duration::from_secs(5);
 
     struct Harness {
-        _dir: TempDir,
-        socket: PathBuf,
+        server: Server,
         client: Client,
-        server: JoinHandle<()>,
     }
 
     impl Harness {
         async fn start() -> Self {
-            let dir = TempDir::new().unwrap();
-            let socket = dir.path().join("reconciled.sock");
-            let now: Box<dyn Now> = Box::new(Timestamp::new(0));
-            let api = Arc::new(Api::new(
-                service(),
-                registry(),
-                &SPECS,
-                &STATUSES,
-                &FINALIZERS,
-                now,
-                Mutex::new(Vec::new()),
-            ));
-            let server = tokio::spawn(run_server(socket.clone(), api));
-            let client = connect(&socket).await;
+            let server = Server::start(registry(), &SPECS, &STATUSES, &FINALIZERS)
+                .await
+                .unwrap();
+            let client = server.client().await.unwrap();
 
-            Self {
-                _dir: dir,
-                socket,
-                client,
-                server,
-            }
+            Self { server, client }
         }
 
         fn socket(&self) -> &Path {
-            &self.socket
-        }
-    }
-
-    impl Drop for Harness {
-        fn drop(&mut self) {
-            self.server.abort();
+            self.server.socket()
         }
     }
 
@@ -142,21 +108,6 @@ mod tests {
             | ClientError::Json(_)
             | ClientError::Status(_) => panic!("unexpected error: {error}"),
         }
-    }
-
-    async fn run_server(socket: PathBuf, api: Arc<Api<MemoryStore>>) {
-        let _outcome = serve(&socket, api).await;
-    }
-
-    async fn connect(socket: &Path) -> Client {
-        for _attempt in 0_u32..100_u32 {
-            match Client::connect(socket).await {
-                Ok(client) => return client,
-                Err(_error) => sleep(Duration::from_millis(10)).await,
-            }
-        }
-
-        panic!("the server did not start");
     }
 
     async fn raw(socket: &Path, method: Method, path: &str, body: &[u8]) -> (StatusCode, Vec<u8>) {

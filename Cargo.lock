@@ -1451,10 +1451,16 @@ dependencies = [
  "config",
  "hyper",
  "hyper-util",
+ "net-resource",
  "pki",
  "prost",
  "protox",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-test",
+ "reconcile-toml",
  "rustls",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -2156,6 +2162,7 @@ dependencies = [
  "hyper-util",
  "reconcile-core",
  "reconcile-store",
+ "reconcile-test",
  "serde",
  "serde_json",
  "tempfile",
@@ -2190,6 +2197,14 @@ dependencies = [
 [[package]]
 name = "reconcile-test"
 version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "reconcile-toml"

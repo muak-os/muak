@@ -11,7 +11,7 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["macros", "io-util", "fs"] }
+tokio = { workspace = true, features = ["macros", "io-util", "fs", "rt", "time"] }
 tokio-stream = { workspace = true }
 tokio-rustls = { workspace = true }
 
@@ -35,13 +35,21 @@ tonic-prost = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 
+# Encoding
+serde_json = { workspace = true }
+
 # Internal
 pki = { workspace = true }
 config = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
+reconcile-api = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-toml = { workspace = true }
+net-resource = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+reconcile-test = { path = "../libs/reconcile/reconcile-test" }
 
 [build-dependencies]
 tonic-prost-build = { workspace = true }

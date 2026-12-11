@@ -9,5 +9,13 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+anyhow = { workspace = true }
+reconcile-api = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time"] }
+
 [lints]
 workspace = true
