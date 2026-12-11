@@ -14,6 +14,8 @@ pub(crate) mod probe;
 pub(crate) mod rootfs;
 #[cfg(feature = "spawn")]
 pub(crate) mod spawn;
+#[cfg(all(feature = "mounts", feature = "spawn"))]
+pub(crate) mod target;
 
 use rustix::io;
 

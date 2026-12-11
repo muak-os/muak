@@ -194,6 +194,7 @@ mod tests {
         unsafe { libc::geteuid() == 0 }
     }
 
+    // These helpers stay local because this test binary is gated on the opt-in rootfs feature, so a shared copy would be dead code in the other test binaries.
     // Runs `cmd` under `resolved`, skipping the test when the kernel refuses the namespace or mount step.
     fn run_or_skip(resolved: Resolved<'_>, cmd: &Cmd<'_>) -> Option<Child> {
         match spawn::run(&resolved, cmd, None) {
