@@ -152,6 +152,35 @@ mod backend {
     }
 
     #[tokio::test]
+    async fn delete_skips_a_missing_link() {
+        // ARRANGE
+        let runtime = Tokio::new().expect("runtime should open");
+        let name = Name::new("muak-missing0").expect("missing name is valid");
+
+        // ACT
+        let result = net_runtime::Link::delete(&runtime, &name).await;
+
+        // ASSERT
+        assert!(result.is_ok(), "deleting a missing link should succeed");
+    }
+
+    #[tokio::test]
+    async fn set_mtu_rejects_a_missing_link() {
+        // ARRANGE
+        let runtime = Tokio::new().expect("runtime should open");
+        let name = Name::new("muak-missing0").expect("missing name is valid");
+
+        // ACT
+        let result = net_runtime::Link::set_mtu(&runtime, &name, 1400).await;
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(RuntimeError::Io(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+    }
+
+    #[tokio::test]
     async fn packet_rejects_a_datagram_specification() {
         // ARRANGE
         let runtime = Tokio::new().expect("runtime should open");

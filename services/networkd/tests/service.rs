@@ -78,6 +78,7 @@ mod tests {
             name: netmodel::Name::new("eth0").expect("valid name"),
             index: 2,
             mac: mac::Mac::default(),
+            mtu: 1500,
             admin: state.admin(),
             carrier: state.carrier(),
             is_virtual: false,

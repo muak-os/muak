@@ -6,6 +6,19 @@ use crate::control;
 use crate::error::TokioError;
 
 impl net_runtime::Link for super::Tokio {
+    async fn delete(&self, name: &Name) -> net_runtime::error::Result<()> {
+        let index = match net_sys_linux::index::resolve(name) {
+            Ok(index) => index,
+            Err(net_sys_linux::error::NetSysError::NotFound(_)) => return Ok(()),
+            Err(error) => return Err(TokioError::from(error).into()),
+        };
+
+        Ok(control::tolerate(
+            control::execute(&self.link, netlink_linux::delete_link(index)).await,
+            control::ALREADY_ABSENT,
+        )?)
+    }
+
     async fn detach(&self, port: &Name) -> net_runtime::error::Result<()> {
         let index = net_sys_linux::index::resolve(port).map_err(TokioError::from)?;
 
@@ -24,6 +37,7 @@ impl net_runtime::Link for super::Tokio {
         }
 
         let message = match spec {
+            netmodel::LinkSpec::Dummy => netlink_linux::create_dummy(name),
             netmodel::LinkSpec::Bridge { stp } => netlink_linux::create_bridge(name, stp),
             netmodel::LinkSpec::Vlan { parent, id } => {
                 let parent = net_sys_linux::index::resolve(&parent).map_err(TokioError::from)?;
@@ -70,6 +84,12 @@ impl net_runtime::Link for super::Tokio {
         let master = net_sys_linux::index::resolve(master).map_err(TokioError::from)?;
 
         Ok(control::execute(&self.link, netlink_linux::set_master(port, master)).await?)
+    }
+
+    async fn set_mtu(&self, name: &Name, mtu: u32) -> net_runtime::error::Result<()> {
+        let index = net_sys_linux::index::resolve(name).map_err(TokioError::from)?;
+
+        Ok(control::execute(&self.link, netlink_linux::set_mtu(index, mtu)).await?)
     }
 
     async fn set_up(&self, name: &Name) -> net_runtime::error::Result<()> {

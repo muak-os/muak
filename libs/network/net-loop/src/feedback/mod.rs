@@ -34,6 +34,7 @@ pub(crate) async fn feed<R: net_runtime::Runtime>(
             name,
             index,
             mac,
+            mtu,
             state,
         } => {
             let info = ip_method::LinkInfo {
@@ -47,6 +48,7 @@ pub(crate) async fn feed<R: net_runtime::Runtime>(
                 name,
                 index,
                 mac,
+                mtu,
                 state,
             };
             step::drive(driver, now, input).await;

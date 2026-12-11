@@ -28,8 +28,17 @@ pub(crate) const fn modify_flags() -> u16 {
     NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL
 }
 
-/// Builds a create request that sets the link up and carries one `LinkInfo` kind.
-pub(crate) fn create(name: &Name, parent: Option<u32>, kind: InfoKind, data: InfoData) -> Message {
+pub(crate) const fn ack_flags() -> u16 {
+    NLM_F_REQUEST | NLM_F_ACK
+}
+
+/// Builds a create request that sets the link up and carries one `LinkInfo` kind with optional data.
+pub(crate) fn create(
+    name: &Name,
+    parent: Option<u32>,
+    kind: InfoKind,
+    data: Option<InfoData>,
+) -> Message {
     let mut link = LinkMessage::default();
     link.header.flags = LinkFlags::Up;
     link.header.change_mask = LinkFlags::Up;
@@ -38,10 +47,11 @@ pub(crate) fn create(name: &Name, parent: Option<u32>, kind: InfoKind, data: Inf
     if let Some(parent) = parent {
         link.attributes.push(LinkAttribute::Link(parent));
     }
-    link.attributes.push(LinkAttribute::LinkInfo(vec![
-        LinkInfo::Kind(kind),
-        LinkInfo::Data(data),
-    ]));
+    let mut infos = vec![LinkInfo::Kind(kind)];
+    if let Some(data) = data {
+        infos.push(LinkInfo::Data(data));
+    }
+    link.attributes.push(LinkAttribute::LinkInfo(infos));
 
     request(RouteNetlinkMessage::NewLink(link), modify_flags())
 }

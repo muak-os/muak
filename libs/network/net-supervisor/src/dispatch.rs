@@ -36,6 +36,7 @@ pub(crate) fn handle(
             name,
             index,
             mac,
+            mtu,
             state,
         } => {
             if link_state_changed(supervisor, &name, state) {
@@ -44,7 +45,7 @@ pub(crate) fn handle(
                     net_observe::Event::LinkReady { name, index, state },
                 );
             }
-            feedback::on_link_ready(supervisor, &name, index, mac, state);
+            feedback::on_link_ready(supervisor, &name, index, mac, mtu, state);
         }
         Input::Enslaved { port, master } => {
             if supervisor.enslaved.get(&port) != Some(&master) {
