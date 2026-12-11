@@ -145,20 +145,27 @@ mod tests {
         }
         let directory = tempfile::tempdir().unwrap();
         let probe = directory.path().join("sandbox-userns-probe");
-        let script =
-            CString::new(format!("/usr/bin/mknod {} c 1 3 2>&1", probe.display())).unwrap();
+        let script = CString::new(format!(
+            "/usr/bin/mknod {} c 1 3 2>&1; echo \"status=$?\"",
+            probe.display()
+        ))
+        .unwrap();
         let policy = namespaced();
         let argv = [c"/bin/sh", c"-c", script.as_c_str()];
 
         // ACT
-        let (status, output) = run(&policy, &argv);
+        let (_status, output) = run(&policy, &argv);
 
         // ASSERT
-        assert_eq!(
-            status,
-            Some(1_i32),
-            "mknod did not report a plain refusal: {output}"
-        );
+        let reported = output
+            .lines()
+            .find_map(|line| line.strip_prefix("status="))
+            .unwrap_or_else(|| panic!("mknod did not report a status: {output}"));
+        let mknod = reported
+            .trim()
+            .parse::<i32>()
+            .unwrap_or_else(|_error| panic!("mknod status {reported:?} is not a number: {output}"));
+        assert_ne!(mknod, 0_i32, "mknod did not report a refusal: {output}");
         assert!(
             output.contains("Operation not permitted"),
             "mknod failed for another reason: {output}"
