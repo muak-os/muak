@@ -4,13 +4,11 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::TryRecvError;
-
     use reconcile_core::key::{ApiVersion, Key, Kind, Name};
     use reconcile_core::meta::{Generation, ResourceVersion, Timestamp, Uid};
     use reconcile_store::document::Document;
     use reconcile_store::errors::StoreError;
-    use reconcile_store::events::{WatchEvent, WatchStream};
+    use reconcile_store::events::{TryRecvError, WatchEvent, WatchStream};
     use reconcile_store::in_memory::MemoryStore;
     use reconcile_store::store::{ApplyResult, FinalizerOutcome, Precondition, Selector, Store};
     use reconcile_store::updates::StatusUpdate;

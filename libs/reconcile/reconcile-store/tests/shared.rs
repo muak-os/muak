@@ -8,13 +8,12 @@ pub mod common;
 mod tests {
     use alloc::sync::Arc;
     use std::sync::Mutex;
-    use std::sync::mpsc::TryRecvError;
     use std::thread;
 
     use reconcile_core::meta::{Generation, ResourceVersion};
     use reconcile_store::document::Document;
     use reconcile_store::errors::StoreError;
-    use reconcile_store::events::WatchEvent;
+    use reconcile_store::events::{TryRecvError, WatchEvent};
     use reconcile_store::in_memory::MemoryStore;
     use reconcile_store::store::{FinalizerOutcome, Precondition, Selector, Store as _};
     use reconcile_store::updates::StatusUpdate;

@@ -2,7 +2,7 @@
 
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
-use std::sync::mpsc::TryRecvError;
+use core::fmt;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use reconcile_core::meta::ResourceVersion;
@@ -36,6 +36,26 @@ pub enum WatchEvent {
     /// The watcher must reread the current state.
     Resync,
 }
+
+/// Error returned by [`WatchStream::try_recv`] when it cannot hand out an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TryRecvError {
+    /// No event is ready yet.
+    Empty,
+    /// The publisher is gone and nothing buffered remains.
+    Disconnected,
+}
+
+impl fmt::Display for TryRecvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match *self {
+            Self::Empty => "no event is ready yet",
+            Self::Disconnected => "the publisher is gone",
+        })
+    }
+}
+
+impl core::error::Error for TryRecvError {}
 
 /// Stream of [`WatchEvent`] values handed out by [`Store::watch`](crate::store::Store::watch).
 #[derive(Debug)]
@@ -79,7 +99,7 @@ impl WatchStream {
     ///
     /// # Errors
     ///
-    /// Returns [`TryRecvError`] when no event is ready yet or the sender is gone with nothing buffered.
+    /// Returns [`TryRecvError`] when no event is ready yet or the publisher is gone with nothing buffered.
     pub fn try_recv(&self) -> Result<WatchEvent, TryRecvError> {
         self.queue.try_recv()
     }
