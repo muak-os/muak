@@ -6,6 +6,9 @@
 
 extern crate alloc;
 
+#[macro_use]
+mod newtype;
+
 pub mod any;
 pub mod bounded;
 pub mod condition;

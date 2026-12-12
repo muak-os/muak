@@ -8,77 +8,20 @@ pub const MAX_NAME_LEN: usize = 63;
 /// The default namespace used by the first slice.
 pub const DEFAULT_NAMESPACE: Namespace = Namespace::new("default");
 
-/// Namespace a resource lives in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Namespace(&'static str);
+str_newtype!(
+    /// Namespace a resource lives in.
+    Namespace
+);
 
-impl Namespace {
-    /// Wraps a static namespace string.
-    #[must_use = "the namespace must be stored or used"]
-    pub const fn new(value: &'static str) -> Self {
-        Self(value)
-    }
+str_newtype!(
+    /// Kind of a resource.
+    Kind
+);
 
-    /// Returns the namespace string.
-    #[must_use = "callers need the string value"]
-    pub const fn as_str(self) -> &'static str {
-        self.0
-    }
-}
-
-impl fmt::Display for Namespace {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-/// Kind of a resource.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Kind(&'static str);
-
-impl Kind {
-    /// Wraps a static kind string.
-    #[must_use = "the kind must be stored or used"]
-    pub const fn new(value: &'static str) -> Self {
-        Self(value)
-    }
-
-    /// Returns the kind string.
-    #[must_use = "callers need the string value"]
-    pub const fn as_str(self) -> &'static str {
-        self.0
-    }
-}
-
-impl fmt::Display for Kind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-/// API version a resource kind is registered under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ApiVersion(&'static str);
-
-impl ApiVersion {
-    /// Wraps a static API version string.
-    #[must_use = "the API version must be stored or used"]
-    pub const fn new(value: &'static str) -> Self {
-        Self(value)
-    }
-
-    /// Returns the API version string.
-    #[must_use = "callers need the string value"]
-    pub const fn as_str(self) -> &'static str {
-        self.0
-    }
-}
-
-impl fmt::Display for ApiVersion {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-    }
-}
+str_newtype!(
+    /// API version a resource kind is registered under.
+    ApiVersion
+);
 
 /// Validated resource name holding any non-empty UTF-8 string of up to [`MAX_NAME_LEN`] bytes, without a DNS-label charset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

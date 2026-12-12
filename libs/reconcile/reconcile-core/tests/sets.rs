@@ -109,6 +109,26 @@ mod tests {
     }
 
     #[test]
+    fn owner_set_equality_compares_the_whole_reference() {
+        // ARRANGE
+        let make = |uid, name: &str| owner::Ref {
+            uid: Uid::new(uid),
+            kind: Kind::new("Parent"),
+            name: Name::new(name).unwrap(),
+        };
+        let mut left = owner::Set::default();
+        let mut right = owner::Set::default();
+        left.insert(make(1, "child")).unwrap();
+        right.insert(make(1, "other")).unwrap();
+
+        // ACT
+        let equal = left == right;
+
+        // ASSERT
+        assert!(!equal);
+    }
+
+    #[test]
     fn owner_set_fills_to_capacity() {
         // ARRANGE
         let mut set = owner::Set::default();
