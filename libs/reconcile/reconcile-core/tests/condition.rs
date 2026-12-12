@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests {
+    use reconcile_core::bounded::InsertError;
     use reconcile_core::condition::{Condition, Set, State, Type};
     use reconcile_core::meta::{Generation, Timestamp};
     use reconcile_core::spec::Conditioned;
@@ -53,9 +54,9 @@ mod tests {
         let switched = set.get(Type::READY).unwrap().clone();
 
         // ASSERT
-        assert!(inserted);
-        assert!(replaced);
-        assert!(switched_result);
+        assert_eq!(inserted, Ok(()));
+        assert_eq!(replaced, Ok(()));
+        assert_eq!(switched_result, Ok(()));
         assert_eq!(initial.last_transition_time, first_time);
         assert_eq!(kept.last_transition_time, first_time);
         assert_eq!(kept.reason, Reason::new("Second"));
@@ -75,8 +76,8 @@ mod tests {
         let stored_degraded = set.set(degraded, Timestamp::new(20));
 
         // ASSERT
-        assert!(stored_ready);
-        assert!(stored_degraded);
+        assert_eq!(stored_ready, Ok(()));
+        assert_eq!(stored_degraded, Ok(()));
         assert_eq!(set.len(), 2);
         assert_eq!(
             set.get(Type::READY).map(|condition| condition.status),
@@ -110,8 +111,8 @@ mod tests {
         let empty_after_second = set.is_empty();
 
         // ASSERT
-        assert!(seeded_ready);
-        assert!(seeded_degraded);
+        assert_eq!(seeded_ready, Ok(()));
+        assert_eq!(seeded_degraded, Ok(()));
         assert!(removed_ready);
         assert!(removed_degraded);
         assert_eq!(len_after_first, 1);
@@ -121,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn set_returns_false_when_full() {
+    fn set_returns_full_when_no_slot_remains() {
         // ARRANGE
         let names = ["A", "B", "C", "D", "E", "F", "G", "H"];
         let mut set = Set::default();
@@ -129,7 +130,10 @@ mod tests {
 
         // ACT
         for name in names {
-            assert!(set.set(condition(Type::new(name), State::True, "Ready"), now));
+            assert_eq!(
+                set.set(condition(Type::new(name), State::True, "Ready"), now),
+                Ok(())
+            );
         }
         let full = set.is_full();
         let overflowing = set.set(condition(Type::new("I"), State::True, "Ready"), now);
@@ -137,7 +141,7 @@ mod tests {
         // ASSERT
         assert_eq!(set.len(), Set::CAPACITY);
         assert!(full);
-        assert!(!overflowing);
+        assert_eq!(overflowing, Err(InsertError::Full));
     }
 
     #[test]
@@ -147,7 +151,10 @@ mod tests {
         let mut set = Set::default();
         let now = Timestamp::new(10);
         for name in names {
-            assert!(set.set(condition(Type::new(name), State::True, "Ready"), now));
+            assert_eq!(
+                set.set(condition(Type::new(name), State::True, "Ready"), now),
+                Ok(())
+            );
         }
         let replacement = condition(Type::new("A"), State::False, "Changed");
 
@@ -156,7 +163,7 @@ mod tests {
         let stored = set.get(Type::new("A")).unwrap();
 
         // ASSERT
-        assert!(replaced);
+        assert_eq!(replaced, Ok(()));
         assert_eq!(set.len(), Set::CAPACITY);
         assert_eq!(stored.status, State::False);
     }
@@ -172,7 +179,7 @@ mod tests {
         let conditions = status.conditions();
 
         // ASSERT
-        assert!(stored);
+        assert_eq!(stored, Ok(()));
         assert_eq!(conditions.len(), 1);
         assert_eq!(
             conditions
@@ -202,7 +209,7 @@ mod tests {
         let stored = set.get(Type::DEGRADED).unwrap();
 
         // ASSERT
-        assert!(inserted);
+        assert_eq!(inserted, Ok(()));
         assert_eq!(stored.message.as_str(), message);
         assert_eq!(stored.reason.as_str(), format!("{interface}Down"));
     }
@@ -223,10 +230,10 @@ mod tests {
         let reverse_ready = reverse.set(ready, now);
 
         // ASSERT
-        assert!(forward_ready);
-        assert!(forward_degraded);
-        assert!(reverse_degraded);
-        assert!(reverse_ready);
+        assert_eq!(forward_ready, Ok(()));
+        assert_eq!(forward_degraded, Ok(()));
+        assert_eq!(reverse_degraded, Ok(()));
+        assert_eq!(reverse_ready, Ok(()));
         assert_eq!(forward, reverse);
     }
 }

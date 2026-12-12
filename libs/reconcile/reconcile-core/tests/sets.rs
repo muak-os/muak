@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests {
+    use reconcile_core::bounded::InsertError;
     use reconcile_core::key::{Kind, Name};
     use reconcile_core::meta::Uid;
     use reconcile_core::{finalizer, owner};
@@ -19,8 +20,8 @@ mod tests {
         let still_present = set.contains("muak.os/network");
 
         // ASSERT
-        assert!(first);
-        assert!(!duplicate);
+        assert_eq!(first, Ok(()));
+        assert_eq!(duplicate, Err(InsertError::Duplicate));
         assert!(present);
         assert!(removed);
         assert!(!still_present);
@@ -34,7 +35,7 @@ mod tests {
 
         // ACT
         for name in names {
-            set.insert(name);
+            set.insert(name).unwrap();
         }
         let full = set.is_full();
         let overflowing = set.insert("i");
@@ -42,7 +43,7 @@ mod tests {
         // ASSERT
         assert_eq!(set.len(), finalizer::Set::CAPACITY);
         assert!(full);
-        assert!(!overflowing);
+        assert_eq!(overflowing, Err(InsertError::Full));
     }
 
     #[test]
@@ -63,8 +64,8 @@ mod tests {
         let still_present = set.contains(Uid::new(1));
 
         // ASSERT
-        assert!(first);
-        assert!(!duplicate);
+        assert_eq!(first, Ok(()));
+        assert_eq!(duplicate, Err(InsertError::Duplicate));
         assert!(present);
         assert!(removed);
         assert!(!still_present);
@@ -77,10 +78,10 @@ mod tests {
         let mut reverse = finalizer::Set::default();
 
         // ACT
-        forward.insert("muak.os/network");
-        forward.insert("muak.os/storage");
-        reverse.insert("muak.os/storage");
-        reverse.insert("muak.os/network");
+        forward.insert("muak.os/network").unwrap();
+        forward.insert("muak.os/storage").unwrap();
+        reverse.insert("muak.os/storage").unwrap();
+        reverse.insert("muak.os/network").unwrap();
 
         // ASSERT
         assert_eq!(forward, reverse);
@@ -98,10 +99,10 @@ mod tests {
         let mut reverse = owner::Set::default();
 
         // ACT
-        forward.insert(make(1));
-        forward.insert(make(2));
-        reverse.insert(make(2));
-        reverse.insert(make(1));
+        forward.insert(make(1)).unwrap();
+        forward.insert(make(2)).unwrap();
+        reverse.insert(make(2)).unwrap();
+        reverse.insert(make(1)).unwrap();
 
         // ASSERT
         assert_eq!(forward, reverse);
@@ -119,7 +120,7 @@ mod tests {
                 kind: Kind::new("Parent"),
                 name: Name::new("child").unwrap(),
             };
-            set.insert(owner_ref);
+            set.insert(owner_ref).unwrap();
         }
         let full = set.is_full();
         let overflowing = set.insert(owner::Ref {
@@ -131,6 +132,46 @@ mod tests {
         // ASSERT
         assert_eq!(set.len(), owner::Set::CAPACITY);
         assert!(full);
-        assert!(!overflowing);
+        assert_eq!(overflowing, Err(InsertError::Full));
+    }
+
+    #[test]
+    fn finalizer_duplicate_wins_over_full() {
+        // ARRANGE
+        let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        let mut set = finalizer::Set::default();
+        for name in names {
+            set.insert(name).unwrap();
+        }
+        let full = set.is_full();
+
+        // ACT
+        let duplicate = set.insert("h");
+
+        // ASSERT
+        assert!(full);
+        assert_eq!(duplicate, Err(InsertError::Duplicate));
+    }
+
+    #[test]
+    fn owner_duplicate_wins_over_full() {
+        // ARRANGE
+        let make = |uid| owner::Ref {
+            uid: Uid::new(uid),
+            kind: Kind::new("Parent"),
+            name: Name::new("child").unwrap(),
+        };
+        let mut set = owner::Set::default();
+        for uid in 0..4 {
+            set.insert(make(uid)).unwrap();
+        }
+        let full = set.is_full();
+
+        // ACT
+        let duplicate = set.insert(make(3));
+
+        // ASSERT
+        assert!(full);
+        assert_eq!(duplicate, Err(InsertError::Duplicate));
     }
 }

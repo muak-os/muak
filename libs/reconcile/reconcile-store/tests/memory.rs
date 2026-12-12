@@ -327,6 +327,32 @@ mod tests {
     }
 
     #[test]
+    fn terminating_resource_rejects_a_present_finalizer() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&documents, now(10)).unwrap();
+        store
+            .add_finalizer(&key("a"), "muak.dev/f", Precondition::default(), now(20))
+            .unwrap();
+        store
+            .delete(&key("a"), Precondition::default(), now(30))
+            .unwrap();
+
+        // ACT
+        let readded =
+            store.add_finalizer(&key("a"), "muak.dev/f", Precondition::default(), now(40));
+
+        // ASSERT
+        assert_eq!(readded, Err(StoreError::Conflict));
+    }
+
+    #[test]
     fn removing_one_of_two_finalizers_keeps_a_terminating_resource() {
         // ARRANGE
         let mut store = MemoryStore::new(registry());
@@ -560,6 +586,36 @@ mod tests {
 
         // ASSERT
         assert_eq!(ninth, Err(StoreError::Conflict));
+    }
+
+    #[test]
+    fn readding_a_finalizer_to_a_full_set_reports_the_unchanged_version() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&documents, now(10)).unwrap();
+        for finalizer in ["f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7"] {
+            store
+                .add_finalizer(&key("a"), finalizer, Precondition::default(), now(20))
+                .unwrap();
+        }
+        let full_version = store
+            .get(&key("a"))
+            .unwrap()
+            .unwrap()
+            .meta()
+            .resource_version;
+
+        // ACT
+        let duplicate = store.add_finalizer(&key("a"), "f7", Precondition::default(), now(30));
+
+        // ASSERT
+        assert_eq!(duplicate, Ok(full_version));
     }
 
     #[test]

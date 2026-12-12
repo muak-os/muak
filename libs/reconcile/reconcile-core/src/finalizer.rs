@@ -1,5 +1,7 @@
 //! Fixed-capacity set of finalizer names.
 
+use crate::bounded::InsertError;
+
 /// Bounded set of finalizer names.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Set {
@@ -10,18 +12,22 @@ impl Set {
     /// Maximum number of finalizers a resource can hold.
     pub const CAPACITY: usize = 8;
 
-    /// Inserts a finalizer name, returning `false` on duplicate or full.
-    pub fn insert(&mut self, name: &'static str) -> bool {
+    /// Inserts a finalizer name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InsertError::Duplicate`] when the name is already present and [`InsertError::Full`] when the set has no free slot.
+    pub fn insert(&mut self, name: &'static str) -> Result<(), InsertError> {
         if self.contains(name) {
-            return false;
+            return Err(InsertError::Duplicate);
         }
 
         let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else {
-            return false;
+            return Err(InsertError::Full);
         };
         *slot = Some(name);
 
-        true
+        Ok(())
     }
 
     /// Removes a finalizer name, returning whether it was present.

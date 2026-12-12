@@ -1,5 +1,6 @@
 //! Fixed-capacity set of owner references.
 
+use crate::bounded::InsertError;
 use crate::key::{Kind, Name};
 use crate::meta::Uid;
 
@@ -24,18 +25,22 @@ impl Set {
     /// Maximum number of owner references a resource can hold.
     pub const CAPACITY: usize = 4;
 
-    /// Inserts an owner reference, returning `false` on duplicate or full.
-    pub fn insert(&mut self, owner: Ref) -> bool {
+    /// Inserts an owner reference.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InsertError::Duplicate`] when the owner is already present and [`InsertError::Full`] when the set has no free slot.
+    pub fn insert(&mut self, owner: Ref) -> Result<(), InsertError> {
         if self.contains(owner.uid) {
-            return false;
+            return Err(InsertError::Duplicate);
         }
 
         let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else {
-            return false;
+            return Err(InsertError::Full);
         };
         *slot = Some(owner);
 
-        true
+        Ok(())
     }
 
     /// Removes the owner reference with the given identifier.

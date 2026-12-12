@@ -7,6 +7,7 @@
 extern crate alloc;
 
 pub mod any;
+pub mod bounded;
 pub mod condition;
 pub mod definition;
 pub mod finalizer;

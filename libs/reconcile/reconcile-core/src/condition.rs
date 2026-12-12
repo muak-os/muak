@@ -1,5 +1,6 @@
 //! Conditions attached to a resource status.
 
+use crate::bounded::InsertError;
 use crate::meta::{Generation, Timestamp};
 use crate::text::{Message, Reason};
 
@@ -73,27 +74,31 @@ impl Set {
     /// Maximum number of conditions a resource can hold.
     pub const CAPACITY: usize = 8;
 
-    /// Inserts or replaces a condition, moving `last_transition_time` to `now` only when new or the status changed, and returning `false` only when full.
-    #[must_use = "the caller needs the insertion answer"]
-    pub fn set(&mut self, next: Condition, now: Timestamp) -> bool {
+    /// Inserts or replaces a condition, moving `last_transition_time` to `now` only when new or the status changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InsertError::Full`] when adding a new condition type to a full set; replacing an existing type always succeeds.
+    #[must_use = "the caller needs the insertion result"]
+    pub fn set(&mut self, next: Condition, now: Timestamp) -> Result<(), InsertError> {
         if let Some(existing) = self.get_mut(next.type_) {
             let transition = transition_time(existing, next.status, now);
             *existing = Condition {
                 last_transition_time: transition,
                 ..next
             };
-            return true;
+            return Ok(());
         }
 
         let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else {
-            return false;
+            return Err(InsertError::Full);
         };
         *slot = Some(Condition {
             last_transition_time: now,
             ..next
         });
 
-        true
+        Ok(())
     }
 
     /// Returns the condition of the given type.

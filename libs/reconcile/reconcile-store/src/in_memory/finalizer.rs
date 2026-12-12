@@ -1,5 +1,6 @@
 //! Finalizer additions and removals, including completing a pending delete.
 
+use reconcile_core::bounded::InsertError;
 use reconcile_core::key::Key;
 use reconcile_core::meta::{ResourceVersion, Timestamp};
 
@@ -21,15 +22,15 @@ pub(super) fn add(
     if stored.meta().deletion_timestamp.is_some() {
         return Err(StoreError::Conflict);
     }
-    if stored.meta().finalizers.contains(finalizer) {
-        return Ok(stored.meta().resource_version);
-    }
+    let stored_version = stored.meta().resource_version;
     let old = ResourceView::new(stored.clone_box());
 
     {
         let resource = store.resources.get_mut(key).ok_or(StoreError::NotFound)?;
-        if !resource.meta_mut().finalizers.insert(finalizer) {
-            return Err(StoreError::Conflict);
+        match resource.meta_mut().finalizers.insert(finalizer) {
+            Ok(()) => {}
+            Err(InsertError::Duplicate) => return Ok(stored_version),
+            Err(InsertError::Full) => return Err(StoreError::Conflict),
         }
     }
 
