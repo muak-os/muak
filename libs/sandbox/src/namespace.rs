@@ -33,9 +33,7 @@ impl Set {
     pub const CGROUP: Self = Self(0x0000_0010);
     /// User namespace: the child gets its own uid and gid mappings.
     pub const USER: Self = Self(0x0000_0020);
-    /// PID namespace: the child is process one and sees only its own tree.
-    ///
-    /// Process one ignores every signal it has no handler for, so a workload only stops gracefully once it installs one itself, see `Child::signal` and `Child::kill`. It also reaps the orphans it inherits, and the kernel kills whatever is left in the namespace when it exits.
+    /// PID namespace: the child is process one, ignoring unhandled signals and reaping orphans.
     pub const PID: Self = Self(0x0000_0040);
 
     /// Returns the empty set, which asks for no namespace at all.
@@ -74,9 +72,7 @@ impl Set {
         self.0
     }
 
-    /// Returns the kinds the clone call must create, which is the user and PID namespaces.
-    ///
-    /// The user namespace has to exist first so it owns the PID namespace, and `unshare` cannot change the caller's own PID namespace, only its children's.
+    /// Returns the kinds the clone call creates, the user namespace that owns the PID namespace.
     #[must_use = "the subset is what the clone call takes"]
     pub const fn at_creation(self) -> Self {
         Self(self.0 & (Self::USER.0 | Self::PID.0))

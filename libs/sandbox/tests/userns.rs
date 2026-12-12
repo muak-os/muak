@@ -31,7 +31,6 @@ mod tests {
             .userns(Map::root_to(common::uid(), common::gid()))
     }
 
-    // Capabilities the kernel is asked about only through the policy requirements, so the probe does not decide whether these tests run.
     fn capabilities() -> Capabilities {
         Capabilities::MOUNT_NS
             .insert(Capabilities::PID_NS)
@@ -49,7 +48,6 @@ mod tests {
             let cmd = Cmd::new(c"/bin/sh", argv, &[]).stdout(writer.as_fd());
             spawn::run(&resolved, &cmd, None).expect("the child must spawn")
         };
-        // The pipe is drained before the child is reaped, so a child writing more than the pipe buffer cannot block forever.
         drop(writer);
         reader.read_to_string(&mut output).unwrap();
         let status = child.wait().expect("the child must be waited on");
@@ -120,7 +118,6 @@ mod tests {
     #[test]
     fn without_the_user_namespace_the_child_keeps_the_calling_uid() {
         // ARRANGE
-        // No kind of the set survives on its own here: an unprivileged caller cannot unshare the mount namespace and cannot create a PID namespace without a user namespace.
         let policy = Policy::new()
             .id(common::identity())
             .namespaces(Set::empty());
@@ -138,7 +135,6 @@ mod tests {
     #[test]
     fn a_device_node_cannot_be_created_inside_the_namespace() {
         // ARRANGE
-        // Device creation needs the capability in the user namespace that owns the superblock, which stays the initial one for the shared temporary directory.
         if !Path::new("/usr/bin/mknod").exists() {
             println!("skipping: /usr/bin/mknod is missing");
             return;

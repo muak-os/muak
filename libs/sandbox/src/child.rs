@@ -22,7 +22,7 @@ type Failure = (Stage, Errno);
 
 /// # Safety
 ///
-/// Must be called in the child of a successful `clone3` whose parent built `program`, `argv` and `envp` and left the descriptors open. It never returns.
+/// Must run in a `clone3` child whose parent built its arguments and descriptors; it never returns.
 pub(crate) unsafe fn exec(
     policy: &Policy<'_>,
     program: *const c_char,
@@ -197,7 +197,6 @@ mod tests {
         reported(&report).map(|(stage, _errno)| stage)
     }
 
-    // Runs the child path for `policy` in a forked child and returns what it reported plus what `argv` wrote to standard output. An empty report means the child reached the exec.
     fn run(policy: &Policy<'_>, argv: &[*const c_char]) -> (Vec<u8>, Vec<u8>) {
         let (read, write) = spawn::pipe().unwrap();
         let report_fd = write.as_raw_fd();
@@ -289,17 +288,14 @@ mod tests {
         let uid = unsafe { libc::geteuid() };
         // SAFETY: `getegid` reads process state and dereferences no pointer.
         let gid = unsafe { libc::getegid() };
-        // The kernel validates the count and not the gids, so only an unprivileged run reaches the `setgroups` failure path.
         let groups = [u32::MAX];
         let policy = Policy::new()
             .id(Id::new(uid, gid).groups(&groups))
             .caps(Caps::all());
-        // The map write runs here too, so the counted path covers it; it fails as expected because the forked child is not in a user namespace of its own.
         #[cfg(feature = "namespaces")]
         let policy = policy
             .namespaces(Set::USER)
             .userns(userns::Map::root_to(uid, gid));
-        // The counted path must also cover the mount target walk, which a missing target exercises.
         #[cfg(all(feature = "mounts", feature = "namespaces"))]
         let directory = tempfile::tempdir().unwrap();
         #[cfg(all(feature = "mounts", feature = "namespaces"))]
@@ -358,7 +354,6 @@ mod tests {
             return;
         }
         let directory = tempfile::tempdir().unwrap();
-        // A regular file where the missing directory belongs keeps the mount step unreachable without the target creation this test is about.
         let blocker = directory.path().join("absent");
         std::fs::write(&blocker, b"").unwrap();
         let target = blocker.join("deeper");

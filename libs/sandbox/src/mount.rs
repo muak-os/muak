@@ -11,9 +11,7 @@ use crate::error::Errno;
 #[cfg(all(feature = "mounts", feature = "spawn"))]
 use crate::sys::linux;
 
-/// Device nodes from the host a container needs.
-///
-/// A pty needs a devpts mount and a `ptmx` taken from that instance, so a host bind of `/dev/ptmx` is not listed here: it cannot open the container's own terminal set.
+/// Device nodes from the host a container needs, without `/dev/ptmx`, which needs its own devpts.
 pub const DEVICES: [&str; 6] = [
     "/dev/null",
     "/dev/zero",
@@ -60,9 +58,7 @@ pub struct Flags {
     pub read_only: bool,
     /// Ignore set-user-ID and set-group-ID bits.
     pub no_suid: bool,
-    /// Refuse device nodes.
-    ///
-    /// Binding a device node needs this cleared, or the bound node is unusable and opening it fails with `EACCES`.
+    /// Refuse device nodes, except a bind, which needs this cleared or the bound node is unusable.
     pub no_dev: bool,
     /// Refuse execution.
     pub no_exec: bool,
@@ -91,9 +87,7 @@ impl Default for Flags {
 }
 
 impl<'a> Entry<'a> {
-    /// Returns a bind mount of the device node `source` that keeps the node usable.
-    ///
-    /// [`Flags::new`] refuses device nodes, which is right for a filesystem but makes a bound node unusable, so the entry clears [`Flags::no_dev`].
+    /// Returns a bind mount of `source` that keeps the device node usable, unlike [`Flags::new`].
     #[must_use = "the entry is the value the caller asked for"]
     pub const fn device(source: &'a Path, target: &'a Path) -> Self {
         Self {
@@ -139,7 +133,6 @@ fn entry(entry: &Entry<'_>) -> Result<(), Errno> {
     }
 }
 
-// Makes the target exist before the mount reaches it, so the caller does not have to pre-create every directory and placeholder.
 #[cfg(all(feature = "mounts", feature = "spawn"))]
 fn prepare(entry: &Entry<'_>) -> Result<(), Errno> {
     match entry.source {

@@ -77,7 +77,7 @@ impl<'a> Cmd<'a> {
         self
     }
 
-    /// Returns this command with every `(fd, target)` pair duplicated onto `target` in the child before exec.
+    /// Returns this command with each `(fd, target)` pair duplicated onto `target` before exec.
     #[must_use = "the command is the value the caller asked for"]
     pub const fn pass(mut self, pass: &'a [(BorrowedFd<'a>, RawFd)]) -> Self {
         self.pass = pass;
@@ -98,9 +98,7 @@ impl Child {
         self.pidfd.as_fd()
     }
 
-    /// Delivers `signal` to the child.
-    ///
-    /// A child created with [`Set::PID`](crate::namespace::Set::PID) is process one of its namespace, so it ignores every signal it has no handler for and this call still reports success: only a workload that installs a handler stops gracefully.
+    /// Delivers `signal` to the child, which ignores it unless the workload installed a handler.
     ///
     /// # Errors
     ///
@@ -109,9 +107,7 @@ impl Child {
         spawn::kill(self.pid, signal).map_err(SandboxError::Io)
     }
 
-    /// Delivers `SIGKILL` to the child.
-    ///
-    /// `SIGKILL` reaches process one of a PID namespace even though an unhandled signal does not, so this is the only stop that always works, see [`Set::PID`](crate::namespace::Set::PID).
+    /// Delivers `SIGKILL`, the only stop that always reaches process one of a PID namespace.
     ///
     /// # Errors
     ///
@@ -135,7 +131,7 @@ impl Child {
 ///
 /// # Errors
 ///
-/// Returns [`SandboxError::Io`] when the pipe or the clone fails, and [`SandboxError::Denied`] when the child reports a failed stage.
+/// Returns [`SandboxError::Io`] on syscall failure or [`SandboxError::Denied`] on a failed stage.
 #[must_use = "the child must be waited on, otherwise it becomes a zombie"]
 pub fn run(
     resolved: &Resolved<'_>,

@@ -11,7 +11,6 @@ use rustix::fs::{Mode, OFlags};
 #[cfg(all(feature = "namespaces", feature = "spawn"))]
 use crate::error::Errno;
 
-// Room for the longest line written here, which is "0 4294967295 1" with its newline.
 #[cfg(all(feature = "namespaces", feature = "spawn"))]
 const LINE_LIMIT: usize = 32;
 
@@ -22,7 +21,6 @@ pub struct Map {
     host_gid: u32,
 }
 
-// Formats one whole line before the write, because a pseudo file that parses a map rejects the second write of a line at any offset.
 #[cfg(all(feature = "namespaces", feature = "spawn"))]
 struct Line {
     bytes: [u8; LINE_LIMIT],
@@ -30,9 +28,7 @@ struct Line {
 }
 
 impl Map {
-    /// Returns a map whose container root is `uid` and `gid` on the host.
-    ///
-    /// An unprivileged caller has to pass its own effective identifiers here: the kernel takes a single line map only when it names the identity of the process writing it, and refuses any other pair with `EPERM`.
+    /// Returns a map of `uid` and `gid` onto container root, which an unprivileged caller must own.
     #[must_use = "the map is the value the caller asked for"]
     pub const fn root_to(uid: u32, gid: u32) -> Self {
         Self {
@@ -71,13 +67,9 @@ impl core::fmt::Write for Line {
     }
 }
 
-/// Writes the single line identity map `map` asks for in the current user namespace.
-///
-/// Writes `/proc/self/setgroups` first, then `/proc/self/uid_map`, then `/proc/self/gid_map`, so an error can be traced back to the file the kernel refused.
-/// Must run in the child that owns the new user namespace, before it assumes any identity.
+/// Writes setgroups, `uid_map` then `gid_map` from the child that owns the new user namespace.
 #[cfg(all(feature = "namespaces", feature = "spawn"))]
 pub(crate) fn apply(map: Map) -> Result<(), Errno> {
-    // The group denial has to come first: with it in place an unprivileged writer is allowed to write the gid map, without it the kernel refuses.
     write(c"/proc/self/setgroups", format_args!("deny"))?;
     write(
         c"/proc/self/uid_map",
@@ -106,7 +98,6 @@ fn commit(descriptor: &OwnedFd, text: &[u8]) -> Result<(), Errno> {
             result => break result.map_err(Errno::from)?,
         }
     };
-    // A short line is still a failure: the kernel either took the whole line or refused it, and the child reports the error either way.
     if written != text.len() {
         return Err(Errno::new(libc::EIO));
     }

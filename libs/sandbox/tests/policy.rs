@@ -178,7 +178,6 @@ mod tests {
     #[test]
     fn an_invalid_policy_is_unsupported_before_it_is_not_compiled() {
         // ARRANGE
-        // Resolving the requirements first would report the missing namespace mechanism instead of the policy shape.
         let entries = [Entry {
             source: Source::Tmpfs,
             target: Path::new("/root"),

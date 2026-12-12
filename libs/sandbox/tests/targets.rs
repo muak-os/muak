@@ -55,8 +55,6 @@ mod tests {
             .expect("the policy must resolve on this host")
     }
 
-    // These helpers stay local because tests/mounts.rs is gated on the opt-in rootfs feature, so a shared copy would be dead code in the other test binaries.
-    // Runs `cmd` under `resolved`, turning a kernel refusal of a namespace or mount step into a skip.
     fn run(resolved: Resolved<'_>, cmd: &Cmd<'_>) -> Option<Child> {
         match spawn::run(&resolved, cmd, None) {
             Ok(child) => Some(child),
@@ -78,7 +76,6 @@ mod tests {
         )
     }
 
-    // Runs `/bin/cat /proc/self/mountinfo` in the child and returns what the child sees.
     fn mountinfo(resolved: Resolved<'_>) -> Option<String> {
         let argv = [c"/bin/cat", c"/proc/self/mountinfo"];
         let (mut reader, writer) = std::io::pipe().unwrap();

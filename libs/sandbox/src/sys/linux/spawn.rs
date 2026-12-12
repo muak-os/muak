@@ -11,16 +11,12 @@ use crate::namespace::Set;
 
 const MAX_SIGNAL: c_int = 64;
 
-// Asks the kernel to create a pidfd for the new child and store its number through the `pidfd` pointer field.
 const CLONE_PIDFD: u64 = 0x0000_1000;
 
-// Creates the child inside the cgroup the `cgroup` field names, instead of placing it there once it runs.
 const CLONE_INTO_CGROUP: u64 = 0x0000_0002_0000_0000;
 
-// Creates the child in a new user namespace, which then owns what the child unshares.
 const CLONE_NEWUSER: u64 = 0x0000_0000_1000_0000;
 
-// Creates the child as process one of a new PID namespace.
 const CLONE_NEWPID: u64 = 0x0000_0000_2000_0000;
 
 /// Outcome of a `clone3` call, told apart by whether the caller is the parent.
@@ -100,7 +96,7 @@ pub(crate) fn clone3(namespaces: Set, cgroup: Option<BorrowedFd<'_>>) -> Result<
 
 /// # Safety
 ///
-/// `program` must point to a NUL terminated string, and `argv` and `envp` to null terminated arrays of NUL terminated strings that stay valid for the call.
+/// `program` must be NUL terminated, `argv` and `envp` null terminated arrays of valid pointers.
 pub(crate) unsafe fn exec(
     program: *const c_char,
     argv: *const *const c_char,
@@ -194,7 +190,6 @@ pub(crate) fn reap(raw_pid: c_int) {
     }
 }
 
-// The user namespace has to be created with the PID namespace, otherwise the new PID namespace is owned by the old user namespace and mounting proc in it is refused. Which kinds are creation time ones is `Set::at_creation` to say, so this mapping never drifts from the child path.
 const fn creation_flags(namespaces: Set) -> u64 {
     let created = namespaces.at_creation();
     let mut flags = 0_u64;

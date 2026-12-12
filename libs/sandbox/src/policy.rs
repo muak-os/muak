@@ -74,9 +74,7 @@ impl<'a> Policy<'a> {
         self
     }
 
-    /// Returns this policy mapping container root through `map` in a user namespace.
-    ///
-    /// A mapped child keeps the supplementary groups of its parent, and those group identities still carry their host access: the map freezes the list, so the child can never drop it, which is why [`Id::groups`] is refused and the policy has to use [`Id::inherit`]. Drop the groups in the parent before spawning when the workload must not keep them.
+    /// Returns this policy mapping container root through `map`, which freezes the parent's groups.
     #[must_use = "the policy is the value the caller asked for"]
     pub const fn userns(mut self, map: userns::Map) -> Self {
         self.userns = Some(map);

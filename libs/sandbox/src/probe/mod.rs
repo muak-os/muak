@@ -208,7 +208,6 @@ pub fn current() -> Capabilities {
     found
 }
 
-// The AppArmor restriction covers only callers without `CAP_SYS_ADMIN` in the initial user namespace, so a root process keeps the unprivileged path open where the file closes it for everyone else.
 #[cfg(feature = "probe")]
 fn privileged() -> bool {
     // SAFETY: `geteuid` reads process state and dereferences no pointer.
