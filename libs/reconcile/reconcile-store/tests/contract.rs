@@ -19,6 +19,8 @@ mod tests {
     use super::common::{KIND, TestSpec, TestStatus, key, now, registry, sample};
 
     const _: () = assert_send_sync::<ResourceView>();
+    const _: () = assert_send_sync::<Document>();
+    const _: () = assert_send_sync::<StatusUpdate>();
 
     struct Stub;
 

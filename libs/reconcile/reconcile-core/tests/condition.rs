@@ -46,11 +46,11 @@ mod tests {
 
         // ACT
         let inserted = set.set(first, first_time);
-        let initial = *set.get(Type::READY).unwrap();
+        let initial = set.get(Type::READY).unwrap().clone();
         let replaced = set.set(same_status, second_time);
-        let kept = *set.get(Type::READY).unwrap();
+        let kept = set.get(Type::READY).unwrap().clone();
         let switched_result = set.set(changed_status, third_time);
-        let switched = *set.get(Type::READY).unwrap();
+        let switched = set.get(Type::READY).unwrap().clone();
 
         // ASSERT
         assert!(inserted);
@@ -183,6 +183,31 @@ mod tests {
     }
 
     #[test]
+    fn runtime_message_survives_into_a_condition() {
+        // ARRANGE
+        let interface = String::from("muak-dummy0");
+        let message = format!("{interface} is down: EPERM");
+        let mut set = Set::default();
+        let degraded = Condition {
+            type_: Type::DEGRADED,
+            status: State::False,
+            reason: Reason::owned(format!("{interface}Down")),
+            message: Message::owned(message.clone()),
+            observed_generation: Generation::new(2),
+            last_transition_time: Timestamp::new(0),
+        };
+
+        // ACT
+        let inserted = set.set(degraded, Timestamp::new(10));
+        let stored = set.get(Type::DEGRADED).unwrap();
+
+        // ASSERT
+        assert!(inserted);
+        assert_eq!(stored.message.as_str(), message);
+        assert_eq!(stored.reason.as_str(), format!("{interface}Down"));
+    }
+
+    #[test]
     fn insertion_order_does_not_affect_equality() {
         // ARRANGE
         let ready = condition(Type::READY, State::True, "Ready");
@@ -192,8 +217,8 @@ mod tests {
         let mut reverse = Set::default();
 
         // ACT
-        let forward_ready = forward.set(ready, now);
-        let forward_degraded = forward.set(degraded, now);
+        let forward_ready = forward.set(ready.clone(), now);
+        let forward_degraded = forward.set(degraded.clone(), now);
         let reverse_degraded = reverse.set(degraded, now);
         let reverse_ready = reverse.set(ready, now);
 

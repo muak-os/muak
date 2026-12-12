@@ -5,7 +5,7 @@ use core::fmt;
 use reconcile_core::text::{FieldPath, Reason};
 
 /// Failure returned by a [`Store`](crate::store::Store) operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
     /// The write precondition no longer matches the stored resource.
     Conflict,
@@ -31,7 +31,10 @@ impl fmt::Display for StoreError {
         match *self {
             Self::Conflict => f.write_str("resource version or uid conflict"),
             Self::NotFound => f.write_str("resource not found"),
-            Self::Invalid { field, reason } => write!(f, "{field}: {reason}"),
+            Self::Invalid {
+                ref field,
+                ref reason,
+            } => write!(f, "{field}: {reason}"),
             Self::Duplicate => f.write_str("duplicate resource"),
             Self::TypeMismatch => f.write_str("spec or status type mismatch"),
             Self::Poisoned => f.write_str("store lock poisoned"),

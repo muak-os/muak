@@ -14,13 +14,18 @@ pub struct Document {
     /// Name of the resource.
     pub name: Name,
     /// Type-erased spec, downcast once by the store.
-    pub spec: Box<dyn Any>,
+    pub spec: Box<dyn Any + Send + Sync>,
 }
 
 impl Document {
     /// Builds a document from its parts.
     #[must_use = "the document must be applied to a store"]
-    pub fn new<S: Any>(api_version: ApiVersion, kind: Kind, name: Name, spec: S) -> Self {
+    pub fn new<S: Any + Send + Sync>(
+        api_version: ApiVersion,
+        kind: Kind,
+        name: Name,
+        spec: S,
+    ) -> Self {
         Self {
             api_version,
             kind,

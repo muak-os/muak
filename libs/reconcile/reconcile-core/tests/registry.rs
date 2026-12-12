@@ -34,19 +34,28 @@ mod tests {
         ColumnValue::Bool(true)
     }
 
-    fn make(_meta: Meta, _spec: &dyn Any) -> Option<Box<dyn ErasedResource>> {
+    fn make(_meta: Meta, _spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>> {
         None
     }
 
-    fn set_spec(_resource: &mut dyn ErasedResource, _spec: &dyn Any) -> Option<bool> {
+    fn set_spec(
+        _resource: &mut dyn ErasedResource,
+        _spec: &(dyn Any + Send + Sync),
+    ) -> Option<bool> {
         None
     }
 
-    fn set_status(_resource: &mut dyn ErasedResource, _status: &dyn Any) -> Option<()> {
+    fn set_status(
+        _resource: &mut dyn ErasedResource,
+        _status: &(dyn Any + Send + Sync),
+    ) -> Option<()> {
         None
     }
 
-    fn validate(_spec: &dyn Any, context: &ValidationContext) -> Result<(), ValidationError> {
+    fn validate(
+        _spec: &(dyn Any + Send + Sync),
+        context: &ValidationContext,
+    ) -> Result<(), ValidationError> {
         if context.name.as_str() == "invalid" {
             return Err(ValidationError::new(
                 FieldPath::new("spec"),
@@ -180,6 +189,25 @@ mod tests {
 
         // ASSERT
         assert!(definition.is_none());
+    }
+
+    #[test]
+    fn runtime_validation_error_names_a_nested_field_path() {
+        // ARRANGE
+        let index = 0_usize;
+        let path = format!("spec.interfaces[{index}].mtu");
+        let error = ValidationError::new(
+            FieldPath::owned(path.clone()),
+            Reason::owned(format!("{path} exceeds the interface MTU")),
+        );
+
+        // ACT
+        let rendered = error.to_string();
+
+        // ASSERT
+        assert_eq!(error.field.as_str(), path);
+        assert!(rendered.starts_with(&path));
+        assert!(rendered.ends_with("exceeds the interface MTU"));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use core::any::{Any, TypeId};
 use crate::any::ErasedResource;
 use crate::key::{ApiVersion, Kind, Name, Namespace};
 use crate::meta::Meta;
-use crate::text::{FieldPath, Reason};
+use crate::text::{FieldPath, Reason, Text};
 
 /// Identity a resource is validated against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +26,7 @@ impl ValidationContext {
 }
 
 /// Failure returned by a resource validator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidationError {
     /// Field the failure points at.
     pub field: FieldPath,
@@ -49,14 +49,14 @@ impl core::fmt::Display for ValidationError {
 }
 
 /// Value rendered in a print column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnValue {
     /// Boolean value.
     Bool(bool),
     /// Unsigned numeric value.
     Number(u64),
-    /// Static text value.
-    Text(&'static str),
+    /// Text value, static or owned.
+    Text(Text),
 }
 
 impl core::fmt::Display for ColumnValue {
@@ -64,7 +64,7 @@ impl core::fmt::Display for ColumnValue {
         match *self {
             Self::Bool(value) => write!(f, "{value}"),
             Self::Number(value) => write!(f, "{value}"),
-            Self::Text(value) => f.write_str(value),
+            Self::Text(ref value) => write!(f, "{value}"),
         }
     }
 }
@@ -104,13 +104,13 @@ pub struct Definition {
     /// Type identifier of the concrete status.
     pub status_type: TypeId,
     /// Builds a new resource from metadata and a type-erased spec.
-    pub make: fn(Meta, &dyn Any) -> Option<Box<dyn ErasedResource>>,
+    pub make: fn(Meta, &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>,
     /// Replaces the spec, returning whether it changed.
-    pub set_spec: fn(&mut dyn ErasedResource, &dyn Any) -> Option<bool>,
+    pub set_spec: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
     /// Replaces the status in place.
-    pub set_status: fn(&mut dyn ErasedResource, &dyn Any) -> Option<()>,
+    pub set_status: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
     /// Validator run against the concrete spec.
-    pub validate: fn(&dyn Any, &ValidationContext) -> Result<(), ValidationError>,
+    pub validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationError>,
     /// Columns rendered by the CLI.
     pub print_columns: &'static [PrintColumn],
     /// Whether the kind exposes a status subresource.

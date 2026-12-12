@@ -32,15 +32,15 @@ macro_rules! impl_any_resource {
                 self
             }
 
-            fn spec_any(&self) -> &dyn ::core::any::Any {
+            fn spec_any(&self) -> &(dyn ::core::any::Any + Send + Sync) {
                 <$ty as $crate::resource::Resource>::spec(self)
             }
 
-            fn status_any(&self) -> &dyn ::core::any::Any {
+            fn status_any(&self) -> &(dyn ::core::any::Any + Send + Sync) {
                 <$ty as $crate::resource::Resource>::status(self)
             }
 
-            fn status_any_mut(&mut self) -> &mut dyn ::core::any::Any {
+            fn status_any_mut(&mut self) -> &mut (dyn ::core::any::Any + Send + Sync) {
                 <$ty as $crate::resource::Resource>::status_mut(self)
             }
 
@@ -76,35 +76,38 @@ pub trait ErasedResource: Send + Sync + 'static {
     fn meta_mut(&mut self) -> &mut Meta;
 
     /// Returns the concrete spec as [`Any`].
-    fn spec_any(&self) -> &dyn Any;
+    fn spec_any(&self) -> &(dyn Any + Send + Sync);
 
     /// Returns the concrete status as [`Any`].
-    fn status_any(&self) -> &dyn Any;
+    fn status_any(&self) -> &(dyn Any + Send + Sync);
 
     /// Returns the concrete status as [`Any`] mutably.
-    fn status_any_mut(&mut self) -> &mut dyn Any;
+    fn status_any_mut(&mut self) -> &mut (dyn Any + Send + Sync);
 }
 
 /// Builds and updates type-erased resources for a concrete kind.
 pub trait Factory: Resource + ErasedResource {
     /// Builds a resource from metadata and a type-erased spec.
-    fn make(meta: Meta, spec: &dyn Any) -> Option<Box<dyn ErasedResource>>;
+    fn make(meta: Meta, spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>;
 
     /// Replaces the spec in place, returning whether it changed, so callers pass a candidate copy.
-    fn set_spec(resource: &mut dyn ErasedResource, spec: &dyn Any) -> Option<bool>;
+    fn set_spec(resource: &mut dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool>;
 
     /// Replaces the status in place.
-    fn set_status(resource: &mut dyn ErasedResource, status: &dyn Any) -> Option<()>;
+    fn set_status(
+        resource: &mut dyn ErasedResource,
+        status: &(dyn Any + Send + Sync),
+    ) -> Option<()>;
 }
 
 impl<T: Resource + ErasedResource> Factory for T {
-    fn make(meta: Meta, spec: &dyn Any) -> Option<Box<dyn ErasedResource>> {
+    fn make(meta: Meta, spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>> {
         let spec = spec.downcast_ref::<T::Spec>()?.clone();
 
         Some(Box::new(T::new(meta, spec, T::Status::default())))
     }
 
-    fn set_spec(resource: &mut dyn ErasedResource, spec: &dyn Any) -> Option<bool> {
+    fn set_spec(resource: &mut dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool> {
         let resource = resource.as_any_mut().downcast_mut::<T>()?;
         let spec = spec.downcast_ref::<T::Spec>()?;
         let changed = resource.spec() != spec;
@@ -113,7 +116,10 @@ impl<T: Resource + ErasedResource> Factory for T {
         Some(changed)
     }
 
-    fn set_status(resource: &mut dyn ErasedResource, status: &dyn Any) -> Option<()> {
+    fn set_status(
+        resource: &mut dyn ErasedResource,
+        status: &(dyn Any + Send + Sync),
+    ) -> Option<()> {
         let resource = resource.as_any_mut().downcast_mut::<T>()?;
         let status = status.downcast_ref::<T::Status>()?;
         *resource.status_mut() = status.clone();

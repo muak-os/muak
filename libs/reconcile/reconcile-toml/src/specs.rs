@@ -10,7 +10,7 @@ pub trait SpecDecoder: Sync {
     /// # Errors
     ///
     /// Returns [`SpecError`] when a field is missing or invalid.
-    fn decode(&self, table: &toml::Table) -> Result<Box<dyn Any>, SpecError>;
+    fn decode(&self, table: &toml::Table) -> Result<Box<dyn Any + Send + Sync>, SpecError>;
 
     /// Returns the type identifier of the decoded spec.
     fn type_id(&self) -> TypeId;

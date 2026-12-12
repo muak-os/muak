@@ -43,7 +43,7 @@ mod tests {
     struct TestDecoder;
 
     impl SpecDecoder for TestDecoder {
-        fn decode(&self, table: &toml::Table) -> Result<Box<dyn Any>, SpecError> {
+        fn decode(&self, table: &toml::Table) -> Result<Box<dyn Any + Send + Sync>, SpecError> {
             Ok(Box::new(decode_spec(table)?))
         }
 
@@ -80,7 +80,7 @@ mod tests {
         Ok(TestSpec { value })
     }
 
-    fn make(_meta: Meta, _spec: &dyn Any) -> Option<Box<dyn ErasedResource>> {
+    fn make(_meta: Meta, _spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>> {
         None
     }
 
@@ -88,15 +88,24 @@ mod tests {
         Registry::new(&DEFINITIONS)
     }
 
-    fn set_spec(_resource: &mut dyn ErasedResource, _spec: &dyn Any) -> Option<bool> {
+    fn set_spec(
+        _resource: &mut dyn ErasedResource,
+        _spec: &(dyn Any + Send + Sync),
+    ) -> Option<bool> {
         None
     }
 
-    fn set_status(_resource: &mut dyn ErasedResource, _status: &dyn Any) -> Option<()> {
+    fn set_status(
+        _resource: &mut dyn ErasedResource,
+        _status: &(dyn Any + Send + Sync),
+    ) -> Option<()> {
         None
     }
 
-    fn validate(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
+    fn validate(
+        spec: &(dyn Any + Send + Sync),
+        _context: &ValidationContext,
+    ) -> Result<(), ValidationError> {
         let Some(spec) = spec.downcast_ref::<TestSpec>() else {
             return Err(ValidationError::new(
                 FieldPath::new("spec"),

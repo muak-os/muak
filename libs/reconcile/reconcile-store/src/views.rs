@@ -33,13 +33,13 @@ impl ResourceView {
 
     /// Returns the type-erased spec.
     #[must_use = "callers need the spec"]
-    pub fn spec(&self) -> &dyn Any {
+    pub fn spec(&self) -> &(dyn Any + Send + Sync) {
         self.resource.spec_any()
     }
 
     /// Returns the type-erased status.
     #[must_use = "callers need the status"]
-    pub fn status(&self) -> &dyn Any {
+    pub fn status(&self) -> &(dyn Any + Send + Sync) {
         self.resource.status_any()
     }
 }

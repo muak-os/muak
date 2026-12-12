@@ -47,7 +47,7 @@ impl core::fmt::Display for Type {
 }
 
 /// One observed condition of a resource.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Condition {
     /// Type of the condition.
     pub type_: Type,
@@ -64,7 +64,7 @@ pub struct Condition {
 }
 
 /// Bounded set of conditions keyed by [`Type`].
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Set {
     entries: [Option<Condition>; Set::CAPACITY],
 }

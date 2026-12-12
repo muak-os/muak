@@ -10,13 +10,13 @@ pub struct StatusUpdate {
     /// Generation the controller observed before writing the status.
     pub observed_generation: Generation,
     /// Type-erased status, downcast once by the store.
-    pub status: Box<dyn Any>,
+    pub status: Box<dyn Any + Send + Sync>,
 }
 
 impl StatusUpdate {
     /// Builds a status update from its parts.
     #[must_use = "the update must be written to a store"]
-    pub fn new<S: Any>(observed_generation: Generation, status: S) -> Self {
+    pub fn new<S: Any + Send + Sync>(observed_generation: Generation, status: S) -> Self {
         Self {
             observed_generation,
             status: Box::new(status),

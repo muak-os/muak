@@ -230,7 +230,10 @@ pub fn sample() -> TestResource {
 /// # Errors
 ///
 /// Returns [`ValidationError`] when the spec is the wrong type or its value is zero.
-pub fn validate(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
+pub fn validate(
+    spec: &(dyn Any + Send + Sync),
+    _context: &ValidationContext,
+) -> Result<(), ValidationError> {
     let spec = spec
         .downcast_ref::<TestSpec>()
         .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))?;
@@ -249,7 +252,10 @@ pub fn validate(spec: &dyn Any, _context: &ValidationContext) -> Result<(), Vali
 /// # Errors
 ///
 /// Returns [`ValidationError`] when the spec is the wrong type.
-pub fn accept(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
+pub fn accept(
+    spec: &(dyn Any + Send + Sync),
+    _context: &ValidationContext,
+) -> Result<(), ValidationError> {
     spec.downcast_ref::<NoStatusSpec>()
         .map(|_spec| ())
         .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))
