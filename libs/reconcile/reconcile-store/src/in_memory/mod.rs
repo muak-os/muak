@@ -84,6 +84,7 @@ impl MemoryStore {
 
     const fn next_version(&mut self) -> ResourceVersion {
         self.resource_version = self.resource_version.next();
+
         self.resource_version
     }
 

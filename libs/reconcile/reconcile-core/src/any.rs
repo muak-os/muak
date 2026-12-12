@@ -100,6 +100,7 @@ pub trait Factory: Resource + ErasedResource {
 impl<T: Resource + ErasedResource> Factory for T {
     fn make(meta: Meta, spec: &dyn Any) -> Option<Box<dyn ErasedResource>> {
         let spec = spec.downcast_ref::<T::Spec>()?.clone();
+
         Some(Box::new(T::new(meta, spec, T::Status::default())))
     }
 
@@ -108,6 +109,7 @@ impl<T: Resource + ErasedResource> Factory for T {
         let spec = spec.downcast_ref::<T::Spec>()?;
         let changed = resource.spec() != spec;
         *resource.spec_mut() = spec.clone();
+
         Some(changed)
     }
 
@@ -115,6 +117,7 @@ impl<T: Resource + ErasedResource> Factory for T {
         let resource = resource.as_any_mut().downcast_mut::<T>()?;
         let status = status.downcast_ref::<T::Status>()?;
         *resource.status_mut() = status.clone();
+
         Some(())
     }
 }

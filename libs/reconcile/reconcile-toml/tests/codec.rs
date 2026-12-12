@@ -64,6 +64,7 @@ mod tests {
         let integer = item
             .as_integer()
             .ok_or_else(|| SpecError::new("value", "expected an integer"))?;
+
         u32::try_from(integer).map_err(|_error| SpecError::new("value", "out of range"))
     }
 
