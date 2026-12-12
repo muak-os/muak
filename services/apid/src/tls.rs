@@ -6,6 +6,7 @@ use alloc::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use pki::cert;
+use rustls::crypto::ring;
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
@@ -50,10 +51,12 @@ pub fn load_tls_config_with_paths(
             .context("Failed to add CA cert to root store")?;
     }
 
-    let client_verifier = WebPkiClientVerifier::builder(Arc::new(root_store))
-        .allow_unauthenticated()
-        .build()
-        .context("Failed to build client verifier")?;
+    let provider = crypto_provider();
+    let client_verifier =
+        WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), Arc::clone(&provider))
+            .allow_unauthenticated()
+            .build()
+            .context("Failed to build client verifier")?;
 
     let server_certs: Vec<CertificateDer<'_>> = CertificateDer::pem_file_iter(server_cert_path)
         .context("Failed to read server certificate")?
@@ -63,7 +66,9 @@ pub fn load_tls_config_with_paths(
     let server_key = PrivateKeyDer::from_pem_file(server_key_path)
         .context("Failed to read/parse server private key")?;
 
-    let mut server_config = ServerConfig::builder()
+    let mut server_config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("Failed to select TLS protocol versions")?
         .with_client_cert_verifier(client_verifier)
         .with_single_cert(server_certs, server_key)
         .context("Failed to build server config")?;
@@ -99,16 +104,20 @@ pub fn generate_ephemeral_tls_config() -> Result<TlsAcceptor> {
         .add(CertificateDer::from(ca_cert_der))
         .context("Failed to add CA cert to root store")?;
 
-    let client_verifier = WebPkiClientVerifier::builder(Arc::new(root_store))
-        .allow_unauthenticated()
-        .build()
-        .context("Failed to build client verifier")?;
+    let provider = crypto_provider();
+    let client_verifier =
+        WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), Arc::clone(&provider))
+            .allow_unauthenticated()
+            .build()
+            .context("Failed to build client verifier")?;
 
     let server_certs = vec![CertificateDer::from(server_cert_der)];
     let server_key = PrivateKeyDer::try_from(server_key_der)
         .map_err(|e| anyhow::anyhow!("Failed to parse server key: {e}"))?;
 
-    let mut server_config = ServerConfig::builder()
+    let mut server_config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("Failed to select TLS protocol versions")?
         .with_client_cert_verifier(client_verifier)
         .with_single_cert(server_certs, server_key)
         .context("Failed to build server config")?;
@@ -118,6 +127,15 @@ pub fn generate_ephemeral_tls_config() -> Result<TlsAcceptor> {
     println!("Ephemeral TLS certificates generated for maintenance mode");
 
     Ok(TlsAcceptor::from(Arc::new(server_config)))
+}
+
+// rustls deprecates the ring provider only for lacking post-quantum support, while ring is the provider the whole graph compiles.
+#[expect(
+    deprecated,
+    reason = "ring is the graph-wide provider; rustls only deprecates it for lacking post-quantum support"
+)]
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(ring::default_provider())
 }
 
 #[cfg(test)]

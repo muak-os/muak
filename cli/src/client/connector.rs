@@ -14,6 +14,7 @@ use hyper::Uri;
 use hyper_util::rt::TokioIo;
 use pki::cert;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::ring;
 use rustls::pki_types::{CertificateDer, IpAddr, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio::net::TcpStream;
@@ -52,7 +53,9 @@ impl TofuTlsConnector {
             pinned_fingerprint: None,
         };
 
-        let mut tls_config = rustls::ClientConfig::builder()
+        let mut tls_config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .context("Failed to select TLS protocol versions")?
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(verifier))
             .with_no_client_auth();
@@ -118,7 +121,9 @@ impl PinnedTlsConnector {
             pinned_fingerprint: Some(fingerprint.to_owned()),
         };
 
-        let mut tls_config = rustls::ClientConfig::builder()
+        let mut tls_config = rustls::ClientConfig::builder_with_provider(crypto_provider())
+            .with_safe_default_protocol_versions()
+            .context("Failed to select TLS protocol versions")?
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(verifier))
             .with_no_client_auth();
@@ -219,4 +224,13 @@ impl ServerCertVerifier for TofuServerCertVerifier {
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         vec![SignatureScheme::ECDSA_NISTP384_SHA384]
     }
+}
+
+// rustls deprecates the ring provider only for lacking post-quantum support, while ring is the provider the whole graph compiles.
+#[expect(
+    deprecated,
+    reason = "ring is the graph-wide provider; rustls only deprecates it for lacking post-quantum support"
+)]
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(ring::default_provider())
 }

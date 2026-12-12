@@ -1004,6 +1004,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -1699,12 +1700,10 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "oci",
- "rustls",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
- "webpki-roots",
 ]
 
 [[package]]

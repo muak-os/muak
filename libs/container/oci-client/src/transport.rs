@@ -31,19 +31,12 @@ pub type Transport = Client<Connector, Full<Bytes>>;
 #[cfg(feature = "https")]
 #[must_use = "the client is the only way to issue requests"]
 pub fn build_client() -> Transport {
-    let mut root_store = rustls::RootCertStore::empty();
-    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-    let tls_config = rustls::ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
     let mut http_connector = HttpConnector::new();
     http_connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
     http_connector.enforce_http(false);
 
     let connector = HttpsConnectorBuilder::new()
-        .with_tls_config(tls_config)
+        .with_webpki_roots()
         .https_or_http()
         .enable_http1()
         .enable_http2()

@@ -11,7 +11,7 @@ categories.workspace = true
 
 [features]
 default = ["https"]
-https = ["dep:hyper-rustls", "dep:rustls", "dep:webpki-roots"]
+https = ["dep:hyper-rustls"]
 
 [dependencies]
 # Asynchronous
@@ -30,8 +30,6 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 http-body-util = { workspace = true }
 hyper-rustls = { workspace = true, optional = true }
-rustls = { workspace = true, optional = true }
-webpki-roots = { workspace = true, optional = true }
 
 # Internal
 oci = { workspace = true }
