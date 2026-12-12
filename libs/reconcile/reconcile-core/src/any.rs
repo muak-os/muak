@@ -7,9 +7,7 @@ use crate::key::Key;
 use crate::meta::Meta;
 use crate::resource::Resource;
 
-/// Implements [`ErasedResource`] for a [`Resource`](crate::resource::Resource) type.
-///
-/// `$ty` must be a concrete `Send + Sync` type without generic parameters.
+/// Implements [`ErasedResource`] for a concrete `Send + Sync` [`Resource`](crate::resource::Resource) type.
 #[macro_export]
 macro_rules! impl_any_resource {
     ($ty:ty) => {
@@ -57,10 +55,7 @@ macro_rules! impl_any_resource {
 #[doc(hidden)]
 pub type BoxedResource = Box<dyn ErasedResource>;
 
-/// Object-safe view of a [`Resource`].
-///
-/// Implementors must be `Send + Sync` and must not have generic parameters, so
-/// store snapshots can cross controller threads.
+/// Object-safe view of a [`Resource`] that only `Send + Sync` types without generic parameters implement, so snapshots cross controller threads.
 pub trait ErasedResource: Send + Sync + 'static {
     /// Returns the concrete resource as [`Any`].
     fn as_any(&self) -> &dyn Any;
@@ -95,11 +90,7 @@ pub trait Factory: Resource + ErasedResource {
     /// Builds a resource from metadata and a type-erased spec.
     fn make(meta: Meta, spec: &dyn Any) -> Option<Box<dyn ErasedResource>>;
 
-    /// Replaces the spec in place, returning whether it changed.
-    ///
-    /// This mutates `resource` directly, so callers must pass a candidate copy
-    /// and never a stored resource. The store clones the stored resource first
-    /// and only commits the candidate once the whole apply succeeds.
+    /// Replaces the spec in place, returning whether it changed, so callers pass a candidate copy.
     fn set_spec(resource: &mut dyn ErasedResource, spec: &dyn Any) -> Option<bool>;
 
     /// Replaces the status in place.

@@ -80,11 +80,7 @@ impl fmt::Display for ApiVersion {
     }
 }
 
-/// Validated resource name with a fixed capacity.
-///
-/// Any non-empty UTF-8 name of up to [`MAX_NAME_LEN`] bytes is accepted, so
-/// callers must not assume a DNS-label charset; kind-specific validation
-/// enforces stricter rules.
+/// Validated resource name holding any non-empty UTF-8 string of up to [`MAX_NAME_LEN`] bytes, without a DNS-label charset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name {
     bytes: [u8; MAX_NAME_LEN],
@@ -96,8 +92,7 @@ impl Name {
     ///
     /// # Errors
     ///
-    /// Returns [`NameError::Empty`] when `value` is empty and
-    /// [`NameError::TooLong`] when it exceeds [`MAX_NAME_LEN`] bytes.
+    /// Returns [`NameError`] when the name is empty or longer than [`MAX_NAME_LEN`] bytes.
     pub fn new(value: &str) -> Result<Self, NameError> {
         if value.is_empty() {
             return Err(NameError::Empty);
@@ -118,8 +113,6 @@ impl Name {
     /// Returns the name as a string slice.
     #[must_use = "callers need the string value"]
     pub fn as_str(&self) -> &str {
-        // `len` is always at most `MAX_NAME_LEN` and the bytes always come from a
-        // `&str`, so both fallbacks are unreachable.
         core::str::from_utf8(self.bytes.get(..usize::from(self.len)).unwrap_or_default())
             .unwrap_or_default()
     }

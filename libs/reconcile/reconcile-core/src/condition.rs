@@ -73,14 +73,7 @@ impl Set {
     /// Maximum number of conditions a resource can hold.
     pub const CAPACITY: usize = 8;
 
-    /// Inserts or replaces a condition, returning whether the set changed.
-    ///
-    /// `last_transition_time` is set to `now` only when the condition is new or
-    /// its status changed. Re-setting a condition with the same status keeps the
-    /// original transition time.
-    ///
-    /// Returns `true` when the condition was stored or replaced and `false` when
-    /// the set is full and nothing changed.
+    /// Inserts or replaces a condition, moving `last_transition_time` to `now` only when new or the status changed, and returning `false` only when full.
     #[must_use = "the caller needs the insertion answer"]
     pub fn set(&mut self, next: Condition, now: Timestamp) -> bool {
         if let Some(existing) = self.get_mut(next.type_) {

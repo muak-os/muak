@@ -1110,7 +1110,7 @@ mod tests {
 
     #[test]
     fn a_closed_stream_id_cannot_remove_a_live_watcher() {
-        // ARRANGE: live watcher ids start at one, zero is the closed-stream sentinel.
+        // ARRANGE
         let mut store = MemoryStore::new(registry());
         let documents = [Document::new(
             API_VERSION,

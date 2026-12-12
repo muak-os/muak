@@ -15,10 +15,7 @@ pub trait Store {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::NotFound`] when no resource exists under `key`,
-    /// [`StoreError::Conflict`] when `precondition` no longer matches, when the
-    /// resource is already terminating, or when the finalizer set is full, and
-    /// [`StoreError::Poisoned`] when the shared lock was poisoned.
+    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, the resource is terminating, the finalizer set is full, or the lock is poisoned.
     fn add_finalizer(
         &mut self,
         key: &Key,
@@ -27,27 +24,18 @@ pub trait Store {
         now: Timestamp,
     ) -> Result<ResourceVersion, StoreError>;
 
-    /// Applies desired documents and returns what changed.
-    ///
-    /// Duplicate identity is `(kind, name)`. Every document in this slice is
-    /// placed in `DEFAULT_NAMESPACE`.
+    /// Applies desired documents, which all land in `DEFAULT_NAMESPACE`, and returns what changed.
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::Duplicate`] when the same `(kind, name)` appears
-    /// twice, [`StoreError::Invalid`] when a document fails validation or the
-    /// uid space is exhausted, [`StoreError::TypeMismatch`] when a spec does not
-    /// match its kind, and [`StoreError::Poisoned`] when the shared lock was
-    /// poisoned.
+    /// Returns [`StoreError`] when a document is duplicated, invalid, or the wrong type, or the lock is poisoned.
     fn apply(&mut self, documents: &[Document], now: Timestamp) -> Result<ApplyResult, StoreError>;
 
     /// Deletes the resource under `key`.
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::NotFound`] when no resource exists under `key`,
-    /// [`StoreError::Conflict`] when `precondition` no longer matches, and
-    /// [`StoreError::Poisoned`] when the shared lock was poisoned.
+    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, or the lock is poisoned.
     fn delete(
         &mut self,
         key: &Key,
@@ -69,17 +57,11 @@ pub trait Store {
     /// Returns `StoreError::Poisoned` when the shared lock was poisoned.
     fn list(&self, kind: Kind, selector: &Selector) -> Result<Vec<ResourceView>, StoreError>;
 
-    /// Removes a finalizer from the resource under `key`.
-    ///
-    /// Completes a pending deletion when the last finalizer is removed. Removing
-    /// a finalizer that is not present is a no-op that reports
-    /// [`FinalizerOutcome::Updated`] with the unchanged version.
+    /// Removes a finalizer, completing a pending delete on the last one, where a finalizer that is not present is a no-op that reports the unchanged version.
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError::NotFound`] when no resource exists under `key`,
-    /// [`StoreError::Conflict`] when `precondition` no longer matches, and
-    /// [`StoreError::Poisoned`] when the shared lock was poisoned.
+    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, or the lock is poisoned.
     fn remove_finalizer(
         &mut self,
         key: &Key,
@@ -88,26 +70,14 @@ pub trait Store {
         now: Timestamp,
     ) -> Result<FinalizerOutcome, StoreError>;
 
-    /// Removes the watcher with `id` and drops its sender.
-    ///
-    /// Unknown ids and ids that were already removed are ignored. Id `0` is
-    /// never a live watcher id: it identifies the closed stream handed out for
-    /// a poisoned store. Callers own every stream they open and must call this
-    /// once they stop reading.
+    /// Removes the watcher with `id` and drops its sender, which callers must do once they stop reading; unknown ids and the closed-stream id `0` are ignored.
     fn unsubscribe(&self, id: u64);
 
     /// Writes the status of the resource under `key`.
     ///
-    /// Status ownership is enforced by the controller runtime, not by the store.
-    ///
     /// # Errors
     ///
-    /// Returns [`StoreError::NotFound`] when no resource exists under `key`,
-    /// [`StoreError::Conflict`] when `precondition` no longer matches,
-    /// [`StoreError::TypeMismatch`] when the status does not match the kind, and
-    /// [`StoreError::Invalid`] when the kind has no status subresource or when
-    /// `observed_generation` is ahead of the stored generation, and
-    /// [`StoreError::Poisoned`] when the shared lock was poisoned.
+    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, the kind has no status subresource, `observed_generation` is ahead, the status does not match, or the lock is poisoned.
     fn update_status(
         &mut self,
         key: &Key,
@@ -116,34 +86,7 @@ pub trait Store {
         now: Timestamp,
     ) -> Result<ResourceVersion, StoreError>;
 
-    /// Streams events for `kind` that happened after `from`.
-    ///
-    /// The stream reads from a bounded queue. A consumer that falls behind
-    /// receives [`WatchEvent::Resync`](crate::events::WatchEvent::Resync) and
-    /// must reread the current state. Events are never dropped silently without
-    /// that marker.
-    ///
-    /// The caller owns the stream and must call [`Store::unsubscribe`] with its
-    /// id once it stops reading. A store may also prune a watcher whose
-    /// receiver is gone, but such pruning only happens on the next write of
-    /// that kind.
-    ///
-    /// `ResourceVersion::default()` means "replay the current state as
-    /// [`WatchEvent::Added`](crate::events::WatchEvent::Added) events", not
-    /// "replay history after zero".
-    ///
-    /// The initial replay is terminated by a
-    /// [`WatchEvent::Bookmark`](crate::events::WatchEvent::Bookmark) carrying the
-    /// current resource version. A replay that cannot be served from retained
-    /// history produces a
-    /// [`WatchEvent::Resync`](crate::events::WatchEvent::Resync) first, so a
-    /// replay-produced `Resync` is always followed by that bookmark.
-    ///
-    /// An overflow, meaning the consumer fell behind the bounded queue, also
-    /// produces a `Resync`, but that one is not followed by a bookmark and the
-    /// caller must reread the store to recover the state it missed.
-    ///
-    /// A poisoned shared store yields a closed stream instead of an error.
+    /// Streams events for `kind` after `from`, replaying the current state as `Added` when `from` is `ResourceVersion::default()`.
     #[must_use = "the watcher must be read"]
     fn watch(&self, kind: Kind, from: ResourceVersion) -> WatchStream;
 }
@@ -157,9 +100,7 @@ pub struct Precondition {
     pub resource_version: Option<ResourceVersion>,
 }
 
-/// Selector over stored resources.
-///
-/// The first slice has a single selector: it matches every resource.
+/// Selector over stored resources, which matches every resource.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Selector;
 
@@ -187,11 +128,8 @@ pub struct ApplyResult {
 /// Outcome of a successful [`Store::remove_finalizer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinalizerOutcome {
-    /// The finalizer was removed and the resource remains stored with this
-    /// resource version.
+    /// The finalizer is no longer set and the resource remains stored; the version is unchanged when it was already absent.
     Updated(ResourceVersion),
-    /// The last finalizer was removed and the terminating resource was deleted.
-    ///
-    /// The resource version is the one the store assigned to the removal.
+    /// The last finalizer was removed and the terminating resource was deleted at this version.
     Removed(ResourceVersion),
 }

@@ -195,7 +195,7 @@ pub fn registry() -> Registry {
 ///
 /// # Panics
 ///
-/// Panics when `name` is empty or longer than the maximum resource name.
+/// Panics when `name` is empty or longer than the maximum name length.
 #[must_use = "the key must be used"]
 pub fn key(name: &str) -> Key {
     Key::new(DEFAULT_NAMESPACE, KIND, Name::new(name).unwrap())
@@ -205,7 +205,7 @@ pub fn key(name: &str) -> Key {
 ///
 /// # Panics
 ///
-/// Panics when `name` is empty or longer than the maximum resource name.
+/// Panics when `name` is empty or longer than the maximum name length.
 #[must_use = "the key must be used"]
 pub fn no_status_key(name: &str) -> Key {
     Key::new(DEFAULT_NAMESPACE, NO_STATUS_KIND, Name::new(name).unwrap())
@@ -229,8 +229,7 @@ pub fn sample() -> TestResource {
 ///
 /// # Errors
 ///
-/// Returns [`ValidationError`] when the spec is the wrong type or its value is
-/// zero.
+/// Returns [`ValidationError`] when the spec is the wrong type or its value is zero.
 pub fn validate(spec: &dyn Any, _context: &ValidationContext) -> Result<(), ValidationError> {
     let spec = spec
         .downcast_ref::<TestSpec>()

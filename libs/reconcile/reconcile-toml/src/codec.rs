@@ -30,9 +30,7 @@ impl Codec {
     ///
     /// # Errors
     ///
-    /// Returns [`CodecError`] when the source cannot be parsed, references an
-    /// unknown table or API version, repeats a kind and name, or fails decoding
-    /// or validation.
+    /// Returns [`CodecError`] when the source cannot be parsed, resolves to an unknown table or version, repeats a document, or fails decoding or validation.
     pub fn parse(&self, source: &str) -> Result<Vec<Document>, CodecError> {
         let root = toml::from_str::<Value>(source).map_err(|error| CodecError::Parse {
             message: error.to_string(),

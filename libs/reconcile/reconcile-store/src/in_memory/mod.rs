@@ -23,14 +23,9 @@ use crate::store::{ApplyResult, FinalizerOutcome, Precondition, Selector, Store}
 use crate::updates::StatusUpdate;
 use crate::views::ResourceView;
 
-// Maximum number of history entries retained for replay.
 pub(crate) const MAX_HISTORY: usize = 1024;
 
-/// Single-writer, in-memory resource store.
-///
-/// Definitions are keyed by [`Kind`]. The first slice assumes one API version
-/// per kind. The store is `Send` but not `Sync` because writes require
-/// `&mut self`.
+/// Single-writer, in-memory resource store with definitions keyed by [`Kind`] and resources by [`Key`].
 pub struct MemoryStore {
     definitions: BTreeMap<Kind, &'static Definition>,
     resources: BTreeMap<Key, Box<dyn ErasedResource>>,

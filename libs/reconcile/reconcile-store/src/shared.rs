@@ -79,10 +79,6 @@ impl<S: Store + Send> Store for Arc<Mutex<S>> {
     }
 }
 
-// Locks the store, mapping a poisoned lock to [`StoreError::Poisoned`].
-//
-// A poisoned store is treated as unusable: every write fails rather than
-// continuing from possibly inconsistent state.
 fn lock<S>(store: &Mutex<S>) -> Result<MutexGuard<'_, S>, StoreError> {
     store.lock().map_err(|_error| StoreError::Poisoned)
 }

@@ -10,14 +10,8 @@ use reconcile_core::meta::ResourceVersion;
 use crate::in_memory::MAX_HISTORY;
 use crate::views::ResourceView;
 
-// Maximum number of events buffered per watcher before the queue collapses to
-// a [`WatchEvent::Resync`].
-//
-// The bound holds a full history replay, its terminating bookmark, and a live
-// event that arrives while the replay is still in flight.
 const QUEUE_CAPACITY: usize = MAX_HISTORY + 2;
 
-// A full replay must fit without triggering a resync.
 const _: () = assert!(
     QUEUE_CAPACITY > MAX_HISTORY,
     "a watcher queue must hold a full history replay"
@@ -44,16 +38,6 @@ pub enum WatchEvent {
 }
 
 /// Stream of [`WatchEvent`] values handed out by [`Store::watch`](crate::store::Store::watch).
-///
-/// The stream reads from a bounded queue. A consumer that falls behind receives
-/// [`WatchEvent::Resync`] and must reread the current state instead of relying
-/// on a complete event history. Events are never dropped silently without that
-/// marker.
-///
-/// The owner of a stream must call
-/// [`Store::unsubscribe`](crate::store::Store::unsubscribe) with [`WatchStream::id`]
-/// once it stops reading. A store may also prune a watcher whose receiver is
-/// gone, but such pruning only happens on the next write of that kind.
 #[derive(Debug)]
 pub struct WatchStream {
     id: u64,
@@ -61,8 +45,7 @@ pub struct WatchStream {
 }
 
 impl WatchStream {
-    /// Creates a watcher pair: the store side to publish with, and the caller
-    /// side to read from.
+    /// Creates a watcher pair, with the store side to publish with and the caller side to read from.
     pub(crate) fn open(id: u64) -> (Publisher, Self) {
         let queue = Arc::new(Queue::new());
         let publisher = Publisher {
@@ -80,16 +63,13 @@ impl WatchStream {
         Self { id, queue }
     }
 
-    /// Returns the watcher id, to be passed to
-    /// [`Store::unsubscribe`](crate::store::Store::unsubscribe).
+    /// Returns the watcher id, to be passed to [`Store::unsubscribe`](crate::store::Store::unsubscribe).
     #[must_use = "the id is needed to unsubscribe"]
     pub const fn id(&self) -> u64 {
         self.id
     }
 
-    /// Receives the next event, blocking until one is available.
-    ///
-    /// Returns [`None`] once the sender is gone and no buffered event remains.
+    /// Receives the next event, blocking until one is available and returning [`None`] once the sender is gone and the queue is drained.
     #[must_use = "callers need the next event"]
     pub fn recv(&self) -> Option<WatchEvent> {
         self.queue.recv()
@@ -99,9 +79,7 @@ impl WatchStream {
     ///
     /// # Errors
     ///
-    /// Returns [`TryRecvError::Empty`] when no event is ready yet and
-    /// [`TryRecvError::Disconnected`] once the sender is gone and no buffered
-    /// event remains.
+    /// Returns [`TryRecvError`] when no event is ready yet or the sender is gone with nothing buffered.
     pub fn try_recv(&self) -> Result<WatchEvent, TryRecvError> {
         self.queue.try_recv()
     }
@@ -136,7 +114,6 @@ impl Drop for Publisher {
     }
 }
 
-// Bounded event queue shared by a publisher and one stream.
 #[derive(Debug)]
 struct Queue {
     state: Mutex<State>,
