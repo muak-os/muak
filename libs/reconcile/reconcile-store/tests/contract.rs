@@ -115,6 +115,7 @@ mod tests {
         let spec = cloned.spec().downcast_ref::<TestSpec>().unwrap();
 
         // ASSERT
+        assert!(core::ptr::eq(view.meta(), cloned.meta()));
         assert_eq!(cloned.key(), view.key());
         assert_eq!(cloned.meta().uid, view.meta().uid);
         assert_eq!(spec.value, 42);

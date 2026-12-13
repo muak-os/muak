@@ -63,7 +63,7 @@ pub trait ErasedResource: Send + Sync + 'static {
     /// Returns the concrete resource as [`Any`] mutably.
     fn as_any_mut(&mut self) -> &mut dyn Any;
 
-    /// Clones the resource into a fresh box.
+    /// Clones the resource into a fully independent box, since the store mutates the copy.
     fn clone_box(&self) -> Box<dyn ErasedResource>;
 
     /// Returns the resource key.

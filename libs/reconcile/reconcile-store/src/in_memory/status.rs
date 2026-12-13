@@ -1,5 +1,7 @@
 //! Status writes: replace the status without changing the generation.
 
+use alloc::sync::Arc;
+
 use reconcile_core::key::Key;
 use reconcile_core::meta::{ResourceVersion, Timestamp};
 use reconcile_core::text::{FieldPath, Reason};
@@ -37,8 +39,8 @@ pub(super) fn update(
         return Err(StoreError::TypeMismatch);
     }
 
+    let old = ResourceView::shared(Arc::clone(stored));
     let mut candidate = stored.clone_box();
-    let old = ResourceView::new(stored.clone_box());
     (definition.set_status)(candidate.as_mut(), update.status.as_ref())
         .ok_or(StoreError::TypeMismatch)?;
 
@@ -48,8 +50,9 @@ pub(super) fn update(
     meta.observed_generation = update.observed_generation;
     meta.updated_at = now;
 
-    let new = ResourceView::new(candidate.clone_box());
-    store.resources.insert(*key, candidate);
+    let inserted = Arc::from(candidate);
+    let new = ResourceView::shared(Arc::clone(&inserted));
+    store.resources.insert(*key, inserted);
     store.record(key.kind, version, &WatchEvent::Modified { old, new });
 
     Ok(version)

@@ -1,5 +1,6 @@
 //! Type-erased read views of stored resources.
 
+use alloc::sync::Arc;
 use core::any::Any;
 use core::fmt;
 
@@ -7,15 +8,23 @@ use reconcile_core::any::ErasedResource;
 use reconcile_core::key::Key;
 use reconcile_core::meta::Meta;
 
-/// Read-only, type-erased view of a stored resource.
+/// Read-only, type-erased view of a stored resource shared through [`Arc`].
+#[derive(Clone)]
 pub struct ResourceView {
-    resource: Box<dyn ErasedResource>,
+    resource: Arc<dyn ErasedResource>,
 }
 
 impl ResourceView {
-    /// Wraps a type-erased resource in a view.
+    /// Wraps an owned type-erased resource in a view, allocating the shared handle once.
     #[must_use = "the view must be stored or used"]
     pub fn new(resource: Box<dyn ErasedResource>) -> Self {
+        Self {
+            resource: Arc::from(resource),
+        }
+    }
+
+    /// Wraps an already shared type-erased resource without allocating.
+    pub(crate) fn shared(resource: Arc<dyn ErasedResource>) -> Self {
         Self { resource }
     }
 
@@ -41,14 +50,6 @@ impl ResourceView {
     #[must_use = "callers need the status"]
     pub fn status(&self) -> &(dyn Any + Send + Sync) {
         self.resource.status_any()
-    }
-}
-
-impl Clone for ResourceView {
-    fn clone(&self) -> Self {
-        Self {
-            resource: self.resource.clone_box(),
-        }
     }
 }
 

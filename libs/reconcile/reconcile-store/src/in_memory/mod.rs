@@ -7,6 +7,7 @@ mod status;
 mod watch;
 
 use alloc::collections::{BTreeMap, VecDeque};
+use alloc::sync::Arc;
 use core::cell::{Cell, RefCell};
 
 use reconcile_core::any::ErasedResource;
@@ -28,7 +29,7 @@ pub(crate) const MAX_HISTORY: usize = 1024;
 /// Single-writer, in-memory resource store with definitions keyed by [`Kind`] and resources by [`Key`].
 pub struct MemoryStore {
     definitions: BTreeMap<Kind, &'static Definition>,
-    resources: BTreeMap<Key, Box<dyn ErasedResource>>,
+    resources: BTreeMap<Key, Arc<dyn ErasedResource>>,
     watchers: RefCell<Vec<Watcher>>,
     next_watcher: Cell<u64>,
     history: VecDeque<HistoryEntry>,
@@ -132,7 +133,7 @@ impl Store for MemoryStore {
         Ok(self
             .resources
             .get(key)
-            .map(|resource| ResourceView::new(resource.clone_box())))
+            .map(|resource| ResourceView::shared(Arc::clone(resource))))
     }
 
     fn list(&self, kind: Kind, _selector: &Selector) -> Result<Vec<ResourceView>, StoreError> {
@@ -140,7 +141,7 @@ impl Store for MemoryStore {
             .resources
             .iter()
             .filter(|entry| entry.0.kind == kind)
-            .map(|entry| ResourceView::new(entry.1.clone_box()))
+            .map(|entry| ResourceView::shared(Arc::clone(entry.1)))
             .collect())
     }
 

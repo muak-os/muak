@@ -1,6 +1,7 @@
 //! Two-phase apply: validate and build candidates, then commit.
 
 use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 
 use reconcile_core::any::ErasedResource;
 use reconcile_core::definition::ValidationContext;
@@ -63,8 +64,8 @@ pub(super) fn run(
             });
             continue;
         };
+        let old = ResourceView::shared(Arc::clone(existing));
         let mut candidate = existing.clone_box();
-        let old = ResourceView::new(candidate.clone_box());
         match (definition.set_spec)(candidate.as_mut(), spec) {
             Some(true) => {
                 let generation = candidate.meta().generation.next();
@@ -92,9 +93,10 @@ fn commit(store: &mut MemoryStore, plans: Vec<Plan>, now: Timestamp) -> ApplyRes
         let version = store.next_version();
         plan.candidate.meta_mut().resource_version = version;
         plan.candidate.meta_mut().updated_at = now;
-        let new = ResourceView::new(plan.candidate.clone_box());
+        let inserted = Arc::from(plan.candidate);
+        let new = ResourceView::shared(Arc::clone(&inserted));
         let key = plan.key;
-        store.resources.insert(key, plan.candidate);
+        store.resources.insert(key, inserted);
 
         if let Some(old) = plan.old {
             store.record(key.kind, version, &WatchEvent::Modified { old, new });

@@ -473,6 +473,46 @@ mod tests {
     }
 
     #[test]
+    fn reads_and_watch_events_share_one_resource_allocation() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let created = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&created, now(10)).unwrap();
+        let stream = store.watch(KIND, ResourceVersion::default());
+        let WatchEvent::Added(replayed) = stream.try_recv().unwrap() else {
+            panic!("expected an added event");
+        };
+        stream.try_recv().unwrap();
+        let changed = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 2 },
+        )];
+
+        // ACT
+        let first = store.get(&key("a")).unwrap().unwrap();
+        let second = store.get(&key("a")).unwrap().unwrap();
+        store.apply(&changed, now(20)).unwrap();
+        let current = store.get(&key("a")).unwrap().unwrap();
+        let WatchEvent::Modified { old, new } = stream.try_recv().unwrap() else {
+            panic!("expected a modified event");
+        };
+
+        // ASSERT
+        assert!(core::ptr::eq(first.meta(), second.meta()));
+        assert!(core::ptr::eq(first.meta(), replayed.meta()));
+        assert!(core::ptr::eq(first.meta(), old.meta()));
+        assert!(core::ptr::eq(current.meta(), new.meta()));
+        assert_eq!(first.spec().downcast_ref::<TestSpec>().unwrap().value, 1);
+    }
+
+    #[test]
     fn watch_replays_history_after_a_version() {
         // ARRANGE
         let mut store = MemoryStore::new(registry());

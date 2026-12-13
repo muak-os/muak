@@ -1,5 +1,7 @@
 //! Watch replay and live event registration.
 
+use alloc::sync::Arc;
+
 use reconcile_core::key::Kind;
 use reconcile_core::meta::ResourceVersion;
 
@@ -38,7 +40,7 @@ fn replay(
             .values()
             .filter(|resource| resource.key().kind == kind)
         {
-            let event = WatchEvent::Added(ResourceView::new(resource.clone_box()));
+            let event = WatchEvent::Added(ResourceView::shared(Arc::clone(resource)));
             publisher.send(event);
         }
         return;
