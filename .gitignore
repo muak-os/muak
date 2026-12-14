@@ -21,7 +21,8 @@ target/
 
 !.gitignore
 !.gitattributes
-!LICENSE
+!**/LICENSE-APACHE
+!**/LICENSE-MIT
 
 !.dockerignore
 !Dockerfile
