@@ -6,9 +6,10 @@ mod tests {
     use esp::layout::compute;
     use esp::{FileMeta, image};
     use fatfs::builder;
+    use fatfs::types::VolumeLabel;
 
     const SECTOR_SIZE: usize = 512;
-    const VOLUME_LABEL: &[u8] = b"MUAKOS     ";
+    const VOLUME_LABEL: VolumeLabel = VolumeLabel::new(*b"ESP-LABEL  ");
 
     #[test]
     fn public_api_build_and_builder_format_match() {
@@ -22,22 +23,28 @@ mod tests {
         let mut device = Cursor::new(vec![0_u8; usize::try_from(device_size).unwrap_or(0)]);
 
         // ACT
-        builder::format(&mut device, device_size).expect("format must succeed");
+        builder::format(&mut device, device_size, VOLUME_LABEL).expect("format must succeed");
         let device_data = device.into_inner();
 
         let layout = compute(files).expect("layout must compute");
         let mut buf = Vec::new();
         let mut uki_reader = Cursor::new(uki_data.as_slice());
         let mut readers: Vec<&mut dyn std::io::Read> = vec![&mut uki_reader];
-        image::build(&layout, &mut readers, &mut buf).expect("image::build must succeed");
+        image::build(&layout, &mut readers, &mut buf, VOLUME_LABEL)
+            .expect("image::build must succeed");
 
         // ASSERT
         assert_ne!(buf, b"");
         assert_eq!(buf.get(510..512), Some(&[0x55, 0xAA][..]), "boot signature");
         assert_eq!(
             device_data.get(71..82),
-            Some(VOLUME_LABEL),
-            "volume label must be 'MUAKOS' at offset 71"
+            Some(&VOLUME_LABEL.as_bytes()[..]),
+            "volume label must be 'ESP-LABEL' at offset 71"
+        );
+        assert_eq!(
+            buf.get(71..82),
+            Some(&VOLUME_LABEL.as_bytes()[..]),
+            "image::build must write the caller label at offset 71"
         );
     }
 
@@ -51,7 +58,8 @@ mod tests {
         let mut readers: Vec<&mut dyn std::io::Read> = vec![&mut reader];
 
         // ACT
-        image::build(&layout, &mut readers, &mut buf).expect("image::build must succeed");
+        image::build(&layout, &mut readers, &mut buf, VOLUME_LABEL)
+            .expect("image::build must succeed");
 
         // ASSERT
         let backup = SECTOR_SIZE * 6;
@@ -92,7 +100,7 @@ mod tests {
         let mut readers: Vec<&mut dyn std::io::Read> = vec![&mut uki_reader];
 
         // ACT
-        image::build(&layout, &mut readers, &mut output).expect("build must succeed");
+        image::build(&layout, &mut readers, &mut output, VOLUME_LABEL).expect("build must succeed");
 
         // ASSERT
         assert_ne!(output, b"");
@@ -120,7 +128,7 @@ mod tests {
         let mut readers: Vec<&mut dyn std::io::Read> = vec![&mut reader];
 
         // ACT
-        let result = image::build(&layout, &mut readers, &mut output);
+        let result = image::build(&layout, &mut readers, &mut output, VOLUME_LABEL);
 
         // ASSERT
         assert!(matches!(result, Err(EspError::Incomplete { .. })));
@@ -139,7 +147,7 @@ mod tests {
         let mut readers: Vec<&mut dyn std::io::Read> = vec![];
 
         // ACT
-        let result = image::build(&layout, &mut readers, &mut output);
+        let result = image::build(&layout, &mut readers, &mut output, VOLUME_LABEL);
 
         // ASSERT
         assert!(matches!(result, Err(EspError::Incomplete { .. })));

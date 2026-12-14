@@ -1,7 +1,7 @@
-//! PKI (Public Key Infrastructure) utilities for Muak mTLS authentication.
+//! PKI (Public Key Infrastructure) utilities for mTLS authentication.
 //!
 //! This crate provides certificate generation, CSR handling, and fingerprint
-//! computation for the Muak authentication system using ECDSA P-384.
+//! computation for the authentication system using ECDSA P-384.
 
 #![warn(missing_docs)]
 

@@ -6,7 +6,7 @@ mod tests {
     use fatfs::types::MIN_IMAGE_SIZE;
 
     use crate::common::{
-        RASPBERRY_PI_DTBS, Volume, assert_conformant, assert_contents, build_image,
+        RASPBERRY_PI_DTBS, VOLUME_LABEL, Volume, assert_conformant, assert_contents, build_image,
     };
 
     const IMAGE_LEN: usize = 34_089_472;
@@ -143,7 +143,7 @@ mod tests {
         let mut image = vec![0_u8; usize::try_from(MIN_IMAGE_SIZE).unwrap_or(0)];
         let mut sink = image.as_mut_slice();
 
-        builder::format(&mut sink, MIN_IMAGE_SIZE).expect("format must succeed");
+        builder::format(&mut sink, MIN_IMAGE_SIZE, VOLUME_LABEL).expect("format must succeed");
 
         image
     }

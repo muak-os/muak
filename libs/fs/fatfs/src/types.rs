@@ -31,8 +31,6 @@ pub(crate) const ATTR_VOLUME_ID: u8 = 0x08;
 
 /// Default volume serial number.
 pub(crate) const VOLUME_ID: u32 = 0x1234_5678;
-/// Volume label shared by the boot sector and the root directory entry.
-pub(crate) const VOLUME_LABEL: [u8; 11] = *b"MUAKOS     ";
 
 /// Sector holding the `FSInfo` structure.
 pub(crate) const FSINFO_SECTOR: u16 = 1;
@@ -71,6 +69,29 @@ pub const MIN_IMAGE_SIZE: u64 = min_image_size();
 /// Largest total image size in bytes the builder can format as FAT32.
 pub const MAX_IMAGE_SIZE: u64 = 0xFFFF_FFFF_u64.saturating_mul(SECTOR_SIZE);
 
+/// FAT volume label: 11 bytes, space padded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VolumeLabel([u8; 11]);
+
+impl VolumeLabel {
+    /// Conventional label used when the caller has no preference.
+    pub const DEFAULT: Self = Self(*b"NO NAME    ");
+
+    /// Wraps the raw 11-byte label field.
+    ///
+    /// The caller is responsible for valid FAT label content (space padded).
+    #[must_use = "dropping it discards the label"]
+    pub const fn new(label: [u8; 11]) -> Self {
+        Self(label)
+    }
+
+    /// Returns the raw label field.
+    #[must_use = "the returned label bytes should be written or inspected"]
+    pub const fn as_bytes(&self) -> &[u8; 11] {
+        &self.0
+    }
+}
+
 /// Metadata for a file in a FAT filesystem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileMeta<'a> {
@@ -92,6 +113,7 @@ impl<'a> FileMeta<'a> {
 #[derive(Debug)]
 pub struct Precomputed<'a, 's> {
     pub(crate) layout: FatLayout,
+    pub(crate) label: VolumeLabel,
     pub(crate) files: &'a [FileMeta<'a>],
     pub(crate) tree: tree::DirIndex<'s>,
     pub(crate) aliases: alias::Aliases<'s>,

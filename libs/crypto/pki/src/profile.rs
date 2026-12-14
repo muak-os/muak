@@ -1,4 +1,4 @@
-//! X.509 certificate builder profiles for Muak.
+//! X.509 certificate builder profiles.
 
 extern crate alloc;
 
@@ -27,13 +27,13 @@ enum ProfileExtension<'a> {
     SubjectAltName(&'a SubjectAltName),
 }
 
-/// Custom profile for Muak CA certificates.
-pub struct MuakCa {
+/// Custom profile for CA certificates.
+pub struct Ca {
     /// CA subject name.
     pub subject: Name,
 }
 
-impl BuilderProfile for MuakCa {
+impl BuilderProfile for Ca {
     fn get_issuer(&self, subject: &Name) -> Name {
         subject.clone()
     }
@@ -72,8 +72,8 @@ impl BuilderProfile for MuakCa {
     }
 }
 
-/// Custom profile for Muak server certificates with SAN support.
-pub struct MuakServer {
+/// Custom profile for server certificates with SAN support.
+pub struct Server {
     /// Server certificate issuer name.
     pub issuer: Name,
     /// Server certificate subject name.
@@ -82,7 +82,7 @@ pub struct MuakServer {
     pub dns_names: Vec<String>,
 }
 
-impl BuilderProfile for MuakServer {
+impl BuilderProfile for Server {
     fn get_issuer(&self, _subject: &Name) -> Name {
         self.issuer.clone()
     }
@@ -122,15 +122,15 @@ impl BuilderProfile for MuakServer {
     }
 }
 
-/// Custom profile for Muak client certificates.
-pub struct MuakClient {
+/// Custom profile for client certificates.
+pub struct Client {
     /// Client certificate issuer name.
     pub issuer: Name,
     /// Client certificate subject name.
     pub subject: Name,
 }
 
-impl BuilderProfile for MuakClient {
+impl BuilderProfile for Client {
     fn get_issuer(&self, _subject: &Name) -> Name {
         self.issuer.clone()
     }

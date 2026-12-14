@@ -3,7 +3,7 @@ mod common;
 #[cfg(test)]
 mod tests {
     use fatfs::builder;
-    use fatfs::types::MIN_IMAGE_SIZE;
+    use fatfs::types::{MIN_IMAGE_SIZE, VolumeLabel};
 
     use crate::common::{
         RASPBERRY_PI_DTBS, Volume, assert_chains, assert_conformant, assert_contents,
@@ -19,7 +19,8 @@ mod tests {
         let mut target = buf.as_mut_slice();
 
         // ACT
-        builder::format(&mut target, MIN_IMAGE_SIZE).expect("format must succeed");
+        builder::format(&mut target, MIN_IMAGE_SIZE, VolumeLabel::DEFAULT)
+            .expect("format must succeed");
 
         // ASSERT
         assert_conformant(&Volume::new(&buf));

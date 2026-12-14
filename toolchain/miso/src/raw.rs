@@ -9,6 +9,7 @@ use gpt::plan as gpt_plan;
 use gpt::plan::{ALIGN_1_MIB_BYTES, SECTOR_SIZE, smallest_disk};
 use gpt::table::{ENTRIES_BYTES, Table};
 
+use crate::ESP_VOLUME_LABEL;
 use crate::error::{MisoError, Result};
 
 /// Fixed disk GUID baked into raw images so builds are reproducible.
@@ -144,7 +145,7 @@ pub fn write<'data, W: Write>(
     }
 
     write_zeros(out, partition_offset.saturating_sub(pos))?;
-    image::build(layout, esp, out).map_err(MisoError::Esp)?;
+    image::build(layout, esp, out, ESP_VOLUME_LABEL).map_err(MisoError::Esp)?;
     pos = partition_offset.saturating_add(plan.esp_size);
     let backup_offset = table.backup_data_offset(plan.disk_sectors);
     write_zeros(out, backup_offset.saturating_sub(pos))?;

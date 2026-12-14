@@ -8,25 +8,28 @@ use crate::name::alias::Aliases;
 use crate::name::entry;
 use crate::sector::Sink;
 use crate::tree::{DirIndex, Kind};
-use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VOLUME_LABEL};
+use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VolumeLabel};
 
 /// Index of the root directory in a `DirIndex`.
 const ROOT_DIR_INDEX: usize = 0;
 
 /// Streams the entry bytes of one directory and returns the byte count.
+///
+/// `label` is used only for the root directory.
 pub(crate) fn emit<'a, W: Write>(
     writer: &mut W,
     files: &'a [FileMeta<'a>],
     tree: &DirIndex<'_>,
     map: &ClusterMap<'_>,
     aliases: &Aliases<'_>,
+    label: VolumeLabel,
     dir_index: usize,
 ) -> Result<u64> {
     let own = map.dir_start(dir_index).unwrap_or(ROOT_CLUSTER);
     let parent = parent_cluster(tree, map, dir_index);
     let mut sink = Sink::new(writer);
     if dir_index == ROOT_DIR_INDEX {
-        sink.push(&entry::label_entry(&VOLUME_LABEL))?;
+        sink.push(&entry::label_entry(label.as_bytes()))?;
     } else {
         sink.push(&entry::dot_entries(own, parent))?;
     }
@@ -151,8 +154,16 @@ mod tests {
         // ACT / ASSERT
         for dir_index in 0..tree.len() {
             let mut data = Vec::new();
-            let written = emit(&mut data, files, &tree, &map, &aliases, dir_index)
-                .expect("the directory must emit");
+            let written = emit(
+                &mut data,
+                files,
+                &tree,
+                &map,
+                &aliases,
+                VolumeLabel::DEFAULT,
+                dir_index,
+            )
+            .expect("the directory must emit");
             let expected = *sizes.get(dir_index).unwrap_or(&0);
             assert_eq!(
                 u64::try_from(data.len()).unwrap_or(u64::MAX),
@@ -177,15 +188,16 @@ mod tests {
         let (tree, aliases, sizes) = sample(files, &mut words);
         let mut store = [0_u64; 4];
         let map = sample_map(&mut store, &[2], &[1], &[3], &[1]);
+        let label = VolumeLabel::DEFAULT;
 
         // ACT
         let mut data = Vec::new();
-        emit(&mut data, files, &tree, &map, &aliases, 0).expect("the root must emit");
+        emit(&mut data, files, &tree, &map, &aliases, label, 0).expect("the root must emit");
 
         // ASSERT
         assert_eq!(
             data.get(..11),
-            Some(&VOLUME_LABEL[..]),
+            Some(&label.as_bytes()[..]),
             "the label entry must come first"
         );
         assert_eq!(
@@ -210,7 +222,16 @@ mod tests {
 
         // ACT
         let mut data = Vec::new();
-        emit(&mut data, files, &tree, &map, &aliases, 1).expect("the child must emit");
+        emit(
+            &mut data,
+            files,
+            &tree,
+            &map,
+            &aliases,
+            VolumeLabel::DEFAULT,
+            1,
+        )
+        .expect("the child must emit");
 
         // ASSERT
         assert_eq!(data.get(..3), Some(&b".  "[..]), "`.` first");

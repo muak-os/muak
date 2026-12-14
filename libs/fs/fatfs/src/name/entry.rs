@@ -188,13 +188,17 @@ mod tests {
     #[test]
     fn label_entries_use_the_volume_id_attribute() {
         // ARRANGE
-        let label = crate::types::VOLUME_LABEL;
+        let label = crate::types::VolumeLabel::DEFAULT;
 
         // ACT
-        let encoded = label_entry(&label);
+        let encoded = label_entry(label.as_bytes());
 
         // ASSERT
-        assert_eq!(encoded.get(..11), Some(&label[..]), "label bytes");
+        assert_eq!(
+            encoded.get(..11),
+            Some(&label.as_bytes()[..]),
+            "label bytes"
+        );
         assert_eq!(encoded.get(11), Some(&ATTR_VOLUME_ID), "attribute");
         assert_eq!(read_u32(&encoded, 28), 0, "no size");
         assert_eq!(read_u16(&encoded, 26), 0, "no cluster");

@@ -35,7 +35,7 @@ mod tests {
     use fatfs::arena::Scratch;
     use fatfs::builder;
     use fatfs::error::{FatError, Result};
-    use fatfs::types::{FileMeta, MIN_IMAGE_SIZE};
+    use fatfs::types::{FileMeta, MIN_IMAGE_SIZE, VolumeLabel};
 
     use super::*;
 
@@ -65,7 +65,12 @@ mod tests {
 
         // ACT
         let result = (|| -> Result<()> {
-            let precomputed = builder::precompute(&metas, image_size, Scratch::new(&mut words))?;
+            let precomputed = builder::precompute(
+                &metas,
+                image_size,
+                VolumeLabel::DEFAULT,
+                Scratch::new(&mut words),
+            )?;
             builder::build(&precomputed, &mut readers, &mut sink)
         })();
 
@@ -90,7 +95,7 @@ mod tests {
         ALLOCATIONS.store(0, Ordering::SeqCst);
 
         // ACT
-        let result = builder::format(&mut sink, MIN_IMAGE_SIZE);
+        let result = builder::format(&mut sink, MIN_IMAGE_SIZE, VolumeLabel::DEFAULT);
 
         // ASSERT
         assert!(result.is_ok(), "the format must succeed: {result:?}");
@@ -122,7 +127,12 @@ mod tests {
 
         // ACT
         let sized = builder::image_size_for(MIN_IMAGE_SIZE);
-        let rejected = builder::precompute(&[], MIN_IMAGE_SIZE, Scratch::new(&mut no_words));
+        let rejected = builder::precompute(
+            &[],
+            MIN_IMAGE_SIZE,
+            VolumeLabel::DEFAULT,
+            Scratch::new(&mut no_words),
+        );
 
         // ASSERT
         assert!(sized.is_ok(), "the size query must succeed: {sized:?}");

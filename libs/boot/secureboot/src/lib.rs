@@ -27,7 +27,7 @@ pub enum Status {
     Enabled,
     /// Our keys are enrolled but enforcement is not active yet.
     Pending,
-    /// Our keys are not enrolled, so Muak does not own Secure Boot.
+    /// Our keys are not enrolled, so this system does not own Secure Boot.
     Disabled,
 }
 

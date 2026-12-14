@@ -12,7 +12,9 @@ use crate::arena::Scratch;
 use crate::error::{FatError, Result};
 use crate::name::alias;
 use crate::tree::DirIndex;
-use crate::types::{FileMeta, FsInfo, MAX_IMAGE_SIZE, MIN_IMAGE_SIZE, Precomputed, SECTOR_SIZE};
+use crate::types::{
+    FileMeta, FsInfo, MAX_IMAGE_SIZE, MIN_IMAGE_SIZE, Precomputed, SECTOR_SIZE, VolumeLabel,
+};
 use crate::{dir, layout};
 
 /// Bytes reserved for directory clusters and FAT overhead when sizing a volume.
@@ -57,6 +59,9 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 
 /// Precomputes all FAT metadata from file paths and sizes.
 ///
+/// `label` is written to the boot sector, its backup, and the root directory entry. It is not
+/// validated, matching [`VolumeLabel::new`]'s contract.
+///
 /// # Errors
 ///
 /// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
@@ -67,6 +72,7 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 pub fn precompute<'a, 's>(
     files: &'a [FileMeta<'a>],
     image_size: u64,
+    label: VolumeLabel,
     scratch: Scratch<'s>,
 ) -> Result<Precomputed<'a, 's>> {
     let layout = layout::compute(image_size)?;
@@ -84,6 +90,7 @@ pub fn precompute<'a, 's>(
 
     Ok(Precomputed {
         layout,
+        label,
         files,
         tree,
         aliases,
@@ -116,11 +123,14 @@ pub fn build<R: Read, W: Write>(
 
 /// Formats a writable target as an empty FAT volume.
 ///
+/// `label` is written to the boot sector, its backup, and the root directory entry. It is not
+/// validated, matching [`VolumeLabel::new`]'s contract.
+///
 /// # Errors
 ///
 /// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
 /// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
-pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
+pub fn format<W: Write>(writer: &mut W, size: u64, label: VolumeLabel) -> Result<()> {
     // `format` writes an empty filesystem: one directory, no files.
     const EMPTY_WORDS: usize = 14;
     let mut words = [0_u64; EMPTY_WORDS];
@@ -129,7 +139,7 @@ pub fn format<W: Write>(writer: &mut W, size: u64) -> Result<()> {
         EMPTY_WORDS,
         "format's scratch must fit an empty index"
     );
-    let precomputed = precompute(&[], size, Scratch::new(&mut words))?;
+    let precomputed = precompute(&[], size, label, Scratch::new(&mut words))?;
 
     write_metadata(writer, &precomputed)?;
 
@@ -223,7 +233,12 @@ mod tests {
         let mut words = vec![0_u64; Scratch::words_for(files)];
 
         // ACT
-        let result = precompute(files, 5_u64 * 1024 * 1024 * 1024, Scratch::new(&mut words));
+        let result = precompute(
+            files,
+            5_u64 * 1024 * 1024 * 1024,
+            VolumeLabel::DEFAULT,
+            Scratch::new(&mut words),
+        );
 
         // ASSERT
         assert!(
@@ -244,7 +259,7 @@ mod tests {
         let mut target = buf.as_mut_slice();
 
         // ACT
-        format(&mut target, size).expect("format must succeed");
+        format(&mut target, size, VolumeLabel::DEFAULT).expect("format must succeed");
 
         // ASSERT
         assert_eq!(buf.get(510..512), Some(&[0x55, 0xAA][..]), "boot signature");
