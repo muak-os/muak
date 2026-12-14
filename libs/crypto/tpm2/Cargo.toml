@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
-categories.workspace = true
+categories = ["cryptography", "hardware-support", "no-std", "no-std::no-alloc"]
 
 [features]
 default = ["linux"]

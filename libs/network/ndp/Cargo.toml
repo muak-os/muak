@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
-categories.workspace = true
+categories = ["network-programming", "no-std", "no-std::no-alloc"]
 
 [dependencies]
 # Error handling

@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
-categories.workspace = true
+categories = ["network-programming", "os::linux-apis"]
 
 [dependencies]
 # Error handling
