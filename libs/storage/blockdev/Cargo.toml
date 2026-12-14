@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["block-device", "linux", "sysfs", "partition", "disk"]
 categories = ["filesystem", "os::linux-apis"]
 

@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["ip", "provisioning", "configuration", "network"]
 categories = ["network-programming"]
 

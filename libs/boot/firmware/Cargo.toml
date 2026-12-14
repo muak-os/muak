@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["uefi", "firmware", "efivars", "esrt", "no_std"]
 categories = ["hardware-support", "no-std", "no-std::no-alloc", "os"]
 

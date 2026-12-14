@@ -1,11 +1,10 @@
 [package]
 name = "fatfs"
-description = "Allocation-free FAT32 filesystem writer"
+description = "Allocation-free creation of FAT32 filesystem images"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["fat", "fat32", "filesystem", "writer"]
 categories = ["filesystem"]
 

@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["dhcp", "dhcpv4", "protocol", "no_std", "sans-io"]
 categories = ["network-programming", "no-std", "no-std::no-alloc"]
 

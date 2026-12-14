@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["luks", "luks2", "encryption", "cryptography", "disk"]
 categories = ["cryptography", "filesystem"]
 

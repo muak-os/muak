@@ -1,11 +1,10 @@
 [package]
 name = "erofs"
-description = "A Rust library for working with EROFS (Enhanced Read-Only File System)."
+description = "Create EROFS (Enhanced Read-Only File System) images"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["erofs", "filesystem", "mkfs", "image"]
 categories = ["filesystem"]
 

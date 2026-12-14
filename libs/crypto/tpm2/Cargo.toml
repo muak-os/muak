@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["tpm", "tpm2", "pcr", "no_std", "encryption"]
 categories = ["cryptography", "hardware-support", "no-std", "no-std::no-alloc"]
 

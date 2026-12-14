@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-readme.workspace = true
 keywords = ["slaac", "ipv6", "rfc4862", "router-discovery"]
 categories = ["network-programming"]
 
