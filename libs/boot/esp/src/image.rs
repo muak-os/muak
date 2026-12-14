@@ -12,9 +12,6 @@ use crate::layout::Layout;
 ///
 /// Readers must be provided in the same order as [`Layout::files`].
 ///
-/// `label` is written to the boot sector, its backup, and the root directory entry. Its content is
-/// the caller's responsibility: it is not validated.
-///
 /// # Errors
 ///
 /// Returns an error when:

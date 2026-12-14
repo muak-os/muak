@@ -24,8 +24,6 @@ use crate::serial::generate as generate_serial;
 
 /// Generates a CSR (Certificate Signing Request) for client authentication.
 ///
-/// `organization` is the X.509 `O` attribute value of the subject.
-///
 /// # Errors
 ///
 /// Returns an error if key generation, subject parsing, CSR building, or PEM

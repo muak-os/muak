@@ -59,9 +59,6 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
 
 /// Precomputes all FAT metadata from file paths and sizes.
 ///
-/// `label` is written to the boot sector, its backup, and the root directory entry. It is not
-/// validated, matching [`VolumeLabel::new`]'s contract.
-///
 /// # Errors
 ///
 /// Returns [`FatError::ImageTooLarge`], [`FatError::ImageTooSmall`] or [`FatError::NoGeometry`] when
@@ -122,9 +119,6 @@ pub fn build<R: Read, W: Write>(
 }
 
 /// Formats a writable target as an empty FAT volume.
-///
-/// `label` is written to the boot sector, its backup, and the root directory entry. It is not
-/// validated, matching [`VolumeLabel::new`]'s contract.
 ///
 /// # Errors
 ///

@@ -14,8 +14,6 @@ use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VolumeL
 const ROOT_DIR_INDEX: usize = 0;
 
 /// Streams the entry bytes of one directory and returns the byte count.
-///
-/// `label` is used only for the root directory.
 pub(crate) fn emit<'a, W: Write>(
     writer: &mut W,
     files: &'a [FileMeta<'a>],

@@ -29,8 +29,6 @@ struct CertificateMaterial {
 
 /// Generates a self-signed CA certificate.
 ///
-/// `organization` is the X.509 `O` attribute value of the subject.
-///
 /// # Errors
 ///
 /// Returns an error if key generation, subject parsing, serial generation,
@@ -48,8 +46,6 @@ pub fn generate_ca(cn: &str, organization: &str) -> Result<(Signer, Certificate)
 }
 
 /// Generates a server certificate signed by the CA with SANs.
-///
-/// `organization` is the X.509 `O` attribute value of the subject.
 ///
 /// # Errors
 ///

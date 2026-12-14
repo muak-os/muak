@@ -6,7 +6,5 @@ pub mod error;
 pub mod iso;
 pub mod raw;
 
-use esp::VolumeLabel;
-
 /// FAT volume label written to every ESP this crate builds.
-pub(crate) const ESP_VOLUME_LABEL: VolumeLabel = VolumeLabel::new(*b"MUAKOS     ");
+pub(crate) const ESP_VOLUME_LABEL: esp::VolumeLabel = esp::VolumeLabel::new(*b"MUAKOS     ");
