@@ -34,14 +34,19 @@ unsafe impl GlobalAlloc for Counting {
 mod tests {
     use fatfs::arena::Scratch;
     use fatfs::builder;
-    use fatfs::error::{FatError, Result};
-    use fatfs::types::{FileMeta, MIN_IMAGE_SIZE, VolumeLabel};
+    use fatfs::error::FatError;
+    #[cfg(feature = "alloc")]
+    use fatfs::error::Result;
+    #[cfg(feature = "alloc")]
+    use fatfs::types::FileMeta;
+    use fatfs::types::{MIN_IMAGE_SIZE, VolumeLabel};
 
     use super::*;
 
     /// Serializes the tests when they share one process, so the shared counter cannot race.
     static LOCK: Mutex<()> = Mutex::new(());
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn precompute_and_build_do_not_allocate() {
         // ARRANGE

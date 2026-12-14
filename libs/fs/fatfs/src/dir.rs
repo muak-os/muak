@@ -1,6 +1,6 @@
 //! FAT directory data construction.
 
-use std::io::Write;
+use core::io::Write;
 
 use crate::cluster::ClusterMap;
 use crate::error::Result;
@@ -86,6 +86,11 @@ fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap<'_>, dir_index: usize) -
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec;
+    use alloc::vec::Vec;
+
     use super::*;
     use crate::arena::{ClusterRegions, Scratch};
     use crate::name::alias::assign;

@@ -91,6 +91,11 @@ const fn char_offset(index: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
     use super::*;
     use crate::name::alias::AliasAllocator;
 

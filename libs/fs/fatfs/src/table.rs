@@ -1,6 +1,6 @@
 //! FAT table emission.
 
-use std::io::Write;
+use core::io::Write;
 
 use crate::cluster::ClusterMap;
 use crate::error::Result;
@@ -77,6 +77,10 @@ fn push_zeroes<W: Write>(sink: &mut Sink<'_, W>, entries: u64) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use super::*;
     use crate::arena::ClusterRegions;
 

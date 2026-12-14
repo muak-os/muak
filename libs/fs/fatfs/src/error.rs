@@ -11,7 +11,7 @@ use thiserror::Error;
 pub enum FatError {
     /// An I/O error occurred.
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[from] core::io::Error),
 
     /// The image exceeds the FAT32 size ceiling.
     #[error("image too large for FAT32: {size} bytes > {max}")]
@@ -95,6 +95,11 @@ const _: () = assert_send_sync_static::<FatError>();
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::string::ToString as _;
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]
@@ -102,11 +107,8 @@ mod tests {
         // ARRANGE
         let cases: &[(FatError, &str)] = &[
             (
-                FatError::Io(std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
-                    "boom",
-                )),
-                "I/O error: boom",
+                FatError::Io(core::io::Error::from(core::io::ErrorKind::UnexpectedEof)),
+                "I/O error: unexpected end of file",
             ),
             (
                 FatError::ImageTooLarge { size: 10, max: 8 },

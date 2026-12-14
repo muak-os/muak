@@ -119,6 +119,7 @@ pub struct Precomputed<'a, 's> {
     pub(crate) aliases: alias::Aliases<'s>,
     pub(crate) cluster_map: ClusterMap<'s>,
     pub(crate) fs_info: FsInfo,
+    #[cfg(feature = "alloc")]
     pub(crate) image_size: u64,
 }
 

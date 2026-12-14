@@ -62,6 +62,10 @@ fn test_spc(spc: u64, total_sectors: u64, rsvd: u64, root_secs: u64) -> Option<(
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use super::*;
     use crate::types::{DATA_ALIGN_BYTES, FAT_COUNT, MIN_IMAGE_SIZE, SECTOR_SIZE};
 

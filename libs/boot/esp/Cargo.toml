@@ -13,7 +13,7 @@ categories = ["filesystem"]
 thiserror = { workspace = true }
 
 # Filesystem
-fatfs = { workspace = true }
+fatfs = { workspace = true, features = ["alloc"] }
 
 [lints]
 workspace = true

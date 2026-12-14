@@ -216,6 +216,10 @@ fn load(slot: &[u64]) -> [u8; short::NAME_LEN] {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

@@ -147,6 +147,11 @@ fn word_to_index(word: u64) -> usize {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec;
+    use alloc::vec::Vec;
+
     use super::*;
     use crate::arena::Scratch;
 

@@ -108,6 +108,10 @@ fn dotted(name: &[u8]) -> [u8; short::NAME_LEN] {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use super::*;
     use crate::name::alias::AliasAllocator;
     use crate::types::ATTR_ARCHIVE;

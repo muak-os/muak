@@ -3,10 +3,14 @@
 pub(crate) mod clusters;
 mod write;
 
-use std::io::{Read, Write};
+#[cfg(feature = "alloc")]
+use alloc::io::Read;
+use core::io::Write;
 
 use clusters::assign_clusters;
-use write::{pad_to_image, stream_reader, write_metadata};
+use write::write_metadata;
+#[cfg(feature = "alloc")]
+use write::{pad_to_image, stream_reader};
 
 use crate::arena::Scratch;
 use crate::error::{FatError, Result};
@@ -99,6 +103,7 @@ pub fn precompute<'a, 's>(
         aliases,
         cluster_map,
         fs_info,
+        #[cfg(feature = "alloc")]
         image_size,
     })
 }
@@ -108,6 +113,7 @@ pub fn precompute<'a, 's>(
 /// # Errors
 ///
 /// Returns [`FatError::Io`] when writing fails, or [`FatError::ShortRead`] when a reader returns EOF before its declared size.
+#[cfg(feature = "alloc")]
 pub fn build<R: Read, W: Write>(
     precomputed: &Precomputed<'_, '_>,
     readers: &mut [R],
@@ -148,6 +154,10 @@ pub fn format<W: Write>(writer: &mut W, size: u64, label: VolumeLabel) -> Result
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec;
+
     use super::*;
     use crate::types::{FAT32_MIN_CLUSTERS, MAX_IMAGE_SIZE};
 

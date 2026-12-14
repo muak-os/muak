@@ -1,6 +1,6 @@
 //! Buffered output helpers: fixed sector buffer, buffered sink, zero fill.
 
-use std::io::Write;
+use core::io::Write;
 
 use crate::error::Result;
 
@@ -97,6 +97,10 @@ pub(crate) fn write_zeros<W: Write>(writer: &mut W, count: u64) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

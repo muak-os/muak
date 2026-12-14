@@ -1,9 +1,15 @@
 //! Streaming writers for the FAT image.
 
-use std::io::{Read, Write};
+#[cfg(feature = "alloc")]
+use alloc::io::Read;
+use core::io::Write;
 
-use crate::error::{FatError, Result};
-use crate::types::{BACKUP_BOOT_SECTOR, DATA_ALIGN_BYTES, Precomputed, SECTOR_SIZE};
+#[cfg(feature = "alloc")]
+use crate::error::FatError;
+use crate::error::Result;
+#[cfg(feature = "alloc")]
+use crate::types::DATA_ALIGN_BYTES;
+use crate::types::{BACKUP_BOOT_SECTOR, Precomputed, SECTOR_SIZE};
 use crate::{boot, dir, sector, table};
 
 /// Writer that tracks how many bytes reached the sink.
@@ -13,7 +19,7 @@ pub(crate) struct CountWriter<W: Write> {
 }
 
 impl<W: Write> Write for CountWriter<W> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, buf: &[u8]) -> core::io::Result<usize> {
         let count = self.inner.write(buf)?;
         self.written = self
             .written
@@ -22,7 +28,7 @@ impl<W: Write> Write for CountWriter<W> {
         Ok(count)
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> core::io::Result<()> {
         self.inner.flush()
     }
 }
@@ -95,6 +101,7 @@ pub(crate) fn write_dir_entries<W: Write>(
 }
 
 /// Streams exactly `size` bytes from `reader`, padded to the next cluster boundary.
+#[cfg(feature = "alloc")]
 pub(crate) fn stream_reader<W: Write, R: Read>(
     writer: &mut W,
     reader: &mut R,
@@ -128,6 +135,7 @@ pub(crate) fn stream_reader<W: Write, R: Read>(
 }
 
 /// Zero-fills the image up to `image_size`, aligning the first bulk write to a page.
+#[cfg(feature = "alloc")]
 pub(crate) fn pad_to_image<W: Write>(writer: &mut CountWriter<W>, image_size: u64) -> Result<()> {
     if writer.written >= image_size {
         return Ok(());
@@ -148,6 +156,10 @@ pub(crate) fn pad_to_image<W: Write>(writer: &mut CountWriter<W>, image_size: u6
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]
@@ -167,6 +179,7 @@ mod tests {
         assert_eq!(writer.inner.as_slice(), b"hello".as_slice(), "payload");
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn stream_reader_pads_to_the_cluster_boundary() {
         // ARRANGE
@@ -183,6 +196,7 @@ mod tests {
         assert_eq!(out.get(10..), Some(&[0_u8; 6][..]), "zero padding");
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn stream_reader_rejects_short_readers() {
         // ARRANGE
@@ -205,6 +219,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "alloc")]
     #[test]
     fn pad_to_image_fills_the_requested_size_with_zeros() {
         // ARRANGE

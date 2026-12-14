@@ -1,15 +1,20 @@
 [package]
 name = "fatfs"
-description = "Allocation-free creation of FAT32 filesystem images"
+description = "No std, safe, sans-io, allocation-free FAT32 filesystem image builder"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 repository.workspace = true
-keywords = ["fat", "fat32", "filesystem", "writer"]
-categories = ["filesystem"]
+keywords = ["fat", "fat32", "filesystem", "no_std", "sans-io"]
+categories = ["filesystem", "no-std", "no-std::no-alloc"]
+
+[features]
+default = ["alloc"]
+alloc = []
 
 [dependencies]
-thiserror = { workspace = true }
+# Error handling
+thiserror = { workspace = true, default-features = false }
 
 [dev-dependencies]
 crc32c = { workspace = true }

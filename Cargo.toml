@@ -148,7 +148,7 @@ partdev = { path = "libs/storage/partdev", default-features = false }
 ## Fs
 btrfs = { path = "libs/fs/btrfs" }
 erofs = { path = "libs/fs/erofs" }
-fatfs = { path = "libs/fs/fatfs" }
+fatfs = { path = "libs/fs/fatfs", default-features = false }
 fs-atomic-linux = { path = "libs/fs/fs-atomic-linux" }
 
 ## Boot

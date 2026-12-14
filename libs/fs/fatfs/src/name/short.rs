@@ -152,6 +152,13 @@ fn split_bounds(upper: &[u8]) -> (usize, usize) {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::borrow::ToOwned as _;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use alloc::{format, vec};
+
     use super::*;
     use crate::name::alias::AliasAllocator;
 
