@@ -1,5 +1,5 @@
 [package]
-name = "dhcp"
+name = "dhcp-client"
 description = "RFC 2131 DHCPv4 client finite state machine"
 edition.workspace = true
 rust-version.workspace = true

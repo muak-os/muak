@@ -21,7 +21,7 @@ netmodel = { workspace = true }
 net-observe = { workspace = true }
 
 [dev-dependencies]
-dhcp = { workspace = true }
+dhcp-client = { workspace = true }
 ip-static = { workspace = true }
 slaac = { workspace = true }
 

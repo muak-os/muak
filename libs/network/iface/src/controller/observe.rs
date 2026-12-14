@@ -46,7 +46,7 @@ fn record_v4(controller: &Controller, view: &V4View, journal: &mut Journal) {
         dns: view.lease.dns_servers.clone(),
         phase: dhcp_phase(view.phase),
     };
-    let level = if view.phase == dhcp::Phase::Degraded {
+    let level = if view.phase == dhcp_client::Phase::Degraded {
         Level::Warn
     } else {
         Level::Info
@@ -88,15 +88,15 @@ fn record_v6(controller: &Controller, view: &V6View, journal: &mut Journal) {
 const fn record_v6(_controller: &Controller, _view: &V6View, _journal: &mut Journal) {}
 
 #[cfg(feature = "ipv4")]
-const fn dhcp_phase(phase: dhcp::Phase) -> net_observe::interface::DhcpPhase {
+const fn dhcp_phase(phase: dhcp_client::Phase) -> net_observe::interface::DhcpPhase {
     match phase {
-        dhcp::Phase::Idle => net_observe::interface::DhcpPhase::Idle,
-        dhcp::Phase::Acquiring => net_observe::interface::DhcpPhase::Acquiring,
-        dhcp::Phase::Bound => net_observe::interface::DhcpPhase::Bound,
-        dhcp::Phase::Renewing => net_observe::interface::DhcpPhase::Renewing,
-        dhcp::Phase::Rebinding => net_observe::interface::DhcpPhase::Rebinding,
-        dhcp::Phase::Degraded => net_observe::interface::DhcpPhase::Degraded,
-        dhcp::Phase::Stopped => net_observe::interface::DhcpPhase::Stopped,
+        dhcp_client::Phase::Idle => net_observe::interface::DhcpPhase::Idle,
+        dhcp_client::Phase::Acquiring => net_observe::interface::DhcpPhase::Acquiring,
+        dhcp_client::Phase::Bound => net_observe::interface::DhcpPhase::Bound,
+        dhcp_client::Phase::Renewing => net_observe::interface::DhcpPhase::Renewing,
+        dhcp_client::Phase::Rebinding => net_observe::interface::DhcpPhase::Rebinding,
+        dhcp_client::Phase::Degraded => net_observe::interface::DhcpPhase::Degraded,
+        dhcp_client::Phase::Stopped => net_observe::interface::DhcpPhase::Stopped,
     }
 }
 

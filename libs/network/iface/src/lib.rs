@@ -148,7 +148,7 @@ pub enum V4View {
     Static(ip_static::View),
     /// `DHCPv4` lease and lifecycle phase.
     #[cfg(feature = "ipv4")]
-    Dhcp(dhcp::View),
+    Dhcp(dhcp_client::View),
 }
 
 /// IPv6 method view exposed to the supervisor.

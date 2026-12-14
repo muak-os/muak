@@ -5,7 +5,7 @@
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Instant, SystemTime};
 
-use dhcp::Dhcp;
+use dhcp_client::Dhcp;
 use dhcp_proto::{DHCP_CLIENT_PORT, DHCP_SERVER_PORT, header, message_type};
 use ip::v4::{Addr, udp};
 use ip_method::error::IpMethodError;

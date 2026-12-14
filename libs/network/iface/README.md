@@ -5,7 +5,7 @@ Per-interface network configuration finite state machine
 ## Features
 
 - `default`: `ipv4`, `ipv6`
-- `ipv4`: DHCPv4 provisioning method (`dhcp`)
+- `ipv4`: DHCPv4 provisioning method (`dhcp-client`)
 - `ipv6`: SLAAC provisioning method (`slaac`)
 
 ## License

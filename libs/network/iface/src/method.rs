@@ -9,7 +9,7 @@ use ip_method::{Input, LinkInfo, Method, Step};
 use crate::{V4View, V6View};
 
 #[cfg(feature = "ipv4")]
-type DhcpMethod = dhcp::Dhcp;
+type DhcpMethod = dhcp_client::Dhcp;
 #[cfg(not(feature = "ipv4"))]
 type DhcpMethod = core::convert::Infallible;
 
@@ -67,7 +67,7 @@ impl V4Slot {
     const fn dhcp_method(link: &LinkInfo, config: netmodel::Ipv4Config) -> Self {
         Self {
             static_method: None,
-            dhcp: Some(dhcp::Dhcp::new(*link, config)),
+            dhcp: Some(dhcp_client::Dhcp::new(*link, config)),
         }
     }
 }

@@ -9,7 +9,7 @@ mod tests {
     use std::io;
     use std::time::{Instant, SystemTime};
 
-    use dhcp::{Phase, View};
+    use dhcp_client::{Phase, View};
     use ip_method::{
         AddressConfig, Command, Event, Input, Intent, Method as _, SocketKind, SocketSlot,
     };

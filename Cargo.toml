@@ -34,7 +34,7 @@ members = [
     "libs/sandbox",
 
     "libs/network/afpacket-linux",
-    "libs/network/dhcp",
+    "libs/network/dhcp-client",
     "libs/network/dhcp-proto",
     "libs/network/icmpv6-linux",
     "libs/network/iface",
@@ -118,7 +118,7 @@ tui = { path = "libs/tui", default-features = false }
 
 ## Network
 afpacket-linux = { path = "libs/network/afpacket-linux" }
-dhcp = { path = "libs/network/dhcp" }
+dhcp-client = { path = "libs/network/dhcp-client" }
 dhcp-proto = { path = "libs/network/dhcp-proto" }
 icmpv6-linux = { path = "libs/network/icmpv6-linux" }
 iface = { path = "libs/network/iface", default-features = false }

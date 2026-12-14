@@ -10,12 +10,12 @@ categories = ["network-programming"]
 
 [features]
 default = ["ipv4", "ipv6"]
-ipv4 = ["dep:dhcp"]
+ipv4 = ["dep:dhcp-client"]
 ipv6 = ["dep:slaac"]
 
 [dependencies]
 # Internal
-dhcp = { workspace = true, optional = true }
+dhcp-client = { workspace = true, optional = true }
 ip-method = { workspace = true }
 ip-static = { workspace = true }
 net-observe = { workspace = true }

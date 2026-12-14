@@ -511,7 +511,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dhcp"
+name = "dhcp-client"
 version = "0.0.0"
 dependencies = [
  "dhcp-proto",
@@ -1056,7 +1056,7 @@ dependencies = [
 name = "iface"
 version = "0.0.0"
 dependencies = [
- "dhcp",
+ "dhcp-client",
  "dhcp-proto",
  "ip",
  "ip-method",
@@ -1553,7 +1553,7 @@ dependencies = [
 name = "net-supervisor"
 version = "0.0.0"
 dependencies = [
- "dhcp",
+ "dhcp-client",
  "iface",
  "ip-static",
  "mac",

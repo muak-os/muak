@@ -1,4 +1,4 @@
-# dhcp
+# dhcp-client
 
 RFC 2131 DHCPv4 client finite state machine
 
