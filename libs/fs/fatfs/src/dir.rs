@@ -98,8 +98,14 @@ mod tests {
             .split(files)
             .expect("the arena must fit");
         let tree = DirIndex::collect(files, split.views);
-        let aliases = assign(files, &tree, split.alias_names, split.alias_starts)
-            .expect("aliases must be assigned");
+        let aliases = assign(
+            files,
+            &tree,
+            split.alias_names,
+            split.alias_starts,
+            split.alias_sorted,
+        )
+        .expect("aliases must be assigned");
         let sizes = (0..tree.len())
             .map(|dir_index| size_of(&tree, files, &aliases, dir_index))
             .collect();

@@ -15,8 +15,8 @@ impl<'a> Scratch<'a> {
         let dirs = dir_bound(files);
         let files = files.len();
 
-        dirs.saturating_mul(13)
-            .saturating_add(files.saturating_mul(5))
+        dirs.saturating_mul(15)
+            .saturating_add(files.saturating_mul(7))
             .saturating_add(1)
     }
 
@@ -58,6 +58,8 @@ impl<'a> Scratch<'a> {
         let (alias_starts, rest) = rest.split_at_mut(dirs.saturating_add(1));
         let (alias_names, rest) =
             rest.split_at_mut(dirs.saturating_add(files.len()).saturating_mul(2));
+        let (alias_sorted, rest) =
+            rest.split_at_mut(dirs.saturating_add(files.len()).saturating_mul(2));
         let (dir_starts, rest) = rest.split_at_mut(dirs);
         let (dir_counts, rest) = rest.split_at_mut(dirs);
         let (file_starts, rest) = rest.split_at_mut(files.len());
@@ -68,6 +70,7 @@ impl<'a> Scratch<'a> {
                 .saturating_add(files.len())
                 .saturating_add(alias_starts.len())
                 .saturating_add(alias_names.len())
+                .saturating_add(alias_sorted.len())
                 .saturating_add(dir_starts.len())
                 .saturating_add(dir_counts.len())
                 .saturating_add(file_starts.len())
@@ -90,6 +93,7 @@ impl<'a> Scratch<'a> {
             },
             alias_starts,
             alias_names,
+            alias_sorted,
             clusters: ClusterRegions {
                 dir_starts,
                 dir_counts,
@@ -105,6 +109,7 @@ pub(crate) struct Split<'a> {
     pub(crate) views: Views<'a>,
     pub(crate) alias_starts: &'a mut [u64],
     pub(crate) alias_names: &'a mut [u64],
+    pub(crate) alias_sorted: &'a mut [u64],
     pub(crate) clusters: ClusterRegions<'a>,
 }
 

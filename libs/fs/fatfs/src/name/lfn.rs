@@ -96,8 +96,9 @@ mod tests {
 
     fn alias(name: &str) -> [u8; NAME_LEN] {
         let mut words = [0_u64; 2];
+        let mut sorted = [0_u64; 2];
 
-        AliasAllocator::new(&mut words)
+        AliasAllocator::new(&mut words, &mut sorted)
             .assign(name)
             .expect("alias must be assigned")
     }

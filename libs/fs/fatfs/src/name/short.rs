@@ -12,9 +12,81 @@ const EXT_MAX: usize = 3;
 /// Characters kept verbatim in an 8.3 name.
 const VALID: &[u8] = b"_^$~!#%&-@'(){}";
 
-struct Split<'a> {
-    root: &'a [u8],
-    ext: &'a [u8],
+/// Uppercased and split view of a name, reusable across alias candidates.
+pub(crate) struct Normalized {
+    upper: [u8; UPPER_CAP],
+    len: usize,
+    complete: bool,
+    root_end: usize,
+    ext_start: usize,
+}
+
+impl Normalized {
+    /// Uppercases and splits `name` once.
+    pub(crate) fn new(name: &str) -> Self {
+        let mut upper = [0_u8; UPPER_CAP];
+        let written = uppercase(name, &mut upper);
+        let len = written.unwrap_or(UPPER_CAP);
+        let (root_end, ext_start) = split_bounds(upper.get(..len).unwrap_or(&upper));
+
+        Self {
+            upper,
+            len,
+            complete: written.is_some(),
+            root_end,
+            ext_start,
+        }
+    }
+
+    /// Returns the plain 8.3 form of the normalized name, if it fits.
+    pub(crate) fn identity(&self) -> Option<[u8; NAME_LEN]> {
+        if !self.complete {
+            return None;
+        }
+        let root = self.root();
+        let ext = self.ext();
+        if root.len() > BASE_MAX || ext.len() > EXT_MAX {
+            return None;
+        }
+        if root.iter().chain(ext).any(|&byte| sanitize(byte) != byte) {
+            return None;
+        }
+
+        Some(self.field(BASE_MAX))
+    }
+
+    /// Returns the numeric-tail form of the normalized name.
+    pub(crate) fn tailed(&self, tail: u32) -> [u8; NAME_LEN] {
+        let base_max = BASE_MAX.saturating_sub(digits(tail).saturating_add(1));
+        let used = self.root().len().min(base_max);
+        let mut alias = self.field(used);
+        if let Some(slot) = alias.get_mut(used) {
+            *slot = b'~';
+        }
+        write_tail(&mut alias, used, tail);
+
+        alias
+    }
+
+    fn root(&self) -> &[u8] {
+        self.upper.get(..self.root_end).unwrap_or(&[])
+    }
+
+    fn ext(&self) -> &[u8] {
+        self.upper.get(self.ext_start..self.len).unwrap_or(&[])
+    }
+
+    fn field(&self, root_max: usize) -> [u8; NAME_LEN] {
+        let mut alias = [b' '; NAME_LEN];
+        for (slot, &byte) in alias.iter_mut().take(root_max).zip(self.root()) {
+            *slot = sanitize(byte);
+        }
+        for (slot, &byte) in alias.iter_mut().skip(BASE_MAX).zip(self.ext()) {
+            *slot = sanitize(byte);
+        }
+
+        alias
+    }
 }
 
 /// Returns whether `alias` is the plain 8.3 form of `name`.
@@ -23,49 +95,7 @@ pub(crate) fn fits(alias: &[u8; NAME_LEN], name: &str) -> bool {
 }
 
 pub(crate) fn identity(name: &str) -> Option<[u8; NAME_LEN]> {
-    let mut upper = [0_u8; UPPER_CAP];
-    let len = uppercase(name, &mut upper)?;
-    let split = split(upper.get(..len)?);
-    if split.root.len() > BASE_MAX || split.ext.len() > EXT_MAX {
-        return None;
-    }
-    if split
-        .root
-        .iter()
-        .chain(split.ext)
-        .any(|&byte| sanitize(byte) != byte)
-    {
-        return None;
-    }
-
-    Some(field(&split, BASE_MAX))
-}
-
-pub(crate) fn tailed(name: &str, tail: u32) -> [u8; NAME_LEN] {
-    let mut upper = [0_u8; UPPER_CAP];
-    let len = uppercase(name, &mut upper).unwrap_or(UPPER_CAP);
-    let split = split(upper.get(..len).unwrap_or(&upper));
-    let base_max = BASE_MAX.saturating_sub(digits(tail).saturating_add(1));
-    let used = split.root.len().min(base_max);
-    let mut alias = field(&split, used);
-    if let Some(slot) = alias.get_mut(used) {
-        *slot = b'~';
-    }
-    write_tail(&mut alias, used, tail);
-
-    alias
-}
-
-fn field(split: &Split<'_>, root_max: usize) -> [u8; NAME_LEN] {
-    let mut alias = [b' '; NAME_LEN];
-    for (slot, &byte) in alias.iter_mut().take(root_max).zip(split.root) {
-        *slot = sanitize(byte);
-    }
-    for (slot, &byte) in alias.iter_mut().skip(BASE_MAX).zip(split.ext) {
-        *slot = sanitize(byte);
-    }
-
-    alias
+    Normalized::new(name).identity()
 }
 
 fn write_tail(alias: &mut [u8; NAME_LEN], used: usize, tail: u32) {
@@ -113,16 +143,10 @@ fn sanitize(byte: u8) -> u8 {
     }
 }
 
-fn split(upper: &[u8]) -> Split<'_> {
+fn split_bounds(upper: &[u8]) -> (usize, usize) {
     match upper.iter().rposition(|&byte| byte == b'.') {
-        Some(dot) if dot > 0 => Split {
-            root: upper.get(..dot).unwrap_or(&[]),
-            ext: upper.get(dot.saturating_add(1)..).unwrap_or(&[]),
-        },
-        _ => Split {
-            root: upper,
-            ext: &[],
-        },
+        Some(dot) if dot > 0 => (dot, dot.saturating_add(1)),
+        _ => (upper.len(), upper.len()),
     }
 }
 
@@ -133,7 +157,8 @@ mod tests {
 
     fn assigned(names: &[&str]) -> Vec<String> {
         let mut words = vec![0_u64; names.len().saturating_mul(2)];
-        let mut allocator = AliasAllocator::new(&mut words);
+        let mut sorted = vec![0_u64; names.len().saturating_mul(2)];
+        let mut allocator = AliasAllocator::new(&mut words, &mut sorted);
 
         names
             .iter()
@@ -264,7 +289,8 @@ mod tests {
     fn fits_accepts_only_the_identity_form() {
         // ARRANGE
         let mut words = [0_u64; 4];
-        let mut allocator = AliasAllocator::new(&mut words);
+        let mut sorted = [0_u64; 4];
+        let mut allocator = AliasAllocator::new(&mut words, &mut sorted);
         let identity = allocator.assign("CONFIG.TXT").expect("alias");
         let tailed = allocator.assign("config.txt").expect("alias");
 
@@ -272,6 +298,20 @@ mod tests {
         assert!(fits(&identity, "CONFIG.TXT"));
         assert!(fits(&identity, "config.txt"));
         assert!(!fits(&tailed, "config.txt"));
+    }
+
+    #[test]
+    fn oversized_uppercase_names_truncate_for_tailed_aliases() {
+        // ARRANGE
+        let name = format!("{}.txt", "a".repeat(510));
+
+        // ACT
+        let plain = identity(&name);
+        let alias = Normalized::new(&name).tailed(1);
+
+        // ASSERT
+        assert!(plain.is_none(), "overflowing names have no plain 8.3 form");
+        assert_eq!(alias, *b"AAAAAA~1T  ");
     }
 
     #[test]

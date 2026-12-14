@@ -75,7 +75,13 @@ pub fn precompute<'a, 's>(
     let layout = layout::compute(image_size)?;
     let split = scratch.split(files)?;
     let tree = DirIndex::collect(files, split.views);
-    let aliases = alias::assign(files, &tree, split.alias_names, split.alias_starts)?;
+    let aliases = alias::assign(
+        files,
+        &tree,
+        split.alias_names,
+        split.alias_starts,
+        split.alias_sorted,
+    )?;
     let cluster_map = assign_clusters(
         files,
         &layout,
@@ -126,7 +132,7 @@ pub fn build<R: Read, W: Write>(
 /// the size is invalid, or [`FatError::Io`] when writing the metadata fails.
 pub fn format<W: Write>(writer: &mut W, size: u64, label: VolumeLabel) -> Result<()> {
     // `format` writes an empty filesystem: one directory, no files.
-    const EMPTY_WORDS: usize = 14;
+    const EMPTY_WORDS: usize = 16;
     let mut words = [0_u64; EMPTY_WORDS];
     debug_assert_eq!(
         Scratch::words_for(&[]),
