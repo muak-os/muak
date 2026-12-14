@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["oci", "container", "registry", "client", "oci-distribution"]
 categories = ["network-programming", "asynchronous", "virtualization"]
 
 [features]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["ip", "ipv4", "ipv6", "udp", "no_std"]
 categories = ["network-programming", "no-std", "no-std::no-alloc"]
 
 [dependencies]

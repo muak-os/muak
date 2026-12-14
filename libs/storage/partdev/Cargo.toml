@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["partition", "linux", "disk", "block-device"]
 categories = ["filesystem", "os::linux-apis"]
 
 [features]

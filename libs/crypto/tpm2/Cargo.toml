@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["tpm", "tpm2", "pcr", "no_std", "encryption"]
 categories = ["cryptography", "hardware-support", "no-std", "no-std::no-alloc"]
 
 [features]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["atomic", "filesystem", "linux", "renameat2"]
 categories = ["filesystem", "os::linux-apis"]
 
 [dependencies]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["terminal", "tui", "console", "cli"]
 categories = ["command-line-interface"]
 
 [dependencies]

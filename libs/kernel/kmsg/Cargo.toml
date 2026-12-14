@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["linux", "kernel", "logging", "kmsg"]
 categories = ["os::linux-apis"]
 
 [dependencies]

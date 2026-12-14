@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["uefi", "secure-boot", "boot", "no_std"]
 categories = ["security", "no-std", "no-std::no-alloc"]
 
 [dependencies]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["uefi", "firmware", "efivars", "esrt", "no_std"]
 categories = ["hardware-support", "no-std", "no-std::no-alloc", "os"]
 
 [features]

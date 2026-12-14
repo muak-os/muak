@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["network", "observation", "journal", "fsm", "sans-io"]
 categories = ["network-programming"]
 
 [dependencies]

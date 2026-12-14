@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme.workspace = true
-keywords.workspace = true
+keywords = ["dhcp", "dhcpv4", "rfc2131", "client"]
 categories = ["network-programming"]
 
 [dependencies]
