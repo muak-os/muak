@@ -16,7 +16,7 @@ mod tests {
         fixture.disk("sda", 8192);
         fixture.partition("sda", "sda1", 1, "STATE", 2048, 512);
         fixture.holder("sda/sda1", "dm-0");
-        fixture.mapping("dm-0", "muak-state");
+        fixture.mapping("dm-0", "state");
         fixture.holder("sda/sda1", "luks-1234");
 
         // ACT
@@ -25,7 +25,7 @@ mod tests {
             .expect("holders");
 
         // ASSERT
-        assert_eq!(names, ["luks-1234", "muak-state"]);
+        assert_eq!(names, ["luks-1234", "state"]);
     }
 
     #[test]

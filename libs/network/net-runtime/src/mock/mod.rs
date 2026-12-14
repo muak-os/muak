@@ -649,7 +649,7 @@ mod tests {
     fn ensure_link_creates_a_dummy_virtual_link() {
         // ARRANGE
         let mock = runtime();
-        let name = netmodel::Name::new("muak-dummy0").expect("valid name");
+        let name = netmodel::Name::new("dummy0").expect("valid name");
 
         // ACT
         block_on(Link::ensure_link(&mock, &name, netmodel::LinkSpec::Dummy)).expect("create dummy");
@@ -700,7 +700,7 @@ mod tests {
     fn delete_removes_the_link() {
         // ARRANGE
         let mock = runtime();
-        let name = netmodel::Name::new("muak-dummy0").expect("valid name");
+        let name = netmodel::Name::new("dummy0").expect("valid name");
         mock.set_link(link(&name, 3));
 
         // ACT
@@ -728,7 +728,7 @@ mod tests {
     fn delete_clears_the_link_side_tables() {
         // ARRANGE
         let mock = runtime();
-        let bridge = netmodel::Name::new("muak-br0").expect("valid name");
+        let bridge = netmodel::Name::new("br0").expect("valid name");
         let address = netmodel::Address {
             address: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)),
             prefix_len: 24,

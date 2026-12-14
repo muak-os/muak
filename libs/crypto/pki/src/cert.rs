@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn fingerprint_der_matches_certificate_fingerprint() {
         // ARRANGE
-        let (_, cert) = generate_ca("Test CA", "Muak").expect("Failed to generate test CA");
+        let (_, cert) = generate_ca("Test CA", "Test").expect("Failed to generate test CA");
         let cert_der = cert.to_der().expect("Failed to encode certificate to DER");
 
         // ACT

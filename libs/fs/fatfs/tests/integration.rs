@@ -238,7 +238,7 @@ mod tests {
         assert_label(&volume, &volume.entries());
         assert_eq!(
             volume.label(),
-            *b"MUAKOS     ",
+            *b"TEST       ",
             "the label must not collide with a directory name"
         );
     }

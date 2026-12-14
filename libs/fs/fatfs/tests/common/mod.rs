@@ -32,8 +32,8 @@ pub(crate) const RASPBERRY_PI_DTBS: [&str; 20] = [
     "bcm2711-rpi-cm4s.dtb",
 ];
 
-/// FAT volume label the frozen fixture images were generated with.
-pub(crate) const VOLUME_LABEL: VolumeLabel = VolumeLabel::new(*b"MUAKOS     ");
+/// FAT volume label the frozen fixture images are generated with.
+pub(crate) const VOLUME_LABEL: VolumeLabel = VolumeLabel::new(*b"TEST       ");
 
 /// Bytes in one FAT sector.
 pub(crate) const SECTOR_SIZE: usize = 512;

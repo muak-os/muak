@@ -62,14 +62,14 @@ mod tests {
     ];
 
     fn make_test_ca() -> Result<(String, String, Signer, Certificate)> {
-        let (signer, cert) = cert::generate_ca("Test CA", "Muak")?;
+        let (signer, cert) = cert::generate_ca("Test CA", "Test")?;
         let cert_pem = cert.to_pem(LineEnding::LF)?;
         let key_pem = pem::encode_pkcs8(signer.pkcs8_der())?;
         Ok((key_pem, cert_pem, signer, cert))
     }
 
     fn make_csr_test_ca() -> Result<(String, Certificate)> {
-        let (signer, certificate) = cert::generate_ca("CSR Test CA", "Muak")?;
+        let (signer, certificate) = cert::generate_ca("CSR Test CA", "Test")?;
         Ok((pem::encode_pkcs8(signer.pkcs8_der())?, certificate))
     }
 
@@ -80,7 +80,7 @@ mod tests {
 
         // ACT
         let (server_key, server_cert) =
-            cert::generate_server("muak-server", "Muak", &ca_signer, &ca_cert)?;
+            cert::generate_server("test-server", "Test", &ca_signer, &ca_cert)?;
         let server_cert_pem = server_cert.to_pem(LineEnding::LF)?;
         let server_key_pem = pem::encode_pkcs8(server_key.pkcs8_der())?;
         let fingerprint = cert::compute_fingerprint(&server_cert)?;
@@ -99,7 +99,7 @@ mod tests {
     fn public_api_generate_and_sign_csr() -> Result<()> {
         // ARRANGE
         let (ca_key_pem, _, _, ca_cert) = make_test_ca()?;
-        let (key_pem, csr_pem) = csr::generate("test-client", "Muak")?;
+        let (key_pem, csr_pem) = csr::generate("test-client", "Test")?;
         let csr_fp = csr::compute_fingerprint(&csr_pem)?;
 
         // ACT
@@ -121,7 +121,7 @@ mod tests {
         // ARRANGE
         let (ca_key_pem, ca_cert_pem, _, _) = make_test_ca()?;
         let loaded_cert = Certificate::from_pem(&ca_cert_pem)?;
-        let (_, csr_pem) = csr::generate("test-client", "Muak")?;
+        let (_, csr_pem) = csr::generate("test-client", "Test")?;
 
         // ACT
         let (_, fp) = csr::sign(&csr_pem, &ca_key_pem, &loaded_cert)?;
@@ -138,7 +138,7 @@ mod tests {
         let common_name = "Test CA";
 
         // ACT
-        let (_signer, certificate) = cert::generate_ca(common_name, "Muak")?;
+        let (_signer, certificate) = cert::generate_ca(common_name, "Test")?;
 
         // ASSERT
         assert_eq!(
@@ -157,11 +157,11 @@ mod tests {
     #[test]
     fn cert_generate_server_certificate_sets_server_extensions() -> Result<()> {
         // ARRANGE
-        let (ca_signer, ca_certificate) = cert::generate_ca("Test CA", "Muak")?;
+        let (ca_signer, ca_certificate) = cert::generate_ca("Test CA", "Test")?;
 
         // ACT
         let (_server_signer, server_certificate) =
-            cert::generate_server("muak-server", "Muak", &ca_signer, &ca_certificate)?;
+            cert::generate_server("test-server", "Test", &ca_signer, &ca_certificate)?;
 
         // ASSERT
         let (_, constraints) = server_certificate
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn cert_compute_cert_fingerprint_is_stable() -> Result<()> {
         // ARRANGE
-        let (_signer, certificate) = cert::generate_ca("Fingerprint CA", "Muak")?;
+        let (_signer, certificate) = cert::generate_ca("Fingerprint CA", "Test")?;
 
         // ACT
         let fingerprint_a = cert::compute_fingerprint(&certificate)?;
@@ -205,7 +205,7 @@ mod tests {
         let common_name = "foo+";
 
         // ACT
-        let result = cert::generate_ca(common_name, "Muak");
+        let result = cert::generate_ca(common_name, "Test");
 
         // ASSERT
         let _error = result.map(|_| ()).unwrap_err();
@@ -214,10 +214,10 @@ mod tests {
     #[test]
     fn cert_generate_server_certificate_rejects_invalid_common_name() -> Result<()> {
         // ARRANGE
-        let (ca_signer, ca_certificate) = cert::generate_ca("Test CA", "Muak")?;
+        let (ca_signer, ca_certificate) = cert::generate_ca("Test CA", "Test")?;
 
         // ACT
-        let result = cert::generate_server("foo+", "Muak", &ca_signer, &ca_certificate);
+        let result = cert::generate_server("foo+", "Test", &ca_signer, &ca_certificate);
 
         // ASSERT
         let _error = result.map(|_| ()).unwrap_err();
@@ -229,7 +229,7 @@ mod tests {
     fn csr_generate_and_sign_produce_client_certificate() -> Result<()> {
         // ARRANGE
         let (ca_key_pem, ca_certificate) = make_csr_test_ca()?;
-        let (_client_key_pem, csr_pem) = csr::generate("client-1", "Muak")?;
+        let (_client_key_pem, csr_pem) = csr::generate("client-1", "Test")?;
 
         // ACT
         let (certificate, fingerprint) = csr::sign(&csr_pem, &ca_key_pem, &ca_certificate)?;
@@ -269,7 +269,7 @@ mod tests {
     fn csr_sign_rejects_tampered_signature() -> Result<()> {
         // ARRANGE
         let (ca_key_pem, ca_certificate) = make_csr_test_ca()?;
-        let (_client_key_pem, csr_pem) = csr::generate("client-2", "Muak")?;
+        let (_client_key_pem, csr_pem) = csr::generate("client-2", "Test")?;
         let mut request = CertReq::from_pem(&csr_pem)?;
         let mut signature_bytes = request
             .signature
@@ -296,7 +296,7 @@ mod tests {
     fn csr_sign_rejects_invalid_ca_key_pem() -> Result<()> {
         // ARRANGE
         let (_ca_key_pem, ca_certificate) = make_csr_test_ca()?;
-        let (_client_key_pem, csr_pem) = csr::generate("client-3", "Muak")?;
+        let (_client_key_pem, csr_pem) = csr::generate("client-3", "Test")?;
 
         // ACT
         let result = csr::sign(
@@ -333,7 +333,7 @@ mod tests {
         let common_name = "foo+";
 
         // ACT
-        let result = csr::generate(common_name, "Muak");
+        let result = csr::generate(common_name, "Test");
 
         // ASSERT
         let _error = result.unwrap_err();
@@ -429,11 +429,11 @@ mod tests {
     }
 
     fn build_server_certificate(dns_names: Vec<String>) -> Result<Certificate> {
-        let (ca_signer, ca_certificate) = cert::generate_ca("Profile Test CA", "Muak")?;
+        let (ca_signer, ca_certificate) = cert::generate_ca("Profile Test CA", "Test")?;
         let server_signer = Signer::generate()?;
         let profile = Server {
             issuer: ca_certificate.tbs_certificate().subject().clone(),
-            subject: Name::from_str("CN=server-profile,O=Muak")?,
+            subject: Name::from_str("CN=server-profile,O=Test")?,
             dns_names,
         };
         let serial = serial::generate()?;
@@ -485,8 +485,8 @@ mod tests {
     fn profile_ca_and_client_profile_subject_and_issuer_accessors_return_expected_names()
     -> Result<()> {
         // ARRANGE
-        let subject = Name::from_str("CN=profile-subject,O=Muak")?;
-        let issuer = Name::from_str("CN=profile-issuer,O=Muak")?;
+        let subject = Name::from_str("CN=profile-subject,O=Test")?;
+        let issuer = Name::from_str("CN=profile-issuer,O=Test")?;
         let ca_profile = Ca {
             subject: subject.clone(),
         };
@@ -513,11 +513,11 @@ mod tests {
     #[test]
     fn profile_client_profile_builds_client_auth_extended_key_usage() -> Result<()> {
         // ARRANGE
-        let (ca_signer, ca_certificate) = cert::generate_ca("Profile Test CA", "Muak")?;
+        let (ca_signer, ca_certificate) = cert::generate_ca("Profile Test CA", "Test")?;
         let client_signer = Signer::generate()?;
         let profile = Client {
             issuer: ca_certificate.tbs_certificate().subject().clone(),
-            subject: Name::from_str("CN=client-profile,O=Muak")?,
+            subject: Name::from_str("CN=client-profile,O=Test")?,
         };
         let serial = serial::generate()?;
         let validity = Validity::from_now(Duration::from_secs(cert::CERT_VALIDITY_SECS))?;

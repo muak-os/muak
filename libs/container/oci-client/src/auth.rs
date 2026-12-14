@@ -389,13 +389,13 @@ mod tests {
                 .expect("parse challenge");
 
         // ACT
-        let url = bearer_token_url(&challenge, "muak-os/linux", Access::PullPush, "ghcr.io")
+        let url = bearer_token_url(&challenge, "example/linux", Access::PullPush, "ghcr.io")
             .expect("build token url");
 
         // ASSERT
         assert_eq!(
             url,
-            "https://ghcr.io/token?scope=repository%3Amuak-os%2Flinux%3Apull%2Cpush&service=ghcr.io"
+            "https://ghcr.io/token?scope=repository%3Aexample%2Flinux%3Apull%2Cpush&service=ghcr.io"
         );
     }
 

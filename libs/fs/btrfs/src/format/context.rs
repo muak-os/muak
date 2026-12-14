@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn make_btrfs_writes_filesystem_to_device() {
         // ARRANGE
-        let mut context = MkfsContext::new(dev_null(), DEVICE_5G, "muak".to_owned());
+        let mut context = MkfsContext::new(dev_null(), DEVICE_5G, "test".to_owned());
 
         // ACT
         let result = context.make_btrfs();
