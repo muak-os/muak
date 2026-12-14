@@ -486,7 +486,7 @@ mod tests {
         // ARRANGE
         let context = Context::new("string", true).expect("test context");
         fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
-        let mut payload: Vec<u8> = "Muak".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut payload: Vec<u8> = "Test".encode_utf16().flat_map(u16::to_le_bytes).collect();
         payload.extend_from_slice(&[0, 0]);
         write_var(&context.store.efivarfs_path, &sample(), &payload).expect("write variable");
 
@@ -496,6 +496,6 @@ mod tests {
             .expect("missing variable");
 
         // ASSERT
-        assert_eq!(decoded, "Muak");
+        assert_eq!(decoded, "Test");
     }
 }

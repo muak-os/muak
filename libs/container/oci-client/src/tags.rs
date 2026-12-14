@@ -80,12 +80,12 @@ fn next_link(link: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const URL: &str = "https://registry.example/v2/muak/linux/tags/list";
+    const URL: &str = "https://registry.example/v2/example/linux/tags/list";
 
     #[test]
     fn parse_tags_reads_the_tag_array() {
         // ARRANGE
-        let body = br#"{"name":"muak/linux","tags":["v6.12.4","latest"]}"#;
+        let body = br#"{"name":"example/linux","tags":["v6.12.4","latest"]}"#;
 
         // ACT
         let tags = parse_tags(body, URL).expect("valid tags list");
@@ -97,9 +97,9 @@ mod tests {
     #[test]
     fn parse_tags_defaults_missing_and_null_tag_arrays() {
         // ARRANGE / ACT
-        let missing = parse_tags(br#"{"name":"muak/linux"}"#, URL).expect("valid tags list");
+        let missing = parse_tags(br#"{"name":"example/linux"}"#, URL).expect("valid tags list");
         let null =
-            parse_tags(br#"{"name":"muak/linux","tags":null}"#, URL).expect("valid tags list");
+            parse_tags(br#"{"name":"example/linux","tags":null}"#, URL).expect("valid tags list");
 
         // ASSERT
         assert_eq!(missing, Vec::<String>::new());
@@ -123,24 +123,24 @@ mod tests {
     #[test]
     fn next_link_follows_the_rel_next_entry() {
         // ARRANGE
-        let link = r#"<https://ghcr.io/v2/muak/linux/tags/list?last=v9&n=1000>; rel="next""#;
+        let link = r#"<https://ghcr.io/v2/example/linux/tags/list?last=v9&n=1000>; rel="next""#;
 
         // ACT / ASSERT
         assert_eq!(
             next_link(link),
-            Some("https://ghcr.io/v2/muak/linux/tags/list?last=v9&n=1000".to_owned())
+            Some("https://ghcr.io/v2/example/linux/tags/list?last=v9&n=1000".to_owned())
         );
     }
 
     #[test]
     fn next_link_picks_next_among_several_links() {
         // ARRANGE
-        let link = r#"<https://ghcr.io/v2/muak/linux/tags/list?last=v3>; rel="prev", <https://ghcr.io/v2/muak/linux/tags/list?last=v9>; rel="next""#;
+        let link = r#"<https://ghcr.io/v2/example/linux/tags/list?last=v3>; rel="prev", <https://ghcr.io/v2/example/linux/tags/list?last=v9>; rel="next""#;
 
         // ACT / ASSERT
         assert_eq!(
             next_link(link),
-            Some("https://ghcr.io/v2/muak/linux/tags/list?last=v9".to_owned())
+            Some("https://ghcr.io/v2/example/linux/tags/list?last=v9".to_owned())
         );
     }
 
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn build_url_targets_the_repository_tags_endpoint() {
         // ARRANGE
-        let image = Image::parse("localhost:5000/muak/linux:latest");
+        let image = Image::parse("localhost:5000/example/linux:latest");
 
         // ACT
         let url = build_url(&image);
@@ -162,7 +162,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             url,
-            format!("http://localhost:5000/v2/muak/linux/tags/list?n={PAGE_SIZE}")
+            format!("http://localhost:5000/v2/example/linux/tags/list?n={PAGE_SIZE}")
         );
     }
 }

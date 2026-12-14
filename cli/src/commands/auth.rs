@@ -279,7 +279,7 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
             )
         } else {
             console.line(Role::Info, "Generating key pair...")?;
-            let (key_pem, csr_pem) = csr::generate("muak-client")?;
+            let (key_pem, csr_pem) = csr::generate("muak-client", "Muak")?;
             let fingerprint = csr::compute_fingerprint(&csr_pem)?;
 
             console.line(Role::Info, "Submitting certificate request...")?;

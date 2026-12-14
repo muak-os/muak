@@ -352,14 +352,14 @@ mod tests {
     #[test]
     fn decode_string_trims_trailing_nul() {
         // ARRANGE
-        let mut bytes: Vec<u8> = "Muak".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut bytes: Vec<u8> = "Test".encode_utf16().flat_map(u16::to_le_bytes).collect();
         bytes.extend_from_slice(&[0, 0]);
 
         // ACT
         let decoded = decode_string(&bytes);
 
         // ASSERT
-        assert_eq!(decoded, "Muak");
+        assert_eq!(decoded, "Test");
     }
 
     #[test]

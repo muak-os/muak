@@ -2,7 +2,7 @@
 
 use crate::types::{
     BACKUP_BOOT_SECTOR, FAT_COUNT, FSINFO_SECTOR, FatLayout, FsInfo, ROOT_CLUSTER, SECTOR_SIZE,
-    VOLUME_ID, VOLUME_LABEL,
+    VOLUME_ID, VolumeLabel,
 };
 
 /// Bytes in one sector.
@@ -37,7 +37,7 @@ const BOOT_CODE: [u8; 129] = [
 ];
 
 /// Encodes the boot sector of a FAT32 volume.
-pub(crate) fn sector(layout: &FatLayout) -> [u8; SECTOR_BYTES] {
+pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> [u8; SECTOR_BYTES] {
     let mut boot = [0_u8; SECTOR_BYTES];
     put(&mut boot, 0, &[0xEB, 0x58, 0x90]);
     put(&mut boot, 3, b"MSWIN4.1");
@@ -76,7 +76,7 @@ pub(crate) fn sector(layout: &FatLayout) -> [u8; SECTOR_BYTES] {
     put(&mut boot, 64, &[DRIVE_NUMBER]);
     put(&mut boot, 66, &[EXTENDED_SIGNATURE]);
     put(&mut boot, 67, &VOLUME_ID.to_le_bytes());
-    put(&mut boot, 71, &VOLUME_LABEL);
+    put(&mut boot, 71, label.as_bytes());
     put(&mut boot, 82, b"FAT32   ");
     put(&mut boot, 90, &BOOT_CODE);
     put(&mut boot, 510, &[0x55, 0xAA]);
@@ -134,9 +134,10 @@ mod tests {
     fn boot_sector_describes_the_volume() {
         // ARRANGE
         let layout = sample_layout();
+        let label = VolumeLabel::DEFAULT;
 
         // ACT
-        let boot = sector(&layout);
+        let boot = sector(&layout, label);
 
         // ASSERT
         assert_eq!(boot.get(0..3), Some(&[0xEB, 0x58, 0x90][..]), "jump");
@@ -156,7 +157,11 @@ mod tests {
         assert_eq!(boot.get(64), Some(&DRIVE_NUMBER), "drive number");
         assert_eq!(boot.get(66), Some(&EXTENDED_SIGNATURE), "boot signature");
         assert_eq!(read_u32(&boot, 67), VOLUME_ID, "volume id");
-        assert_eq!(boot.get(71..82), Some(&VOLUME_LABEL[..]), "volume label");
+        assert_eq!(
+            boot.get(71..82),
+            Some(&label.as_bytes()[..]),
+            "volume label"
+        );
         assert_eq!(boot.get(82..90), Some(&b"FAT32   "[..]), "filesystem type");
         assert_eq!(
             boot.get(510..512),
@@ -171,7 +176,7 @@ mod tests {
         let layout = sample_layout();
 
         // ACT
-        let boot = sector(&layout);
+        let boot = sector(&layout, VolumeLabel::DEFAULT);
 
         // ASSERT
         let reserved = u64::from(read_u16(&boot, 14));

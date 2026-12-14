@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn parse_reads_bearer_parameters() {
         // ARRANGE
-        let header = r#"Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:muak-os/linux:pull""#;
+        let header = r#"Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:example/linux:pull""#;
 
         // ACT
         let challenge = Challenge::parse(header).expect("parse bearer challenge");
@@ -62,7 +62,7 @@ mod tests {
         assert_eq!(challenge.param("service"), Some("ghcr.io"));
         assert_eq!(
             challenge.param("scope"),
-            Some("repository:muak-os/linux:pull")
+            Some("repository:example/linux:pull")
         );
     }
 

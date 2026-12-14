@@ -44,7 +44,7 @@ mod tests {
             ("/dev/loop0p1", "/dev/loop0", true),
             ("/dev/pmem0p1", "/dev/pmem0", true),
             ("/dev/sdap1", "/dev/sda", false),
-            ("/dev/mapper/muak-state", "/dev/sda", false),
+            ("/dev/mapper/state", "/dev/sda", false),
             ("tmpfs", "/dev/sda", false),
         ];
 
@@ -90,7 +90,7 @@ mod tests {
 
         // ACT
         let block = device::is_block(file.path());
-        let missing = device::is_block(Path::new("/dev/muak-missing"));
+        let missing = device::is_block(Path::new("/dev/missing"));
 
         // ASSERT
         assert!(!block, "a regular file is not a block device");

@@ -138,8 +138,8 @@ mod tests {
         fixture.partition("sda", "sda1", 1, "STATE", 2048, 1024);
         write_magic(&fixture.roots().dev.join("sda1"), 0, &LUKS_MAGIC);
         fixture.holder("sda/sda1", "dm-0");
-        fixture.mapping("dm-0", "muak-state");
-        let mapped = fixture.mapped_node("muak-state");
+        fixture.mapping("dm-0", "state");
+        let mapped = fixture.mapped_node("state");
         write_magic(&mapped, BTRFS_MAGIC_OFFSET, &BTRFS_MAGIC);
 
         // ACT

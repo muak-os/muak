@@ -14,7 +14,7 @@ use x509_cert::time::Validity;
 
 use crate::error::{PkiError, Result};
 use crate::key::{Signature, Signer};
-use crate::profile::{MuakCa, MuakServer};
+use crate::profile::{Ca, Server};
 use crate::serial::{generate as generate_serial, signer_spki};
 
 /// Certificate validity period (99 years).
@@ -33,8 +33,8 @@ struct CertificateMaterial {
 ///
 /// Returns an error if key generation, subject parsing, serial generation,
 /// validity construction, SPKI encoding, or certificate building fails.
-pub fn generate_ca(cn: &str) -> Result<(Signer, Certificate)> {
-    let subject = Name::from_str(&format!("CN={cn},O=Muak"))?;
+pub fn generate_ca(cn: &str, organization: &str) -> Result<(Signer, Certificate)> {
+    let subject = Name::from_str(&format!("CN={cn},O={organization}"))?;
     let CertificateMaterial {
         signer,
         serial,
@@ -53,10 +53,11 @@ pub fn generate_ca(cn: &str) -> Result<(Signer, Certificate)> {
 /// validity construction, SPKI encoding, or certificate building fails.
 pub fn generate_server(
     cn: &str,
+    organization: &str,
     ca_signer: &Signer,
     ca_cert: &Certificate,
 ) -> Result<(Signer, Certificate)> {
-    let subject = Name::from_str(&format!("CN={cn},O=Muak"))?;
+    let subject = Name::from_str(&format!("CN={cn},O={organization}"))?;
     let issuer = ca_cert.tbs_certificate().subject().clone();
     let CertificateMaterial {
         signer,
@@ -113,7 +114,7 @@ fn ca_certificate(
     spki: spki::SubjectPublicKeyInfoOwned,
     signer: &Signer,
 ) -> Result<Certificate> {
-    let profile = MuakCa { subject };
+    let profile = Ca { subject };
 
     CertificateBuilder::new(profile, serial, validity, spki)
         .and_then(|builder| builder.build::<_, Signature>(signer))
@@ -129,7 +130,7 @@ fn server_certificate(
     spki: spki::SubjectPublicKeyInfoOwned,
     signer: &Signer,
 ) -> Result<Certificate> {
-    let profile = MuakServer {
+    let profile = Server {
         issuer,
         subject,
         dns_names: vec![cn.to_owned(), "localhost".to_owned()],
@@ -207,7 +208,7 @@ mod tests {
     #[test]
     fn fingerprint_der_matches_certificate_fingerprint() {
         // ARRANGE
-        let (_, cert) = generate_ca("Test CA").expect("Failed to generate test CA");
+        let (_, cert) = generate_ca("Test CA", "Test").expect("Failed to generate test CA");
         let cert_der = cert.to_der().expect("Failed to encode certificate to DER");
 
         // ACT

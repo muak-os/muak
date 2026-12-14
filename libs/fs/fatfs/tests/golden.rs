@@ -6,30 +6,30 @@ mod tests {
     use fatfs::types::MIN_IMAGE_SIZE;
 
     use crate::common::{
-        RASPBERRY_PI_DTBS, Volume, assert_conformant, assert_contents, build_image,
+        RASPBERRY_PI_DTBS, VOLUME_LABEL, Volume, assert_conformant, assert_contents, build_image,
     };
 
     const IMAGE_LEN: usize = 34_089_472;
     const BOOT_HEADER: &[u8] = b"\xEB\x58\x90\x4D\x53\x57\x49\x4E\x34\x2E\x31\x00\x02\x01\x08\x00";
-    const ROOT_GROUP: &[u8] = b"\x4D\x55\x41\x4B\x4F\x53\x20\x20\x20\x20\x20\x08\x00\x00\x00\x00\
+    const ROOT_GROUP: &[u8] = b"\x54\x45\x53\x54\x20\x20\x20\x20\x20\x20\x20\x08\x00\x00\x00\x00\
         \x21\x00\x21\x00\x00\x00\x00\x00\x21\x00\x00\x00\x00\x00\x00\x00";
 
-    const EMPTY_FORMAT_CRC: u32 = 0x8316_7D44;
+    const EMPTY_FORMAT_CRC: u32 = 0x801C_422D;
     const EMPTY_FORMAT_FAT: &[u8] =
         b"\xF8\xFF\xFF\x0F\xFF\xFF\xFF\x0F\xFF\xFF\xFF\x0F\x00\x00\x00\x00";
     const EMPTY_FORMAT_CHILD: &[u8] = &[0_u8; 32];
-    const FLAT_DTBS_CRC: u32 = 0x810B_807C;
+    const FLAT_DTBS_CRC: u32 = 0x8201_BF15;
     const FLAT_DTBS_FAT: &[u8] =
         b"\xF8\xFF\xFF\x0F\xFF\xFF\xFF\x0F\x03\x00\x00\x00\x04\x00\x00\x00";
     const FLAT_DTBS_CHILD: &[u8] = b"\x42\x2E\x00\x64\x00\x74\x00\x62\x00\x00\x00\x0F\x00\x79\
         \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
-    const NESTED_ESP_CRC: u32 = 0x5E90_9A06;
+    const NESTED_ESP_CRC: u32 = 0x5D9A_A56F;
     const NESTED_ESP_FAT: &[u8] =
         b"\xF8\xFF\xFF\x0F\xFF\xFF\xFF\x0F\xFF\xFF\xFF\x0F\xFF\xFF\xFF\x0F";
     const NESTED_ESP_CHILD: &[u8] =
         b"\x45\x46\x49\x20\x20\x20\x20\x20\x20\x20\x20\x10\x00\x00\x00\x00\
         \x21\x00\x21\x00\x00\x00\x00\x00\x21\x00\x03\x00\x00\x00\x00\x00";
-    const COLLISIONS_CRC: u32 = 0x684D_CA2B;
+    const COLLISIONS_CRC: u32 = 0x6B47_F542;
     const COLLISIONS_FAT: &[u8] =
         b"\xF8\xFF\xFF\x0F\xFF\xFF\xFF\x0F\xFF\xFF\xFF\x0F\x04\x00\x00\x00";
     const COLLISIONS_CHILD: &[u8] = b"\x42\x2D\x00\x62\x00\x2E\x00\x64\x00\x74\x00\x0F\x00\x51\x62\
@@ -143,7 +143,7 @@ mod tests {
         let mut image = vec![0_u8; usize::try_from(MIN_IMAGE_SIZE).unwrap_or(0)];
         let mut sink = image.as_mut_slice();
 
-        builder::format(&mut sink, MIN_IMAGE_SIZE).expect("format must succeed");
+        builder::format(&mut sink, MIN_IMAGE_SIZE, VOLUME_LABEL).expect("format must succeed");
 
         image
     }

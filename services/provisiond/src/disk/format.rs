@@ -5,6 +5,7 @@ use std::fs::OpenOptions;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+use fatfs::types::VolumeLabel;
 
 // Wait for a device node to appear.
 pub(crate) fn wait_for_device(device: &str) -> Result<()> {
@@ -25,6 +26,9 @@ pub(crate) fn wait_for_device(device: &str) -> Result<()> {
 /// Returns an error when `size_bytes` is zero, when the device does not appear,
 /// or when the format itself fails.
 pub(crate) fn efi(device: &str, size_bytes: u64) -> Result<()> {
+    // Volume label shown by other operating systems for the ESP.
+    const VOLUME_LABEL: VolumeLabel = VolumeLabel::new(*b"MUAKOS     ");
+
     if size_bytes == 0 {
         bail!("Refusing to format {device} as EFI FAT32: partition size is zero");
     }
@@ -35,7 +39,7 @@ pub(crate) fn efi(device: &str, size_bytes: u64) -> Result<()> {
 
     let mut file = OpenOptions::new().read(true).write(true).open(device)?;
 
-    fatfs::builder::format(&mut file, size_bytes)
+    fatfs::builder::format(&mut file, size_bytes, VOLUME_LABEL)
         .context("Failed to format partition as EFI FAT32")?;
 
     file.sync_all()?;

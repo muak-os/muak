@@ -3,9 +3,7 @@
 use std::io::{Read, Write};
 
 use crate::error::{FatError, Result};
-use crate::types::{
-    BACKUP_BOOT_SECTOR, DATA_ALIGN_BYTES, FatLayout, FsInfo, Precomputed, SECTOR_SIZE,
-};
+use crate::types::{BACKUP_BOOT_SECTOR, DATA_ALIGN_BYTES, Precomputed, SECTOR_SIZE};
 use crate::{boot, dir, sector, table};
 
 /// Writer that tracks how many bytes reached the sink.
@@ -38,7 +36,7 @@ pub(crate) fn write_metadata<'w, W: Write>(
         inner: writer,
         written: 0,
     };
-    write_boot_sector(&mut counted, &precomputed.layout, precomputed.fs_info)?;
+    write_boot_sector(&mut counted, precomputed)?;
     table::emit(&mut counted, &precomputed.cluster_map, &precomputed.layout)?;
     table::emit(&mut counted, &precomputed.cluster_map, &precomputed.layout)?;
     write_dir_entries(&mut counted, precomputed)?;
@@ -49,16 +47,16 @@ pub(crate) fn write_metadata<'w, W: Write>(
 /// Writes the reserved region: boot sector, `FSInfo`, padding and the boot sector backup.
 pub(crate) fn write_boot_sector<W: Write>(
     writer: &mut W,
-    layout: &FatLayout,
-    info: FsInfo,
+    precomputed: &Precomputed<'_, '_>,
 ) -> Result<()> {
-    let boot = boot::sector(layout);
+    let boot = boot::sector(&precomputed.layout, precomputed.label);
     writer.write_all(&boot)?;
-    writer.write_all(&boot::fsinfo(info))?;
+    writer.write_all(&boot::fsinfo(precomputed.fs_info))?;
     let before_backup = u64::from(BACKUP_BOOT_SECTOR).saturating_sub(2);
     sector::write_zeros(writer, before_backup.saturating_mul(SECTOR_SIZE))?;
     writer.write_all(&boot)?;
-    let after_backup = layout
+    let after_backup = precomputed
+        .layout
         .reserved_sectors
         .saturating_sub(u64::from(BACKUP_BOOT_SECTOR).saturating_add(1));
     sector::write_zeros(writer, after_backup.saturating_mul(SECTOR_SIZE))?;
@@ -79,6 +77,7 @@ pub(crate) fn write_dir_entries<W: Write>(
             &precomputed.tree,
             &precomputed.cluster_map,
             &precomputed.aliases,
+            precomputed.label,
             dir_index,
         )?;
         let clusters = u64::from(precomputed.cluster_map.dir_count(dir_index).unwrap_or(1));

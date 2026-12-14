@@ -126,7 +126,7 @@ const MAX_KMSG_SIZE: usize = 992;
 static DEFAULT_COMPONENT: OnceLock<String> = OnceLock::new();
 
 const TRUNCATED_WARNING: &[u8] = b" [TRUNCATED]\n";
-const KMSG_PATH_ENV: &str = "MUAK_KMSG_PATH";
+const KMSG_PATH_ENV: &str = "KMSG_PATH";
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy)]

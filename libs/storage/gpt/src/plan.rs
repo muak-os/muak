@@ -5,7 +5,7 @@ use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest};
 use super::table::geometry::primary_gpt_region_size;
 use super::table::{ENTRIES_BYTES, Table};
 
-/// The standard 512-byte sector size used across Muak disk images.
+/// The standard 512-byte sector size used across disk images.
 pub const SECTOR_SIZE: u64 = 512;
 
 /// The standard 1 MiB partition alignment in bytes.

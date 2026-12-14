@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn create_dummy_builds_newlink_with_kind_only() {
         // ARRANGE
-        let name = Name::new("muak-dummy0").expect("valid name");
+        let name = Name::new("dummy0").expect("valid name");
 
         // ACT
         let message = create_dummy(&name);
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(
             link.attributes,
             vec![
-                LinkAttribute::IfName("muak-dummy0".to_owned()),
+                LinkAttribute::IfName("dummy0".to_owned()),
                 LinkAttribute::LinkInfo(vec![LinkInfo::Kind(InfoKind::Dummy)]),
             ]
         );

@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn resolve_keeps_absolute_urls() {
         // ARRANGE
-        let current = "https://ghcr.io/v2/muak-os/stub/blobs/sha256:abc";
+        let current = "https://ghcr.io/v2/example/stub/blobs/sha256:abc";
 
         // ACT
         let resolved = resolve(current, "https://storage.example.com/blob?sig=token");
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn resolve_prefixes_absolute_paths_with_the_authority() {
         // ARRANGE
-        let current = "https://ghcr.io/v2/muak-os/stub/blobs/sha256:abc";
+        let current = "https://ghcr.io/v2/example/stub/blobs/sha256:abc";
 
         // ACT
         let resolved = resolve(current, "/v2/other/blobs/sha256:def");

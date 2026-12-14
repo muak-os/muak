@@ -29,7 +29,7 @@ pub(crate) struct CaMaterials {
 /// Generates the CA key and certificate.
 pub(crate) fn generate_ca() -> Result<CaMaterials> {
     let (signer, cert) =
-        cert::generate_ca("Muak CA").context("Failed to generate CA certificate")?;
+        cert::generate_ca("Muak CA", "Muak").context("Failed to generate CA certificate")?;
 
     let cert_pem = pem::encode_cert(&cert).context("Failed to encode CA certificate")?;
 
@@ -46,8 +46,9 @@ pub(crate) fn generate_ca() -> Result<CaMaterials> {
 pub(crate) fn generate_server_cert(ca: &CaMaterials) -> Result<Server> {
     let ca_cert = pem::decode_cert(&ca.cert_pem).context("Failed to decode CA certificate")?;
 
-    let (server_key, server_cert) = cert::generate_server("muak-server", &ca.signer, &ca_cert)
-        .context("Failed to generate server certificate")?;
+    let (server_key, server_cert) =
+        cert::generate_server("muak-server", "Muak", &ca.signer, &ca_cert)
+            .context("Failed to generate server certificate")?;
 
     let server_cert_pem =
         pem::encode_cert(&server_cert).context("Failed to encode server certificate")?;

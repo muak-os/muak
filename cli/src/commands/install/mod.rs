@@ -128,7 +128,7 @@ async fn install(
     console: &Console,
 ) -> Result<()> {
     let mut client_config = ClientConfig::load()?;
-    let (key_pem, csr_pem) = csr::generate("muak-admin")?;
+    let (key_pem, csr_pem) = csr::generate("muak-admin", "Muak")?;
 
     let request = tonic::Request::new(InstallRequest {
         force: options.force,

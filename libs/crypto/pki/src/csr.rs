@@ -19,7 +19,7 @@ use crate::cert;
 use crate::error::{PkiError, Result};
 use crate::key::{Signature, Signer};
 use crate::pem::{encode_pkcs8, load_signer};
-use crate::profile::MuakClient;
+use crate::profile::Client;
 use crate::serial::generate as generate_serial;
 
 /// Generates a CSR (Certificate Signing Request) for client authentication.
@@ -28,8 +28,8 @@ use crate::serial::generate as generate_serial;
 ///
 /// Returns an error if key generation, subject parsing, CSR building, or PEM
 /// encoding fails.
-pub fn generate(cn: &str) -> Result<(String, String)> {
-    let subject = Name::from_str(&format!("CN={cn},O=Muak"))?;
+pub fn generate(cn: &str, organization: &str) -> Result<(String, String)> {
+    let subject = Name::from_str(&format!("CN={cn},O={organization}"))?;
     let signer = Signer::generate()?;
     let csr = build_csr(subject, &signer)?;
     let key_pem = encode_pkcs8(signer.pkcs8_der())?;
@@ -115,7 +115,7 @@ fn client_certificate(
     spki: spki::SubjectPublicKeyInfoOwned,
     signer: &Signer,
 ) -> Result<Certificate> {
-    let profile = MuakClient { issuer, subject };
+    let profile = Client { issuer, subject };
     CertificateBuilder::new(profile, serial, validity, spki)
         .and_then(|builder| builder.build::<_, Signature>(signer))
         .map_err(PkiError::from)

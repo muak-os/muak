@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use fatfs::arena::Scratch;
 use fatfs::builder::{self, image_size_for};
-use fatfs::types::FileMeta;
+use fatfs::types::{FileMeta, VolumeLabel};
 
 /// Raspberry Pi device tree blob names used by the image fixtures.
 pub(crate) const RASPBERRY_PI_DTBS: [&str; 20] = [
@@ -31,6 +31,9 @@ pub(crate) const RASPBERRY_PI_DTBS: [&str; 20] = [
     "bcm2711-rpi-cm4-io.dtb",
     "bcm2711-rpi-cm4s.dtb",
 ];
+
+/// FAT volume label the frozen fixture images are generated with.
+pub(crate) const VOLUME_LABEL: VolumeLabel = VolumeLabel::new(*b"TEST       ");
 
 /// Bytes in one FAT sector.
 pub(crate) const SECTOR_SIZE: usize = 512;
@@ -274,8 +277,9 @@ fn build_sized_with_fill(files: &[(&str, &[u8])], image_size: u64, fill: u64) ->
         })
         .collect();
     let mut words = vec![fill; Scratch::words_for(&metas)];
-    let precomputed = builder::precompute(&metas, image_size, Scratch::new(&mut words))
-        .expect("precompute must succeed");
+    let precomputed =
+        builder::precompute(&metas, image_size, VOLUME_LABEL, Scratch::new(&mut words))
+            .expect("precompute must succeed");
     let mut readers: Vec<&[u8]> = files.iter().map(|&(_, payload)| payload).collect();
     let mut out = Vec::new();
     builder::build(&precomputed, &mut readers, &mut out).expect("build must succeed");

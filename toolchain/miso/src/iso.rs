@@ -6,6 +6,7 @@ use ::esp::image;
 use ::esp::layout::Layout;
 use mbr::{MBR_EFI_SYSTEM_TYPE, PartitionEntry, bytes};
 
+use crate::ESP_VOLUME_LABEL;
 use crate::error::{MisoError, Result};
 
 /// Logical block size for ISO 9660, mandated by ECMA-119.
@@ -114,7 +115,7 @@ pub fn write<'data, W: Write>(
     out.write_all(&build_path_table_m())?;
     out.write_all(&build_boot_catalog(LBA_FILE_DATA, plan.esp_sectors)?)?;
     out.write_all(&build_root_dir(plan.esp_size_u32)?)?;
-    image::build(layout, readers, out).map_err(MisoError::Esp)?;
+    image::build(layout, readers, out, ESP_VOLUME_LABEL).map_err(MisoError::Esp)?;
 
     let esp_total = usize::try_from(plan.esp_size).unwrap_or(0);
     let pad = esp_total.rem_euclid(SECTOR_SIZE);

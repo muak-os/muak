@@ -312,11 +312,11 @@ mod tests {
     #[test]
     fn with_annotation_sets_key_and_preserves_others() {
         // ARRANGE
-        let manifest_json = r#"{"schemaVersion":2,"annotations":{"dev.muak.sig":"AA"},"mediaType":"application/vnd.oci.image.manifest.v1+json","layers":[]}"#;
+        let manifest_json = r#"{"schemaVersion":2,"annotations":{"dev.example.sig":"AA"},"mediaType":"application/vnd.oci.image.manifest.v1+json","layers":[]}"#;
 
         // ACT
         let (body, content_type) =
-            with_annotation(manifest_json, "dev.muak.sizes", "{}").expect("annotate manifest");
+            with_annotation(manifest_json, "dev.example.sizes", "{}").expect("annotate manifest");
 
         // ASSERT
         let annotated: Value = serde_json::from_slice(&body).expect("parse annotated manifest");
@@ -325,11 +325,11 @@ mod tests {
             .and_then(Value::as_object)
             .expect("annotated manifest must keep its annotations object");
         assert_eq!(
-            annotations.get("dev.muak.sig").and_then(Value::as_str),
+            annotations.get("dev.example.sig").and_then(Value::as_str),
             Some("AA")
         );
         assert_eq!(
-            annotations.get("dev.muak.sizes").and_then(Value::as_str),
+            annotations.get("dev.example.sizes").and_then(Value::as_str),
             Some("{}")
         );
         assert_eq!(content_type, "application/vnd.oci.image.manifest.v1+json");
@@ -342,14 +342,14 @@ mod tests {
 
         // ACT
         let (body, content_type) =
-            with_annotation(manifest_json, "dev.muak.sizes", "{}\"").expect("annotate manifest");
+            with_annotation(manifest_json, "dev.example.sizes", "{}\"").expect("annotate manifest");
 
         // ASSERT
         let annotated: Value = serde_json::from_slice(&body).expect("parse annotated manifest");
         assert_eq!(
             annotated
                 .get("annotations")
-                .and_then(|annotations| annotations.get("dev.muak.sizes"))
+                .and_then(|annotations| annotations.get("dev.example.sizes"))
                 .and_then(Value::as_str),
             Some("{}\"")
         );
@@ -360,7 +360,7 @@ mod tests {
     fn with_annotation_rejects_non_object_manifest() {
         // ARRANGE / ACT
         let error =
-            with_annotation("[]", "dev.muak.sizes", "{}").expect_err("annotate should fail");
+            with_annotation("[]", "dev.example.sizes", "{}").expect_err("annotate should fail");
 
         // ASSERT
         assert!(matches!(error, OciError::InvalidFormat(_)));
@@ -372,7 +372,7 @@ mod tests {
         let manifest_json = r#"{"schemaVersion":2,"annotations":[],"layers":[]}"#;
 
         // ACT
-        let error = with_annotation(manifest_json, "dev.muak.sizes", "{}")
+        let error = with_annotation(manifest_json, "dev.example.sizes", "{}")
             .expect_err("annotate should fail");
 
         // ASSERT

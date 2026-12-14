@@ -155,7 +155,7 @@ mod backend {
     async fn delete_skips_a_missing_link() {
         // ARRANGE
         let runtime = Tokio::new().expect("runtime should open");
-        let name = Name::new("muak-missing0").expect("missing name is valid");
+        let name = Name::new("missing0").expect("missing name is valid");
 
         // ACT
         let result = net_runtime::Link::delete(&runtime, &name).await;
@@ -168,7 +168,7 @@ mod backend {
     async fn set_mtu_rejects_a_missing_link() {
         // ARRANGE
         let runtime = Tokio::new().expect("runtime should open");
-        let name = Name::new("muak-missing0").expect("missing name is valid");
+        let name = Name::new("missing0").expect("missing name is valid");
 
         // ACT
         let result = net_runtime::Link::set_mtu(&runtime, &name, 1400).await;

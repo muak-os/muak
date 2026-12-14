@@ -86,10 +86,11 @@ pub fn load_tls_config_with_paths(
 /// generated.
 pub fn generate_ephemeral_tls_config() -> Result<TlsAcceptor> {
     let (ca_signer, ca_cert) =
-        cert::generate_ca("Muak Ephemeral CA").context("Failed to generate CA")?;
+        cert::generate_ca("Muak Ephemeral CA", "Muak").context("Failed to generate CA")?;
 
-    let (server_signer, server_cert) = cert::generate_server("muak-server", &ca_signer, &ca_cert)
-        .context("Failed to generate server certificate")?;
+    let (server_signer, server_cert) =
+        cert::generate_server("muak-server", "Muak", &ca_signer, &ca_cert)
+            .context("Failed to generate server certificate")?;
 
     let ca_cert_der = ca_cert
         .to_der()
@@ -152,7 +153,8 @@ mod tests {
 
     /// Generates a test CA certificate and returns `(signer, cert, cert_der)`.
     fn make_test_ca() -> (Signer, Certificate, Vec<u8>) {
-        let (signer, cert) = cert::generate_ca("Test CA").expect("Failed to generate test CA");
+        let (signer, cert) =
+            cert::generate_ca("Test CA", "Muak").expect("Failed to generate test CA");
         let cert_der = cert.to_der().expect("Failed to encode certificate to DER");
         (signer, cert, cert_der)
     }
@@ -175,7 +177,7 @@ mod tests {
         // ARRANGE
         let (ca_signer, ca_cert, _) = make_test_ca();
         let (server_signer, server_cert) =
-            cert::generate_server("test-server", &ca_signer, &ca_cert)
+            cert::generate_server("test-server", "Muak", &ca_signer, &ca_cert)
                 .expect("Failed to generate server cert");
 
         let ca_cert_der = ca_cert.to_der().expect("Failed to encode CA cert");
