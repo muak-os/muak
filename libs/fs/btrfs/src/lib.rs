@@ -2,11 +2,11 @@
 //! std and Linux runtime management APIs.
 //!
 //! Features split the no-std format core from the std and Linux runtime APIs:
-//! - The `format` module and the crate-root [`format_with`], [`FormatConfig`] and
-//!   [`WriteAt`] API (always available): builds a complete Btrfs filesystem
-//!   without heap allocation or `unsafe`
-//! - `std` (default): adds the [`format::format`] wrapper for
-//!   `std::fs::File`
+//! - The crate-root [`format_with`], [`FormatConfig`] and [`WriteAt`] API
+//!   (always available): builds a complete Btrfs filesystem without heap
+//!   allocation or `unsafe`
+//! - `std` (default): adds the [`WriteAt`] adapter for `std::fs::File` and
+//!   std error integration
 //! - `linux` (default, implies `std`): managing subvolumes (create, delete,
 //!   list), managing quotas (enable, set limits, get usage), and scrubbing
 //!   filesystems for integrity verification; these runtime modules use
@@ -22,7 +22,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod error;
-pub mod format;
+mod format;
 #[cfg(feature = "linux")]
 pub mod ioctl;
 #[cfg(feature = "linux")]

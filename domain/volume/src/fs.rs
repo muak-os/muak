@@ -3,6 +3,7 @@
 use core::time::Duration;
 use std::fs::OpenOptions;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use disk::role::Role;
 use rustix::fs::{AtFlags, CWD, Mode, mkdir, sync, unlinkat};
@@ -45,7 +46,7 @@ pub fn format(role: Role, device: &str) -> Result<()> {
 
     wait_for_device(device)?;
 
-    let file = OpenOptions::new()
+    let mut file = OpenOptions::new()
         .read(true)
         .write(true)
         .open(device)
@@ -54,7 +55,24 @@ pub fn format(role: Role, device: &str) -> Result<()> {
             source: btrfs::error::BtrfsError::Io(source),
         })?;
 
-    btrfs::format::format(file, role.gpt_name())
+    let device_size = blockdev::device::size(&file).map_err(|source| VolumeError::FormatBtrfs {
+        role,
+        source: btrfs::error::BtrfsError::Blockdev(source),
+    })?;
+
+    let config = btrfs::FormatConfig {
+        label: role.gpt_name(),
+        fsid: new_uuid(),
+        chunk_uuid: new_uuid(),
+        dev_uuid: new_uuid(),
+        fs_uuid: new_uuid(),
+        timestamp: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    };
+
+    btrfs::format_with(&mut file, device_size, &config)
         .map_err(|source| VolumeError::FormatBtrfs { role, source })?;
 
     kmsg::info!("btrfs formatting complete");
@@ -148,6 +166,10 @@ pub fn enable_quota(role: Role) -> Result<()> {
 
 fn require_mount_point(role: Role) -> Result<&'static str> {
     mount_point(role).ok_or(VolumeError::NotMountable { role })
+}
+
+fn new_uuid() -> [u8; 16] {
+    *uuid::Uuid::new_v4().as_bytes()
 }
 
 fn mount_mapped(role: Role, device: &str, target: &str) -> Result<()> {

@@ -1,17 +1,33 @@
 # btrfs
 
-No std, sans-io, allocation-free Btrfs filesystem-format core with std and Linux runtime features.
+No std, sans-io, allocation-free Btrfs filesystem-format core with optional std and Linux runtime features.
 
-## Features
+## Usage
 
-- `default`: `std`, `linux`
-- `std`: `std::fs::File` formatting wrapper and block device helpers; the format core stays no-std and allocation-free
-- `linux`: Linux runtime management modules (subvolumes, quotas, scrubbing); implies `std`
+```rust
+use btrfs::{FormatConfig, WriteAt, format_with};
 
-The `format` module and the crate-root `format_with`, `FormatConfig` and `WriteAt` API are always available. They build a complete Btrfs filesystem on a caller-provided target without heap allocation or `unsafe`. The Linux runtime modules still use `unsafe` for ioctl calls.
+struct Device;
 
-With default features disabled, the crate exposes the error types and the no-std format core.
+impl WriteAt for Device {
+    fn write_at(&mut self, _offset: u64, _data: &[u8]) -> core::io::Result<()> {
+        // Write `data` at `offset` on the backing device.
+        Ok(())
+    }
+}
 
-## License
+fn format_device(device: &mut Device, device_size: u64) -> btrfs::error::Result<()> {
+    let config = FormatConfig {
+        label: "data",
+        fsid: [0x01; 16],
+        chunk_uuid: [0x02; 16],
+        dev_uuid: [0x03; 16],
+        fs_uuid: [0x04; 16],
+        timestamp: 1_700_000_000,
+    };
 
-Dual-licensed under MIT OR Apache-2.0. See LICENSE-MIT and LICENSE-APACHE.
+    format_with(device, device_size, &config)
+}
+```
+
+With the `std` feature, `std::fs::File` implements `WriteAt`.

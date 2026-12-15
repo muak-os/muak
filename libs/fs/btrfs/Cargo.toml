@@ -10,7 +10,7 @@ categories = ["filesystem", "no-std", "no-std::no-alloc"]
 
 [features]
 default = ["std", "linux"]
-std = ["dep:blockdev", "dep:uuid"]
+std = ["dep:blockdev"]
 linux = ["std", "dep:rustix"]
 
 [dependencies]
@@ -22,9 +22,6 @@ blockdev = { workspace = true, optional = true, features = ["linux"] }
 
 # System/platform APIs
 rustix = { workspace = true, optional = true }
-
-# Utilities
-uuid = { workspace = true, optional = true }
 
 [lints]
 workspace = true

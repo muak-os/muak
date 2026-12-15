@@ -1,4 +1,4 @@
-//! Btrfs filesystem creation core and std wrapper.
+//! Btrfs filesystem creation core and std file adapter.
 
 mod accessors;
 mod builders;
@@ -26,34 +26,6 @@ impl WriteAt for std::fs::File {
     }
 }
 
-/// Format a device with Btrfs filesystem.
-///
-/// # Arguments
-/// * `device` - File handle to the block device
-/// * `label` - Filesystem label (max 256 bytes)
-///
-/// # Errors
-/// Returns an error if the device size cannot be read or filesystem creation fails.
-#[cfg(feature = "std")]
-pub fn format(device: std::fs::File, label: &str) -> Result<()> {
-    let device_size = blockdev::device::size(&device)?;
-
-    let config = FormatConfig {
-        label,
-        fsid: new_uuid(),
-        chunk_uuid: new_uuid(),
-        dev_uuid: new_uuid(),
-        fs_uuid: new_uuid(),
-        timestamp: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    };
-
-    let mut target = device;
-    crate::format_with(&mut target, device_size, &config)
-}
-
 /// Build a complete Btrfs filesystem on `target` without syncing it.
 pub(crate) fn build<W: WriteAt>(
     target: &mut W,
@@ -62,11 +34,6 @@ pub(crate) fn build<W: WriteAt>(
 ) -> Result<()> {
     let mut ctx = MkfsContext::new(target, device_size, config.label, config);
     ctx.make_btrfs()
-}
-
-#[cfg(feature = "std")]
-fn new_uuid() -> [u8; 16] {
-    *uuid::Uuid::new_v4().as_bytes()
 }
 
 #[cfg(test)]

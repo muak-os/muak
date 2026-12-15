@@ -265,7 +265,6 @@ dependencies = [
  "blockdev",
  "rustix",
  "thiserror",
- "uuid",
 ]
 
 [[package]]
@@ -2969,6 +2968,7 @@ dependencies = [
  "rustix",
  "tempfile",
  "thiserror",
+ "uuid",
 ]
 
 [[package]]
