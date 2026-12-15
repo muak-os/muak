@@ -15,7 +15,7 @@ thiserror = { workspace = true }
 
 # Internal
 blockdev = { workspace = true, features = ["linux"] }
-btrfs = { workspace = true }
+btrfs = { workspace = true, features = ["std", "linux"] }
 disk = { workspace = true }
 kmsg = { workspace = true }
 luks2 = { workspace = true }

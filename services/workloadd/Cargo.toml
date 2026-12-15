@@ -27,7 +27,7 @@ tonic = { workspace = true }
 tonic-prost = { workspace = true }
 
 # Internal
-btrfs = { workspace = true }
+btrfs = { workspace = true, features = ["linux"] }
 config = { workspace = true }
 fs-atomic-linux = { workspace = true }
 granola = { workspace = true }

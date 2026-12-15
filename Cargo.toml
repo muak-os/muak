@@ -146,7 +146,7 @@ mbr = { path = "libs/storage/mbr", default-features = false }
 partdev = { path = "libs/storage/partdev", default-features = false }
 
 ## Fs
-btrfs = { path = "libs/fs/btrfs" }
+btrfs = { path = "libs/fs/btrfs", default-features = false }
 erofs = { path = "libs/fs/erofs" }
 fatfs = { path = "libs/fs/fatfs", default-features = false }
 fs-atomic-linux = { path = "libs/fs/fs-atomic-linux" }

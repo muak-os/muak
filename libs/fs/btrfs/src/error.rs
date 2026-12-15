@@ -1,8 +1,9 @@
 //! Error types for the btrfs library.
 
-use std::io::Error as IoError;
+#[cfg(feature = "linux")]
 use std::path::PathBuf;
 
+#[cfg(feature = "linux")]
 use rustix::io::Errno;
 use thiserror::Error;
 
@@ -14,18 +15,22 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum BtrfsError {
     /// IO operation failed.
+    #[cfg(feature = "std")]
     #[error("IO error: {0}")]
-    Io(#[from] IoError),
+    Io(#[from] std::io::Error),
 
     /// System call error.
+    #[cfg(feature = "linux")]
     #[error("System error: {0}")]
     Errno(#[from] Errno),
 
     /// Block device inspection error.
+    #[cfg(feature = "std")]
     #[error("Block device error: {0}")]
     Blockdev(#[from] blockdev::error::BlockdevError),
 
     /// Subvolume operation failed.
+    #[cfg(feature = "linux")]
     #[error("Failed to {operation} subvolume {path}: {source}")]
     Subvolume {
         /// Operation being performed.
@@ -37,6 +42,7 @@ pub enum BtrfsError {
     },
 
     /// Quota enable failed.
+    #[cfg(feature = "linux")]
     #[error("Failed to enable btrfs quota on {mount_point}: {source}")]
     QuotaEnable {
         /// Mount point path.
@@ -46,6 +52,7 @@ pub enum BtrfsError {
     },
 
     /// Quota limit failed.
+    #[cfg(feature = "linux")]
     #[error("Failed to set quota limit on {path}: {source}")]
     QuotaLimit {
         /// Path to the subvolume.
@@ -55,6 +62,7 @@ pub enum BtrfsError {
     },
 
     /// Quota usage lookup failed.
+    #[cfg(feature = "linux")]
     #[error("Failed to read quota usage for {path}: {source}")]
     QuotaLookup {
         /// Path to the subvolume.
@@ -64,6 +72,7 @@ pub enum BtrfsError {
     },
 
     /// Scrub operation failed.
+    #[cfg(feature = "linux")]
     #[error("Failed to scrub {mount_point}: {source}")]
     Scrub {
         /// Mount point path.

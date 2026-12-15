@@ -8,21 +8,26 @@ repository.workspace = true
 keywords = ["btrfs", "filesystem", "subvolume", "quota"]
 categories = ["filesystem"]
 
+[features]
+default = ["std", "linux"]
+std = ["dep:blockdev", "dep:crc32c", "dep:uuid"]
+linux = ["std", "dep:rustix"]
+
 [dependencies]
 # Error handling
 thiserror = { workspace = true }
 
 # Internal
-blockdev = { workspace = true, features = ["linux"] }
+blockdev = { workspace = true, optional = true, features = ["linux"] }
 
 # Filesystem
-crc32c = { workspace = true }
+crc32c = { workspace = true, optional = true }
 
 # System/platform APIs
-rustix = { workspace = true }
+rustix = { workspace = true, optional = true }
 
 # Utilities
-uuid = { workspace = true }
+uuid = { workspace = true, optional = true }
 
 [lints]
 workspace = true
