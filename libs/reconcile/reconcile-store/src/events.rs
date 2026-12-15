@@ -10,7 +10,7 @@ use reconcile_core::meta::ResourceVersion;
 use crate::in_memory::MAX_HISTORY;
 use crate::views::ResourceView;
 
-const QUEUE_CAPACITY: usize = MAX_HISTORY + 2;
+pub(crate) const QUEUE_CAPACITY: usize = MAX_HISTORY + 2;
 
 const _: () = assert!(
     QUEUE_CAPACITY > MAX_HISTORY,
@@ -31,7 +31,7 @@ pub enum WatchEvent {
     Deleted(ResourceView),
     /// Version marker without a payload.
     Bookmark(ResourceVersion),
-    /// The watcher must reread the current state.
+    /// The watcher must reread the current state, which is followed by a `Bookmark` carrying that version.
     Resync,
 }
 
@@ -64,8 +64,8 @@ pub struct WatchStream {
 
 impl WatchStream {
     /// Creates a watcher pair, with the store side to publish with and the caller side to read from.
-    pub(crate) fn open(id: u64) -> (Publisher, Self) {
-        let queue = Arc::new(Queue::new());
+    pub(crate) fn open(id: u64, capacity: usize) -> (Publisher, Self) {
+        let queue = Arc::new(Queue::new(capacity));
         let publisher = Publisher {
             queue: Arc::clone(&queue),
         };
@@ -75,7 +75,7 @@ impl WatchStream {
 
     /// Creates a stream that has already ended.
     pub(crate) fn closed(id: u64) -> Self {
-        let queue = Arc::new(Queue::new());
+        let queue = Arc::new(Queue::new(QUEUE_CAPACITY));
         queue.close();
 
         Self { id, queue }
@@ -115,9 +115,9 @@ pub(crate) struct Publisher {
 }
 
 impl Publisher {
-    /// Pushes an event, returning `false` once the receiver is gone.
-    pub(crate) fn send(&self, event: WatchEvent) -> bool {
-        self.queue.push(event)
+    /// Pushes an event, tagging the bookmark emitted on queue collapse with `version`, returning `false` once the receiver is gone.
+    pub(crate) fn send(&self, version: ResourceVersion, event: WatchEvent) -> bool {
+        self.queue.push(version, event)
     }
 
     /// Marks the queue closed so the reader drains it and then disconnects.
@@ -136,10 +136,11 @@ impl Drop for Publisher {
 struct Queue {
     state: Mutex<State>,
     ready: Condvar,
+    capacity: usize,
 }
 
 impl Queue {
-    const fn new() -> Self {
+    const fn new(capacity: usize) -> Self {
         Self {
             state: Mutex::new(State {
                 events: VecDeque::new(),
@@ -147,17 +148,19 @@ impl Queue {
                 abandoned: false,
             }),
             ready: Condvar::new(),
+            capacity,
         }
     }
 
-    fn push(&self, event: WatchEvent) -> bool {
+    fn push(&self, version: ResourceVersion, event: WatchEvent) -> bool {
         let mut state = lock(&self.state);
         if state.closed || state.abandoned {
             return false;
         }
-        if state.events.len() >= QUEUE_CAPACITY {
+        if state.events.len() >= self.capacity {
             state.events.clear();
             state.events.push_back(WatchEvent::Resync);
+            state.events.push_back(WatchEvent::Bookmark(version));
         } else {
             state.events.push_back(event);
         }

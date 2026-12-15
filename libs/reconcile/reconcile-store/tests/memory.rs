@@ -4,7 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use reconcile_core::key::{ApiVersion, Kind};
+    use reconcile_core::key::{ApiVersion, Key, Kind};
     use reconcile_core::meta::{Generation, ResourceVersion, Uid};
     use reconcile_store::document::Document;
     use reconcile_store::errors::StoreError;
@@ -1291,17 +1291,80 @@ mod tests {
         }
 
         // ASSERT
-        let resyncs = events
-            .iter()
-            .filter(|event| matches!(event, WatchEvent::Resync))
-            .count();
-        assert_eq!(resyncs, 1);
-        assert!(matches!(events.first(), Some(WatchEvent::Resync)));
+        let first_live_version = ResourceVersion::new(2);
+        let queue_capacity = 1026_u64;
+        let expected_bookmark = ResourceVersion::new(first_live_version.get() + queue_capacity);
+        assert_eq!(expected_bookmark, ResourceVersion::new(1028));
+        let mut events = events.into_iter();
+        assert!(matches!(events.next(), Some(WatchEvent::Resync)));
+        assert!(matches!(
+            events.next(),
+            Some(WatchEvent::Bookmark(version)) if version == expected_bookmark
+        ));
+        let tail_versions: Vec<ResourceVersion> = events
+            .map(|event| match event {
+                WatchEvent::Modified { new } => new.meta().resource_version,
+                WatchEvent::Added(_)
+                | WatchEvent::Deleted(_)
+                | WatchEvent::Bookmark(_)
+                | WatchEvent::Resync => {
+                    panic!("expected only modified events after the bookmark")
+                }
+            })
+            .collect();
+        assert_eq!(tail_versions.len(), 72);
+        assert_eq!(tail_versions.first(), Some(&ResourceVersion::new(1029)));
+        assert_eq!(tail_versions.last(), Some(&ResourceVersion::new(1100)));
         assert!(
-            events
+            tail_versions
                 .iter()
-                .skip(1)
-                .all(|event| !matches!(event, WatchEvent::Resync))
+                .zip(tail_versions.iter().skip(1))
+                .all(|(earlier, later)| earlier < later)
         );
+    }
+
+    #[test]
+    fn watch_replays_every_resource_when_the_store_exceeds_the_queue_capacity() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let resource_count: usize = 1100;
+        let names: Vec<String> = (0..resource_count)
+            .map(|index| format!("doc-{index:04}"))
+            .collect();
+        let documents: Vec<Document> = names
+            .iter()
+            .map(|name| Document::new(API_VERSION, KIND, key(name).name, TestSpec { value: 1 }))
+            .collect();
+        let applied = store.apply(&documents, now(10)).unwrap();
+        assert_eq!(applied.resource_version, ResourceVersion::new(1100));
+
+        // ACT
+        let stream = store.watch(KIND, ResourceVersion::default());
+        let mut events = Vec::new();
+        while let Ok(event) = stream.try_recv() {
+            events.push(event);
+        }
+
+        // ASSERT
+        let mut events = events.into_iter();
+        let added_keys: Vec<Key> = events
+            .by_ref()
+            .take(resource_count)
+            .map(|event| match event {
+                WatchEvent::Added(view) => *view.key(),
+                WatchEvent::Modified { .. }
+                | WatchEvent::Deleted(_)
+                | WatchEvent::Bookmark(_)
+                | WatchEvent::Resync => panic!("expected only added events"),
+            })
+            .collect();
+        let expected_keys: Vec<Key> = names.iter().map(|name| key(name)).collect();
+        assert_eq!(added_keys, expected_keys);
+        assert!(matches!(
+            events.next(),
+            Some(WatchEvent::Bookmark(version)) if version == applied.resource_version
+        ));
+        assert!(events.next().is_none());
+        assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Empty);
     }
 }

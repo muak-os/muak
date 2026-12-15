@@ -99,9 +99,9 @@ impl MemoryStore {
             self.history.pop_front();
         }
 
-        self.watchers
-            .get_mut()
-            .retain(|watcher| watcher.kind != kind || watcher.publisher.send(event.clone()));
+        self.watchers.get_mut().retain(|watcher| {
+            watcher.kind != kind || watcher.publisher.send(version, event.clone())
+        });
     }
 }
 
