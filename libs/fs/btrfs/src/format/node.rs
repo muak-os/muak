@@ -1,61 +1,160 @@
 //! Node and leaf building utilities for Btrfs filesystem creation.
 
+use core::mem::size_of;
+
 use super::accessors::{write_disk_key, write_u32};
 use super::layout::BTRFS_DEFAULT_NODESIZE_USIZE;
-use super::structures::{BtrfsDiskKey, BtrfsItem};
+use super::structures::{AsBytes, BtrfsDiskKey, BtrfsHeader, BtrfsItem};
 use crate::error::{BtrfsError, Result};
 
-/// Offset where leaf item data begins after the header and item array.
+// Offset where leaf item data begins after the header and item array.
 const BTRFS_LEAF_DATA_OFFSET: usize = 101;
 
-/// Builds Btrfs leaf nodes with properly sorted items.
+// Maximum number of items a leaf builder can hold.
+const MAX_ITEMS: usize = 16;
+
+// Maximum total payload bytes a leaf builder can hold.
+const MAX_PAYLOAD: usize = 4096;
+
+// Metadata and payload range for one leaf item.
+#[derive(Debug, Clone, Copy)]
+struct LeafEntry {
+    objectid: u64,
+    type_: u8,
+    offset: u64,
+    data_start: usize,
+    data_len: usize,
+}
+
+impl LeafEntry {
+    const EMPTY: Self = Self {
+        objectid: 0,
+        type_: 0,
+        offset: 0,
+        data_start: 0,
+        data_len: 0,
+    };
+}
+
+// Builds Btrfs leaf nodes with properly sorted items.
 #[derive(Debug)]
 pub(super) struct LeafBuilder {
-    items: Vec<(u64, u8, u64, Vec<u8>)>,
+    entries: [LeafEntry; MAX_ITEMS],
+    count: usize,
+    data: [u8; MAX_PAYLOAD],
+    data_len: usize,
 }
 
 impl LeafBuilder {
-    /// Create a new empty leaf builder.
+    // Create a new empty leaf builder.
     #[must_use = "the builder must be used to produce the leaf"]
     pub(super) const fn new() -> Self {
-        Self { items: Vec::new() }
+        Self {
+            entries: [LeafEntry::EMPTY; MAX_ITEMS],
+            count: 0,
+            data: [0; MAX_PAYLOAD],
+            data_len: 0,
+        }
     }
 
-    /// Add an item to the leaf.
-    pub(super) fn add_item(&mut self, objectid: u64, type_: u8, offset: u64, data: Vec<u8>) {
-        self.items.push((objectid, type_, offset, data));
+    // Number of items currently added to the leaf.
+    #[must_use = "callers need the item count to size the leaf header"]
+    pub(super) const fn item_count(&self) -> usize {
+        self.count
     }
 
-    /// Build the leaf items and data.
-    ///
-    /// Returns a tuple of (items, data) where items are the `BtrfsItem` structs
-    /// and data is the concatenated item data.
-    ///
-    /// # Errors
-    /// Returns an error if item data does not fit in a leaf or offsets exceed `u32`.
-    pub(super) fn build(mut self) -> Result<(Vec<BtrfsItem>, Vec<u8>)> {
-        self.items.sort_by(|left, right| {
-            left.0
-                .cmp(&right.0)
-                .then(left.1.cmp(&right.1))
-                .then(left.2.cmp(&right.2))
-        });
+    // Add an item with a raw payload to the leaf.
+    pub(super) fn add_item(
+        &mut self,
+        objectid: u64,
+        type_: u8,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<()> {
+        let end = self
+            .data_len
+            .checked_add(data.len())
+            .ok_or(BtrfsError::Mkfs("leaf data size overflow"))?;
+        let slot = self
+            .entries
+            .get_mut(self.count)
+            .ok_or(BtrfsError::Mkfs("too many leaf items"))?;
+        let dest = self
+            .data
+            .get_mut(self.data_len..end)
+            .ok_or(BtrfsError::Mkfs("leaf data exceeds capacity"))?;
+        dest.copy_from_slice(data);
+        *slot = LeafEntry {
+            objectid,
+            type_,
+            offset,
+            data_start: self.data_len,
+            data_len: data.len(),
+        };
+        self.count = self
+            .count
+            .checked_add(1)
+            .ok_or(BtrfsError::Mkfs("too many leaf items"))?;
+        self.data_len = end;
+        Ok(())
+    }
 
-        let mut result_items = Vec::with_capacity(self.items.len());
-        let total_data_len = self
-            .items
-            .iter()
-            .try_fold(0_usize, |total, item| total.checked_add(item.3.len()))
-            .ok_or_else(|| BtrfsError::Mkfs("leaf data size overflow".to_owned()))?;
-        let mut data_chunks = Vec::with_capacity(self.items.len());
+    // Add a serializable structure payload to the leaf.
+    pub(super) fn add_struct<T: AsBytes>(
+        &mut self,
+        objectid: u64,
+        type_: u8,
+        offset: u64,
+        value: &T,
+    ) -> Result<()> {
+        let slot = self
+            .entries
+            .get_mut(self.count)
+            .ok_or(BtrfsError::Mkfs("too many leaf items"))?;
+        let start = self.data_len;
+        let dest = self
+            .data
+            .get_mut(start..)
+            .ok_or(BtrfsError::Mkfs("leaf data exceeds capacity"))?;
+        let len = value
+            .write_to(dest)
+            .ok_or(BtrfsError::Mkfs("leaf data exceeds capacity"))?;
+        *slot = LeafEntry {
+            objectid,
+            type_,
+            offset,
+            data_start: start,
+            data_len: len,
+        };
+        self.count = self
+            .count
+            .checked_add(1)
+            .ok_or(BtrfsError::Mkfs("too many leaf items"))?;
+        self.data_len = start
+            .checked_add(len)
+            .ok_or(BtrfsError::Mkfs("leaf data size overflow"))?;
+        Ok(())
+    }
+
+    // Write the sorted item headers and payloads into a node buffer.
+    pub(super) fn write_into(&mut self, node: &mut [u8]) -> Result<()> {
+        self.sort_entries();
+        let item_size = size_of::<BtrfsItem>();
+        let items_start = size_of::<BtrfsHeader>();
         let mut current_offset = BTRFS_DEFAULT_NODESIZE_USIZE
             .checked_sub(BTRFS_LEAF_DATA_OFFSET)
-            .ok_or_else(|| BtrfsError::Mkfs("invalid leaf data offset".to_owned()))?;
+            .ok_or(BtrfsError::Mkfs("invalid leaf data offset"))?;
 
-        for (objectid, type_, offset, data) in self.items {
+        for (index, entry) in self
+            .entries
+            .get(..self.count)
+            .ok_or(BtrfsError::Mkfs("too many leaf items"))?
+            .iter()
+            .enumerate()
+        {
             current_offset = current_offset
-                .checked_sub(data.len())
-                .ok_or_else(|| BtrfsError::Mkfs("leaf data exceeds node size".to_owned()))?;
+                .checked_sub(entry.data_len)
+                .ok_or(BtrfsError::Mkfs("leaf data exceeds node size"))?;
 
             let mut item = BtrfsItem {
                 key: BtrfsDiskKey {
@@ -66,23 +165,83 @@ impl LeafBuilder {
                 offset: [0; 4],
                 size: [0; 4],
             };
-            write_disk_key(&mut item.key, objectid, type_, offset);
+            write_disk_key(&mut item.key, entry.objectid, entry.type_, entry.offset);
             let item_offset = u32::try_from(current_offset)
-                .map_err(|_error| BtrfsError::Mkfs("leaf item offset exceeds u32".to_owned()))?;
-            let item_size = u32::try_from(data.len())
-                .map_err(|_error| BtrfsError::Mkfs("leaf item size exceeds u32".to_owned()))?;
+                .map_err(|_error| BtrfsError::Mkfs("leaf item offset exceeds u32"))?;
+            let item_len = u32::try_from(entry.data_len)
+                .map_err(|_error| BtrfsError::Mkfs("leaf item size exceeds u32"))?;
             write_u32(&mut item.offset, item_offset);
-            write_u32(&mut item.size, item_size);
-            result_items.push(item);
-            data_chunks.push(data);
+            write_u32(&mut item.size, item_len);
+
+            let header_start = index
+                .checked_mul(item_size)
+                .and_then(|offset| items_start.checked_add(offset))
+                .ok_or(BtrfsError::Mkfs("leaf item offset overflow"))?;
+            let header_end = header_start
+                .checked_add(item_size)
+                .ok_or(BtrfsError::Mkfs("leaf item offset overflow"))?;
+            let header_dest = node
+                .get_mut(header_start..header_end)
+                .ok_or(BtrfsError::Mkfs("leaf item exceeds node size"))?;
+            item.write_to(header_dest)
+                .ok_or(BtrfsError::Mkfs("leaf item exceeds node size"))?;
+
+            let data_start = BTRFS_LEAF_DATA_OFFSET
+                .checked_add(current_offset)
+                .ok_or(BtrfsError::Mkfs("leaf data offset overflow"))?;
+            let data_end = data_start
+                .checked_add(entry.data_len)
+                .ok_or(BtrfsError::Mkfs("leaf data offset overflow"))?;
+            let source = self
+                .data
+                .get(entry.data_start..entry.data_start.saturating_add(entry.data_len))
+                .ok_or(BtrfsError::Mkfs("leaf data range invalid"))?;
+            let dest = node
+                .get_mut(data_start..data_end)
+                .ok_or(BtrfsError::Mkfs("leaf data exceeds node size"))?;
+            dest.copy_from_slice(source);
         }
 
-        let mut result_data = Vec::with_capacity(total_data_len);
-        for data in data_chunks.into_iter().rev() {
-            result_data.extend_from_slice(&data);
-        }
+        Ok(())
+    }
 
-        Ok((result_items, result_data))
+    fn sort_entries(&mut self) {
+        let Some(entries) = self.entries.get_mut(..self.count) else {
+            return;
+        };
+        entries.sort_unstable_by(|left, right| {
+            left.objectid
+                .cmp(&right.objectid)
+                .then(left.type_.cmp(&right.type_))
+                .then(left.offset.cmp(&right.offset))
+        });
+    }
+
+    #[cfg(test)]
+    #[cfg(feature = "std")]
+    pub(super) fn prepare(&mut self) {
+        self.sort_entries();
+    }
+
+    #[cfg(test)]
+    #[cfg(feature = "std")]
+    pub(super) fn key(&self, index: usize) -> Option<(u64, u8, u64)> {
+        let entry = self.entries.get(index)?;
+        Some((entry.objectid, entry.type_, entry.offset))
+    }
+
+    #[cfg(test)]
+    #[cfg(feature = "std")]
+    pub(super) fn payload(&self, index: usize) -> Option<&[u8]> {
+        let entry = self.entries.get(index)?;
+        let end = entry.data_start.checked_add(entry.data_len)?;
+        self.data.get(entry.data_start..end)
+    }
+
+    #[cfg(test)]
+    #[cfg(feature = "std")]
+    pub(super) const fn payload_len(&self) -> usize {
+        self.data_len
     }
 }
 
@@ -93,64 +252,82 @@ impl Default for LeafBuilder {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+
     use super::*;
 
     const LEAF_CAPACITY: u32 = 16_283; // BTRFS_DEFAULT_NODESIZE - BTRFS_LEAF_DATA_OFFSET
 
-    fn item_key(item: &BtrfsItem) -> (u64, u8, u64) {
-        (
-            u64::from_le_bytes(item.key.objectid),
-            item.key.type_,
-            u64::from_le_bytes(item.key.offset),
-        )
+    fn build_node_slice(builder: &mut LeafBuilder) -> [u8; BTRFS_DEFAULT_NODESIZE_USIZE] {
+        let mut node = [0_u8; BTRFS_DEFAULT_NODESIZE_USIZE];
+        builder.write_into(&mut node).unwrap();
+        node
+    }
+
+    fn header_at(node: &[u8], index: usize) -> (u64, u8, u64, u32, u32) {
+        let start = 101_usize
+            .checked_add(index.checked_mul(25).unwrap())
+            .unwrap();
+        let item = &node[start..start.checked_add(25).unwrap()];
+        assert!(item.len() > 24);
+        let objectid = u64::from_le_bytes(item[0..8].try_into().unwrap());
+        let type_ = item[8];
+        let offset = u64::from_le_bytes(item[9..17].try_into().unwrap());
+        let data_offset = u32::from_le_bytes(item[17..21].try_into().unwrap());
+        let size = u32::from_le_bytes(item[21..25].try_into().unwrap());
+        (objectid, type_, offset, data_offset, size)
     }
 
     #[test]
     fn empty_leaf_builds_no_items() {
         // ARRANGE
-        let builder = LeafBuilder::new();
+        let mut builder = LeafBuilder::new();
 
         // ACT
-        let (items, data) = builder.build().unwrap();
+        builder.prepare();
 
         // ASSERT
-        assert!(items.is_empty());
-        assert_eq!(data, b"");
+        assert_eq!(builder.item_count(), 0);
+        assert_eq!(builder.payload_len(), 0);
     }
 
     #[test]
     fn single_item_places_data_at_leaf_tail() {
         // ARRANGE
         let mut builder = LeafBuilder::new();
-        builder.add_item(7, 84, 9, vec![1, 2, 3]);
+        builder.add_item(7, 84, 9, &[1, 2, 3]).unwrap();
 
         // ACT
-        let (items, data) = builder.build().unwrap();
+        let node = build_node_slice(&mut builder);
 
         // ASSERT
-        let item = items.first().unwrap();
-        assert_eq!(item_key(item), (7, 84, 9));
-        assert_eq!(u32::from_le_bytes(item.size), 3);
-        assert_eq!(u32::from_le_bytes(item.offset), LEAF_CAPACITY - 3);
-        assert_eq!(data, vec![1, 2, 3]);
+        let (objectid, type_, offset, data_offset, size) = header_at(&node, 0);
+        assert_eq!((objectid, type_, offset), (7, 84, 9));
+        assert_eq!(size, 3);
+        assert_eq!(data_offset, LEAF_CAPACITY - 3);
+        assert_eq!(node.get(0x3FFD..0x4000), Some([1, 2, 3].as_slice()));
     }
 
     #[test]
     fn items_are_sorted_by_objectid_type_offset() {
         // ARRANGE
         let mut builder = LeafBuilder::new();
-        builder.add_item(9, 1, 0, vec![1]);
-        builder.add_item(1, 1, 0, vec![2]);
-        builder.add_item(5, 84, 7, vec![3]);
-        builder.add_item(5, 12, 9, vec![4]);
-        builder.add_item(5, 84, 3, vec![5]);
+        builder.add_item(9, 1, 0, &[1]).unwrap();
+        builder.add_item(1, 1, 0, &[2]).unwrap();
+        builder.add_item(5, 84, 7, &[3]).unwrap();
+        builder.add_item(5, 12, 9, &[4]).unwrap();
+        builder.add_item(5, 84, 3, &[5]).unwrap();
 
         // ACT
-        let (items, _) = builder.build().unwrap();
+        builder.prepare();
 
         // ASSERT
-        let keys: Vec<_> = items.iter().map(item_key).collect();
+        let keys: Vec<_> = (0..builder.item_count())
+            .map(|index| builder.key(index).unwrap())
+            .collect();
         assert_eq!(
             keys,
             vec![(1, 1, 0), (5, 12, 9), (5, 84, 3), (5, 84, 7), (9, 1, 0)]
@@ -161,30 +338,79 @@ mod tests {
     fn data_chunks_are_stacked_from_leaf_tail_backwards() {
         // ARRANGE
         let mut builder = LeafBuilder::new();
-        builder.add_item(1, 1, 0, vec![0xAA]);
-        builder.add_item(2, 1, 0, vec![0xBB, 0xCC]);
+        builder.add_item(1, 1, 0, &[0xAA]).unwrap();
+        builder.add_item(2, 1, 0, &[0xBB, 0xCC]).unwrap();
 
         // ACT
-        let (items, data) = builder.build().unwrap();
+        let node = build_node_slice(&mut builder);
 
         // ASSERT
-        let first = items.first().unwrap();
-        let second = &items[1];
-        assert_eq!(u32::from_le_bytes(first.offset), LEAF_CAPACITY - 1);
-        assert_eq!(u32::from_le_bytes(second.offset), LEAF_CAPACITY - 3);
-        assert_eq!(data, vec![0xBB, 0xCC, 0xAA]);
+        let (_, _, _, first_offset, _) = header_at(&node, 0);
+        let (_, _, _, second_offset, _) = header_at(&node, 1);
+        assert_eq!(first_offset, LEAF_CAPACITY - 1);
+        assert_eq!(second_offset, LEAF_CAPACITY - 3);
+        assert_eq!(
+            node.get(0x3FFD..0x4000),
+            Some([0xBB, 0xCC, 0xAA].as_slice())
+        );
     }
 
     #[test]
     fn build_rejects_data_larger_than_leaf_capacity() {
         // ARRANGE
         let mut builder = LeafBuilder::new();
-        builder.add_item(1, 1, 0, vec![0_u8; 16_300]);
+        let payload = vec![0_u8; 16_300];
 
         // ACT
-        let result = builder.build();
+        let result = builder.add_item(1, 1, 0, &payload);
 
         // ASSERT
         assert!(matches!(result, Err(BtrfsError::Mkfs(_))));
+    }
+
+    #[test]
+    fn add_item_rejects_more_than_max_items() {
+        // ARRANGE
+        let mut builder = LeafBuilder::new();
+        for _ in 0..MAX_ITEMS {
+            builder.add_item(1, 1, 0, &[1]).unwrap();
+        }
+
+        // ACT
+        let result = builder.add_item(1, 1, 0, &[1]);
+
+        // ASSERT
+        assert!(matches!(result, Err(BtrfsError::Mkfs(_))));
+    }
+
+    #[test]
+    fn add_struct_serializes_payload_into_leaf() {
+        // ARRANGE
+        let mut builder = LeafBuilder::new();
+        let mut value = BtrfsDiskKey {
+            objectid: [0; 8],
+            type_: 0,
+            offset: [0; 8],
+        };
+        write_disk_key(&mut value, 7, 84, 9);
+
+        // ACT
+        builder.add_struct(1, 2, 3, &value).unwrap();
+        let node = build_node_slice(&mut builder);
+
+        // ASSERT
+        let (_, _, _, data_offset, size) = header_at(&node, 0);
+        assert_eq!(size, 17);
+        let mut expected = [0_u8; 17];
+        expected[0..8].copy_from_slice(&7_u64.to_le_bytes());
+        expected[8] = 84;
+        expected[9..17].copy_from_slice(&9_u64.to_le_bytes());
+        let start = 101_usize
+            .checked_add(usize::try_from(data_offset).unwrap())
+            .unwrap();
+        assert_eq!(
+            node.get(start..start.checked_add(17).unwrap()),
+            Some(expected.as_slice())
+        );
     }
 }

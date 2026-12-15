@@ -1,6 +1,8 @@
 //! Error types for the btrfs library.
 
 #[cfg(feature = "linux")]
+use alloc::string::String;
+#[cfg(feature = "linux")]
 use std::path::PathBuf;
 
 #[cfg(feature = "linux")]
@@ -15,9 +17,8 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum BtrfsError {
     /// IO operation failed.
-    #[cfg(feature = "std")]
     #[error("IO error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[from] core::io::Error),
 
     /// System call error.
     #[cfg(feature = "linux")]
@@ -83,7 +84,7 @@ pub enum BtrfsError {
 
     /// Filesystem creation failed.
     #[error("Failed to create btrfs filesystem: {0}")]
-    Mkfs(String),
+    Mkfs(&'static str),
 
     /// Device too small.
     #[error("Device too small for btrfs: need at least {min_size} bytes, have {actual_size}")]
@@ -96,7 +97,7 @@ pub enum BtrfsError {
 
     /// Invalid argument or state.
     #[error("{0}")]
-    InvalidArgument(String),
+    InvalidArgument(&'static str),
 }
 
 /// Result type alias for btrfs operations.

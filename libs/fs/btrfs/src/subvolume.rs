@@ -1,5 +1,8 @@
 //! Subvolume management for btrfs filesystems.
 
+use alloc::borrow::ToOwned as _;
+use alloc::string::String;
+use alloc::vec::Vec;
 use std::path::PathBuf;
 
 use rustix::fs::{Mode, OFlags, open};

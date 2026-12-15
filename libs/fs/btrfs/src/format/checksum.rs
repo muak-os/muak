@@ -1,14 +1,31 @@
-/// Compute Btrfs name hash matching the kernel's `btrfs_name_hash()`.
-pub(super) fn btrfs_name_hash(name: &[u8]) -> u64 {
-    u64::from(crc32c::crc32c_append(1, name) ^ 0xFFFF_FFFF)
+// Reflected CRC32C (Castagnoli) polynomial.
+const CRC32C_POLYNOMIAL: u32 = 0x82F6_3B78;
+
+// Append `data` to a running CRC32C checksum.
+pub(super) fn crc32c_append(crc: u32, data: &[u8]) -> u32 {
+    let mut state = !crc;
+    for &byte in data {
+        state ^= u32::from(byte);
+        for _ in 0_u32..8_u32 {
+            let mask = 0_u32.wrapping_sub(state & 1_u32);
+            state = (state >> 1_u32) ^ (CRC32C_POLYNOMIAL & mask);
+        }
+    }
+    !state
 }
 
-/// Compute checksum and write to buffer as little-endian.
+// Compute Btrfs name hash matching the kernel's `btrfs_name_hash()`.
+pub(super) fn btrfs_name_hash(name: &[u8]) -> u64 {
+    u64::from(crc32c_append(1, name) ^ 0xFFFF_FFFF)
+}
+
+// Compute checksum and write to buffer as little-endian.
 pub(super) fn compute_checksum(data: &[u8]) -> [u8; 4] {
-    crc32c::crc32c(data).to_le_bytes()
+    crc32c_append(0, data).to_le_bytes()
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use super::*;
 

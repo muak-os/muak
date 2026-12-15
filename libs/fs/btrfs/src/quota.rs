@@ -1,5 +1,6 @@
 //! Quota management for Btrfs subvolumes.
 
+use alloc::borrow::ToOwned as _;
 use core::mem::size_of;
 use std::path::{Path, PathBuf};
 

@@ -3,7 +3,7 @@
 //! Each tree type has its own builder that encapsulates the logic for
 //! creating that specific tree structure.
 
-use uuid::Uuid;
+use core::mem::size_of;
 
 use super::accessors::{write_u32, write_u64, write_uuid};
 use super::builders::{
@@ -23,92 +23,98 @@ use super::layout::{
 };
 use super::node::LeafBuilder;
 use super::structures::{
-    AsBytes as _, BtrfsBlockGroupItem, BtrfsDevItem, BtrfsDevStatsItem, BtrfsExtentItem,
-    BtrfsFreeSpaceInfo, BtrfsItem,
+    AsBytes as _, BTRFS_UUID_SIZE, BtrfsBlockGroupItem, BtrfsDevExtent, BtrfsDevItem,
+    BtrfsDevStatsItem, BtrfsDirItem, BtrfsExtentItem, BtrfsFreeSpaceInfo, BtrfsInodeRef,
 };
-use crate::error::Result;
+use crate::error::{BtrfsError, Result};
 
-/// Object ID for device items in the chunk tree.
+// Object ID for device items in the chunk tree.
 const BTRFS_DEV_ITEMS_OBJECTID: u64 = 1;
 
-/// First object ID available for filesystem tree entries.
+// First object ID available for filesystem tree entries.
 const BTRFS_FIRST_FREE_OBJECTID: u64 = 256;
 
-/// Object ID of the root-tree directory.
+// Object ID of the root-tree directory.
 pub(super) const BTRFS_ROOT_TREE_DIR_OBJECTID: u64 = 6;
 
-/// Object ID used by device stats items.
+// Object ID used by device stats items.
 const BTRFS_DEV_STATS_OBJECTID: u64 = 0;
 
-/// Inode item key type.
+// Inode item key type.
 const BTRFS_INODE_ITEM_KEY: u8 = 1;
 
-/// Inode reference key type.
+// Inode reference key type.
 const BTRFS_INODE_REF_KEY: u8 = 12;
 
-/// Directory item key type.
+// Directory item key type.
 const BTRFS_DIR_ITEM_KEY: u8 = 84;
 
-/// Root item key type.
+// Root item key type.
 pub(super) const BTRFS_ROOT_ITEM_KEY: u8 = 132;
 
-/// Metadata item key type.
+// Metadata item key type.
 const BTRFS_METADATA_ITEM_KEY: u8 = 169;
 
-/// Tree block reference key type.
+// Tree block reference key type.
 const BTRFS_TREE_BLOCK_REF_KEY: u8 = 176;
 
-/// Block-group item key type.
+// Block-group item key type.
 const BTRFS_BLOCK_GROUP_ITEM_KEY: u8 = 192;
 
-/// Free-space info key type.
+// Free-space info key type.
 const BTRFS_FREE_SPACE_INFO_KEY: u8 = 198;
 
-/// Free-space extent key type.
+// Free-space extent key type.
 const BTRFS_FREE_SPACE_EXTENT_KEY: u8 = 199;
 
-/// Device extent key type.
+// Device extent key type.
 const BTRFS_DEV_EXTENT_KEY: u8 = 204;
 
-/// Device item key type.
+// Device item key type.
 const BTRFS_DEV_ITEM_KEY: u8 = 216;
 
-/// Chunk item key type.
+// Chunk item key type.
 pub(super) const BTRFS_CHUNK_ITEM_KEY: u8 = 228;
 
-/// Persistent item key type.
+// Persistent item key type.
 const BTRFS_PERSISTENT_ITEM_KEY: u8 = 249;
 
-/// UUID tree subvolume key type.
+// UUID tree subvolume key type.
 const BTRFS_UUID_KEY_SUBVOL: u8 = 251;
 
-/// Extent item flag for tree blocks.
+// Extent item flag for tree blocks.
 const BTRFS_EXTENT_FLAG_TREE_BLOCK: u64 = 1 << 1;
 
-/// Root item inode initialization flag.
+// Root item inode initialization flag.
 const BTRFS_INODE_ROOT_ITEM_INIT: u64 = 1 << 31;
 
-/// Context for building trees.
+// Stack buffer size for names serialized with inode references.
+const INODE_REF_BUFFER_SIZE: usize = size_of::<BtrfsInodeRef>() + 16;
+
+// Stack buffer size for directory item names.
+const DIR_ITEM_BUFFER_SIZE: usize = size_of::<BtrfsDirItem>() + 16;
+
+// Context for building trees.
 #[derive(Debug)]
 pub(super) struct TreeContext<'a> {
     pub layout: &'a DiskLayout,
-    pub fsid: &'a Uuid,
-    pub chunk_uuid: &'a Uuid,
-    pub dev_uuid: &'a Uuid,
-    pub fs_uuid: &'a Uuid,
+    pub fsid: &'a [u8; BTRFS_UUID_SIZE],
+    pub chunk_uuid: &'a [u8; BTRFS_UUID_SIZE],
+    pub dev_uuid: &'a [u8; BTRFS_UUID_SIZE],
+    pub fs_uuid: &'a [u8; BTRFS_UUID_SIZE],
     pub generation: u64,
     pub device_size: u64,
 }
 
 impl<'a> TreeContext<'a> {
-    /// Create a new tree context.
+    // Create a new tree context.
     #[must_use = "the context must be used to write the tree"]
     pub(super) const fn new(
         layout: &'a DiskLayout,
-        fsid: &'a Uuid,
-        chunk_uuid: &'a Uuid,
-        dev_uuid: &'a Uuid,
-        fs_uuid: &'a Uuid,
+        fsid: &'a [u8; BTRFS_UUID_SIZE],
+        chunk_uuid: &'a [u8; BTRFS_UUID_SIZE],
+        dev_uuid: &'a [u8; BTRFS_UUID_SIZE],
+        fs_uuid: &'a [u8; BTRFS_UUID_SIZE],
         generation: u64,
         device_size: u64,
     ) -> Self {
@@ -124,55 +130,35 @@ impl<'a> TreeContext<'a> {
     }
 }
 
-/// Result of building a tree.
-#[derive(Debug)]
-pub(super) struct TreeResult {
+// Location and owner of a built tree block.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TreeRef {
     pub logical_offset: u64,
     pub owner: u64,
-    pub items: Vec<BtrfsItem>,
-    pub data: Vec<u8>,
 }
 
-impl TreeResult {
-    /// Create a new tree result.
-    #[must_use = "the result must be used to record the tree"]
-    pub(super) const fn new(
-        logical_offset: u64,
-        owner: u64,
-        items: Vec<BtrfsItem>,
-        data: Vec<u8>,
-    ) -> Self {
+impl TreeRef {
+    // Create a new tree reference.
+    #[must_use = "the reference must be used to record the tree"]
+    pub(super) const fn new(logical_offset: u64, owner: u64) -> Self {
         Self {
             logical_offset,
             owner,
-            items,
-            data,
-        }
-    }
-
-    /// Create an empty tree result.
-    #[must_use = "the result must be used to record the tree"]
-    pub(super) const fn empty(logical_offset: u64, owner: u64) -> Self {
-        Self {
-            logical_offset,
-            owner,
-            items: Vec::new(),
-            data: Vec::new(),
         }
     }
 }
 
-/// Trait for tree builders.
+// Trait for tree builders.
 pub(super) trait TreeBuilder {
-    /// Build the tree and return the result.
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult>;
+    // Build the tree into `builder` and return its location and owner.
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef>;
 }
 
 // Chunk tree builder
 pub(super) struct ChunkTreeBuilder;
 
 impl ChunkTreeBuilder {
-    /// Create a new chunk tree builder.
+    // Create a new chunk tree builder.
     #[must_use = "the builder must be used to produce the chunk tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -186,31 +172,24 @@ impl Default for ChunkTreeBuilder {
 }
 
 impl TreeBuilder for ChunkTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         // Dev item
         let dev_item = build_dev_item(ctx);
-        builder.add_item(
-            BTRFS_DEV_ITEMS_OBJECTID,
-            BTRFS_DEV_ITEM_KEY,
-            1,
-            dev_item.to_vec(),
-        );
+        builder.add_struct(BTRFS_DEV_ITEMS_OBJECTID, BTRFS_DEV_ITEM_KEY, 1, &dev_item)?;
 
         // Data chunk (SINGLE)
         let data_chunk = ChunkBuilder::single(
             BTRFS_MKFS_DATA_GROUP_SIZE,
             BTRFS_BLOCK_GROUP_DATA,
             ctx.layout.data_phys(),
-        )
-        .build(ctx.dev_uuid)?;
-        builder.add_item(
-            BTRFS_FIRST_CHUNK_TREE_OBJECTID,
-            BTRFS_CHUNK_ITEM_KEY,
-            ctx.layout.data_logical(),
-            data_chunk,
         );
+        add_chunk_item(
+            builder,
+            ctx,
+            BTRFS_FIRST_CHUNK_TREE_OBJECTID,
+            ctx.layout.data_logical(),
+            &data_chunk,
+        )?;
 
         // System chunk (DUP)
         let sys_chunk = ChunkBuilder::dup(
@@ -218,14 +197,14 @@ impl TreeBuilder for ChunkTreeBuilder {
             BTRFS_BLOCK_GROUP_SYSTEM,
             ctx.layout.sys_phys_0(),
             ctx.layout.sys_phys_1(),
-        )
-        .build(ctx.dev_uuid)?;
-        builder.add_item(
-            BTRFS_FIRST_CHUNK_TREE_OBJECTID,
-            BTRFS_CHUNK_ITEM_KEY,
-            ctx.layout.sys_logical(),
-            sys_chunk,
         );
+        add_chunk_item(
+            builder,
+            ctx,
+            BTRFS_FIRST_CHUNK_TREE_OBJECTID,
+            ctx.layout.sys_logical(),
+            &sys_chunk,
+        )?;
 
         // Metadata chunk (DUP)
         let meta_chunk = ChunkBuilder::dup(
@@ -233,21 +212,18 @@ impl TreeBuilder for ChunkTreeBuilder {
             BTRFS_BLOCK_GROUP_METADATA,
             ctx.layout.meta_phys_0(),
             ctx.layout.meta_phys_1(),
-        )
-        .build(ctx.dev_uuid)?;
-        builder.add_item(
-            BTRFS_FIRST_CHUNK_TREE_OBJECTID,
-            BTRFS_CHUNK_ITEM_KEY,
-            ctx.layout.meta_logical(),
-            meta_chunk,
         );
+        add_chunk_item(
+            builder,
+            ctx,
+            BTRFS_FIRST_CHUNK_TREE_OBJECTID,
+            ctx.layout.meta_logical(),
+            &meta_chunk,
+        )?;
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.chunk_tree_logical(),
             BTRFS_CHUNK_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -256,7 +232,7 @@ impl TreeBuilder for ChunkTreeBuilder {
 pub(super) struct DevTreeBuilder;
 
 impl DevTreeBuilder {
-    /// Create a new dev tree builder.
+    // Create a new dev tree builder.
     #[must_use = "the builder must be used to produce the dev tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -270,19 +246,17 @@ impl Default for DevTreeBuilder {
 }
 
 impl TreeBuilder for DevTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         // Dev stats
         let dev_stats = BtrfsDevStatsItem {
             values: [[0; 8]; 5],
         };
-        builder.add_item(
+        builder.add_struct(
             BTRFS_DEV_STATS_OBJECTID,
             BTRFS_PERSISTENT_ITEM_KEY,
             1,
-            dev_stats.to_vec(),
-        );
+            &dev_stats,
+        )?;
 
         // 5 dev extents: data, sys stripe 0, sys stripe 1, meta stripe 0, meta stripe 1
         let dev_extents = [
@@ -314,16 +288,12 @@ impl TreeBuilder for DevTreeBuilder {
         ];
 
         for (phys, logical, len) in dev_extents {
-            let extent = build_dev_extent(logical, len, ctx.chunk_uuid);
-            builder.add_item(1, BTRFS_DEV_EXTENT_KEY, phys, extent);
+            add_dev_extent(builder, phys, logical, len, ctx)?;
         }
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_DEV),
             BTRFS_DEV_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -332,7 +302,7 @@ impl TreeBuilder for DevTreeBuilder {
 pub(super) struct ExtentTreeBuilder;
 
 impl ExtentTreeBuilder {
-    /// Create a new extent tree builder.
+    // Create a new extent tree builder.
     #[must_use = "the builder must be used to produce the extent tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -346,20 +316,15 @@ impl Default for ExtentTreeBuilder {
 }
 
 impl TreeBuilder for ExtentTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         let blocks = layout::all_tree_blocks(ctx.layout);
         for (blk_offset, owner) in blocks {
-            add_extent_item(&mut builder, blk_offset, owner, ctx.generation);
+            add_extent_item(builder, blk_offset, owner, ctx.generation)?;
         }
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_EXTENT),
             BTRFS_EXTENT_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -368,7 +333,7 @@ impl TreeBuilder for ExtentTreeBuilder {
 pub(super) struct BlockGroupTreeBuilder;
 
 impl BlockGroupTreeBuilder {
-    /// Create a new block group tree builder.
+    // Create a new block group tree builder.
     #[must_use = "the builder must be used to produce the block group tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -382,42 +347,37 @@ impl Default for BlockGroupTreeBuilder {
 }
 
 impl TreeBuilder for BlockGroupTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         // Data block group
         add_block_group_item(
-            &mut builder,
+            builder,
             ctx.layout.data_logical(),
             BTRFS_MKFS_DATA_GROUP_SIZE,
             0,
             BTRFS_BLOCK_GROUP_DATA,
-        );
+        )?;
 
         // System block group
         add_block_group_item(
-            &mut builder,
+            builder,
             ctx.layout.sys_logical(),
             BTRFS_MKFS_SYSTEM_DUP_SIZE,
             BTRFS_DEFAULT_NODESIZE_U64,
             BTRFS_BLOCK_GROUP_SYSTEM | BTRFS_BLOCK_GROUP_DUP,
-        );
+        )?;
 
         // Metadata block group
         add_block_group_item(
-            &mut builder,
+            builder,
             ctx.layout.meta_logical(),
             ctx.layout.meta_stripe_size(),
             DiskLayout::meta_bytes_used(),
             BTRFS_BLOCK_GROUP_METADATA | BTRFS_BLOCK_GROUP_DUP,
-        );
+        )?;
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_BLOCK_GROUP),
             BTRFS_BLOCK_GROUP_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -426,7 +386,7 @@ impl TreeBuilder for BlockGroupTreeBuilder {
 pub(super) struct FreeSpaceTreeBuilder;
 
 impl FreeSpaceTreeBuilder {
-    /// Create a new free space tree builder.
+    // Create a new free space tree builder.
     #[must_use = "the builder must be used to produce the free space tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -440,23 +400,22 @@ impl Default for FreeSpaceTreeBuilder {
 }
 
 impl TreeBuilder for FreeSpaceTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         let nodesize = BTRFS_DEFAULT_NODESIZE_U64;
 
         // Data block group: completely free
         add_free_space_info(
-            &mut builder,
+            builder,
             ctx.layout.data_logical(),
             BTRFS_MKFS_DATA_GROUP_SIZE,
             1,
-        );
+        )?;
         builder.add_item(
             ctx.layout.data_logical(),
             BTRFS_FREE_SPACE_EXTENT_KEY,
             BTRFS_MKFS_DATA_GROUP_SIZE,
-            Vec::new(),
-        );
+            &[],
+        )?;
 
         // System DUP block group: chunk tree at sys_logical + nodesize, rest free
         let chunk_tree_start = ctx.layout.chunk_tree_logical();
@@ -473,26 +432,26 @@ impl TreeBuilder for FreeSpaceTreeBuilder {
             u32::from(sys_free_before > 0).saturating_add(u32::from(sys_free_after > 0));
 
         add_free_space_info(
-            &mut builder,
+            builder,
             ctx.layout.sys_logical(),
             BTRFS_MKFS_SYSTEM_DUP_SIZE,
             sys_extent_count,
-        );
+        )?;
         if sys_free_before > 0 {
             builder.add_item(
                 ctx.layout.sys_logical(),
                 BTRFS_FREE_SPACE_EXTENT_KEY,
                 sys_free_before,
-                Vec::new(),
-            );
+                &[],
+            )?;
         }
         if sys_free_after > 0 {
             builder.add_item(
                 chunk_tree_end,
                 BTRFS_FREE_SPACE_EXTENT_KEY,
                 sys_free_after,
-                Vec::new(),
-            );
+                &[],
+            )?;
         }
 
         // Metadata DUP block group: 9 tree blocks at start, rest free
@@ -508,26 +467,18 @@ impl TreeBuilder for FreeSpaceTreeBuilder {
 
         let meta_extent_count = u32::from(meta_free > 0);
         add_free_space_info(
-            &mut builder,
+            builder,
             ctx.layout.meta_logical(),
             ctx.layout.meta_stripe_size(),
             meta_extent_count,
-        );
+        )?;
         if meta_free > 0 {
-            builder.add_item(
-                meta_used_end,
-                BTRFS_FREE_SPACE_EXTENT_KEY,
-                meta_free,
-                Vec::new(),
-            );
+            builder.add_item(meta_used_end, BTRFS_FREE_SPACE_EXTENT_KEY, meta_free, &[])?;
         }
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_FREE_SPACE),
             BTRFS_FREE_SPACE_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -538,7 +489,7 @@ pub(super) struct FsTreeBuilder {
 }
 
 impl FsTreeBuilder {
-    /// Create a new FS tree builder.
+    // Create a new FS tree builder.
     #[must_use = "the builder must be used to produce the FS tree"]
     pub(super) const fn new(now: u64) -> Self {
         Self { now }
@@ -546,32 +497,22 @@ impl FsTreeBuilder {
 }
 
 impl TreeBuilder for FsTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         let inode = InodeItemBuilder::new()
             .generation(ctx.generation)
             .timestamps(self.now)
             .build();
-        builder.add_item(
+        builder.add_struct(BTRFS_FIRST_FREE_OBJECTID, BTRFS_INODE_ITEM_KEY, 0, &inode)?;
+        add_named_inode_ref(
+            builder,
             BTRFS_FIRST_FREE_OBJECTID,
-            BTRFS_INODE_ITEM_KEY,
-            0,
-            inode.to_vec(),
-        );
-        builder.add_item(
             BTRFS_FIRST_FREE_OBJECTID,
-            BTRFS_INODE_REF_KEY,
-            BTRFS_FIRST_FREE_OBJECTID,
-            build_inode_ref(b"..")?,
-        );
+            b"..",
+        )?;
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_FS),
             BTRFS_FS_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -582,7 +523,7 @@ pub(super) struct DataRelocTreeBuilder {
 }
 
 impl DataRelocTreeBuilder {
-    /// Create a new data reloc tree builder.
+    // Create a new data reloc tree builder.
     #[must_use = "the builder must be used to produce the data reloc tree"]
     pub(super) const fn new(now: u64) -> Self {
         Self { now }
@@ -590,32 +531,22 @@ impl DataRelocTreeBuilder {
 }
 
 impl TreeBuilder for DataRelocTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         let inode = InodeItemBuilder::new()
             .generation(ctx.generation)
             .timestamps(self.now)
             .build();
-        builder.add_item(
+        builder.add_struct(BTRFS_FIRST_FREE_OBJECTID, BTRFS_INODE_ITEM_KEY, 0, &inode)?;
+        add_named_inode_ref(
+            builder,
             BTRFS_FIRST_FREE_OBJECTID,
-            BTRFS_INODE_ITEM_KEY,
-            0,
-            inode.to_vec(),
-        );
-        builder.add_item(
             BTRFS_FIRST_FREE_OBJECTID,
-            BTRFS_INODE_REF_KEY,
-            BTRFS_FIRST_FREE_OBJECTID,
-            build_inode_ref(b"..")?,
-        );
+            b"..",
+        )?;
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_DATA_RELOC),
             BTRFS_DATA_RELOC_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -624,7 +555,7 @@ impl TreeBuilder for DataRelocTreeBuilder {
 pub(super) struct UuidTreeBuilder;
 
 impl UuidTreeBuilder {
-    /// Create a new UUID tree builder.
+    // Create a new UUID tree builder.
     #[must_use = "the builder must be used to produce the UUID tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -638,16 +569,13 @@ impl Default for UuidTreeBuilder {
 }
 
 impl TreeBuilder for UuidTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
-
-        let uuid_bytes = ctx.fs_uuid.as_bytes();
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         let mut objectid_buf = [0_u8; 8];
         let mut offset_buf = [0_u8; 8];
-        if let Some(bytes) = uuid_bytes.get(..8) {
+        if let Some(bytes) = ctx.fs_uuid.get(..8) {
             objectid_buf.copy_from_slice(bytes);
         }
-        if let Some(bytes) = uuid_bytes.get(8..16) {
+        if let Some(bytes) = ctx.fs_uuid.get(8..16) {
             offset_buf.copy_from_slice(bytes);
         }
         let key_objectid = u64::from_le_bytes(objectid_buf);
@@ -657,15 +585,12 @@ impl TreeBuilder for UuidTreeBuilder {
             key_objectid,
             BTRFS_UUID_KEY_SUBVOL,
             key_offset,
-            BTRFS_FS_TREE_OBJECTID.to_le_bytes().to_vec(),
-        );
+            &BTRFS_FS_TREE_OBJECTID.to_le_bytes(),
+        )?;
 
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_UUID),
             BTRFS_UUID_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
@@ -674,7 +599,7 @@ impl TreeBuilder for UuidTreeBuilder {
 pub(super) struct CsumTreeBuilder;
 
 impl CsumTreeBuilder {
-    /// Create a new CSUM tree builder.
+    // Create a new CSUM tree builder.
     #[must_use = "the builder must be used to produce the CSUM tree"]
     pub(super) const fn new() -> Self {
         Self
@@ -688,8 +613,9 @@ impl Default for CsumTreeBuilder {
 }
 
 impl TreeBuilder for CsumTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        Ok(TreeResult::empty(
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
+        debug_assert_eq!(builder.item_count(), 0, "csum tree starts empty");
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_CSUM),
             BTRFS_CSUM_TREE_OBJECTID,
         ))
@@ -702,63 +628,59 @@ pub(super) struct RootTreeBuilder {
 }
 
 impl RootTreeBuilder {
-    /// Create a new root tree builder.
+    // Create a new root tree builder.
     #[must_use = "the builder must be used to produce the root tree"]
     pub(super) const fn new(now: u64) -> Self {
         Self { now }
     }
 
-    fn add_system_roots(builder: &mut LeafBuilder, ctx: &TreeContext<'_>) {
+    fn add_system_roots(builder: &mut LeafBuilder, ctx: &TreeContext<'_>) -> Result<()> {
         add_root_item(
             builder,
             BTRFS_EXTENT_TREE_OBJECTID,
             ctx.layout.meta_block(layout::BLK_EXTENT),
-        );
+        )?;
         add_root_item(
             builder,
             BTRFS_DEV_TREE_OBJECTID,
             ctx.layout.meta_block(layout::BLK_DEV),
-        );
+        )?;
         add_root_item(
             builder,
             BTRFS_CSUM_TREE_OBJECTID,
             ctx.layout.meta_block(layout::BLK_CSUM),
-        );
+        )?;
         add_root_item(
             builder,
             BTRFS_UUID_TREE_OBJECTID,
             ctx.layout.meta_block(layout::BLK_UUID),
-        );
+        )?;
         add_root_item(
             builder,
             BTRFS_FREE_SPACE_TREE_OBJECTID,
             ctx.layout.meta_block(layout::BLK_FREE_SPACE),
-        );
+        )?;
         add_root_item(
             builder,
             BTRFS_BLOCK_GROUP_TREE_OBJECTID,
             ctx.layout.meta_block(layout::BLK_BLOCK_GROUP),
-        );
+        )?;
         let ri = RootItemBuilder::new()
             .generation(ctx.generation)
             .bytenr(ctx.layout.meta_block(layout::BLK_DATA_RELOC))
             .root_dirid(BTRFS_FIRST_FREE_OBJECTID)
             .build();
-        builder.add_item(
-            BTRFS_DATA_RELOC_TREE_OBJECTID,
-            BTRFS_ROOT_ITEM_KEY,
-            0,
-            ri.to_vec(),
-        );
+        builder.add_struct(BTRFS_DATA_RELOC_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, &ri)?;
+        Ok(())
     }
 
     fn add_fs_root(&self, builder: &mut LeafBuilder, ctx: &TreeContext<'_>) -> Result<()> {
-        builder.add_item(
+        add_named_inode_ref(
+            builder,
             BTRFS_FS_TREE_OBJECTID,
-            BTRFS_INODE_REF_KEY,
             BTRFS_ROOT_TREE_DIR_OBJECTID,
-            build_inode_ref(b"default")?,
-        );
+            b"default",
+        )?;
 
         let ri = RootItemBuilder::new()
             .generation(ctx.generation)
@@ -769,7 +691,7 @@ impl RootTreeBuilder {
             .ctime(self.now)
             .otime(self.now)
             .build();
-        builder.add_item(BTRFS_FS_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, ri.to_vec());
+        builder.add_struct(BTRFS_FS_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, &ri)?;
         Ok(())
     }
 
@@ -778,55 +700,56 @@ impl RootTreeBuilder {
             .generation(ctx.generation)
             .timestamps(self.now)
             .build();
-        builder.add_item(
+        builder.add_struct(
             BTRFS_ROOT_TREE_DIR_OBJECTID,
             BTRFS_INODE_ITEM_KEY,
             0,
-            dir_inode.to_vec(),
-        );
+            &dir_inode,
+        )?;
 
-        builder.add_item(
+        add_named_inode_ref(
+            builder,
             BTRFS_ROOT_TREE_DIR_OBJECTID,
-            BTRFS_INODE_REF_KEY,
             BTRFS_ROOT_TREE_DIR_OBJECTID,
-            build_inode_ref(b"..")?,
-        );
+            b"..",
+        )?;
 
         let name = b"default";
+        let mut buf = [0_u8; DIR_ITEM_BUFFER_SIZE];
+        let len = build_dir_item(
+            BTRFS_FS_TREE_OBJECTID,
+            BTRFS_ROOT_ITEM_KEY,
+            name,
+            ctx.generation,
+            &mut buf,
+        )?;
+        let payload = buf
+            .get(..len)
+            .ok_or(BtrfsError::Mkfs("directory item exceeds buffer"))?;
         builder.add_item(
             BTRFS_ROOT_TREE_DIR_OBJECTID,
             BTRFS_DIR_ITEM_KEY,
             super::checksum::btrfs_name_hash(name),
-            build_dir_item(
-                BTRFS_FS_TREE_OBJECTID,
-                BTRFS_ROOT_ITEM_KEY,
-                name,
-                ctx.generation,
-            )?,
-        );
+            payload,
+        )?;
         Ok(())
     }
 }
 
 impl TreeBuilder for RootTreeBuilder {
-    fn build(&self, ctx: &TreeContext<'_>) -> Result<TreeResult> {
-        let mut builder = LeafBuilder::new();
+    fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
+        Self::add_system_roots(builder, ctx)?;
+        self.add_fs_root(builder, ctx)?;
+        self.add_root_dir(builder, ctx)?;
 
-        Self::add_system_roots(&mut builder, ctx);
-        self.add_fs_root(&mut builder, ctx)?;
-        self.add_root_dir(&mut builder, ctx)?;
-
-        let (items, data) = builder.build()?;
-        Ok(TreeResult::new(
+        Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_ROOT),
             BTRFS_ROOT_TREE_OBJECTID,
-            items,
-            data,
         ))
     }
 }
 
-/// Build a `BtrfsDevItem`.
+// Build a `BtrfsDevItem`.
 const fn build_dev_item(ctx: &TreeContext<'_>) -> BtrfsDevItem {
     let mut dev = BtrfsDevItem::new();
     write_u64(&mut dev.devid, 1);
@@ -841,8 +764,57 @@ const fn build_dev_item(ctx: &TreeContext<'_>) -> BtrfsDevItem {
     dev
 }
 
-/// Add an inline extent item with `TREE_BLOCK_REF`.
-fn add_extent_item(builder: &mut LeafBuilder, blk_offset: u64, owner: u64, generation: u64) {
+fn add_chunk_item(
+    builder: &mut LeafBuilder,
+    ctx: &TreeContext<'_>,
+    objectid: u64,
+    offset: u64,
+    chunk: &ChunkBuilder,
+) -> Result<()> {
+    let mut buf = [0_u8; ChunkBuilder::MAX_BYTES];
+    let len = chunk.build_into(ctx.dev_uuid, &mut buf)?;
+    let payload = buf
+        .get(..len)
+        .ok_or(BtrfsError::Mkfs("chunk item exceeds buffer"))?;
+    builder.add_item(objectid, BTRFS_CHUNK_ITEM_KEY, offset, payload)
+}
+
+fn add_dev_extent(
+    builder: &mut LeafBuilder,
+    phys: u64,
+    logical: u64,
+    len: u64,
+    ctx: &TreeContext<'_>,
+) -> Result<()> {
+    let mut buf = [0_u8; size_of::<BtrfsDevExtent>()];
+    let written = build_dev_extent(logical, len, ctx.chunk_uuid, &mut buf)?;
+    let payload = buf
+        .get(..written)
+        .ok_or(BtrfsError::Mkfs("device extent exceeds buffer"))?;
+    builder.add_item(1, BTRFS_DEV_EXTENT_KEY, phys, payload)
+}
+
+fn add_named_inode_ref(
+    builder: &mut LeafBuilder,
+    objectid: u64,
+    offset: u64,
+    name: &[u8],
+) -> Result<()> {
+    let mut buf = [0_u8; INODE_REF_BUFFER_SIZE];
+    let len = build_inode_ref(name, &mut buf)?;
+    let payload = buf
+        .get(..len)
+        .ok_or(BtrfsError::Mkfs("inode reference exceeds buffer"))?;
+    builder.add_item(objectid, BTRFS_INODE_REF_KEY, offset, payload)
+}
+
+// Add an inline extent item with `TREE_BLOCK_REF`.
+fn add_extent_item(
+    builder: &mut LeafBuilder,
+    blk_offset: u64,
+    owner: u64,
+    generation: u64,
+) -> Result<()> {
     let mut extent = BtrfsExtentItem {
         refs: [0; 8],
         generation: [0; 8],
@@ -852,21 +824,39 @@ fn add_extent_item(builder: &mut LeafBuilder, blk_offset: u64, owner: u64, gener
     write_u64(&mut extent.generation, generation);
     write_u64(&mut extent.flags, BTRFS_EXTENT_FLAG_TREE_BLOCK);
 
-    let mut data = extent.to_vec();
-    data.push(BTRFS_TREE_BLOCK_REF_KEY);
-    data.extend_from_slice(&owner.to_le_bytes());
+    let mut data = [0_u8; size_of::<BtrfsExtentItem>() + 9];
+    let header_len = extent
+        .write_to(&mut data)
+        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
+    let type_slot = data
+        .get_mut(header_len)
+        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
+    *type_slot = BTRFS_TREE_BLOCK_REF_KEY;
+    let owner_start = header_len
+        .checked_add(1)
+        .ok_or(BtrfsError::Mkfs("extent item size overflow"))?;
+    let owner_end = owner_start
+        .checked_add(8)
+        .ok_or(BtrfsError::Mkfs("extent item size overflow"))?;
+    let owner_slot = data
+        .get_mut(owner_start..owner_end)
+        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
+    owner_slot.copy_from_slice(&owner.to_le_bytes());
+    let payload = data
+        .get(..owner_end)
+        .ok_or(BtrfsError::Mkfs("extent item exceeds buffer"))?;
 
-    builder.add_item(blk_offset, BTRFS_METADATA_ITEM_KEY, 0, data);
+    builder.add_item(blk_offset, BTRFS_METADATA_ITEM_KEY, 0, payload)
 }
 
-/// Add a block group item.
+// Add a block group item.
 fn add_block_group_item(
     builder: &mut LeafBuilder,
     group_offset: u64,
     group_size: u64,
     used: u64,
     flags: u64,
-) {
+) -> Result<()> {
     let mut bg = BtrfsBlockGroupItem {
         used: [0; 8],
         chunk_objectid: [0; 8],
@@ -875,42 +865,34 @@ fn add_block_group_item(
     write_u64(&mut bg.used, used);
     write_u64(&mut bg.chunk_objectid, BTRFS_FIRST_CHUNK_TREE_OBJECTID);
     write_u64(&mut bg.flags, flags);
-    builder.add_item(
-        group_offset,
-        BTRFS_BLOCK_GROUP_ITEM_KEY,
-        group_size,
-        bg.to_vec(),
-    );
+    builder.add_struct(group_offset, BTRFS_BLOCK_GROUP_ITEM_KEY, group_size, &bg)
 }
 
-/// Add a free space info item.
+// Add a free space info item.
 fn add_free_space_info(
     builder: &mut LeafBuilder,
     group_offset: u64,
     group_size: u64,
     extent_count: u32,
-) {
+) -> Result<()> {
     let mut info = BtrfsFreeSpaceInfo {
         extent_count: [0; 4],
         flags: [0; 4],
     };
     write_u32(&mut info.extent_count, extent_count);
-    builder.add_item(
-        group_offset,
-        BTRFS_FREE_SPACE_INFO_KEY,
-        group_size,
-        info.to_vec(),
-    );
+    builder.add_struct(group_offset, BTRFS_FREE_SPACE_INFO_KEY, group_size, &info)
 }
 
-fn add_root_item(builder: &mut LeafBuilder, objectid: u64, bytenr: u64) {
+fn add_root_item(builder: &mut LeafBuilder, objectid: u64, bytenr: u64) -> Result<()> {
     let ri = RootItemBuilder::new().bytenr(bytenr).build();
-    builder.add_item(objectid, BTRFS_ROOT_ITEM_KEY, 0, ri.to_vec());
+    builder.add_struct(objectid, BTRFS_ROOT_ITEM_KEY, 0, &ri)
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
-    use uuid::Uuid;
+    use alloc::vec;
+    use alloc::vec::Vec;
 
     use super::super::chunk::{
         BTRFS_BLOCK_GROUP_DATA, BTRFS_BLOCK_GROUP_DUP, BTRFS_BLOCK_GROUP_METADATA,
@@ -933,16 +915,40 @@ mod tests {
     const FS_UUID_OBJECTID: u64 = 0x0807_0605_0403_0201;
     const FS_UUID_OFFSET: u64 = 0x100F_0E0D_0C0B_0A09;
 
+    struct Built {
+        logical_offset: u64,
+        owner: u64,
+        leaf: LeafBuilder,
+    }
+
+    impl Built {
+        const fn items_len(&self) -> usize {
+            self.leaf.item_count()
+        }
+
+        const fn items_is_empty(&self) -> bool {
+            self.leaf.item_count() == 0
+        }
+
+        const fn data_len(&self) -> usize {
+            self.leaf.payload_len()
+        }
+
+        const fn data_is_empty(&self) -> bool {
+            self.leaf.payload_len() == 0
+        }
+    }
+
     struct Fixture {
         layout: DiskLayout,
-        fsid: Uuid,
-        chunk_uuid: Uuid,
-        dev_uuid: Uuid,
-        fs_uuid: Uuid,
+        fsid: [u8; BTRFS_UUID_SIZE],
+        chunk_uuid: [u8; BTRFS_UUID_SIZE],
+        dev_uuid: [u8; BTRFS_UUID_SIZE],
+        fs_uuid: [u8; BTRFS_UUID_SIZE],
     }
 
     impl Fixture {
-        fn context(&self) -> TreeContext<'_> {
+        const fn context(&self) -> TreeContext<'_> {
             TreeContext::new(
                 &self.layout,
                 &self.fsid,
@@ -958,10 +964,13 @@ mod tests {
     fn fixture() -> Fixture {
         Fixture {
             layout: DiskLayout::new(DEVICE_5G),
-            fsid: Uuid::from_u128(0x0A01),
-            chunk_uuid: Uuid::from_u128(0x0A02),
-            dev_uuid: Uuid::from_u128(0x0A03),
-            fs_uuid: Uuid::from_u128(0x0102_0304_0506_0708_090A_0B0C_0D0E_0F10),
+            fsid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0x01],
+            chunk_uuid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0x02],
+            dev_uuid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0x03],
+            fs_uuid: [
+                0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+                0x0F, 0x10,
+            ],
         }
     }
 
@@ -969,32 +978,26 @@ mod tests {
         u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
     }
 
-    fn item_key(item: &BtrfsItem) -> (u64, u8, u64) {
-        (
-            u64::from_le_bytes(item.key.objectid),
-            item.key.type_,
-            u64::from_le_bytes(item.key.offset),
-        )
+    fn build<T: TreeBuilder>(builder: &T, ctx: &TreeContext<'_>) -> Built {
+        let mut leaf = LeafBuilder::new();
+        let tree_ref = builder.build(ctx, &mut leaf).unwrap();
+        leaf.prepare();
+        Built {
+            logical_offset: tree_ref.logical_offset,
+            owner: tree_ref.owner,
+            leaf,
+        }
     }
 
-    fn item_size(item: &BtrfsItem) -> usize {
-        usize::try_from(u32::from_le_bytes(item.size)).unwrap()
+    fn keys_of(result: &Built) -> Vec<(u64, u8, u64)> {
+        (0..result.leaf.item_count())
+            .filter_map(|index| result.leaf.key(index))
+            .collect()
     }
 
-    fn keys_of(result: &TreeResult) -> Vec<(u64, u8, u64)> {
-        result.items.iter().map(item_key).collect()
-    }
-
-    /// Item payloads are stacked from the end of the leaf data backwards.
-    fn item_payload(result: &TreeResult, index: usize) -> &[u8] {
-        let start: usize = result
-            .items
-            .iter()
-            .skip(index.saturating_add(1))
-            .map(item_size)
-            .sum();
-        let end = start.saturating_add(item_size(&result.items[index]));
-        result.data.get(start..end).unwrap_or(&[])
+    // Item payloads are stacked from the end of the leaf data backwards.
+    fn item_payload(result: &Built, index: usize) -> &[u8] {
+        result.leaf.payload(index).unwrap_or(&[])
     }
 
     #[test]
@@ -1004,7 +1007,7 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = ChunkTreeBuilder.build(&context).unwrap();
+        let result = build(&ChunkTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.logical_offset, fixture.layout.chunk_tree_logical());
@@ -1030,20 +1033,14 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(result.data.len(), 98 + 80 + 112 + 112);
+        assert_eq!(result.data_len(), 98 + 80 + 112 + 112);
 
         let dev_item = item_payload(&result, 0);
         assert_eq!(le64(dev_item, 0), 1);
         assert_eq!(le64(dev_item, 8), DEVICE_5G);
         assert_eq!(le64(dev_item, 16), fixture.layout.dev_bytes_used());
-        assert_eq!(
-            dev_item.get(66..82),
-            Some(fixture.dev_uuid.as_bytes().as_slice())
-        );
-        assert_eq!(
-            dev_item.get(82..98),
-            Some(fixture.fsid.as_bytes().as_slice())
-        );
+        assert_eq!(dev_item.get(66..82), Some(fixture.dev_uuid.as_slice()));
+        assert_eq!(dev_item.get(82..98), Some(fixture.fsid.as_slice()));
 
         let data_chunk = item_payload(&result, 1);
         assert_eq!(data_chunk.len(), 80);
@@ -1060,12 +1057,12 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = DevTreeBuilder.build(&context).unwrap();
+        let result = build(&DevTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_DEV_TREE_OBJECTID);
         assert_eq!(result.logical_offset, fixture.layout.meta_block(BLK_DEV));
-        assert_eq!(result.items.len(), 6);
+        assert_eq!(result.items_len(), 6);
         assert_eq!(
             keys_of(&result),
             vec![
@@ -1084,10 +1081,7 @@ mod tests {
         assert_eq!(le64(extent, 8), 256);
         assert_eq!(le64(extent, 16), fixture.layout.data_logical());
         assert_eq!(le64(extent, 24), BTRFS_MKFS_DATA_GROUP_SIZE);
-        assert_eq!(
-            extent.get(32..48),
-            Some(fixture.chunk_uuid.as_bytes().as_slice())
-        );
+        assert_eq!(extent.get(32..48), Some(fixture.chunk_uuid.as_slice()));
         assert!(item_payload(&result, 0).iter().all(|&byte| byte == 0));
     }
 
@@ -1099,16 +1093,16 @@ mod tests {
         let blocks = all_tree_blocks(&fixture.layout);
 
         // ACT
-        let result = ExtentTreeBuilder.build(&context).unwrap();
+        let result = build(&ExtentTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_EXTENT_TREE_OBJECTID);
         assert_eq!(result.logical_offset, fixture.layout.meta_block(BLK_EXTENT));
-        assert_eq!(result.items.len(), 10);
-        for ((index, item), block) in result.items.iter().enumerate().zip(blocks.iter()) {
-            let (offset, owner) = *block;
-            assert_eq!(item_key(item).0, offset);
-            assert_eq!(item_key(item).1, BTRFS_METADATA_ITEM_KEY);
+        assert_eq!(result.items_len(), 10);
+        for (index, (offset, owner)) in blocks.into_iter().enumerate() {
+            let key = result.leaf.key(index).unwrap();
+            assert_eq!(key.0, offset);
+            assert_eq!(key.1, BTRFS_METADATA_ITEM_KEY);
             let payload = item_payload(&result, index);
             assert_eq!(payload.len(), 33);
             assert_eq!(le64(payload, 0), 1);
@@ -1126,7 +1120,7 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = BlockGroupTreeBuilder.build(&context).unwrap();
+        let result = build(&BlockGroupTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_BLOCK_GROUP_TREE_OBJECTID);
@@ -1134,7 +1128,7 @@ mod tests {
             result.logical_offset,
             fixture.layout.meta_block(BLK_BLOCK_GROUP)
         );
-        assert_eq!(result.items.len(), 3);
+        assert_eq!(result.items_len(), 3);
         assert_eq!(
             keys_of(&result),
             vec![
@@ -1183,7 +1177,7 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = FreeSpaceTreeBuilder.build(&context).unwrap();
+        let result = build(&FreeSpaceTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_FREE_SPACE_TREE_OBJECTID);
@@ -1191,7 +1185,7 @@ mod tests {
             result.logical_offset,
             fixture.layout.meta_block(BLK_FREE_SPACE)
         );
-        assert_eq!(result.items.len(), 7);
+        assert_eq!(result.items_len(), 7);
         assert_eq!(
             keys_of(&result),
             vec![
@@ -1253,7 +1247,7 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = FsTreeBuilder::new(100).build(&context).unwrap();
+        let result = build(&FsTreeBuilder::new(100), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_FS_TREE_OBJECTID);
@@ -1287,7 +1281,7 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = DataRelocTreeBuilder::new(100).build(&context).unwrap();
+        let result = build(&DataRelocTreeBuilder::new(100), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_DATA_RELOC_TREE_OBJECTID);
@@ -1295,7 +1289,7 @@ mod tests {
             result.logical_offset,
             fixture.layout.meta_block(BLK_DATA_RELOC)
         );
-        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.items_len(), 2);
         assert_eq!(item_payload(&result, 0).len(), 160);
         assert_eq!(item_payload(&result, 1).len(), 12);
     }
@@ -1307,7 +1301,7 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = UuidTreeBuilder.build(&context).unwrap();
+        let result = build(&UuidTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_UUID_TREE_OBJECTID);
@@ -1328,13 +1322,13 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = CsumTreeBuilder.build(&context).unwrap();
+        let result = build(&CsumTreeBuilder::new(), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_CSUM_TREE_OBJECTID);
         assert_eq!(result.logical_offset, fixture.layout.meta_block(BLK_CSUM));
-        assert!(result.items.is_empty());
-        assert_eq!(result.data, b"");
+        assert!(result.items_is_empty());
+        assert!(result.data_is_empty());
     }
 
     #[test]
@@ -1344,12 +1338,12 @@ mod tests {
         let context = fixture.context();
 
         // ACT
-        let result = RootTreeBuilder::new(100).build(&context).unwrap();
+        let result = build(&RootTreeBuilder::new(100), &context);
 
         // ASSERT
         assert_eq!(result.owner, BTRFS_ROOT_TREE_OBJECTID);
         assert_eq!(result.logical_offset, fixture.layout.meta_block(BLK_ROOT));
-        assert_eq!(result.items.len(), 12);
+        assert_eq!(result.items_len(), 12);
         assert_eq!(
             keys_of(&result),
             vec![
@@ -1391,10 +1385,7 @@ mod tests {
         assert_eq!(le64(fs_root, 160), 7);
         assert_eq!(le64(fs_root, 176), fixture.layout.meta_block(BLK_FS));
         assert_eq!(le64(fs_root, 64), 1_u64 << 31_u32);
-        assert_eq!(
-            fs_root.get(247..263),
-            Some(fixture.fs_uuid.as_bytes().as_slice())
-        );
+        assert_eq!(fs_root.get(247..263), Some(fixture.fs_uuid.as_slice()));
         assert_eq!(le64(fs_root, 327), 100);
         assert_eq!(le64(fs_root, 339), 100);
 
@@ -1411,17 +1402,5 @@ mod tests {
         assert_eq!(dir_item.get(8), Some(&BTRFS_ROOT_ITEM_KEY));
         assert_eq!(le64(dir_item, 9), u64::MAX);
         assert_eq!(dir_item.get(30..37), Some(b"default".as_slice()));
-    }
-
-    #[test]
-    fn tree_result_empty_has_no_items_or_data() {
-        // ACT
-        let result = TreeResult::empty(1_024, 5);
-
-        // ASSERT
-        assert_eq!(result.logical_offset, 1_024);
-        assert_eq!(result.owner, 5);
-        assert!(result.items.is_empty());
-        assert_eq!(result.data, b"");
     }
 }

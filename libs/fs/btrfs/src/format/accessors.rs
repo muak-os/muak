@@ -1,28 +1,26 @@
-use uuid::Uuid;
-
 use super::structures::BtrfsDiskKey;
 
-/// Write u64 as little-endian to byte array.
+// Write u64 as little-endian to byte array.
 pub(super) const fn write_u64(dest: &mut [u8; 8], value: u64) {
     dest.copy_from_slice(&value.to_le_bytes());
 }
 
-/// Write u32 as little-endian to byte array.
+// Write u32 as little-endian to byte array.
 pub(super) const fn write_u32(dest: &mut [u8; 4], value: u32) {
     dest.copy_from_slice(&value.to_le_bytes());
 }
 
-/// Write u16 as little-endian to byte array.
+// Write u16 as little-endian to byte array.
 pub(super) const fn write_u16(dest: &mut [u8; 2], value: u16) {
     dest.copy_from_slice(&value.to_le_bytes());
 }
 
-/// Write UUID to byte array.
-pub(super) const fn write_uuid(dest: &mut [u8; 16], uuid: &Uuid) {
-    dest.copy_from_slice(uuid.as_bytes());
+// Write UUID to byte array.
+pub(super) const fn write_uuid(dest: &mut [u8; 16], uuid: &[u8; 16]) {
+    dest.copy_from_slice(uuid);
 }
 
-/// Helper to write disk key.
+// Helper to write disk key.
 pub(super) const fn write_disk_key(dest: &mut BtrfsDiskKey, objectid: u64, type_: u8, offset: u64) {
     write_u64(&mut dest.objectid, objectid);
     dest.type_ = type_;
@@ -30,9 +28,8 @@ pub(super) const fn write_disk_key(dest: &mut BtrfsDiskKey, objectid: u64, type_
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
 
     #[test]
@@ -74,14 +71,17 @@ mod tests {
     #[test]
     fn write_uuid_copies_all_16_bytes() {
         // ARRANGE
-        let uuid = Uuid::from_u128(0x0102_0304_0506_0708_090A_0B0C_0D0E_0F10);
+        let uuid = [
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+            0x0F, 0x10,
+        ];
         let mut dest = [0_u8; 16];
 
         // ACT
         write_uuid(&mut dest, &uuid);
 
         // ASSERT
-        assert_eq!(dest, *uuid.as_bytes());
+        assert_eq!(dest, uuid);
     }
 
     #[test]

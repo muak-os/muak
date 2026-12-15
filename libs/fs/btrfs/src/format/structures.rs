@@ -1,36 +1,61 @@
-use core::mem::size_of;
-use core::{ptr, slice};
+macro_rules! impl_as_bytes {
+    ($type:ty { $($field:ident),+ $(,)? }) => {
+        impl AsBytes for $type {
+            fn write_to(&self, dest: &mut [u8]) -> Option<usize> {
+                let mut offset = 0_usize;
+                $(
+                    let value = self.$field;
+                    let written = value.write_to(dest.get_mut(offset..)?)?;
+                    offset = offset.checked_add(written)?;
+                )+
+                Some(offset)
+            }
+        }
+    };
+}
 
-/// Bytes reserved for a checksum in Btrfs headers.
+// Bytes reserved for a checksum in Btrfs headers.
 pub(super) const BTRFS_CSUM_SIZE: usize = 32;
 
-/// Maximum bytes stored for the filesystem label.
+// Maximum bytes stored for the filesystem label.
 pub(super) const BTRFS_LABEL_SIZE: usize = 256;
 
-/// Bytes stored for a UUID on disk.
+// Bytes stored for a UUID on disk.
 pub(super) const BTRFS_UUID_SIZE: usize = 16;
 
-/// Bytes stored for a filesystem UUID on disk.
+// Bytes stored for a filesystem UUID on disk.
 const BTRFS_FSID_SIZE: usize = 16;
 
-/// Serialized size of a Btrfs superblock.
-const BTRFS_SUPER_INFO_SIZE: usize = 4096;
+// Serialized size of a Btrfs superblock.
+pub(super) const BTRFS_SUPER_INFO_SIZE: usize = 4096;
 
-/// Bytes reserved for the superblock system chunk array.
+// Bytes reserved for the superblock system chunk array.
 const BTRFS_SYSTEM_CHUNK_ARRAY_SIZE: usize = 2048;
 
-/// Safe byte serialization for `#[repr(C, packed)]` on-disk structures.
-pub(super) trait AsBytes: Sized {
-    fn as_bytes(&self) -> &[u8] {
-        as_bytes(self, size_of::<Self>())
-    }
+// Safe byte serialization for on-disk structures.
+pub(super) trait AsBytes {
+    fn write_to(&self, dest: &mut [u8]) -> Option<usize>;
+}
 
-    fn to_vec(&self) -> Vec<u8> {
-        self.as_bytes().to_vec()
+impl AsBytes for u8 {
+    fn write_to(&self, dest: &mut [u8]) -> Option<usize> {
+        *dest.first_mut()? = *self;
+        Some(1)
     }
 }
 
-/// Disk key for btrfs items.
+impl<T: AsBytes, const N: usize> AsBytes for [T; N] {
+    fn write_to(&self, dest: &mut [u8]) -> Option<usize> {
+        let mut offset = 0_usize;
+        for item in self {
+            let written = item.write_to(dest.get_mut(offset..)?)?;
+            offset = offset.checked_add(written)?;
+        }
+        Some(offset)
+    }
+}
+
+// Disk key for btrfs items.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsDiskKey {
@@ -39,9 +64,13 @@ pub(super) struct BtrfsDiskKey {
     pub offset: [u8; 8],
 }
 
-impl AsBytes for BtrfsDiskKey {}
+impl_as_bytes!(BtrfsDiskKey {
+    objectid,
+    type_,
+    offset,
+});
 
-/// Btrfs item header in leaf nodes.
+// Btrfs item header in leaf nodes.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsItem {
@@ -50,9 +79,9 @@ pub(super) struct BtrfsItem {
     pub size: [u8; 4],
 }
 
-impl AsBytes for BtrfsItem {}
+impl_as_bytes!(BtrfsItem { key, offset, size });
 
-/// Common header for all tree nodes.
+// Common header for all tree nodes.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsHeader {
@@ -66,6 +95,18 @@ pub(super) struct BtrfsHeader {
     pub nritems: [u8; 4],
     pub level: u8,
 }
+
+impl_as_bytes!(BtrfsHeader {
+    csum,
+    fsid,
+    bytenr,
+    flags,
+    chunk_tree_uuid,
+    generation,
+    owner,
+    nritems,
+    level,
+});
 
 impl BtrfsHeader {
     #[must_use = "dropping it discards the initialised header"]
@@ -90,9 +131,7 @@ impl Default for BtrfsHeader {
     }
 }
 
-impl AsBytes for BtrfsHeader {}
-
-/// Device item.
+// Device item.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsDevItem {
@@ -111,6 +150,23 @@ pub(super) struct BtrfsDevItem {
     pub uuid: [u8; BTRFS_UUID_SIZE],
     pub fsid: [u8; BTRFS_FSID_SIZE],
 }
+
+impl_as_bytes!(BtrfsDevItem {
+    devid,
+    total_bytes,
+    bytes_used,
+    io_align,
+    io_width,
+    sector_size,
+    type_,
+    generation,
+    start_offset,
+    dev_group,
+    seek_speed,
+    bandwidth,
+    uuid,
+    fsid,
+});
 
 impl BtrfsDevItem {
     #[must_use = "dropping it discards the initialised dev item"]
@@ -140,9 +196,7 @@ impl Default for BtrfsDevItem {
     }
 }
 
-impl AsBytes for BtrfsDevItem {}
-
-/// Stripe within a chunk.
+// Stripe within a chunk.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsStripe {
@@ -151,9 +205,13 @@ pub(super) struct BtrfsStripe {
     pub dev_uuid: [u8; BTRFS_UUID_SIZE],
 }
 
-impl AsBytes for BtrfsStripe {}
+impl_as_bytes!(BtrfsStripe {
+    devid,
+    offset,
+    dev_uuid,
+});
 
-/// Chunk item.
+// Chunk item.
 #[repr(C, packed)]
 #[derive(Debug)]
 pub(super) struct BtrfsChunk {
@@ -168,9 +226,19 @@ pub(super) struct BtrfsChunk {
     pub sub_stripes: [u8; 2],
 }
 
-impl AsBytes for BtrfsChunk {}
+impl_as_bytes!(BtrfsChunk {
+    length,
+    owner,
+    stripe_len,
+    type_,
+    io_align,
+    io_width,
+    sector_size,
+    num_stripes,
+    sub_stripes,
+});
 
-/// Block group item.
+// Block group item.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsBlockGroupItem {
@@ -179,9 +247,13 @@ pub(super) struct BtrfsBlockGroupItem {
     pub flags: [u8; 8],
 }
 
-impl AsBytes for BtrfsBlockGroupItem {}
+impl_as_bytes!(BtrfsBlockGroupItem {
+    used,
+    chunk_objectid,
+    flags,
+});
 
-/// Timespec.
+// Timespec.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsTimespec {
@@ -189,9 +261,9 @@ pub(super) struct BtrfsTimespec {
     pub nsec: [u8; 4],
 }
 
-impl AsBytes for BtrfsTimespec {}
+impl_as_bytes!(BtrfsTimespec { sec, nsec });
 
-/// Inode item.
+// Inode item.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsInodeItem {
@@ -214,9 +286,27 @@ pub(super) struct BtrfsInodeItem {
     pub otime: BtrfsTimespec,
 }
 
-impl AsBytes for BtrfsInodeItem {}
+impl_as_bytes!(BtrfsInodeItem {
+    generation,
+    transid,
+    size,
+    nbytes,
+    block_group,
+    nlink,
+    uid,
+    gid,
+    mode,
+    rdev,
+    flags,
+    sequence,
+    reserved,
+    atime,
+    ctime,
+    mtime,
+    otime,
+});
 
-/// Root item.
+// Root item.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsRootItem {
@@ -247,9 +337,35 @@ pub(super) struct BtrfsRootItem {
     pub reserved: [u8; 64],
 }
 
-impl AsBytes for BtrfsRootItem {}
+impl_as_bytes!(BtrfsRootItem {
+    inode,
+    generation,
+    root_dirid,
+    bytenr,
+    byte_limit,
+    bytes_used,
+    last_snapshot,
+    flags,
+    refs,
+    drop_progress,
+    drop_level,
+    level,
+    generation_v2,
+    uuid,
+    parent_uuid,
+    received_uuid,
+    ctransid,
+    otransid,
+    stransid,
+    rtransid,
+    ctime,
+    otime,
+    stime,
+    rtime,
+    reserved,
+});
 
-/// Inode reference.
+// Inode reference.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsInodeRef {
@@ -257,9 +373,9 @@ pub(super) struct BtrfsInodeRef {
     pub name_len: [u8; 2],
 }
 
-impl AsBytes for BtrfsInodeRef {}
+impl_as_bytes!(BtrfsInodeRef { index, name_len });
 
-/// Extent item.
+// Extent item.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsExtentItem {
@@ -268,9 +384,13 @@ pub(super) struct BtrfsExtentItem {
     pub flags: [u8; 8],
 }
 
-impl AsBytes for BtrfsExtentItem {}
+impl_as_bytes!(BtrfsExtentItem {
+    refs,
+    generation,
+    flags,
+});
 
-/// Device extent.
+// Device extent.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsDevExtent {
@@ -281,9 +401,15 @@ pub(super) struct BtrfsDevExtent {
     pub chunk_tree_uuid: [u8; BTRFS_UUID_SIZE],
 }
 
-impl AsBytes for BtrfsDevExtent {}
+impl_as_bytes!(BtrfsDevExtent {
+    chunk_tree,
+    chunk_objectid,
+    chunk_offset,
+    length,
+    chunk_tree_uuid,
+});
 
-/// Free space info.
+// Free space info.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsFreeSpaceInfo {
@@ -291,18 +417,21 @@ pub(super) struct BtrfsFreeSpaceInfo {
     pub flags: [u8; 4],
 }
 
-impl AsBytes for BtrfsFreeSpaceInfo {}
+impl_as_bytes!(BtrfsFreeSpaceInfo {
+    extent_count,
+    flags
+});
 
-/// Device stats item.
+// Device stats item.
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsDevStatsItem {
     pub values: [[u8; 8]; 5],
 }
 
-impl AsBytes for BtrfsDevStatsItem {}
+impl_as_bytes!(BtrfsDevStatsItem { values });
 
-/// Directory item (fixed-size portion, name follows).
+// Directory item (fixed-size portion, name follows).
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BtrfsDirItem {
@@ -313,9 +442,15 @@ pub(super) struct BtrfsDirItem {
     pub type_: u8,
 }
 
-impl AsBytes for BtrfsDirItem {}
+impl_as_bytes!(BtrfsDirItem {
+    location,
+    transid,
+    data_len,
+    name_len,
+    type_,
+});
 
-/// Superblock structure (4096 bytes).
+// Superblock structure (4096 bytes).
 #[repr(C, packed)]
 pub(super) struct BtrfsSuperBlock {
     pub csum: [u8; BTRFS_CSUM_SIZE],
@@ -356,6 +491,46 @@ pub(super) struct BtrfsSuperBlock {
     pub super_roots: [u8; 672], // 4 * 168 = 672 bytes (btrfs_root_backup)
     pub padding: [u8; 565],
 }
+
+impl_as_bytes!(BtrfsSuperBlock {
+    csum,
+    fsid,
+    bytenr,
+    flags,
+    magic,
+    generation,
+    root,
+    chunk_root,
+    log_root,
+    log_root_transid,
+    total_bytes,
+    bytes_used,
+    root_dir_objectid,
+    num_devices,
+    sectorsize,
+    nodesize,
+    leafsize,
+    stripesize,
+    sys_chunk_array_size,
+    chunk_root_generation,
+    compat_flags,
+    compat_ro_flags,
+    incompat_flags,
+    csum_type,
+    root_level,
+    chunk_root_level,
+    log_root_level,
+    dev_item,
+    label,
+    cache_generation,
+    uuid_tree_generation,
+    metadata_uuid,
+    nr_global_roots,
+    reserved,
+    sys_chunk_array,
+    super_roots,
+    padding,
+});
 
 impl BtrfsSuperBlock {
     #[must_use = "dropping it discards the initialised superblock"]
@@ -402,27 +577,14 @@ impl BtrfsSuperBlock {
     }
 }
 
-impl AsBytes for BtrfsSuperBlock {
-    fn as_bytes(&self) -> &[u8] {
-        as_bytes(self, BTRFS_SUPER_INFO_SIZE)
-    }
-}
-
 impl Default for BtrfsSuperBlock {
     fn default() -> Self {
         Self::new()
     }
 }
 
-const fn as_bytes<T>(value: &T, len: usize) -> &[u8] {
-    let ptr = ptr::from_ref(value).cast::<u8>();
-
-    // SAFETY: Callers only pass references to `repr(C, packed)` on-disk structures and a
-    // length that does not exceed the backing object size.
-    unsafe { slice::from_raw_parts(ptr, len) }
-}
-
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use core::mem::size_of;
 
@@ -447,18 +609,20 @@ mod tests {
         assert_eq!(size_of::<BtrfsFreeSpaceInfo>(), 8);
         assert_eq!(size_of::<BtrfsDevStatsItem>(), 40);
         assert_eq!(size_of::<BtrfsDirItem>(), 30);
+        assert_eq!(size_of::<BtrfsSuperBlock>(), BTRFS_SUPER_INFO_SIZE);
     }
 
     #[test]
     fn superblock_serializes_exactly_4096_bytes() {
         // ARRANGE
         let superblock = BtrfsSuperBlock::new();
+        let mut bytes = [0_u8; BTRFS_SUPER_INFO_SIZE];
 
         // ACT
-        let bytes = superblock.as_bytes();
+        let written = superblock.write_to(&mut bytes);
 
         // ASSERT
-        assert_eq!(bytes.len(), BTRFS_SUPER_INFO_SIZE);
+        assert_eq!(written, Some(BTRFS_SUPER_INFO_SIZE));
     }
 
     #[test]
@@ -467,13 +631,19 @@ mod tests {
         let header = BtrfsHeader::new();
         let dev_item = BtrfsDevItem::new();
         let superblock = BtrfsSuperBlock::new();
+        let mut header_bytes = [0_u8; size_of::<BtrfsHeader>()];
+        let mut dev_item_bytes = [0_u8; size_of::<BtrfsDevItem>()];
+        let mut superblock_bytes = [0_u8; BTRFS_SUPER_INFO_SIZE];
 
         // ACT
-        let header_bytes = header.as_bytes();
-        let dev_item_bytes = dev_item.as_bytes();
-        let superblock_bytes = superblock.as_bytes();
+        let header_written = header.write_to(&mut header_bytes);
+        let dev_item_written = dev_item.write_to(&mut dev_item_bytes);
+        let superblock_written = superblock.write_to(&mut superblock_bytes);
 
         // ASSERT
+        assert_eq!(header_written, Some(header_bytes.len()));
+        assert_eq!(dev_item_written, Some(dev_item_bytes.len()));
+        assert_eq!(superblock_written, Some(superblock_bytes.len()));
         assert!(header_bytes.iter().all(|&byte| byte == 0));
         assert!(dev_item_bytes.iter().all(|&byte| byte == 0));
         assert!(superblock_bytes.iter().all(|&byte| byte == 0));
@@ -490,30 +660,49 @@ mod tests {
         key.objectid.copy_from_slice(&7_u64.to_le_bytes());
         key.type_ = 84;
         key.offset.copy_from_slice(&9_u64.to_le_bytes());
+        let mut bytes = [0_u8; size_of::<BtrfsDiskKey>()];
 
         // ACT
-        let bytes = key.as_bytes();
+        let written = key.write_to(&mut bytes);
 
         // ASSERT
+        assert_eq!(written, Some(bytes.len()));
         assert_eq!(bytes.get(0..8), Some(7_u64.to_le_bytes().as_slice()));
         assert_eq!(bytes.get(8), Some(&84));
         assert_eq!(bytes.get(9..17), Some(9_u64.to_le_bytes().as_slice()));
     }
 
     #[test]
-    fn to_vec_copies_serialized_bytes() {
+    fn write_to_copies_serialized_bytes() {
         // ARRANGE
         let mut timespec = BtrfsTimespec {
             sec: [0; 8],
             nsec: [0; 4],
         };
         timespec.sec.copy_from_slice(&1_234_u64.to_le_bytes());
+        let mut data = [0_u8; size_of::<BtrfsTimespec>()];
 
         // ACT
-        let data = timespec.to_vec();
+        let written = timespec.write_to(&mut data);
 
         // ASSERT
-        assert_eq!(data.len(), 12);
+        assert_eq!(written, Some(12));
         assert_eq!(data.get(0..8), Some(1_234_u64.to_le_bytes().as_slice()));
+    }
+
+    #[test]
+    fn write_to_rejects_short_destination() {
+        // ARRANGE
+        let item = BtrfsInodeRef {
+            index: [0; 8],
+            name_len: [0; 2],
+        };
+        let mut dest = [0_u8; 9];
+
+        // ACT
+        let written = item.write_to(&mut dest);
+
+        // ASSERT
+        assert_eq!(written, None);
     }
 }

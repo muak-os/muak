@@ -1,5 +1,8 @@
 //! Btrfs scrub operations.
 
+use alloc::borrow::ToOwned as _;
+use alloc::vec::Vec;
+
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::Errno;
 use rustix::ioctl::{Updater, ioctl};
@@ -70,9 +73,8 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
         source,
     })?;
 
-    let device_count = usize::try_from(fs_info.num_devices).map_err(|_error| {
-        BtrfsError::InvalidArgument("device count does not fit usize".to_owned())
-    })?;
+    let device_count = usize::try_from(fs_info.num_devices)
+        .map_err(|_error| BtrfsError::InvalidArgument("device count does not fit usize"))?;
     let mut device_ids = Vec::with_capacity(device_count);
 
     for candidate_id in 1..=fs_info.max_id {

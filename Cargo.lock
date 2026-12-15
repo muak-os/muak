@@ -263,7 +263,6 @@ name = "btrfs"
 version = "0.0.0"
 dependencies = [
  "blockdev",
- "crc32c",
  "rustix",
  "thiserror",
  "uuid",
