@@ -19,7 +19,7 @@ use crate::views::ResourceView;
 struct Plan {
     key: Key,
     candidate: Box<dyn ErasedResource>,
-    old: Option<ResourceView>,
+    created: bool,
 }
 
 pub(super) fn run(
@@ -60,7 +60,7 @@ pub(super) fn run(
             plans.push(Plan {
                 key,
                 candidate,
-                old: None,
+                created: true,
             });
             continue;
         };
@@ -69,7 +69,6 @@ pub(super) fn run(
             Some(true) => {}
             None => return Err(StoreError::TypeMismatch),
         }
-        let old = ResourceView::shared(Arc::clone(existing));
         let mut candidate = existing.clone_box();
         if (definition.set_spec)(candidate.as_mut(), spec).is_none() {
             return Err(StoreError::TypeMismatch);
@@ -79,7 +78,7 @@ pub(super) fn run(
         plans.push(Plan {
             key,
             candidate,
-            old: Some(old),
+            created: false,
         });
     }
 
@@ -100,12 +99,12 @@ fn commit(store: &mut MemoryStore, plans: Vec<Plan>, now: Timestamp) -> ApplyRes
         let key = plan.key;
         store.resources.insert(key, inserted);
 
-        if let Some(old) = plan.old {
-            store.record(key.kind, version, &WatchEvent::Modified { old, new });
-            result.updated.push(key);
-        } else {
+        if plan.created {
             store.record(key.kind, version, &WatchEvent::Added(new));
             result.created.push(key);
+        } else {
+            store.record(key.kind, version, &WatchEvent::Modified { new });
+            result.updated.push(key);
         }
     }
     result.resource_version = store.resource_version;

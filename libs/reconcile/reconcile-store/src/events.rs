@@ -24,8 +24,6 @@ pub enum WatchEvent {
     Added(ResourceView),
     /// A resource was modified.
     Modified {
-        /// View before the change.
-        old: ResourceView,
         /// View after the change.
         new: ResourceView,
     },

@@ -475,6 +475,7 @@ mod tests {
         let stream = store.watch(KIND, ResourceVersion::default());
         stream.try_recv().unwrap();
         stream.try_recv().unwrap();
+        let before = store.get(&key("a")).unwrap().unwrap();
         let changed = [Document::new(
             API_VERSION,
             KIND,
@@ -486,10 +487,10 @@ mod tests {
         store.apply(&changed, now(20)).unwrap();
 
         // ASSERT
-        let WatchEvent::Modified { old, new } = stream.try_recv().unwrap() else {
+        let WatchEvent::Modified { new } = stream.try_recv().unwrap() else {
             panic!("expected a modified event");
         };
-        assert_eq!(old.spec().downcast_ref::<TestSpec>().unwrap().value, 1);
+        assert_eq!(before.spec().downcast_ref::<TestSpec>().unwrap().value, 1);
         assert_eq!(new.spec().downcast_ref::<TestSpec>().unwrap().value, 2);
     }
 
@@ -521,14 +522,13 @@ mod tests {
         let second = store.get(&key("a")).unwrap().unwrap();
         store.apply(&changed, now(20)).unwrap();
         let current = store.get(&key("a")).unwrap().unwrap();
-        let WatchEvent::Modified { old, new } = stream.try_recv().unwrap() else {
+        let WatchEvent::Modified { new } = stream.try_recv().unwrap() else {
             panic!("expected a modified event");
         };
 
         // ASSERT
         assert!(core::ptr::eq(first.meta(), second.meta()));
         assert!(core::ptr::eq(first.meta(), replayed.meta()));
-        assert!(core::ptr::eq(first.meta(), old.meta()));
         assert!(core::ptr::eq(current.meta(), new.meta()));
         assert_eq!(first.spec().downcast_ref::<TestSpec>().unwrap().value, 1);
     }
@@ -556,7 +556,7 @@ mod tests {
         let stream = store.watch(KIND, ResourceVersion::new(1));
 
         // ASSERT
-        let WatchEvent::Modified { new, .. } = stream.try_recv().unwrap() else {
+        let WatchEvent::Modified { new } = stream.try_recv().unwrap() else {
             panic!("expected a modified event");
         };
         assert_eq!(new.spec().downcast_ref::<TestSpec>().unwrap().value, 2);

@@ -39,7 +39,6 @@ pub(super) fn update(
         return Err(StoreError::TypeMismatch);
     }
 
-    let old = ResourceView::shared(Arc::clone(stored));
     let mut candidate = stored.clone_box();
     (definition.set_status)(candidate.as_mut(), update.status.as_ref())
         .ok_or(StoreError::TypeMismatch)?;
@@ -53,7 +52,7 @@ pub(super) fn update(
     let inserted = Arc::from(candidate);
     let new = ResourceView::shared(Arc::clone(&inserted));
     store.resources.insert(*key, inserted);
-    store.record(key.kind, version, &WatchEvent::Modified { old, new });
+    store.record(key.kind, version, &WatchEvent::Modified { new });
 
     Ok(version)
 }

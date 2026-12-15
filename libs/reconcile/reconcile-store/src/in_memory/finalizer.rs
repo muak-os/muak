@@ -25,7 +25,6 @@ pub(super) fn add(
         return Err(StoreError::Conflict);
     }
     let stored_version = stored.meta().resource_version;
-    let old = ResourceView::shared(Arc::clone(stored));
     let mut candidate = stored.clone_box();
 
     match candidate.meta_mut().finalizers.insert(finalizer) {
@@ -40,7 +39,7 @@ pub(super) fn add(
     let inserted = Arc::from(candidate);
     let new = ResourceView::shared(Arc::clone(&inserted));
     store.resources.insert(*key, inserted);
-    store.record(key.kind, version, &WatchEvent::Modified { old, new });
+    store.record(key.kind, version, &WatchEvent::Modified { new });
 
     Ok(version)
 }
@@ -57,7 +56,6 @@ pub(super) fn remove(
     if !stored.meta().finalizers.contains(finalizer) {
         return Ok(FinalizerOutcome::Updated(stored.meta().resource_version));
     }
-    let old = ResourceView::shared(Arc::clone(stored));
     let mut candidate = stored.clone_box();
     candidate.meta_mut().finalizers.remove(finalizer);
 
@@ -77,7 +75,7 @@ pub(super) fn remove(
     }
 
     store.resources.insert(*key, inserted);
-    store.record(key.kind, version, &WatchEvent::Modified { old, new: view });
+    store.record(key.kind, version, &WatchEvent::Modified { new: view });
 
     Ok(FinalizerOutcome::Updated(version))
 }

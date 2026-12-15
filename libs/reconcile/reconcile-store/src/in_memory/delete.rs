@@ -36,7 +36,6 @@ pub(super) fn run(
     }
 
     if !terminating {
-        let old = ResourceView::shared(Arc::clone(stored));
         let mut candidate = stored.clone_box();
         let version = store.next_version();
         let meta = candidate.meta_mut();
@@ -46,7 +45,7 @@ pub(super) fn run(
         let inserted = Arc::from(candidate);
         let new = ResourceView::shared(Arc::clone(&inserted));
         store.resources.insert(*key, inserted);
-        store.record(key.kind, version, &WatchEvent::Modified { old, new });
+        store.record(key.kind, version, &WatchEvent::Modified { new });
     }
 
     Ok(())
