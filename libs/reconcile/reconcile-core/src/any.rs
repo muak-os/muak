@@ -90,14 +90,17 @@ pub trait Factory: Resource + ErasedResource {
     /// Builds a resource from metadata and a type-erased spec.
     fn make(meta: Meta, spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>;
 
-    /// Replaces the spec in place, returning whether it changed, so callers pass a candidate copy.
-    fn set_spec(resource: &mut dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool>;
+    /// Replaces the spec in place.
+    fn set_spec(resource: &mut dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<()>;
 
     /// Replaces the status in place.
     fn set_status(
         resource: &mut dyn ErasedResource,
         status: &(dyn Any + Send + Sync),
     ) -> Option<()>;
+
+    /// Reports whether the spec differs from the stored one, or `None` on a type mismatch.
+    fn spec_changed(resource: &dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool>;
 }
 
 impl<T: Resource + ErasedResource> Factory for T {
@@ -107,13 +110,12 @@ impl<T: Resource + ErasedResource> Factory for T {
         Some(Box::new(T::new(meta, spec, T::Status::default())))
     }
 
-    fn set_spec(resource: &mut dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool> {
+    fn set_spec(resource: &mut dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<()> {
         let resource = resource.as_any_mut().downcast_mut::<T>()?;
         let spec = spec.downcast_ref::<T::Spec>()?;
-        let changed = resource.spec() != spec;
         *resource.spec_mut() = spec.clone();
 
-        Some(changed)
+        Some(())
     }
 
     fn set_status(
@@ -125,6 +127,13 @@ impl<T: Resource + ErasedResource> Factory for T {
         *resource.status_mut() = status.clone();
 
         Some(())
+    }
+
+    fn spec_changed(resource: &dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool> {
+        let resource = resource.as_any().downcast_ref::<T>()?;
+        let spec = spec.downcast_ref::<T::Spec>()?;
+
+        Some(resource.spec() != spec)
     }
 }
 

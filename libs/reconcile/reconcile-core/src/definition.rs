@@ -105,8 +105,10 @@ pub struct Definition {
     pub status_type: TypeId,
     /// Builds a new resource from metadata and a type-erased spec.
     pub make: fn(Meta, &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>,
-    /// Replaces the spec, returning whether it changed.
-    pub set_spec: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
+    /// Reports whether the spec differs from the stored one.
+    pub spec_changed: fn(&dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
+    /// Replaces the spec in place.
+    pub set_spec: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
     /// Replaces the status in place.
     pub set_status: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
     /// Validator run against the concrete spec.

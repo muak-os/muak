@@ -181,7 +181,33 @@ mod tests {
     }
 
     #[test]
-    fn factory_set_spec_reports_whether_the_spec_changed() {
+    fn factory_spec_changed_compares_without_mutating() {
+        // ARRANGE
+        let key = Key::new(
+            Namespace::new("default"),
+            Kind::new("Test"),
+            Name::new("sample").unwrap(),
+        );
+        let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
+        let resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
+
+        // ACT
+        let unchanged =
+            <TestResource as Factory>::spec_changed(resource.as_ref(), &TestSpec { value: 7 });
+        let changed =
+            <TestResource as Factory>::spec_changed(resource.as_ref(), &TestSpec { value: 9 });
+        let wrong = <TestResource as Factory>::spec_changed(resource.as_ref(), &5_u32);
+
+        // ASSERT
+        assert_eq!(unchanged, Some(false));
+        assert_eq!(changed, Some(true));
+        assert_eq!(wrong, None);
+        let spec = resource.spec_any().downcast_ref::<TestSpec>().unwrap();
+        assert_eq!(spec.value, 7);
+    }
+
+    #[test]
+    fn factory_set_spec_replaces_the_spec() {
         // ARRANGE
         let key = Key::new(
             Namespace::new("default"),
@@ -192,14 +218,13 @@ mod tests {
         let mut resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
 
         // ACT
-        let changed =
+        let replaced =
             <TestResource as Factory>::set_spec(resource.as_mut(), &TestSpec { value: 9 });
-        let unchanged =
-            <TestResource as Factory>::set_spec(resource.as_mut(), &TestSpec { value: 9 });
+        let wrong = <TestResource as Factory>::set_spec(resource.as_mut(), &5_u32);
 
         // ASSERT
-        assert_eq!(changed, Some(true));
-        assert_eq!(unchanged, Some(false));
+        assert_eq!(replaced, Some(()));
+        assert_eq!(wrong, None);
         let spec = resource.spec_any().downcast_ref::<TestSpec>().unwrap();
         assert_eq!(spec.value, 9);
     }

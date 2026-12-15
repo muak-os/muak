@@ -23,6 +23,7 @@ mod tests {
         spec_type: TypeId::of::<TestSpec>(),
         status_type: TypeId::of::<()>(),
         make,
+        spec_changed,
         set_spec,
         set_status,
         validate,
@@ -88,10 +89,14 @@ mod tests {
         Registry::new(&DEFINITIONS)
     }
 
-    fn set_spec(
-        _resource: &mut dyn ErasedResource,
+    fn spec_changed(
+        _resource: &dyn ErasedResource,
         _spec: &(dyn Any + Send + Sync),
     ) -> Option<bool> {
+        None
+    }
+
+    fn set_spec(_resource: &mut dyn ErasedResource, _spec: &(dyn Any + Send + Sync)) -> Option<()> {
         None
     }
 

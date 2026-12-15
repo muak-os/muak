@@ -64,21 +64,23 @@ pub(super) fn run(
             });
             continue;
         };
-        let old = ResourceView::shared(Arc::clone(existing));
-        let mut candidate = existing.clone_box();
-        match (definition.set_spec)(candidate.as_mut(), spec) {
-            Some(true) => {
-                let generation = candidate.meta().generation.next();
-                candidate.meta_mut().generation = generation;
-                plans.push(Plan {
-                    key,
-                    candidate,
-                    old: Some(old),
-                });
-            }
-            Some(false) => {}
+        match (definition.spec_changed)(existing.as_ref(), spec) {
+            Some(false) => continue,
+            Some(true) => {}
             None => return Err(StoreError::TypeMismatch),
         }
+        let old = ResourceView::shared(Arc::clone(existing));
+        let mut candidate = existing.clone_box();
+        if (definition.set_spec)(candidate.as_mut(), spec).is_none() {
+            return Err(StoreError::TypeMismatch);
+        }
+        let generation = candidate.meta().generation.next();
+        candidate.meta_mut().generation = generation;
+        plans.push(Plan {
+            key,
+            candidate,
+            old: Some(old),
+        });
     }
 
     let result = commit(store, plans, now);

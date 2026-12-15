@@ -73,6 +73,27 @@ mod tests {
     }
 
     #[test]
+    fn apply_with_identical_spec_keeps_the_stored_allocation() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&documents, now(10)).unwrap();
+        let before = store.get(&key("a")).unwrap().unwrap();
+
+        // ACT
+        store.apply(&documents, now(20)).unwrap();
+        let after = store.get(&key("a")).unwrap().unwrap();
+
+        // ASSERT
+        assert!(core::ptr::eq(before.meta(), after.meta()));
+    }
+
+    #[test]
     fn apply_with_a_changed_spec_bumps_generation() {
         // ARRANGE
         let mut store = MemoryStore::new(registry());
