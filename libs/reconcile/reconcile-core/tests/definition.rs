@@ -6,7 +6,8 @@ mod tests {
 
     use reconcile_core::condition::{Condition, Set, State, Type};
     use reconcile_core::definition::{
-        ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError, ValidationErrors,
+        Cardinality, ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError,
+        ValidationErrors,
     };
     use reconcile_core::impl_any_resource;
     use reconcile_core::key::{ApiVersion, Key, Kind, Name};
@@ -290,6 +291,25 @@ mod tests {
         assert_eq!(definition.print_columns().len(), 1);
         assert!(definition.status());
         assert!(definition.deprecated());
+    }
+
+    #[test]
+    fn cardinality_defaults_to_many_and_builder_sets_single() {
+        // ARRANGE
+        let base = Definition::for_resource::<ProbeResource>(
+            API_VERSION,
+            KIND,
+            "probes",
+            "probe",
+            validate,
+        );
+
+        // ACT
+        let single = base.with_cardinality(Cardinality::Single);
+
+        // ASSERT
+        assert_eq!(base.cardinality(), Cardinality::Many);
+        assert_eq!(single.cardinality(), Cardinality::Single);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use reconcile_core::definition::{
-    Definition, ValidationContext, ValidationError, ValidationErrors,
+    Cardinality, Definition, ValidationContext, ValidationError, ValidationErrors,
 };
 use reconcile_core::key::{Kind, Name};
 use reconcile_core::registry::Registry;
@@ -33,30 +33,36 @@ impl Codec {
     ///
     /// # Errors
     ///
-    /// Returns [`CodecError`] when the source cannot be parsed, resolves to an unknown table or version, repeats a document, or fails decoding or validation.
+    /// Returns [`CodecError`] when the source cannot be parsed, resolves to an unknown table or version, repeats a document or singleton kind, or fails decoding or validation.
     pub fn parse(&self, source: &str) -> Result<Vec<Document>, CodecError> {
         let root = toml::from_str::<Value>(source).map_err(|error| CodecError::Parse {
             message: error.to_string(),
         })?;
-        let Value::Table(tables) = root else {
+        let Value::Table(mut tables) = root else {
             return Err(CodecError::Parse {
                 message: String::from("root is not a table"),
             });
         };
-        let api_version = tables
-            .get("api_version")
-            .ok_or(CodecError::MissingApiVersion)?
-            .as_str()
-            .ok_or_else(|| invalid("<root>", "api_version", "expected a string"))?;
+        let api_version = match tables.remove("api_version") {
+            Some(Value::String(version)) => version,
+            Some(_) => return Err(invalid("<root>", "api_version", "expected a string")),
+            None => return Err(CodecError::MissingApiVersion),
+        };
+        let mut entries: Vec<(String, Value)> = tables.into_iter().collect();
+        entries.sort_by(|left, right| left.0.cmp(&right.0));
 
         let mut documents = Vec::new();
         let mut seen = BTreeSet::new();
-
-        for (table, value) in tables
-            .iter()
-            .filter(|entry| entry.0.as_str() != "api_version")
-        {
-            self.parse_table(table, value, api_version, &mut seen, &mut documents)?;
+        let mut singletons = BTreeSet::new();
+        for (table, value) in entries {
+            self.parse_table(
+                &table,
+                value,
+                &api_version,
+                &mut seen,
+                &mut singletons,
+                &mut documents,
+            )?;
         }
 
         Ok(documents)
@@ -65,22 +71,21 @@ impl Codec {
     fn parse_table(
         &self,
         table: &str,
-        value: &Value,
+        value: Value,
         api_version: &str,
         seen: &mut BTreeSet<(Kind, Name)>,
+        singletons: &mut BTreeSet<Kind>,
         documents: &mut Vec<Document>,
     ) -> Result<(), CodecError> {
         let definition = self.definition(table, api_version)?;
         let decoder = self.decoder(definition)?;
-        let entries = value
-            .as_array()
-            .ok_or_else(|| invalid(table, "table", "expected an array of tables"))?;
 
-        for entry in entries {
-            documents.push(decode_entry(definition, decoder, table, entry, seen)?);
+        match definition.cardinality() {
+            Cardinality::Many => parse_many(definition, decoder, table, value, seen, documents),
+            Cardinality::Single => parse_single(
+                definition, decoder, table, value, seen, singletons, documents,
+            ),
         }
-
-        Ok(())
     }
 
     fn definition(
@@ -116,17 +121,61 @@ impl Codec {
     }
 }
 
+fn parse_single(
+    definition: &Definition,
+    decoder: &dyn SpecDecoder,
+    table: &str,
+    value: Value,
+    seen: &mut BTreeSet<(Kind, Name)>,
+    singletons: &mut BTreeSet<Kind>,
+    documents: &mut Vec<Document>,
+) -> Result<(), CodecError> {
+    if !singletons.insert(definition.kind()) {
+        return Err(CodecError::DuplicateSingleton {
+            kind: definition.kind(),
+        });
+    }
+    documents.push(decode_entry(definition, decoder, table, value, seen)?);
+
+    Ok(())
+}
+
+fn parse_many(
+    definition: &Definition,
+    decoder: &dyn SpecDecoder,
+    table: &str,
+    value: Value,
+    seen: &mut BTreeSet<(Kind, Name)>,
+    documents: &mut Vec<Document>,
+) -> Result<(), CodecError> {
+    let Value::Array(entries) = value else {
+        return Err(invalid(table, "table", "expected an array of tables"));
+    };
+
+    for entry in entries {
+        documents.push(decode_entry(definition, decoder, table, entry, seen)?);
+    }
+
+    Ok(())
+}
+
 fn decode_entry(
     definition: &Definition,
     decoder: &dyn SpecDecoder,
     table: &str,
-    entry: &Value,
+    entry: Value,
     seen: &mut BTreeSet<(Kind, Name)>,
 ) -> Result<Document, CodecError> {
-    let spec_table = entry
-        .as_table()
-        .ok_or_else(|| invalid(table, "table", "expected a table"))?;
-    let name = decode_name(table, spec_table)?;
+    let Value::Table(mut spec_table) = entry else {
+        return Err(invalid(table, "table", "expected a table"));
+    };
+    let name_entry = spec_table
+        .remove("name")
+        .ok_or_else(|| CodecError::MissingField {
+            document: table.to_owned(),
+            field: "name",
+        })?;
+    let name = decode_name(table, &name_entry)?;
 
     if !seen.insert((definition.kind(), name)) {
         return Err(CodecError::Duplicate {
@@ -135,19 +184,16 @@ fn decode_entry(
         });
     }
 
-    let mut spec_table = spec_table.clone();
-    spec_table.remove("name");
-    let spec = decoder.decode(&spec_table).map_err(|error| {
-        invalid(
-            &format!("{} {}", definition.kind(), name),
-            error.field,
-            error.reason,
-        )
-    })?;
+    let spec = decoder
+        .decode(&spec_table)
+        .map_err(|errors| CodecError::Invalid {
+            document: identity(definition, name),
+            errors,
+        })?;
     definition
         .validate(spec.as_ref(), &ValidationContext::new(name))
         .map_err(|errors| CodecError::Invalid {
-            document: format!("{} {}", definition.kind(), name),
+            document: identity(definition, name),
             errors,
         })?;
 
@@ -159,17 +205,16 @@ fn decode_entry(
     })
 }
 
-fn decode_name(table: &str, spec_table: &toml::Table) -> Result<Name, CodecError> {
-    let value = spec_table
-        .get("name")
-        .ok_or_else(|| CodecError::MissingField {
-            document: table.to_owned(),
-            field: "name",
-        })?
+fn decode_name(table: &str, value: &Value) -> Result<Name, CodecError> {
+    let value = value
         .as_str()
         .ok_or_else(|| invalid(table, "name", "expected a string"))?;
 
-    Name::new(value).map_err(|error| invalid(table, String::from("name"), error.to_string()))
+    Name::new(value).map_err(|error| invalid(table, "name", error.to_string()))
+}
+
+fn identity(definition: &Definition, name: Name) -> String {
+    format!("{} {}", definition.kind(), name)
 }
 
 fn invalid(document: &str, field: impl Into<String>, reason: impl Into<String>) -> CodecError {

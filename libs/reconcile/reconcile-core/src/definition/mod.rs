@@ -36,6 +36,16 @@ pub struct ValidationErrors {
     errors: Vec<ValidationError>,
 }
 
+/// How many documents of a kind a single source file may declare.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cardinality {
+    /// Any number of documents written as an array of tables.
+    #[default]
+    Many,
+    /// At most one document written as a single table.
+    Single,
+}
+
 /// Value rendered in a print column.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnValue {
@@ -67,6 +77,7 @@ pub struct Definition {
     print_columns: &'static [PrintColumn],
     status: bool,
     deprecated: bool,
+    cardinality: Cardinality,
     spec_type: TypeId,
     status_type: TypeId,
     make: fn(Meta, &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>,

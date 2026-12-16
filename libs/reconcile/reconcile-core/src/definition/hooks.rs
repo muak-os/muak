@@ -3,7 +3,7 @@
 use alloc::boxed::Box;
 use core::any::{Any, TypeId};
 
-use super::{Definition, PrintColumn, ValidationContext, ValidationErrors};
+use super::{Cardinality, Definition, PrintColumn, ValidationContext, ValidationErrors};
 use crate::any::{ErasedResource, Factory};
 use crate::condition;
 use crate::key::{ApiVersion, Kind};
@@ -29,6 +29,7 @@ impl Definition {
             print_columns: &[],
             status: false,
             deprecated: false,
+            cardinality: Cardinality::Many,
             spec_type: TypeId::of::<T::Spec>(),
             status_type: TypeId::of::<T::Status>(),
             make: <T as Factory>::make,
@@ -90,6 +91,14 @@ impl Definition {
         self
     }
 
+    /// Sets how many documents of the kind a source file may declare.
+    #[must_use = "the definition must be stored in a registry"]
+    pub const fn with_cardinality(mut self, cardinality: Cardinality) -> Self {
+        self.cardinality = cardinality;
+
+        self
+    }
+
     /// Returns the API version the kind is registered under.
     #[must_use = "callers need the API version"]
     pub const fn api_version(&self) -> ApiVersion {
@@ -136,6 +145,12 @@ impl Definition {
     #[must_use = "callers need the deprecation flag"]
     pub const fn deprecated(&self) -> bool {
         self.deprecated
+    }
+
+    /// Returns how many documents of the kind a source file may declare.
+    #[must_use = "callers need the cardinality"]
+    pub const fn cardinality(&self) -> Cardinality {
+        self.cardinality
     }
 
     /// Returns the type identifier of the concrete spec.
