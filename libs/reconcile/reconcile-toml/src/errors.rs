@@ -15,6 +15,11 @@ pub enum CodecError {
         /// Name of the duplicated document.
         name: Name,
     },
+    /// A singleton kind was declared more than once in one source file.
+    DuplicateSingleton {
+        /// Kind that was declared more than once.
+        kind: Kind,
+    },
     /// One or more document fields are missing or invalid.
     Invalid {
         /// Identity of the document the failures belong to.
@@ -59,6 +64,7 @@ impl fmt::Display for CodecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::Duplicate { kind, name } => write!(f, "duplicate {kind} {name}"),
+            Self::DuplicateSingleton { kind } => write!(f, "duplicate singleton {kind}"),
             Self::Invalid {
                 ref document,
                 ref errors,
