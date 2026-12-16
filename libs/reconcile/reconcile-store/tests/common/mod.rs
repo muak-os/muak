@@ -2,9 +2,8 @@
 
 #![cfg(test)]
 
-use core::any::{Any, TypeId};
+use core::any::Any;
 
-use reconcile_core::any::Factory;
 use reconcile_core::definition::{Definition, ValidationContext, ValidationError};
 use reconcile_core::impl_any_resource;
 use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
@@ -20,45 +19,22 @@ pub const API_VERSION: ApiVersion = ApiVersion::new("muak.dev/v1");
 pub const KIND: Kind = Kind::new("Test");
 
 /// Static definition of the test kind.
-pub const TEST_DEFINITION: Definition = Definition {
-    api_version: API_VERSION,
-    kind: KIND,
-    plural: "tests",
-    singular: "test",
-    short_names: &["ts"],
-    spec_type: TypeId::of::<TestSpec>(),
-    status_type: TypeId::of::<TestStatus>(),
-    make: <TestResource as Factory>::make,
-    spec_changed: <TestResource as Factory>::spec_changed,
-    set_spec: <TestResource as Factory>::set_spec,
-    set_status: <TestResource as Factory>::set_status,
-    validate,
-    print_columns: &[],
-    status: true,
-    deprecated: false,
-};
+pub const TEST_DEFINITION: Definition =
+    Definition::for_resource::<TestResource>(API_VERSION, KIND, "tests", "test", validate)
+        .with_short_names(&["ts"])
+        .with_status();
 
 /// Kind used by the no-status test fixtures.
 pub const NO_STATUS_KIND: Kind = Kind::new("NoStatus");
 
 /// Static definition of the no-status kind.
-pub const NO_STATUS_DEFINITION: Definition = Definition {
-    api_version: API_VERSION,
-    kind: NO_STATUS_KIND,
-    plural: "nostatuses",
-    singular: "nostatus",
-    short_names: &[],
-    spec_type: TypeId::of::<NoStatusSpec>(),
-    status_type: TypeId::of::<NoStatusStatus>(),
-    make: <NoStatusResource as Factory>::make,
-    spec_changed: <NoStatusResource as Factory>::spec_changed,
-    set_spec: <NoStatusResource as Factory>::set_spec,
-    set_status: <NoStatusResource as Factory>::set_status,
-    validate: accept,
-    print_columns: &[],
-    status: false,
-    deprecated: false,
-};
+pub const NO_STATUS_DEFINITION: Definition = Definition::for_resource::<NoStatusResource>(
+    API_VERSION,
+    NO_STATUS_KIND,
+    "nostatuses",
+    "nostatus",
+    accept,
+);
 
 /// Definitions backing the test registry.
 pub static DEFINITIONS: [Definition; 2] = [TEST_DEFINITION, NO_STATUS_DEFINITION];

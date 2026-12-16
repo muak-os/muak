@@ -2,59 +2,156 @@
 
 #[cfg(test)]
 mod tests {
-    use core::any::{Any, TypeId};
+    use core::any::Any;
 
-    use reconcile_core::any::ErasedResource;
     use reconcile_core::definition::{
         ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError,
     };
+    use reconcile_core::impl_any_resource;
     use reconcile_core::key::{ApiVersion, Kind};
     use reconcile_core::meta::Meta;
     use reconcile_core::registry::Registry;
+    use reconcile_core::resource::Resource;
     use reconcile_core::text::{FieldPath, Reason};
 
-    static DEFINITIONS: [Definition; 1] = [Definition {
-        api_version: ApiVersion::new("muak/v1"),
-        kind: Kind::new("Link"),
-        plural: "links",
-        singular: "link",
-        short_names: &["ln"],
-        spec_type: TypeId::of::<()>(),
-        status_type: TypeId::of::<()>(),
-        make,
-        spec_changed,
-        set_spec,
-        set_status,
+    const LINK_KIND: Kind = Kind::new("Link");
+
+    static DEFINITIONS: [Definition; 1] = [Definition::for_resource::<LinkResource>(
+        ApiVersion::new("muak/v1"),
+        LINK_KIND,
+        "links",
+        "link",
         validate,
-        print_columns: &[PrintColumn::new("READY", ready)],
-        status: true,
-        deprecated: false,
-    }];
+    )
+    .with_short_names(&["ln"])
+    .with_columns(&[PrintColumn::new("READY", ready)])
+    .with_status()];
+
+    static DUPLICATE_KINDS: [Definition; 2] = [
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            LINK_KIND,
+            "links",
+            "link",
+            validate,
+        ),
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            LINK_KIND,
+            "ties",
+            "tie",
+            validate,
+        ),
+    ];
+
+    static DUPLICATE_PLURALS: [Definition; 2] = [
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            LINK_KIND,
+            "links",
+            "link",
+            validate,
+        ),
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            Kind::new("Tie"),
+            "links",
+            "tie",
+            validate,
+        ),
+    ];
+
+    static TIED_ALIAS: [Definition; 1] = [Definition::for_resource::<LinkResource>(
+        ApiVersion::new("muak/v1"),
+        LINK_KIND,
+        "links",
+        "links",
+        validate,
+    )];
+
+    static SHORT_NAME_MATCHES_OTHER_PLURAL: [Definition; 2] = [
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            LINK_KIND,
+            "links",
+            "link",
+            validate,
+        ),
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            Kind::new("Tie"),
+            "ties",
+            "tie",
+            validate,
+        )
+        .with_short_names(&["links"]),
+    ];
+
+    static DUPLICATE_SHORT_NAMES: [Definition; 2] = [
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            LINK_KIND,
+            "links",
+            "link",
+            validate,
+        )
+        .with_short_names(&["ln"]),
+        Definition::for_resource::<LinkResource>(
+            ApiVersion::new("muak/v1"),
+            Kind::new("Tie"),
+            "ties",
+            "tie",
+            validate,
+        )
+        .with_short_names(&["ln"]),
+    ];
+
+    #[derive(Clone)]
+    struct LinkResource {
+        meta: Meta,
+        spec: (),
+        status: (),
+    }
+
+    impl Resource for LinkResource {
+        const KIND: Kind = LINK_KIND;
+
+        type Spec = ();
+        type Status = ();
+
+        fn meta(&self) -> &Meta {
+            &self.meta
+        }
+
+        fn meta_mut(&mut self) -> &mut Meta {
+            &mut self.meta
+        }
+
+        fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
+            Self { meta, spec, status }
+        }
+
+        fn spec(&self) -> &Self::Spec {
+            &self.spec
+        }
+
+        fn spec_mut(&mut self) -> &mut Self::Spec {
+            &mut self.spec
+        }
+
+        fn status(&self) -> &Self::Status {
+            &self.status
+        }
+
+        fn status_mut(&mut self) -> &mut Self::Status {
+            &mut self.status
+        }
+    }
+
+    impl_any_resource!(LinkResource);
 
     fn ready(_resource: &dyn Any) -> ColumnValue {
         ColumnValue::Bool(true)
-    }
-
-    fn make(_meta: Meta, _spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>> {
-        None
-    }
-
-    fn spec_changed(
-        _resource: &dyn ErasedResource,
-        _spec: &(dyn Any + Send + Sync),
-    ) -> Option<bool> {
-        None
-    }
-
-    fn set_spec(_resource: &mut dyn ErasedResource, _spec: &(dyn Any + Send + Sync)) -> Option<()> {
-        None
-    }
-
-    fn set_status(
-        _resource: &mut dyn ErasedResource,
-        _status: &(dyn Any + Send + Sync),
-    ) -> Option<()> {
-        None
     }
 
     fn validate(
@@ -83,8 +180,8 @@ mod tests {
         let by_plural = registry.by_plural("links");
 
         // ASSERT
-        assert_eq!(by_kind.map(|definition| definition.kind), Some(kind));
-        assert_eq!(by_plural.map(|definition| definition.kind), Some(kind));
+        assert_eq!(by_kind.map(Definition::kind), Some(kind));
+        assert_eq!(by_plural.map(Definition::kind), Some(kind));
     }
 
     #[test]
@@ -99,65 +196,9 @@ mod tests {
         let by_short = registry.by_name("ln");
 
         // ASSERT
-        assert_eq!(by_plural.map(|definition| definition.kind), Some(kind));
-        assert_eq!(by_singular.map(|definition| definition.kind), Some(kind));
-        assert_eq!(by_short.map(|definition| definition.kind), Some(kind));
-    }
-
-    #[test]
-    fn lookup_by_name_returns_the_first_match() {
-        // ARRANGE
-        static TIED: [Definition; 2] = [
-            Definition {
-                api_version: ApiVersion::new("muak/v1"),
-                kind: Kind::new("Link"),
-                plural: "links",
-                singular: "link",
-                short_names: &[],
-                spec_type: TypeId::of::<()>(),
-                status_type: TypeId::of::<()>(),
-                make,
-                spec_changed,
-                set_spec,
-                set_status,
-                validate,
-                print_columns: &[],
-                status: false,
-                deprecated: false,
-            },
-            Definition {
-                api_version: ApiVersion::new("muak/v1"),
-                kind: Kind::new("Tie"),
-                plural: "links",
-                singular: "link",
-                short_names: &[],
-                spec_type: TypeId::of::<()>(),
-                status_type: TypeId::of::<()>(),
-                make,
-                spec_changed,
-                set_spec,
-                set_status,
-                validate,
-                print_columns: &[],
-                status: false,
-                deprecated: false,
-            },
-        ];
-        let registry = Registry::new(&TIED);
-
-        // ACT
-        let by_plural = registry.by_name("links");
-        let by_singular = registry.by_name("link");
-
-        // ASSERT
-        assert_eq!(
-            by_plural.map(|definition| definition.kind),
-            Some(Kind::new("Link"))
-        );
-        assert_eq!(
-            by_singular.map(|definition| definition.kind),
-            Some(Kind::new("Link"))
-        );
+        assert_eq!(by_plural.map(Definition::kind), Some(kind));
+        assert_eq!(by_singular.map(Definition::kind), Some(kind));
+        assert_eq!(by_short.map(Definition::kind), Some(kind));
     }
 
     #[test]
@@ -227,5 +268,65 @@ mod tests {
 
         // ASSERT
         assert_eq!(definitions.len(), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate kind")]
+    fn registry_rejects_duplicate_kinds() {
+        // ARRANGE
+        let definitions = &DUPLICATE_KINDS;
+
+        // ACT
+        let _registry = Registry::new(definitions);
+
+        // ASSERT
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate alias")]
+    fn registry_rejects_duplicate_plural_aliases() {
+        // ARRANGE
+        let definitions = &DUPLICATE_PLURALS;
+
+        // ACT
+        let _registry = Registry::new(definitions);
+
+        // ASSERT
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate alias")]
+    fn registry_rejects_duplicate_short_name_aliases() {
+        // ARRANGE
+        let definitions = &DUPLICATE_SHORT_NAMES;
+
+        // ACT
+        let _registry = Registry::new(definitions);
+
+        // ASSERT
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate alias")]
+    fn registry_rejects_duplicate_aliases_within_a_definition() {
+        // ARRANGE
+        let definitions = &TIED_ALIAS;
+
+        // ACT
+        let _registry = Registry::new(definitions);
+
+        // ASSERT
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate alias")]
+    fn registry_rejects_short_name_colliding_with_other_plural() {
+        // ARRANGE
+        let definitions = &SHORT_NAME_MATCHES_OTHER_PLURAL;
+
+        // ACT
+        let _registry = Registry::new(definitions);
+
+        // ASSERT
     }
 }

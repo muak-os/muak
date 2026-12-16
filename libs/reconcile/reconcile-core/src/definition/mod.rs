@@ -1,0 +1,73 @@
+//! Static resource definitions and the registry entries built from them.
+
+mod column;
+mod hooks;
+mod validation;
+
+use alloc::boxed::Box;
+use core::any::{Any, TypeId};
+
+use crate::any::ErasedResource;
+use crate::condition;
+use crate::key::{ApiVersion, Kind, Name, Namespace};
+use crate::meta::Meta;
+use crate::text::{FieldPath, Reason, Text};
+
+/// Identity a resource is validated against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValidationContext {
+    /// Namespace the resource will live in.
+    pub namespace: Namespace,
+    /// Name the resource will have.
+    pub name: Name,
+}
+
+/// Failure returned by a resource validator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidationError {
+    /// Field the failure points at.
+    pub field: FieldPath,
+    /// Short reason code.
+    pub reason: Reason,
+}
+
+/// Value rendered in a print column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColumnValue {
+    /// Boolean value.
+    Bool(bool),
+    /// Unsigned numeric value.
+    Number(u64),
+    /// Text value, static or owned.
+    Text(Text),
+}
+
+/// Column rendered when a resource is printed.
+#[derive(Clone, Copy, Debug)]
+pub struct PrintColumn {
+    /// Column header name.
+    pub name: &'static str,
+    /// Extracts the column value from a resource.
+    pub value: fn(&dyn Any) -> ColumnValue,
+}
+
+/// Static description of a resource kind.
+#[derive(Clone, Copy, Debug)]
+pub struct Definition {
+    api_version: ApiVersion,
+    kind: Kind,
+    plural: &'static str,
+    singular: &'static str,
+    short_names: &'static [&'static str],
+    print_columns: &'static [PrintColumn],
+    status: bool,
+    deprecated: bool,
+    spec_type: TypeId,
+    status_type: TypeId,
+    make: fn(Meta, &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>,
+    spec_changed: fn(&dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
+    set_spec: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
+    set_status: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
+    validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationError>,
+    conditions: fn(&(dyn Any + Send + Sync)) -> Option<&condition::Set>,
+}

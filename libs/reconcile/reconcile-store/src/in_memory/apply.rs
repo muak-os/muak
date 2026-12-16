@@ -38,24 +38,28 @@ pub(super) fn run(
     let mut next_uid = store.next_uid;
     for document in documents {
         let definition = store.definition(document.kind)?;
-        if document.api_version != definition.api_version {
+        if document.api_version != definition.api_version() {
             return Err(unknown_api_version());
         }
         let spec = document.spec.as_ref();
-        if spec.type_id() != definition.spec_type {
+        if spec.type_id() != definition.spec_type() {
             return Err(StoreError::TypeMismatch);
         }
         let context = ValidationContext::new(DEFAULT_NAMESPACE, document.name);
-        (definition.validate)(spec, &context).map_err(|error| StoreError::Invalid {
-            field: error.field,
-            reason: error.reason,
-        })?;
+        definition
+            .validate(spec, &context)
+            .map_err(|error| StoreError::Invalid {
+                field: error.field,
+                reason: error.reason,
+            })?;
 
         let key = Key::new(DEFAULT_NAMESPACE, document.kind, document.name);
         let Some(existing) = store.resources.get(&key) else {
             let uid = allocate_uid(next_uid)?;
             let meta = Meta::new(key, Uid::new(uid), now);
-            let candidate = (definition.make)(meta, spec).ok_or(StoreError::TypeMismatch)?;
+            let candidate = definition
+                .make(meta, spec)
+                .ok_or(StoreError::TypeMismatch)?;
             next_uid = uid.checked_add(1).ok_or_else(exhausted_uid)?;
             plans.push(Plan {
                 key,
@@ -64,7 +68,7 @@ pub(super) fn run(
             });
             continue;
         };
-        match (definition.spec_changed)(existing.as_ref(), spec) {
+        match definition.spec_changed(existing.as_ref(), spec) {
             Some(false) => continue,
             Some(true) => {}
             None => return Err(StoreError::TypeMismatch),
@@ -73,7 +77,7 @@ pub(super) fn run(
             return Err(StoreError::Conflict);
         }
         let mut candidate = existing.clone_box();
-        if (definition.set_spec)(candidate.as_mut(), spec).is_none() {
+        if definition.set_spec(candidate.as_mut(), spec).is_none() {
             return Err(StoreError::TypeMismatch);
         }
         let generation = candidate.meta().generation.next();
