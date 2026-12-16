@@ -4,33 +4,25 @@
 mod tests {
     use core::any::{Any, TypeId};
 
-    use reconcile_core::any::ErasedResource;
     use reconcile_core::definition::{Definition, ValidationContext, ValidationError};
+    use reconcile_core::impl_any_resource;
     use reconcile_core::key::{ApiVersion, Kind, Name};
     use reconcile_core::meta::Meta;
     use reconcile_core::registry::Registry;
+    use reconcile_core::resource::Resource;
     use reconcile_core::text::{FieldPath, Reason};
     use reconcile_toml::codec::Codec;
     use reconcile_toml::errors::CodecError;
     use reconcile_toml::specs::{SpecDecoder, SpecError};
 
-    const TEST_DEFINITION: Definition = Definition {
-        api_version: ApiVersion::new("muak.dev/v1"),
-        kind: Kind::new("Test"),
-        plural: "tests",
-        singular: "test",
-        short_names: &["ts"],
-        spec_type: TypeId::of::<TestSpec>(),
-        status_type: TypeId::of::<()>(),
-        make,
-        spec_changed,
-        set_spec,
-        set_status,
+    const TEST_DEFINITION: Definition = Definition::for_resource::<TestResource>(
+        ApiVersion::new("muak.dev/v1"),
+        Kind::new("Test"),
+        "tests",
+        "test",
         validate,
-        print_columns: &[],
-        status: false,
-        deprecated: false,
-    };
+    )
+    .with_short_names(&["ts"]);
 
     static DEFINITIONS: [Definition; 1] = [TEST_DEFINITION];
     static TEST_DECODER: TestDecoder = TestDecoder;
@@ -40,6 +32,50 @@ mod tests {
     struct TestSpec {
         value: u32,
     }
+
+    #[derive(Clone)]
+    struct TestResource {
+        meta: Meta,
+        spec: TestSpec,
+        status: (),
+    }
+
+    impl Resource for TestResource {
+        const KIND: Kind = Kind::new("Test");
+
+        type Spec = TestSpec;
+        type Status = ();
+
+        fn meta(&self) -> &Meta {
+            &self.meta
+        }
+
+        fn meta_mut(&mut self) -> &mut Meta {
+            &mut self.meta
+        }
+
+        fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
+            Self { meta, spec, status }
+        }
+
+        fn spec(&self) -> &Self::Spec {
+            &self.spec
+        }
+
+        fn spec_mut(&mut self) -> &mut Self::Spec {
+            &mut self.spec
+        }
+
+        fn status(&self) -> &Self::Status {
+            &self.status
+        }
+
+        fn status_mut(&mut self) -> &mut Self::Status {
+            &mut self.status
+        }
+    }
+
+    impl_any_resource!(TestResource);
 
     struct TestDecoder;
 
@@ -81,30 +117,8 @@ mod tests {
         Ok(TestSpec { value })
     }
 
-    fn make(_meta: Meta, _spec: &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>> {
-        None
-    }
-
     fn registry() -> Registry {
         Registry::new(&DEFINITIONS)
-    }
-
-    fn spec_changed(
-        _resource: &dyn ErasedResource,
-        _spec: &(dyn Any + Send + Sync),
-    ) -> Option<bool> {
-        None
-    }
-
-    fn set_spec(_resource: &mut dyn ErasedResource, _spec: &(dyn Any + Send + Sync)) -> Option<()> {
-        None
-    }
-
-    fn set_status(
-        _resource: &mut dyn ErasedResource,
-        _status: &(dyn Any + Send + Sync),
-    ) -> Option<()> {
-        None
     }
 
     fn validate(

@@ -35,18 +35,19 @@ pub(super) fn update(
         });
     }
     let definition = store.definition(key.kind)?;
-    if !definition.status {
+    if !definition.status() {
         return Err(StoreError::Invalid {
             field: FieldPath::new("status"),
             reason: Reason::new("NoStatusSubresource"),
         });
     }
-    if update.status.as_ref().type_id() != definition.status_type {
+    if update.status.as_ref().type_id() != definition.status_type() {
         return Err(StoreError::TypeMismatch);
     }
 
     let mut candidate = stored.clone_box();
-    (definition.set_status)(candidate.as_mut(), update.status.as_ref())
+    definition
+        .set_status(candidate.as_mut(), update.status.as_ref())
         .ok_or(StoreError::TypeMismatch)?;
 
     let version = store.next_version();

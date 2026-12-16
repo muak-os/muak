@@ -44,7 +44,7 @@ impl MemoryStore {
         let definitions = registry
             .definitions()
             .iter()
-            .map(|definition| (definition.kind, definition))
+            .map(|definition| (definition.kind(), definition))
             .collect();
 
         Self {

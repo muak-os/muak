@@ -92,7 +92,7 @@ impl Codec {
                 table: table.to_owned(),
             })?;
 
-        if definition.api_version.as_str() != api_version {
+        if definition.api_version().as_str() != api_version {
             return Err(CodecError::UnknownVersion {
                 table: table.to_owned(),
                 api_version: api_version.to_owned(),
@@ -106,9 +106,9 @@ impl Codec {
         self.decoders
             .iter()
             .copied()
-            .find(|decoder| decoder.type_id() == definition.spec_type)
+            .find(|decoder| decoder.type_id() == definition.spec_type())
             .ok_or(CodecError::NoDecoder {
-                kind: definition.kind,
+                kind: definition.kind(),
             })
     }
 }
@@ -125,9 +125,9 @@ fn decode_entry(
         .ok_or_else(|| invalid(table, "table", "expected a table"))?;
     let name = decode_name(table, spec_table)?;
 
-    if !seen.insert((definition.kind, name)) {
+    if !seen.insert((definition.kind(), name)) {
         return Err(CodecError::Duplicate {
-            kind: definition.kind,
+            kind: definition.kind(),
             name,
         });
     }
@@ -136,26 +136,27 @@ fn decode_entry(
     spec_table.remove("name");
     let spec = decoder.decode(&spec_table).map_err(|error| {
         invalid(
-            &format!("{} {}", definition.kind, name),
+            &format!("{} {}", definition.kind(), name),
             error.field,
             &error.reason,
         )
     })?;
-    (definition.validate)(
-        spec.as_ref(),
-        &ValidationContext::new(DEFAULT_NAMESPACE, name),
-    )
-    .map_err(|error| {
-        invalid(
-            &format!("{} {}", definition.kind, name),
-            error.field.to_string(),
-            error.reason.to_string(),
+    definition
+        .validate(
+            spec.as_ref(),
+            &ValidationContext::new(DEFAULT_NAMESPACE, name),
         )
-    })?;
+        .map_err(|error| {
+            invalid(
+                &format!("{} {}", definition.kind(), name),
+                error.field.to_string(),
+                error.reason.to_string(),
+            )
+        })?;
 
     Ok(Document {
-        api_version: definition.api_version,
-        kind: definition.kind,
+        api_version: definition.api_version(),
+        kind: definition.kind(),
         name,
         spec,
     })
