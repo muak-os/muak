@@ -15,10 +15,9 @@ use reconcile_core::definition::Definition;
 use reconcile_core::key::{Key, Kind};
 use reconcile_core::meta::{ResourceVersion, Timestamp};
 use reconcile_core::registry::Registry;
-use reconcile_core::text::{FieldPath, Reason};
 
 use crate::document::Document;
-use crate::errors::StoreError;
+use crate::errors::{StoreError, invalid};
 use crate::events::{Publisher, WatchEvent, WatchStream};
 use crate::store::{ApplyResult, FinalizerOutcome, Precondition, Selector, Store};
 use crate::updates::StatusUpdate;
@@ -62,10 +61,7 @@ impl MemoryStore {
         self.definitions
             .get(&kind)
             .copied()
-            .ok_or(StoreError::Invalid {
-                field: FieldPath::new("kind"),
-                reason: Reason::new("UnknownKind"),
-            })
+            .ok_or_else(|| invalid("kind", "UnknownKind"))
     }
 
     fn check(resource: &dyn ErasedResource, precondition: Precondition) -> Result<(), StoreError> {

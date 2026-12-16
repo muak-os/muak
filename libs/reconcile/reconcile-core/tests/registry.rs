@@ -5,7 +5,7 @@ mod tests {
     use core::any::Any;
 
     use reconcile_core::definition::{
-        ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError,
+        ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError, ValidationErrors,
     };
     use reconcile_core::impl_any_resource;
     use reconcile_core::key::{ApiVersion, Kind};
@@ -157,12 +157,11 @@ mod tests {
     fn validate(
         _spec: &(dyn Any + Send + Sync),
         context: &ValidationContext,
-    ) -> Result<(), ValidationError> {
+    ) -> Result<(), ValidationErrors> {
         if context.name.as_str() == "invalid" {
-            return Err(ValidationError::new(
-                FieldPath::new("spec"),
-                Reason::new("Invalid"),
-            ));
+            return Err(
+                ValidationError::new(FieldPath::new("spec"), Reason::new("Invalid")).into(),
+            );
         }
 
         Ok(())

@@ -4,7 +4,9 @@
 
 use core::any::Any;
 
-use reconcile_core::definition::{Definition, ValidationContext, ValidationError};
+use reconcile_core::definition::{
+    Definition, ValidationContext, ValidationError, ValidationErrors,
+};
 use reconcile_core::impl_any_resource;
 use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
 use reconcile_core::meta::{Meta, Timestamp, Uid};
@@ -36,8 +38,21 @@ pub const NO_STATUS_DEFINITION: Definition = Definition::for_resource::<NoStatus
     accept,
 );
 
+/// Kind used by the multi-failure test fixtures.
+pub const PAIR_KIND: Kind = Kind::new("Pair");
+
+/// Static definition of the multi-failure kind.
+pub const PAIR_DEFINITION: Definition = Definition::for_resource::<PairResource>(
+    API_VERSION,
+    PAIR_KIND,
+    "pairs",
+    "pair",
+    validate_pair,
+)
+.with_short_names(&["pr"]);
+
 /// Definitions backing the test registry.
-pub static DEFINITIONS: [Definition; 2] = [TEST_DEFINITION, NO_STATUS_DEFINITION];
+pub static DEFINITIONS: [Definition; 3] = [TEST_DEFINITION, NO_STATUS_DEFINITION, PAIR_DEFINITION];
 
 /// Spec of the test resource.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -163,6 +178,61 @@ impl Resource for NoStatusResource {
 
 impl_any_resource!(NoStatusResource);
 
+/// Spec of the multi-failure test resource.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PairSpec {
+    /// Arbitrary value rejected with two failures when zero.
+    pub value: u32,
+}
+
+/// Concrete multi-failure test resource kind.
+#[derive(Clone)]
+pub struct PairResource {
+    /// Resource metadata.
+    pub meta: Meta,
+    /// Desired state.
+    pub spec: PairSpec,
+    /// Observed state.
+    pub status: (),
+}
+
+impl Resource for PairResource {
+    const KIND: Kind = PAIR_KIND;
+
+    type Spec = PairSpec;
+    type Status = ();
+
+    fn meta(&self) -> &Meta {
+        &self.meta
+    }
+
+    fn meta_mut(&mut self) -> &mut Meta {
+        &mut self.meta
+    }
+
+    fn new(meta: Meta, spec: Self::Spec, status: Self::Status) -> Self {
+        Self { meta, spec, status }
+    }
+
+    fn spec(&self) -> &Self::Spec {
+        &self.spec
+    }
+
+    fn spec_mut(&mut self) -> &mut Self::Spec {
+        &mut self.spec
+    }
+
+    fn status(&self) -> &Self::Status {
+        &self.status
+    }
+
+    fn status_mut(&mut self) -> &mut Self::Status {
+        &mut self.status
+    }
+}
+
+impl_any_resource!(PairResource);
+
 /// Builds a registry over the test definitions.
 #[must_use = "the registry must be used"]
 pub fn registry() -> Registry {
@@ -189,6 +259,16 @@ pub fn no_status_key(name: &str) -> Key {
     Key::new(DEFAULT_NAMESPACE, NO_STATUS_KIND, Name::new(name).unwrap())
 }
 
+/// Builds the key of the named multi-failure resource.
+///
+/// # Panics
+///
+/// Panics when `name` is empty or longer than the maximum name length.
+#[must_use = "the key must be used"]
+pub fn pair_key(name: &str) -> Key {
+    Key::new(DEFAULT_NAMESPACE, PAIR_KIND, Name::new(name).unwrap())
+}
+
 /// Builds a timestamp from milliseconds since boot.
 #[must_use = "the timestamp must be used"]
 pub const fn now(milliseconds: u64) -> Timestamp {
@@ -207,34 +287,67 @@ pub fn sample() -> TestResource {
 ///
 /// # Errors
 ///
-/// Returns [`ValidationError`] when the spec is the wrong type or its value is zero.
+/// Returns [`ValidationErrors`] when the spec is the wrong type or its value is zero.
 pub fn validate(
     spec: &(dyn Any + Send + Sync),
     _context: &ValidationContext,
-) -> Result<(), ValidationError> {
+) -> Result<(), ValidationErrors> {
     let spec = spec
         .downcast_ref::<TestSpec>()
         .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))?;
+    let mut errors = ValidationErrors::new();
     if spec.value == 0 {
-        return Err(ValidationError::new(
+        errors.push(ValidationError::new(
             FieldPath::new("value"),
             Reason::new("Zero"),
         ));
     }
 
-    Ok(())
+    errors.finish()
 }
 
 /// Accepts every spec of the no-status kind.
 ///
 /// # Errors
 ///
-/// Returns [`ValidationError`] when the spec is the wrong type.
+/// Returns [`ValidationErrors`] when the spec is the wrong type.
 pub fn accept(
     spec: &(dyn Any + Send + Sync),
     _context: &ValidationContext,
-) -> Result<(), ValidationError> {
+) -> Result<(), ValidationErrors> {
     spec.downcast_ref::<NoStatusSpec>()
         .map(|_spec| ())
-        .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))
+        .ok_or_else(|| {
+            ValidationErrors::from(ValidationError::new(
+                FieldPath::new("spec"),
+                Reason::new("TypeMismatch"),
+            ))
+        })
+}
+
+/// Rejects a zero value with two distinct failures.
+///
+/// # Errors
+///
+/// Returns [`ValidationErrors`] when the spec is the wrong type or its value is zero.
+pub fn validate_pair(
+    spec: &(dyn Any + Send + Sync),
+    _context: &ValidationContext,
+) -> Result<(), ValidationErrors> {
+    let spec = spec
+        .downcast_ref::<PairSpec>()
+        .ok_or_else(|| ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")))?;
+    let mut errors = ValidationErrors::new();
+    if spec.value == 0 {
+        errors.push(ValidationError::new(
+            FieldPath::new("value"),
+            Reason::new("Zero"),
+        ));
+        errors.push(ValidationError::new(
+            FieldPath::new("value"),
+            Reason::new("MustBePositive"),
+        ));
+    }
+
+    errors.finish()
 }

@@ -7,11 +7,10 @@ use reconcile_core::any::ErasedResource;
 use reconcile_core::definition::ValidationContext;
 use reconcile_core::key::{DEFAULT_NAMESPACE, Key};
 use reconcile_core::meta::{Meta, Timestamp, Uid};
-use reconcile_core::text::{FieldPath, Reason};
 
 use super::MemoryStore;
 use crate::document::Document;
-use crate::errors::StoreError;
+use crate::errors::{StoreError, invalid};
 use crate::events::WatchEvent;
 use crate::store::ApplyResult;
 use crate::views::ResourceView;
@@ -46,12 +45,7 @@ pub(super) fn run(
             return Err(StoreError::TypeMismatch);
         }
         let context = ValidationContext::new(DEFAULT_NAMESPACE, document.name);
-        definition
-            .validate(spec, &context)
-            .map_err(|error| StoreError::Invalid {
-                field: error.field,
-                reason: error.reason,
-            })?;
+        definition.validate(spec, &context)?;
 
         let key = Key::new(DEFAULT_NAMESPACE, document.kind, document.name);
         let Some(existing) = store.resources.get(&key) else {
@@ -119,7 +113,7 @@ fn commit(store: &mut MemoryStore, plans: Vec<Plan>, now: Timestamp) -> ApplyRes
     result
 }
 
-const fn allocate_uid(current: u64) -> Result<u64, StoreError> {
+fn allocate_uid(current: u64) -> Result<u64, StoreError> {
     if current == u64::MAX {
         return Err(exhausted_uid());
     }
@@ -127,16 +121,10 @@ const fn allocate_uid(current: u64) -> Result<u64, StoreError> {
     Ok(current)
 }
 
-const fn exhausted_uid() -> StoreError {
-    StoreError::Invalid {
-        field: FieldPath::new("uid"),
-        reason: Reason::new("Exhausted"),
-    }
+fn exhausted_uid() -> StoreError {
+    invalid("uid", "Exhausted")
 }
 
-const fn unknown_api_version() -> StoreError {
-    StoreError::Invalid {
-        field: FieldPath::new("api_version"),
-        reason: Reason::new("UnknownApiVersion"),
-    }
+fn unknown_api_version() -> StoreError {
+    invalid("api_version", "UnknownApiVersion")
 }

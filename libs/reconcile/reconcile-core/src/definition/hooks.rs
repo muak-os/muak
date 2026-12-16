@@ -3,7 +3,7 @@
 use alloc::boxed::Box;
 use core::any::{Any, TypeId};
 
-use super::{Definition, PrintColumn, ValidationContext, ValidationError};
+use super::{Definition, PrintColumn, ValidationContext, ValidationErrors};
 use crate::any::{ErasedResource, Factory};
 use crate::condition;
 use crate::key::{ApiVersion, Kind};
@@ -18,7 +18,7 @@ impl Definition {
         kind: Kind,
         plural: &'static str,
         singular: &'static str,
-        validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationError>,
+        validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationErrors>,
     ) -> Self {
         Self {
             api_version,
@@ -47,7 +47,7 @@ impl Definition {
         kind: Kind,
         plural: &'static str,
         singular: &'static str,
-        validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationError>,
+        validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationErrors>,
     ) -> Self
     where
         T::Status: Conditioned,
@@ -194,12 +194,12 @@ impl Definition {
     ///
     /// # Errors
     ///
-    /// Returns the validator failure when the spec is rejected.
+    /// Returns every validator failure when the spec is rejected.
     pub fn validate(
         &self,
         spec: &(dyn Any + Send + Sync),
         context: &ValidationContext,
-    ) -> Result<(), ValidationError> {
+    ) -> Result<(), ValidationErrors> {
         (self.validate)(spec, context)
     }
 
