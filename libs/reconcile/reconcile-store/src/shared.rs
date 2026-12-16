@@ -14,11 +14,11 @@ use crate::views::ResourceView;
 
 /// Handle that serialises every store operation through one mutex.
 #[derive(Debug)]
-pub struct SharedStore<S> {
+pub struct StoreHandle<S> {
     inner: Mutex<S>,
 }
 
-impl<S: Store> SharedStore<S> {
+impl<S: Store> StoreHandle<S> {
     /// Wraps `store` so every call locks it.
     #[must_use = "the shared store must be used"]
     pub const fn new(store: S) -> Self {

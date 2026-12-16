@@ -16,7 +16,7 @@ mod tests {
     use reconcile_store::errors::StoreError;
     use reconcile_store::events::{TryRecvError, WatchEvent, WatchStream};
     use reconcile_store::in_memory::MemoryStore;
-    use reconcile_store::shared_store::SharedStore;
+    use reconcile_store::shared::StoreHandle;
     use reconcile_store::store::{FinalizerOutcome, Precondition, Selector};
     use reconcile_store::updates::StatusUpdate;
 
@@ -68,7 +68,7 @@ mod tests {
         }
     }
 
-    fn write_series(shared: &SharedStore<MemoryStore>, total: u32) {
+    fn write_series(shared: &StoreHandle<MemoryStore>, total: u32) {
         for value in 1..=total {
             shared
                 .apply(&[test_document(value)], now(u64::from(value)))
@@ -77,7 +77,7 @@ mod tests {
     }
 
     fn read_series(
-        shared: &SharedStore<MemoryStore>,
+        shared: &StoreHandle<MemoryStore>,
         stream: &WatchStream,
         total: u32,
     ) -> (Vec<ResourceVersion>, ResourceVersion) {
@@ -98,8 +98,8 @@ mod tests {
     #[test]
     fn a_shared_reference_delegates_reads_and_writes() {
         // ARRANGE
-        let shared = SharedStore::new(MemoryStore::new(registry()));
-        let handle: &SharedStore<MemoryStore> = &shared;
+        let shared = StoreHandle::new(MemoryStore::new(registry()));
+        let handle: &StoreHandle<MemoryStore> = &shared;
         let documents = [test_document(1)];
 
         // ACT
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn a_shared_reference_delegates_status_finalizer_and_delete_flows() {
         // ARRANGE
-        let shared = SharedStore::new(MemoryStore::new(registry()));
+        let shared = StoreHandle::new(MemoryStore::new(registry()));
         shared.apply(&[test_document(1)], now(10)).unwrap();
         let update = StatusUpdate::new(Generation::new(1), TestStatus { ready: true });
 
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn a_shared_reference_streams_and_unsubscribes_watches() {
         // ARRANGE
-        let shared = SharedStore::new(MemoryStore::new(registry()));
+        let shared = StoreHandle::new(MemoryStore::new(registry()));
         shared.apply(&[test_document(1)], now(10)).unwrap();
 
         // ACT
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn concurrent_writes_and_reads_stay_consistent() {
         // ARRANGE
-        let shared = SharedStore::new(MemoryStore::new(registry()));
+        let shared = StoreHandle::new(MemoryStore::new(registry()));
         let stream = shared.watch(KIND, ResourceVersion::default());
         let total = 64_u32;
 
@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn a_poisoned_store_reports_poisoned_and_closes_its_watches() {
         // ARRANGE
-        let shared = SharedStore::new(MemoryStore::new(Registry::new(&PANIC_DEFINITIONS)));
+        let shared = StoreHandle::new(MemoryStore::new(Registry::new(&PANIC_DEFINITIONS)));
         let documents = [test_document(1)];
 
         // ACT
@@ -248,14 +248,14 @@ mod tests {
     }
 
     #[test]
-    fn shared_store_is_send_and_sync() {
+    fn store_handle_is_send_and_sync() {
         // ARRANGE
-        let shared = SharedStore::new(MemoryStore::new(registry()));
+        let shared = StoreHandle::new(MemoryStore::new(registry()));
 
         // ACT
         let _reference = &shared;
 
         // ASSERT
-        assert_send_sync::<SharedStore<MemoryStore>>();
+        assert_send_sync::<StoreHandle<MemoryStore>>();
     }
 }
