@@ -4,6 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
+    use reconcile_core::definition::ValidationError;
     use reconcile_core::key::{ApiVersion, Key, Kind};
     use reconcile_core::meta::{Generation, ResourceVersion, Uid};
     use reconcile_core::text::{FieldPath, Reason};
@@ -15,12 +16,20 @@ mod tests {
     use reconcile_store::updates::StatusUpdate;
 
     use super::common::{
-        API_VERSION, KIND, NO_STATUS_KIND, NoStatusSpec, NoStatusStatus, TestSpec, TestStatus, key,
-        no_status_key, now, registry,
+        API_VERSION, KIND, NO_STATUS_KIND, NoStatusSpec, NoStatusStatus, PAIR_KIND, PairSpec,
+        TestSpec, TestStatus, key, no_status_key, now, pair_key, registry,
     };
 
     fn status_update() -> StatusUpdate {
         StatusUpdate::new(Generation::new(1), TestStatus { ready: true })
+    }
+
+    fn single_invalid(error: StoreError) -> ValidationError {
+        let StoreError::Invalid(errors) = error else {
+            panic!("expected an invalid error");
+        };
+        assert_eq!(errors.len(), 1);
+        errors.iter().next().expect("one error").clone()
     }
 
     #[test]
@@ -138,13 +147,50 @@ mod tests {
         let result = store.apply(&documents, now(10));
 
         // ASSERT
-        let Err(StoreError::Invalid { field, reason }) = result else {
-            panic!("expected an invalid error");
-        };
-        assert_eq!(field.as_str(), "value");
-        assert_eq!(reason.as_str(), "Zero");
+        let error = single_invalid(result.expect_err("invalid"));
+        assert_eq!(error.field.as_str(), "value");
+        assert_eq!(error.reason.as_str(), "Zero");
         assert!(store.get(&key("good")).unwrap().is_none());
         assert!(store.get(&key("bad")).unwrap().is_none());
+    }
+
+    #[test]
+    fn invalid_apply_reports_every_failure_in_order() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents = [
+            Document::new(
+                API_VERSION,
+                PAIR_KIND,
+                pair_key("good").name,
+                PairSpec { value: 1 },
+            ),
+            Document::new(
+                API_VERSION,
+                PAIR_KIND,
+                pair_key("bad").name,
+                PairSpec { value: 0 },
+            ),
+        ];
+
+        // ACT
+        let result = store.apply(&documents, now(10));
+
+        // ASSERT
+        let Err(StoreError::Invalid(errors)) = result else {
+            panic!("expected an invalid error");
+        };
+        assert_eq!(errors.len(), 2);
+        let rendered: Vec<_> = errors
+            .iter()
+            .map(|error| (error.field.as_str(), error.reason.as_str()))
+            .collect();
+        assert_eq!(
+            rendered,
+            vec![("value", "Zero"), ("value", "MustBePositive")]
+        );
+        assert!(store.get(&pair_key("good")).unwrap().is_none());
+        assert!(store.get(&pair_key("bad")).unwrap().is_none());
     }
 
     #[test]
@@ -188,16 +234,12 @@ mod tests {
         let spec = store.apply(&wrong_spec, now(10));
 
         // ASSERT
-        let Err(StoreError::Invalid { field, reason }) = unknown else {
-            panic!("expected an invalid error");
-        };
-        assert_eq!(field.as_str(), "kind");
-        assert_eq!(reason.as_str(), "UnknownKind");
-        let Err(StoreError::Invalid { field, reason }) = api else {
-            panic!("expected an invalid error");
-        };
-        assert_eq!(field.as_str(), "api_version");
-        assert_eq!(reason.as_str(), "UnknownApiVersion");
+        let error = single_invalid(unknown.expect_err("invalid"));
+        assert_eq!(error.field.as_str(), "kind");
+        assert_eq!(error.reason.as_str(), "UnknownKind");
+        let error = single_invalid(api.expect_err("invalid"));
+        assert_eq!(error.field.as_str(), "api_version");
+        assert_eq!(error.reason.as_str(), "UnknownApiVersion");
         assert_eq!(spec, Err(StoreError::TypeMismatch));
     }
 
@@ -831,11 +873,9 @@ mod tests {
 
         // ASSERT
         assert_eq!(applied.created, vec![no_status_key("a")]);
-        let Err(StoreError::Invalid { field, reason }) = update else {
-            panic!("expected an invalid error");
-        };
-        assert_eq!(field.as_str(), "status");
-        assert_eq!(reason.as_str(), "NoStatusSubresource");
+        let error = single_invalid(update.expect_err("invalid"));
+        assert_eq!(error.field.as_str(), "status");
+        assert_eq!(error.reason.as_str(), "NoStatusSubresource");
     }
 
     #[test]
@@ -866,7 +906,9 @@ mod tests {
         let view = store.get(&key("a")).unwrap().unwrap();
 
         // ASSERT
-        assert!(matches!(failed, Err(StoreError::Invalid { .. })));
+        let error = single_invalid(failed.expect_err("invalid"));
+        assert_eq!(error.field.as_str(), "value");
+        assert_eq!(error.reason.as_str(), "Zero");
         assert_eq!(retried.updated, vec![key("a")]);
         assert_eq!(view.spec().downcast_ref::<TestSpec>().unwrap().value, 2);
         assert_eq!(view.meta().generation.get(), 2);
@@ -1077,11 +1119,9 @@ mod tests {
         let view = store.get(&key("a")).unwrap().unwrap();
 
         // ASSERT
-        let Err(StoreError::Invalid { field, reason }) = update else {
-            panic!("expected an invalid error");
-        };
-        assert_eq!(field.as_str(), "observed_generation");
-        assert_eq!(reason.as_str(), "AheadOfGeneration");
+        let error = single_invalid(update.expect_err("invalid"));
+        assert_eq!(error.field.as_str(), "observed_generation");
+        assert_eq!(error.reason.as_str(), "AheadOfGeneration");
         assert!(!view.status().downcast_ref::<TestStatus>().unwrap().ready);
         assert_eq!(view.meta().resource_version, ResourceVersion::new(1));
     }
@@ -1422,11 +1462,11 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            rejected,
-            Err(StoreError::Invalid {
-                field: FieldPath::new("observed_generation"),
-                reason: Reason::new("StaleObservedGeneration"),
-            })
+            single_invalid(rejected.expect_err("invalid")),
+            ValidationError::new(
+                FieldPath::new("observed_generation"),
+                Reason::new("StaleObservedGeneration"),
+            )
         );
         assert_eq!(
             after_rejected.meta().resource_version,

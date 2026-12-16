@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use reconcile_core::definition::ValidationErrors;
 use reconcile_core::key::{Kind, Name};
 
 /// Failure returned while parsing resource documents.
@@ -14,14 +15,12 @@ pub enum CodecError {
         /// Name of the duplicated document.
         name: Name,
     },
-    /// A document field is missing or invalid.
+    /// One or more document fields are missing or invalid.
     Invalid {
-        /// Identity of the document the failure belongs to.
+        /// Identity of the document the failures belong to.
         document: String,
-        /// Field the failure points at.
-        field: String,
-        /// Human readable reason for the failure.
-        reason: String,
+        /// Every field failure reported for the document.
+        errors: ValidationErrors,
     },
     /// The document set has no `api_version`.
     MissingApiVersion,
@@ -62,9 +61,8 @@ impl fmt::Display for CodecError {
             Self::Duplicate { kind, name } => write!(f, "duplicate {kind} {name}"),
             Self::Invalid {
                 ref document,
-                ref field,
-                ref reason,
-            } => write!(f, "{document}: {field}: {reason}"),
+                ref errors,
+            } => write!(f, "{document}: {errors}"),
             Self::MissingApiVersion => f.write_str("missing api_version"),
             Self::MissingField {
                 ref document,

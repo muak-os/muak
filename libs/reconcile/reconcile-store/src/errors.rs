@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use reconcile_core::definition::{ValidationError, ValidationErrors};
 use reconcile_core::text::{FieldPath, Reason};
 
 /// Failure returned by a [`Store`](crate::store::Store) operation.
@@ -11,13 +12,8 @@ pub enum StoreError {
     Conflict,
     /// No resource exists under the requested key.
     NotFound,
-    /// A field failed validation.
-    Invalid {
-        /// Field the failure points at.
-        field: FieldPath,
-        /// Short reason code.
-        reason: Reason,
-    },
+    /// One or more fields failed validation.
+    Invalid(ValidationErrors),
     /// The same document was supplied more than once.
     Duplicate,
     /// A type-erased spec or status does not match the resource kind.
@@ -31,10 +27,7 @@ impl fmt::Display for StoreError {
         match *self {
             Self::Conflict => f.write_str("resource version or uid conflict"),
             Self::NotFound => f.write_str("resource not found"),
-            Self::Invalid {
-                ref field,
-                ref reason,
-            } => write!(f, "{field}: {reason}"),
+            Self::Invalid(ref errors) => write!(f, "{errors}"),
             Self::Duplicate => f.write_str("duplicate resource"),
             Self::TypeMismatch => f.write_str("spec or status type mismatch"),
             Self::Poisoned => f.write_str("store lock poisoned"),
@@ -43,3 +36,20 @@ impl fmt::Display for StoreError {
 }
 
 impl core::error::Error for StoreError {}
+
+impl From<ValidationErrors> for StoreError {
+    fn from(errors: ValidationErrors) -> Self {
+        Self::Invalid(errors)
+    }
+}
+
+impl From<ValidationError> for StoreError {
+    fn from(error: ValidationError) -> Self {
+        Self::Invalid(error.into())
+    }
+}
+
+/// Builds an invalid error carrying a single static field and reason.
+pub(crate) fn invalid(field: &'static str, reason: &'static str) -> StoreError {
+    StoreError::Invalid(ValidationError::new(FieldPath::new(field), Reason::new(reason)).into())
+}

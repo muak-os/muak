@@ -5,6 +5,7 @@ mod hooks;
 mod validation;
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::any::{Any, TypeId};
 
 use crate::any::ErasedResource;
@@ -29,6 +30,12 @@ pub struct ValidationError {
     pub field: FieldPath,
     /// Short reason code.
     pub reason: Reason,
+}
+
+/// Collection of every validation failure reported in one pass.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ValidationErrors {
+    errors: Vec<ValidationError>,
 }
 
 /// Value rendered in a print column.
@@ -68,6 +75,6 @@ pub struct Definition {
     spec_changed: fn(&dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
     set_spec: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
     set_status: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
-    validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationError>,
+    validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationErrors>,
     conditions: fn(&(dyn Any + Send + Sync)) -> Option<&condition::Set>,
 }

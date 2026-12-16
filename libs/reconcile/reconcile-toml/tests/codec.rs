@@ -4,7 +4,9 @@
 mod tests {
     use core::any::{Any, TypeId};
 
-    use reconcile_core::definition::{Definition, ValidationContext, ValidationError};
+    use reconcile_core::definition::{
+        Definition, ValidationContext, ValidationError, ValidationErrors,
+    };
     use reconcile_core::impl_any_resource;
     use reconcile_core::key::{ApiVersion, Kind, Name};
     use reconcile_core::meta::Meta;
@@ -31,6 +33,7 @@ mod tests {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     struct TestSpec {
         value: u32,
+        limit: u32,
     }
 
     #[derive(Clone)]
@@ -93,28 +96,30 @@ mod tests {
         Codec::new(registry(), &DECODERS)
     }
 
-    fn decode_field(key: &str, item: &toml::Value) -> Result<u32, SpecError> {
-        if key != "value" {
-            return Err(SpecError::new(key, "unknown field"));
-        }
-
+    fn decode_field(field: &'static str, item: &toml::Value) -> Result<u32, SpecError> {
         let integer = item
             .as_integer()
-            .ok_or_else(|| SpecError::new("value", "expected an integer"))?;
+            .ok_or_else(|| SpecError::new(field, "expected an integer"))?;
 
-        u32::try_from(integer).map_err(|_error| SpecError::new("value", "out of range"))
+        u32::try_from(integer).map_err(|_error| SpecError::new(field, "out of range"))
     }
 
     fn decode_spec(table: &toml::Table) -> Result<TestSpec, SpecError> {
         let mut value = None;
+        let mut limit = None;
 
         for (key, item) in table {
-            value = Some(decode_field(key, item)?);
+            match key.as_str() {
+                "value" => value = Some(decode_field("value", item)?),
+                "limit" => limit = Some(decode_field("limit", item)?),
+                _ => return Err(SpecError::new(key, "unknown field")),
+            }
         }
 
         let value = value.ok_or_else(|| SpecError::new("value", "missing field"))?;
+        let limit = limit.unwrap_or(5);
 
-        Ok(TestSpec { value })
+        Ok(TestSpec { value, limit })
     }
 
     fn registry() -> Registry {
@@ -124,22 +129,36 @@ mod tests {
     fn validate(
         spec: &(dyn Any + Send + Sync),
         _context: &ValidationContext,
-    ) -> Result<(), ValidationError> {
+    ) -> Result<(), ValidationErrors> {
         let Some(spec) = spec.downcast_ref::<TestSpec>() else {
-            return Err(ValidationError::new(
+            return Err(ValidationErrors::from(ValidationError::new(
                 FieldPath::new("spec"),
                 Reason::new("Missing"),
-            ));
+            )));
         };
-
+        let mut errors = ValidationErrors::new();
         if spec.value == 0 {
-            return Err(ValidationError::new(
+            errors.push(ValidationError::new(
                 FieldPath::new("value"),
                 Reason::new("Zero"),
             ));
         }
+        if spec.limit > 10 {
+            errors.push(ValidationError::new(
+                FieldPath::new("limit"),
+                Reason::new("TooLarge"),
+            ));
+        }
 
-        Ok(())
+        errors.finish()
+    }
+
+    fn single_invalid(error: CodecError) -> ValidationError {
+        let CodecError::Invalid { errors, .. } = error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert_eq!(errors.len(), 1);
+        errors.iter().next().expect("one error").clone()
     }
 
     #[test]
@@ -164,7 +183,7 @@ value = 7
         assert_eq!(document.name, Name::new("first").expect("name"));
         assert_eq!(
             document.spec.downcast_ref::<TestSpec>(),
-            Some(&TestSpec { value: 7 })
+            Some(&TestSpec { value: 7, limit: 5 })
         );
     }
 
@@ -311,11 +330,9 @@ extra = true
         let error = codec().parse(source).expect_err("unknown field");
 
         // ASSERT
-        let CodecError::Invalid { field, reason, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "extra");
-        assert_eq!(reason, "unknown field");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "extra");
+        assert_eq!(error.reason.as_str(), "unknown field");
     }
 
     #[test]
@@ -333,11 +350,38 @@ value = 0
         let error = codec().parse(source).expect_err("invalid spec");
 
         // ASSERT
-        let CodecError::Invalid { field, reason, .. } = error else {
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "value");
+        assert_eq!(error.reason.as_str(), "Zero");
+    }
+
+    #[test]
+    fn invalid_spec_reports_every_failure() {
+        // ARRANGE
+        let source = r#"
+api_version = "muak.dev/v1"
+
+[[test]]
+name = "first"
+value = 0
+limit = 11
+"#;
+
+        // ACT
+        let error = codec().parse(source).expect_err("invalid spec");
+
+        // ASSERT
+        let CodecError::Invalid { document, errors } = error else {
             panic!("unexpected error: {error:?}");
         };
-        assert_eq!(field, "value");
-        assert_eq!(reason, "Zero");
+        assert!(document.contains("Test"));
+        assert!(document.contains("first"));
+        assert_eq!(errors.len(), 2);
+        let rendered: Vec<_> = errors
+            .iter()
+            .map(|error| (error.field.as_str(), error.reason.as_str()))
+            .collect();
+        assert_eq!(rendered, vec![("value", "Zero"), ("limit", "TooLarge")]);
     }
 
     #[test]
@@ -378,11 +422,9 @@ value = 1
         let error = codec().parse(source).expect_err("non string name");
 
         // ASSERT
-        let CodecError::Invalid { field, reason, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "name");
-        assert_eq!(reason, "expected a string");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "name");
+        assert_eq!(error.reason.as_str(), "expected a string");
     }
 
     #[test]
@@ -400,10 +442,8 @@ value = 1
         let error = codec().parse(source).expect_err("empty name");
 
         // ASSERT
-        let CodecError::Invalid { field, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "name");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "name");
     }
 
     #[test]
@@ -424,10 +464,8 @@ value = 1
         let error = codec().parse(&source).expect_err("overlong name");
 
         // ASSERT
-        let CodecError::Invalid { field, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "name");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "name");
     }
 
     #[test]
@@ -445,11 +483,9 @@ value = 1
         let error = codec().parse(source).expect_err("non string api version");
 
         // ASSERT
-        let CodecError::Invalid { field, reason, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "api_version");
-        assert_eq!(reason, "expected a string");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "api_version");
+        assert_eq!(error.reason.as_str(), "expected a string");
     }
 
     #[test]
@@ -520,11 +556,9 @@ test = [1]
         let error = codec().parse(source).expect_err("non table entry");
 
         // ASSERT
-        let CodecError::Invalid { field, reason, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "table");
-        assert_eq!(reason, "expected a table");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "table");
+        assert_eq!(error.reason.as_str(), "expected a table");
     }
 
     #[test]
@@ -541,11 +575,9 @@ name = "a"
         let error = codec().parse(source).expect_err("non array table");
 
         // ASSERT
-        let CodecError::Invalid { field, reason, .. } = error else {
-            panic!("unexpected error: {error:?}");
-        };
-        assert_eq!(field, "table");
-        assert_eq!(reason, "expected an array of tables");
+        let error = single_invalid(error);
+        assert_eq!(error.field.as_str(), "table");
+        assert_eq!(error.reason.as_str(), "expected an array of tables");
     }
 
     #[test]

@@ -6,7 +6,7 @@ mod tests {
 
     use reconcile_core::condition::{Condition, Set, State, Type};
     use reconcile_core::definition::{
-        ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError,
+        ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError, ValidationErrors,
     };
     use reconcile_core::impl_any_resource;
     use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
@@ -95,15 +95,38 @@ mod tests {
     fn validate(
         spec: &(dyn Any + Send + Sync),
         _context: &ValidationContext,
-    ) -> Result<(), ValidationError> {
+    ) -> Result<(), ValidationErrors> {
         if spec.downcast_ref::<ProbeSpec>().is_none() {
-            return Err(ValidationError::new(
-                FieldPath::new("spec"),
-                Reason::new("TypeMismatch"),
-            ));
+            return Err(
+                ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")).into(),
+            );
         }
 
         Ok(())
+    }
+
+    fn validate_every_field(
+        spec: &(dyn Any + Send + Sync),
+        _context: &ValidationContext,
+    ) -> Result<(), ValidationErrors> {
+        let Some(spec) = spec.downcast_ref::<ProbeSpec>() else {
+            return Err(
+                ValidationError::new(FieldPath::new("spec"), Reason::new("TypeMismatch")).into(),
+            );
+        };
+        let mut errors = ValidationErrors::new();
+        if spec.value == 0 {
+            errors.push(ValidationError::new(
+                FieldPath::new("spec.first"),
+                Reason::new("First"),
+            ));
+            errors.push(ValidationError::new(
+                FieldPath::new("spec.second"),
+                Reason::new("Second"),
+            ));
+        }
+
+        errors.finish()
     }
 
     fn requires_spec<T: Spec>(value: T) -> T {
@@ -267,6 +290,96 @@ mod tests {
         assert_eq!(definition.print_columns().len(), 1);
         assert!(definition.status());
         assert!(definition.deprecated());
+    }
+
+    #[test]
+    fn validator_reports_every_failure_in_order() {
+        // ARRANGE
+        let context = ValidationContext::new(DEFAULT_NAMESPACE, Name::new("sample").expect("name"));
+        let spec = ProbeSpec { value: 0 };
+
+        // ACT
+        let errors = validate_every_field(&spec, &context).expect_err("failures");
+
+        // ASSERT
+        assert_eq!(errors.len(), 2);
+        let rendered: Vec<_> = errors
+            .iter()
+            .map(|error| (error.field.as_str(), error.reason.as_str()))
+            .collect();
+        assert_eq!(
+            rendered,
+            vec![("spec.first", "First"), ("spec.second", "Second")]
+        );
+    }
+
+    #[test]
+    fn definition_validate_surfaces_every_failure() {
+        // ARRANGE
+        let definition = Definition::for_resource::<ProbeResource>(
+            API_VERSION,
+            KIND,
+            "probes",
+            "probe",
+            validate_every_field,
+        );
+        let context = ValidationContext::new(DEFAULT_NAMESPACE, Name::new("sample").expect("name"));
+
+        // ACT
+        let errors = definition
+            .validate(&ProbeSpec { value: 0 }, &context)
+            .expect_err("failures");
+        let accepted = definition.validate(&ProbeSpec { value: 7 }, &context);
+
+        // ASSERT
+        assert_eq!(errors.len(), 2);
+        assert_eq!(
+            errors.iter().next().map(|error| error.field.as_str()),
+            Some("spec.first")
+        );
+        assert_eq!(
+            errors.iter().nth(1).map(|error| error.field.as_str()),
+            Some("spec.second")
+        );
+        assert_eq!(accepted, Ok(()));
+    }
+
+    #[test]
+    fn finish_returns_ok_when_empty_and_err_otherwise() {
+        // ARRANGE
+        let empty = ValidationErrors::new();
+        let mut errors = ValidationErrors::new();
+        let first = ValidationError::new(FieldPath::new("spec.first"), Reason::new("First"));
+
+        // ACT
+        errors.push(first.clone());
+        let finished_empty = empty.finish();
+        let finished = errors.finish();
+
+        // ASSERT
+        assert!(ValidationErrors::new().is_empty());
+        assert_eq!(finished_empty, Ok(()));
+        assert_eq!(finished, Err(ValidationErrors::from(first)));
+    }
+
+    #[test]
+    fn display_lists_every_failure() {
+        // ARRANGE
+        let mut errors = ValidationErrors::new();
+        errors.push(ValidationError::new(
+            FieldPath::new("spec.first"),
+            Reason::new("First"),
+        ));
+        errors.push(ValidationError::new(
+            FieldPath::new("spec.second"),
+            Reason::new("Second"),
+        ));
+
+        // ACT
+        let rendered = errors.to_string();
+
+        // ASSERT
+        assert_eq!(rendered, "spec.first: First, spec.second: Second");
     }
 
     #[test]

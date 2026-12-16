@@ -4,10 +4,9 @@ use alloc::sync::Arc;
 
 use reconcile_core::key::Key;
 use reconcile_core::meta::{ResourceVersion, Timestamp};
-use reconcile_core::text::{FieldPath, Reason};
 
 use super::MemoryStore;
-use crate::errors::StoreError;
+use crate::errors::{StoreError, invalid};
 use crate::events::WatchEvent;
 use crate::store::Precondition;
 use crate::updates::StatusUpdate;
@@ -23,23 +22,14 @@ pub(super) fn update(
     let stored = store.resources.get(key).ok_or(StoreError::NotFound)?;
     MemoryStore::check(stored.as_ref(), precondition)?;
     if update.observed_generation < stored.meta().observed_generation {
-        return Err(StoreError::Invalid {
-            field: FieldPath::new("observed_generation"),
-            reason: Reason::new("StaleObservedGeneration"),
-        });
+        return Err(invalid("observed_generation", "StaleObservedGeneration"));
     }
     if update.observed_generation > stored.meta().generation {
-        return Err(StoreError::Invalid {
-            field: FieldPath::new("observed_generation"),
-            reason: Reason::new("AheadOfGeneration"),
-        });
+        return Err(invalid("observed_generation", "AheadOfGeneration"));
     }
     let definition = store.definition(key.kind)?;
     if !definition.status() {
-        return Err(StoreError::Invalid {
-            field: FieldPath::new("status"),
-            reason: Reason::new("NoStatusSubresource"),
-        });
+        return Err(invalid("status", "NoStatusSubresource"));
     }
     if update.status.as_ref().type_id() != definition.status_type() {
         return Err(StoreError::TypeMismatch);

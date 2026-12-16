@@ -3,9 +3,12 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use reconcile_core::definition::{Definition, ValidationContext};
+use reconcile_core::definition::{
+    Definition, ValidationContext, ValidationError, ValidationErrors,
+};
 use reconcile_core::key::{DEFAULT_NAMESPACE, Kind, Name};
 use reconcile_core::registry::Registry;
+use reconcile_core::text::{FieldPath, Reason};
 use reconcile_store::document::Document;
 use toml::Value;
 
@@ -138,7 +141,7 @@ fn decode_entry(
         invalid(
             &format!("{} {}", definition.kind(), name),
             error.field,
-            &error.reason,
+            error.reason,
         )
     })?;
     definition
@@ -146,12 +149,9 @@ fn decode_entry(
             spec.as_ref(),
             &ValidationContext::new(DEFAULT_NAMESPACE, name),
         )
-        .map_err(|error| {
-            invalid(
-                &format!("{} {}", definition.kind(), name),
-                error.field.to_string(),
-                error.reason.to_string(),
-            )
+        .map_err(|errors| CodecError::Invalid {
+            document: format!("{} {}", definition.kind(), name),
+            errors,
         })?;
 
     Ok(Document {
@@ -176,9 +176,10 @@ fn decode_name(table: &str, spec_table: &toml::Table) -> Result<Name, CodecError
 }
 
 fn invalid(document: &str, field: impl Into<String>, reason: impl Into<String>) -> CodecError {
+    let error = ValidationError::new(FieldPath::owned(field), Reason::owned(reason));
+
     CodecError::Invalid {
         document: document.to_owned(),
-        field: field.into(),
-        reason: reason.into(),
+        errors: ValidationErrors::from(error),
     }
 }
