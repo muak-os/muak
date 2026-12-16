@@ -33,9 +33,6 @@ pub struct ValidationError {
 }
 
 /// Collection of every validation failure reported in one pass.
-///
-/// Validators build it with `push` and return `finish`, so a reported failure
-/// carries at least one error; an empty collection renders as an empty string.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ValidationErrors {
     errors: Vec<ValidationError>,
