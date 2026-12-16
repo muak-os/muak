@@ -22,6 +22,12 @@ pub(super) fn update(
 ) -> Result<ResourceVersion, StoreError> {
     let stored = store.resources.get(key).ok_or(StoreError::NotFound)?;
     MemoryStore::check(stored.as_ref(), precondition)?;
+    if update.observed_generation < stored.meta().observed_generation {
+        return Err(StoreError::Invalid {
+            field: FieldPath::new("observed_generation"),
+            reason: Reason::new("StaleObservedGeneration"),
+        });
+    }
     if update.observed_generation > stored.meta().generation {
         return Err(StoreError::Invalid {
             field: FieldPath::new("observed_generation"),

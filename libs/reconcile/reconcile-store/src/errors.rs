@@ -7,7 +7,7 @@ use reconcile_core::text::{FieldPath, Reason};
 /// Failure returned by a [`Store`](crate::store::Store) operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
-    /// The write precondition no longer matches the stored resource.
+    /// The write is rejected because the precondition is stale, the resource is terminating, or the finalizer set is full.
     Conflict,
     /// No resource exists under the requested key.
     NotFound,

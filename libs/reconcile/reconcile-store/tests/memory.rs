@@ -6,6 +6,7 @@ pub mod common;
 mod tests {
     use reconcile_core::key::{ApiVersion, Key, Kind};
     use reconcile_core::meta::{Generation, ResourceVersion, Uid};
+    use reconcile_core::text::{FieldPath, Reason};
     use reconcile_store::document::Document;
     use reconcile_store::errors::StoreError;
     use reconcile_store::events::{TryRecvError, WatchEvent};
@@ -1366,5 +1367,137 @@ mod tests {
         ));
         assert!(events.next().is_none());
         assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+
+    #[test]
+    fn stale_status_write_is_rejected() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let created = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&created, now(10)).unwrap();
+        let changed = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 2 },
+        )];
+        store.apply(&changed, now(20)).unwrap();
+        store
+            .update_status(
+                &key("a"),
+                StatusUpdate::new(Generation::new(2), TestStatus { ready: true }),
+                Precondition::default(),
+                now(30),
+            )
+            .unwrap();
+        let changed_again = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 3 },
+        )];
+        store.apply(&changed_again, now(35)).unwrap();
+        let before = store.get(&key("a")).unwrap().unwrap();
+
+        // ACT
+        let rejected = store.update_status(
+            &key("a"),
+            StatusUpdate::new(Generation::new(1), TestStatus { ready: false }),
+            Precondition::default(),
+            now(40),
+        );
+        let after_rejected = store.get(&key("a")).unwrap().unwrap();
+        let accepted = store.update_status(
+            &key("a"),
+            StatusUpdate::new(Generation::new(2), TestStatus { ready: false }),
+            Precondition::default(),
+            now(50),
+        );
+        let after_accepted = store.get(&key("a")).unwrap().unwrap();
+
+        // ASSERT
+        assert_eq!(
+            rejected,
+            Err(StoreError::Invalid {
+                field: FieldPath::new("observed_generation"),
+                reason: Reason::new("StaleObservedGeneration"),
+            })
+        );
+        assert_eq!(
+            after_rejected.meta().resource_version,
+            before.meta().resource_version
+        );
+        assert_eq!(
+            after_rejected.meta().observed_generation,
+            Generation::new(2)
+        );
+        assert_eq!(after_rejected.meta().updated_at, before.meta().updated_at);
+        assert!(
+            after_rejected
+                .status()
+                .downcast_ref::<TestStatus>()
+                .unwrap()
+                .ready
+        );
+        assert_eq!(accepted, Ok(ResourceVersion::new(5)));
+        assert!(
+            !after_accepted
+                .status()
+                .downcast_ref::<TestStatus>()
+                .unwrap()
+                .ready
+        );
+    }
+
+    #[test]
+    fn apply_rejects_a_spec_change_on_a_terminating_resource() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let created = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&created, now(10)).unwrap();
+        store
+            .add_finalizer(&key("a"), "muak.dev/f", Precondition::default(), now(20))
+            .unwrap();
+        store
+            .delete(&key("a"), Precondition::default(), now(30))
+            .unwrap();
+        let before = store.get(&key("a")).unwrap().unwrap();
+        let changed = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 2 },
+        )];
+
+        // ACT
+        let rejected = store.apply(&changed, now(40));
+        let after_rejected = store.get(&key("a")).unwrap().unwrap();
+        let unchanged = store.apply(&created, now(50)).unwrap();
+        let after_unchanged = store.get(&key("a")).unwrap().unwrap();
+
+        // ASSERT
+        assert_eq!(rejected, Err(StoreError::Conflict));
+        assert_eq!(
+            after_rejected
+                .spec()
+                .downcast_ref::<TestSpec>()
+                .unwrap()
+                .value,
+            before.spec().downcast_ref::<TestSpec>().unwrap().value
+        );
+        assert_eq!(after_rejected.meta().generation, before.meta().generation);
+        assert_eq!(after_rejected.meta().generation.get(), 1);
+        assert_eq!(unchanged.updated, Vec::new());
+        assert_eq!(after_unchanged.meta().generation, before.meta().generation);
     }
 }

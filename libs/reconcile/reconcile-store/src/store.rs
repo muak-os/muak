@@ -28,7 +28,7 @@ pub trait Store {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError`] when a document is duplicated, invalid, or the wrong type, or the lock is poisoned.
+    /// Returns [`StoreError`] when a document is duplicated, invalid, or the wrong type, a terminating resource's spec changes, or the lock is poisoned.
     fn apply(&mut self, documents: &[Document], now: Timestamp) -> Result<ApplyResult, StoreError>;
 
     /// Deletes the resource under `key`.
@@ -77,7 +77,7 @@ pub trait Store {
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, the kind has no status subresource, `observed_generation` is ahead, the status does not match, or the lock is poisoned.
+    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, the kind has no status subresource, `observed_generation` is ahead of the stored generation or behind the stored `observed_generation`, the status does not match, or the lock is poisoned.
     fn update_status(
         &mut self,
         key: &Key,
