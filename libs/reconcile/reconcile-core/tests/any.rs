@@ -13,7 +13,7 @@ mod tests {
         value: u32,
     }
 
-    #[derive(Clone, Default)]
+    #[derive(Clone, Default, PartialEq)]
     struct TestStatus {
         ready: bool,
     }

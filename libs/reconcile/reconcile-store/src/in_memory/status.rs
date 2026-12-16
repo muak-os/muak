@@ -31,8 +31,11 @@ pub(super) fn update(
     if !definition.status() {
         return Err(invalid("status", "NoStatusSubresource"));
     }
-    if update.status.as_ref().type_id() != definition.status_type() {
+    let Some(changed) = definition.status_changed(stored.as_ref(), update.status.as_ref()) else {
         return Err(StoreError::TypeMismatch);
+    };
+    if !changed && update.observed_generation == stored.meta().observed_generation {
+        return Ok(stored.meta().resource_version);
     }
 
     let mut candidate = stored.clone_box();

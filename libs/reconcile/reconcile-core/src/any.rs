@@ -101,6 +101,12 @@ pub trait Factory: Resource + ErasedResource {
 
     /// Reports whether the spec differs from the stored one, or `None` on a type mismatch.
     fn spec_changed(resource: &dyn ErasedResource, spec: &(dyn Any + Send + Sync)) -> Option<bool>;
+
+    /// Reports whether the status differs from the stored one, or `None` on a type mismatch.
+    fn status_changed(
+        resource: &dyn ErasedResource,
+        status: &(dyn Any + Send + Sync),
+    ) -> Option<bool>;
 }
 
 impl<T: Resource + ErasedResource> Factory for T {
@@ -134,6 +140,16 @@ impl<T: Resource + ErasedResource> Factory for T {
         let spec = spec.downcast_ref::<T::Spec>()?;
 
         Some(resource.spec() != spec)
+    }
+
+    fn status_changed(
+        resource: &dyn ErasedResource,
+        status: &(dyn Any + Send + Sync),
+    ) -> Option<bool> {
+        let resource = resource.as_any().downcast_ref::<T>()?;
+        let status = status.downcast_ref::<T::Status>()?;
+
+        Some(resource.status() != status)
     }
 }
 

@@ -19,7 +19,7 @@ use reconcile_core::registry::Registry;
 use crate::document::Document;
 use crate::errors::{StoreError, invalid};
 use crate::events::{Publisher, WatchEvent, WatchStream};
-use crate::store::{ApplyResult, FinalizerOutcome, Precondition, Selector, Store};
+use crate::store::{ApplyResult, FinalizerOutcome, ListResult, Precondition, Selector, Store};
 use crate::updates::StatusUpdate;
 use crate::views::ResourceView;
 
@@ -31,7 +31,7 @@ pub struct MemoryStore {
     resources: BTreeMap<Key, Arc<dyn ErasedResource>>,
     watchers: RefCell<Vec<Watcher>>,
     next_watcher: Cell<u64>,
-    history: VecDeque<HistoryEntry>,
+    history: BTreeMap<Kind, VecDeque<HistoryEntry>>,
     next_uid: u64,
     resource_version: ResourceVersion,
 }
@@ -51,7 +51,7 @@ impl MemoryStore {
             resources: BTreeMap::new(),
             watchers: RefCell::new(Vec::new()),
             next_watcher: Cell::new(1),
-            history: VecDeque::new(),
+            history: BTreeMap::new(),
             next_uid: 1,
             resource_version: ResourceVersion::default(),
         }
@@ -86,18 +86,18 @@ impl MemoryStore {
     }
 
     fn record(&mut self, kind: Kind, version: ResourceVersion, event: &WatchEvent) {
-        self.history.push_back(HistoryEntry {
-            kind,
+        let ring = self.history.entry(kind).or_default();
+        ring.push_back(HistoryEntry {
             version,
             event: event.clone(),
         });
-        if self.history.len() > MAX_HISTORY {
-            self.history.pop_front();
+        if ring.len() > MAX_HISTORY {
+            ring.pop_front();
         }
 
-        self.watchers.get_mut().retain(|watcher| {
-            watcher.kind != kind || watcher.publisher.send(version, event.clone())
-        });
+        self.watchers
+            .get_mut()
+            .retain(|watcher| watcher.kind != kind || watcher.publisher.send(event.clone()));
     }
 }
 
@@ -132,13 +132,18 @@ impl Store for MemoryStore {
             .map(|resource| ResourceView::shared(Arc::clone(resource))))
     }
 
-    fn list(&self, kind: Kind, _selector: &Selector) -> Result<Vec<ResourceView>, StoreError> {
-        Ok(self
+    fn list(&self, kind: Kind, _selector: &Selector) -> Result<ListResult, StoreError> {
+        let items = self
             .resources
             .iter()
             .filter(|entry| entry.0.kind == kind)
             .map(|entry| ResourceView::shared(Arc::clone(entry.1)))
-            .collect())
+            .collect();
+
+        Ok(ListResult {
+            items,
+            resource_version: self.resource_version,
+        })
     }
 
     fn remove_finalizer(
@@ -179,7 +184,6 @@ struct Watcher {
 }
 
 struct HistoryEntry {
-    kind: Kind,
     version: ResourceVersion,
     event: WatchEvent,
 }
