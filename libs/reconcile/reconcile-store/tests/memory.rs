@@ -626,12 +626,50 @@ mod tests {
 
         // ASSERT
         assert!(matches!(stream.try_recv().unwrap(), WatchEvent::Resync));
+        assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Disconnected);
+        assert!(stream.recv().is_none());
+        assert_eq!(listed.items.len(), 2);
+        assert_eq!(other.items.len(), 0);
+    }
+
+    #[test]
+    fn list_reports_the_resource_version_of_the_snapshot() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents = [
+            Document::new(API_VERSION, KIND, key("a").name, TestSpec { value: 1 }),
+            Document::new(API_VERSION, KIND, key("b").name, TestSpec { value: 1 }),
+        ];
+        let applied = store.apply(&documents, now(10)).unwrap();
+
+        // ACT
+        let first = store.list(KIND, &Selector::all()).unwrap();
+        let absent = store.list(Kind::new("Other"), &Selector::all()).unwrap();
+        let changed = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 2 },
+        )];
+        let updated = store.apply(&changed, now(20)).unwrap();
+        let listed = store.list(KIND, &Selector::all()).unwrap();
+        let stream = store.watch(KIND, listed.resource_version);
+        let bookmark = stream.try_recv().unwrap();
+        let after_bookmark = stream.try_recv();
+
+        // ASSERT
+        assert_eq!(first.items.len(), 2);
+        assert_eq!(first.resource_version, applied.resource_version);
+        assert_eq!(first.resource_version, ResourceVersion::new(2));
+        assert!(absent.items.is_empty());
+        assert_eq!(absent.resource_version, applied.resource_version);
+        assert_eq!(listed.resource_version, updated.resource_version);
+        assert_eq!(listed.resource_version, ResourceVersion::new(3));
         assert!(matches!(
-            stream.try_recv().unwrap(),
-            WatchEvent::Bookmark(version) if version == ResourceVersion::new(2)
+            bookmark,
+            WatchEvent::Bookmark(version) if version == listed.resource_version
         ));
-        assert_eq!(listed.len(), 2);
-        assert_eq!(other.len(), 0);
+        assert_eq!(after_bookmark.unwrap_err(), TryRecvError::Empty);
     }
 
     #[test]
@@ -660,10 +698,8 @@ mod tests {
 
         // ASSERT
         assert!(matches!(stream.try_recv().unwrap(), WatchEvent::Resync));
-        assert!(matches!(
-            stream.try_recv().unwrap(),
-            WatchEvent::Bookmark(version) if version == ResourceVersion::new(1026)
-        ));
+        assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Disconnected);
+        assert!(stream.recv().is_none());
     }
 
     #[test]
@@ -1061,10 +1097,8 @@ mod tests {
             WatchEvent::Modified { .. }
         ));
         assert!(matches!(resynced.try_recv().unwrap(), WatchEvent::Resync));
-        assert!(matches!(
-            resynced.try_recv().unwrap(),
-            WatchEvent::Bookmark(version) if version == ResourceVersion::new(1026)
-        ));
+        assert_eq!(resynced.try_recv().unwrap_err(), TryRecvError::Disconnected);
+        assert!(resynced.recv().is_none());
     }
 
     #[test]
@@ -1081,9 +1115,20 @@ mod tests {
             ),
         ];
         store.apply(&documents, now(10)).unwrap();
+        let changed = [
+            Document::new(API_VERSION, KIND, key("a").name, TestSpec { value: 2 }),
+            Document::new(
+                API_VERSION,
+                NO_STATUS_KIND,
+                no_status_key("b").name,
+                NoStatusSpec { value: 2 },
+            ),
+        ];
+        store.apply(&changed, now(20)).unwrap();
 
         // ACT
         let stream = store.watch(KIND, ResourceVersion::default());
+        let replayed = store.watch(KIND, ResourceVersion::new(1));
 
         // ASSERT
         let WatchEvent::Added(view) = stream.try_recv().unwrap() else {
@@ -1092,9 +1137,102 @@ mod tests {
         assert_eq!(*view.key(), key("a"));
         assert!(matches!(
             stream.try_recv().unwrap(),
-            WatchEvent::Bookmark(version) if version == ResourceVersion::new(2)
+            WatchEvent::Bookmark(version) if version == ResourceVersion::new(4)
         ));
         assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Empty);
+        let WatchEvent::Modified { new } = replayed.try_recv().unwrap() else {
+            panic!("expected a modified event");
+        };
+        assert_eq!(*new.key(), key("a"));
+        assert!(matches!(
+            replayed.try_recv().unwrap(),
+            WatchEvent::Bookmark(version) if version == ResourceVersion::new(4)
+        ));
+        assert_eq!(replayed.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+
+    #[test]
+    fn history_rings_are_kept_per_kind() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let created = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&created, now(10)).unwrap();
+        for value in 2..=1026 {
+            let changed = [Document::new(
+                API_VERSION,
+                NO_STATUS_KIND,
+                no_status_key("b").name,
+                NoStatusSpec { value },
+            )];
+            store.apply(&changed, now(10)).unwrap();
+        }
+
+        // ACT
+        let stream = store.watch(KIND, ResourceVersion::new(1));
+        let changed = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 2 },
+        )];
+        store.apply(&changed, now(20)).unwrap();
+
+        // ASSERT
+        assert!(matches!(
+            stream.try_recv().unwrap(),
+            WatchEvent::Bookmark(version) if version == ResourceVersion::new(1026)
+        ));
+        let WatchEvent::Modified { new } = stream.try_recv().unwrap() else {
+            panic!("expected a modified event");
+        };
+        assert_eq!(new.meta().resource_version, ResourceVersion::new(1027));
+    }
+
+    #[test]
+    fn watch_kind_without_history_does_not_resync() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents: Vec<_> = (1..=1026)
+            .map(|value| {
+                Document::new(
+                    API_VERSION,
+                    NO_STATUS_KIND,
+                    no_status_key(&format!("n{value}")).name,
+                    NoStatusSpec { value },
+                )
+            })
+            .collect();
+        store.apply(&documents, now(10)).unwrap();
+
+        // ACT
+        let stream = store.watch(KIND, ResourceVersion::new(1));
+        let bookmark = stream.try_recv().unwrap();
+        let empty = stream.try_recv().unwrap_err();
+        let created = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&created, now(20)).unwrap();
+        let event = stream.try_recv().unwrap();
+
+        // ASSERT
+        assert!(matches!(
+            bookmark,
+            WatchEvent::Bookmark(version) if version == ResourceVersion::new(1026)
+        ));
+        assert_eq!(empty, TryRecvError::Empty);
+        let WatchEvent::Added(view) = event else {
+            panic!("expected an added event");
+        };
+        assert_eq!(*view.key(), key("a"));
+        assert_eq!(view.meta().resource_version, ResourceVersion::new(1027));
     }
 
     #[test]
@@ -1332,36 +1470,10 @@ mod tests {
         }
 
         // ASSERT
-        let first_live_version = ResourceVersion::new(2);
-        let queue_capacity = 1026_u64;
-        let expected_bookmark = ResourceVersion::new(first_live_version.get() + queue_capacity);
-        assert_eq!(expected_bookmark, ResourceVersion::new(1028));
-        let mut events = events.into_iter();
-        assert!(matches!(events.next(), Some(WatchEvent::Resync)));
-        assert!(matches!(
-            events.next(),
-            Some(WatchEvent::Bookmark(version)) if version == expected_bookmark
-        ));
-        let tail_versions: Vec<ResourceVersion> = events
-            .map(|event| match event {
-                WatchEvent::Modified { new } => new.meta().resource_version,
-                WatchEvent::Added(_)
-                | WatchEvent::Deleted(_)
-                | WatchEvent::Bookmark(_)
-                | WatchEvent::Resync => {
-                    panic!("expected only modified events after the bookmark")
-                }
-            })
-            .collect();
-        assert_eq!(tail_versions.len(), 72);
-        assert_eq!(tail_versions.first(), Some(&ResourceVersion::new(1029)));
-        assert_eq!(tail_versions.last(), Some(&ResourceVersion::new(1100)));
-        assert!(
-            tail_versions
-                .iter()
-                .zip(tail_versions.iter().skip(1))
-                .all(|(earlier, later)| earlier < later)
-        );
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events.first(), Some(WatchEvent::Resync)));
+        assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Disconnected);
+        assert!(stream.recv().is_none());
     }
 
     #[test]
@@ -1407,6 +1519,93 @@ mod tests {
         ));
         assert!(events.next().is_none());
         assert_eq!(stream.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+
+    #[test]
+    fn identical_status_write_is_a_no_op() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let documents = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&documents, now(10)).unwrap();
+        let written = store
+            .update_status(&key("a"), status_update(), Precondition::default(), now(20))
+            .unwrap();
+        let stream = store.watch(KIND, written);
+        let bookmark = stream.try_recv().unwrap();
+
+        // ACT
+        let again = store
+            .update_status(&key("a"), status_update(), Precondition::default(), now(30))
+            .unwrap();
+        let view = store.get(&key("a")).unwrap().unwrap();
+        let next = stream.try_recv();
+
+        // ASSERT
+        assert_eq!(again, written);
+        assert_eq!(again, ResourceVersion::new(2));
+        assert_eq!(view.meta().resource_version, written);
+        assert_eq!(view.meta().updated_at, now(20));
+        assert!(matches!(
+            bookmark,
+            WatchEvent::Bookmark(version) if version == written
+        ));
+        assert_eq!(next.unwrap_err(), TryRecvError::Empty);
+    }
+
+    #[test]
+    fn same_status_with_newer_observed_generation_is_written() {
+        // ARRANGE
+        let mut store = MemoryStore::new(registry());
+        let created = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 1 },
+        )];
+        store.apply(&created, now(10)).unwrap();
+        store
+            .update_status(&key("a"), status_update(), Precondition::default(), now(20))
+            .unwrap();
+        let changed = [Document::new(
+            API_VERSION,
+            KIND,
+            key("a").name,
+            TestSpec { value: 2 },
+        )];
+        let applied = store.apply(&changed, now(30)).unwrap();
+        let stream = store.watch(KIND, applied.resource_version);
+        let bookmark = stream.try_recv().unwrap();
+
+        // ACT
+        let version = store
+            .update_status(
+                &key("a"),
+                StatusUpdate::new(Generation::new(2), TestStatus { ready: true }),
+                Precondition::default(),
+                now(40),
+            )
+            .unwrap();
+        let view = store.get(&key("a")).unwrap().unwrap();
+        let event = stream.try_recv().unwrap();
+
+        // ASSERT
+        assert_eq!(version, ResourceVersion::new(4));
+        assert_eq!(view.meta().observed_generation, Generation::new(2));
+        assert_eq!(view.meta().resource_version, version);
+        assert!(view.status().downcast_ref::<TestStatus>().unwrap().ready);
+        assert!(matches!(
+            event,
+            WatchEvent::Modified { new } if new.meta().resource_version == version
+        ));
+        assert!(matches!(
+            bookmark,
+            WatchEvent::Bookmark(version) if version == applied.resource_version
+        ));
     }
 
     #[test]

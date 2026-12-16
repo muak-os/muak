@@ -10,7 +10,9 @@ mod tests {
     use reconcile_store::errors::StoreError;
     use reconcile_store::events::{TryRecvError, WatchEvent, WatchStream};
     use reconcile_store::in_memory::MemoryStore;
-    use reconcile_store::store::{ApplyResult, FinalizerOutcome, Precondition, Selector, Store};
+    use reconcile_store::store::{
+        ApplyResult, FinalizerOutcome, ListResult, Precondition, Selector, Store,
+    };
     use reconcile_store::updates::StatusUpdate;
     use reconcile_store::views::ResourceView;
 
@@ -54,8 +56,11 @@ mod tests {
             Ok(None)
         }
 
-        fn list(&self, _kind: Kind, _selector: &Selector) -> Result<Vec<ResourceView>, StoreError> {
-            Ok(Vec::new())
+        fn list(&self, _kind: Kind, _selector: &Selector) -> Result<ListResult, StoreError> {
+            Ok(ListResult {
+                items: Vec::new(),
+                resource_version: ResourceVersion::default(),
+            })
         }
 
         fn remove_finalizer(
@@ -212,7 +217,7 @@ mod tests {
         );
         assert_eq!(deleted, Ok(()));
         assert!(matches!(fetched, Ok(None)));
-        assert_eq!(listed.map(|views| views.len()), Ok(0));
+        assert_eq!(listed.map(|result| result.items.len()), Ok(0));
         assert_eq!(
             removed,
             Ok(FinalizerOutcome::Updated(ResourceVersion::new(1)))

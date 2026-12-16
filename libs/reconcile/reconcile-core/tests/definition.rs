@@ -226,6 +226,38 @@ mod tests {
     }
 
     #[test]
+    fn status_changed_hook_compares_statuses() {
+        // ARRANGE
+        let definition = Definition::for_resource::<ProbeResource>(
+            API_VERSION,
+            KIND,
+            "probes",
+            "probe",
+            validate,
+        );
+        let resource = definition
+            .make(sample_meta(), &ProbeSpec { value: 7 })
+            .expect("resource");
+        let equal = ProbeStatus::default();
+        let mut conditions = Set::default();
+        conditions
+            .set(ready_condition(), Timestamp::new(10))
+            .expect("condition");
+        let different = ProbeStatus { conditions };
+        let wrong = 0_u32;
+
+        // ACT
+        let same = definition.status_changed(resource.as_ref(), &equal);
+        let changed = definition.status_changed(resource.as_ref(), &different);
+        let mismatched = definition.status_changed(resource.as_ref(), &wrong);
+
+        // ASSERT
+        assert_eq!(same, Some(false));
+        assert_eq!(changed, Some(true));
+        assert_eq!(mismatched, None);
+    }
+
+    #[test]
     fn conditions_hook_reads_conditioned_statuses_only() {
         // ARRANGE
         let definition = Definition::for_conditioned::<ProbeResource>(

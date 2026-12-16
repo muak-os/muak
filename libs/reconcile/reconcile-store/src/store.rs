@@ -47,15 +47,15 @@ pub trait Store {
     ///
     /// # Errors
     ///
-    /// Returns `StoreError::Poisoned` when the shared lock was poisoned.
+    /// Returns `StoreError::Poisoned` when the store's lock was poisoned.
     fn get(&self, key: &Key) -> Result<Option<ResourceView>, StoreError>;
 
-    /// Returns every resource of `kind` the selector matches.
+    /// Returns every resource of `kind` the selector matches with the resource version the snapshot was taken at.
     ///
     /// # Errors
     ///
-    /// Returns `StoreError::Poisoned` when the shared lock was poisoned.
-    fn list(&self, kind: Kind, selector: &Selector) -> Result<Vec<ResourceView>, StoreError>;
+    /// Returns `StoreError::Poisoned` when the store's lock was poisoned.
+    fn list(&self, kind: Kind, selector: &Selector) -> Result<ListResult, StoreError>;
 
     /// Removes a finalizer, completing a pending delete on the last one, where a finalizer that is not present is a no-op that reports the unchanged version.
     ///
@@ -73,11 +73,11 @@ pub trait Store {
     /// Removes the watcher with `id` and drops its sender, which callers must do once they stop reading; unknown ids and the closed-stream id `0` are ignored.
     fn unsubscribe(&self, id: u64);
 
-    /// Writes the status of the resource under `key`.
+    /// Writes the status of the resource under `key`, returning the stored version when the status and `observed_generation` are both unchanged.
     ///
     /// # Errors
     ///
-    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, the kind has no status subresource, `observed_generation` is ahead of the stored generation or behind the stored `observed_generation`, the status does not match, or the lock is poisoned.
+    /// Returns [`StoreError`] when the resource is missing, the precondition is stale, the kind has no status subresource, `observed_generation` is ahead of the stored generation or behind the stored `observed_generation`, the status does not match the kind's status type, or the lock is poisoned.
     fn update_status(
         &mut self,
         key: &Key,
@@ -98,6 +98,15 @@ pub struct Precondition {
     pub uid: Option<Uid>,
     /// Resource version the write is pinned to.
     pub resource_version: Option<ResourceVersion>,
+}
+
+/// Snapshot of the resources matching a list query.
+#[derive(Clone, Debug)]
+pub struct ListResult {
+    /// Resources matching the query in key order.
+    pub items: Vec<ResourceView>,
+    /// Store resource version the snapshot was taken at.
+    pub resource_version: ResourceVersion,
 }
 
 /// Selector over stored resources, which matches every resource.

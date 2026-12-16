@@ -62,7 +62,7 @@ pub struct TestSpec {
 }
 
 /// Status of the test resource.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TestStatus {
     /// Whether the resource is ready.
     pub ready: bool,
@@ -124,7 +124,7 @@ pub struct NoStatusSpec {
 }
 
 /// Status of the no-status test resource.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NoStatusStatus {
     /// Whether the resource is ready.
     pub ready: bool,

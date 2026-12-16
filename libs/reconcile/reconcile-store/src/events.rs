@@ -31,7 +31,7 @@ pub enum WatchEvent {
     Deleted(ResourceView),
     /// Version marker without a payload.
     Bookmark(ResourceVersion),
-    /// The watcher must reread the current state, which is followed by a `Bookmark` carrying that version.
+    /// Terminal marker: the watcher must relist and reopen, and the stream ends after it.
     Resync,
 }
 
@@ -115,9 +115,14 @@ pub(crate) struct Publisher {
 }
 
 impl Publisher {
-    /// Pushes an event, tagging the bookmark emitted on queue collapse with `version`, returning `false` once the receiver is gone.
-    pub(crate) fn send(&self, version: ResourceVersion, event: WatchEvent) -> bool {
-        self.queue.push(version, event)
+    /// Pushes an event, collapsing the queue to a terminal `Resync` and closing it on overflow, and returning `false` once the queue is closed or abandoned.
+    pub(crate) fn send(&self, event: WatchEvent) -> bool {
+        self.queue.push(event)
+    }
+
+    /// Collapses the queue to a terminal `Resync` and closes it so the reader drains it and then disconnects.
+    pub(crate) fn resync(&self) {
+        self.queue.resync();
     }
 
     /// Marks the queue closed so the reader drains it and then disconnects.
@@ -152,21 +157,30 @@ impl Queue {
         }
     }
 
-    fn push(&self, version: ResourceVersion, event: WatchEvent) -> bool {
+    fn push(&self, event: WatchEvent) -> bool {
         let mut state = lock(&self.state);
         if state.closed || state.abandoned {
             return false;
         }
         if state.events.len() >= self.capacity {
-            state.events.clear();
-            state.events.push_back(WatchEvent::Resync);
-            state.events.push_back(WatchEvent::Bookmark(version));
-        } else {
-            state.events.push_back(event);
+            collapse(&mut state);
+            self.ready.notify_all();
+
+            return false;
         }
+        state.events.push_back(event);
         self.ready.notify_one();
 
         true
+    }
+
+    fn resync(&self) {
+        let mut state = lock(&self.state);
+        if state.closed || state.abandoned {
+            return;
+        }
+        collapse(&mut state);
+        self.ready.notify_all();
     }
 
     fn close(&self) {
@@ -210,6 +224,12 @@ struct State {
     events: VecDeque<WatchEvent>,
     closed: bool,
     abandoned: bool,
+}
+
+fn collapse(state: &mut State) {
+    state.events.clear();
+    state.events.push_back(WatchEvent::Resync);
+    state.closed = true;
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

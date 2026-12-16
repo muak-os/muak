@@ -34,6 +34,7 @@ impl Definition {
             status_type: TypeId::of::<T::Status>(),
             make: <T as Factory>::make,
             spec_changed: <T as Factory>::spec_changed,
+            status_changed: <T as Factory>::status_changed,
             set_spec: <T as Factory>::set_spec,
             set_status: <T as Factory>::set_status,
             validate,
@@ -183,6 +184,16 @@ impl Definition {
         spec: &(dyn Any + Send + Sync),
     ) -> Option<bool> {
         (self.spec_changed)(resource, spec)
+    }
+
+    /// Reports whether the status differs from the stored one, or `None` on a type mismatch.
+    #[must_use = "the caller needs the comparison answer"]
+    pub fn status_changed(
+        &self,
+        resource: &dyn ErasedResource,
+        status: &(dyn Any + Send + Sync),
+    ) -> Option<bool> {
+        (self.status_changed)(resource, status)
     }
 
     /// Replaces the spec in place.

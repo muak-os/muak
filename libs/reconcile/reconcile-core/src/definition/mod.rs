@@ -82,6 +82,7 @@ pub struct Definition {
     status_type: TypeId,
     make: fn(Meta, &(dyn Any + Send + Sync)) -> Option<Box<dyn ErasedResource>>,
     spec_changed: fn(&dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
+    status_changed: fn(&dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<bool>,
     set_spec: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
     set_status: fn(&mut dyn ErasedResource, &(dyn Any + Send + Sync)) -> Option<()>,
     validate: fn(&(dyn Any + Send + Sync), &ValidationContext) -> Result<(), ValidationErrors>,
