@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use reconcile_core::definition::{
     Definition, ValidationContext, ValidationError, ValidationErrors,
 };
-use reconcile_core::key::{DEFAULT_NAMESPACE, Kind, Name};
+use reconcile_core::key::{Kind, Name};
 use reconcile_core::registry::Registry;
 use reconcile_core::text::{FieldPath, Reason};
 use reconcile_store::document::Document;
@@ -145,10 +145,7 @@ fn decode_entry(
         )
     })?;
     definition
-        .validate(
-            spec.as_ref(),
-            &ValidationContext::new(DEFAULT_NAMESPACE, name),
-        )
+        .validate(spec.as_ref(), &ValidationContext::new(name))
         .map_err(|errors| CodecError::Invalid {
             document: format!("{} {}", definition.kind(), name),
             errors,

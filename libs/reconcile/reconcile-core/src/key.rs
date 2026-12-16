@@ -1,17 +1,9 @@
-//! Resource keys: namespace, kind, API version and validated name.
+//! Resource keys: kind, validated name and API version.
 
 use core::fmt;
 
 /// Maximum length in bytes of a [`Name`].
 pub const MAX_NAME_LEN: usize = 63;
-
-/// The default namespace used by the first slice.
-pub const DEFAULT_NAMESPACE: Namespace = Namespace::new("default");
-
-str_newtype!(
-    /// Namespace a resource lives in.
-    Namespace
-);
 
 str_newtype!(
     /// Kind of a resource.
@@ -90,8 +82,6 @@ impl core::error::Error for NameError {}
 /// Fully qualified identity of a resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
-    /// Namespace the resource lives in.
-    pub namespace: Namespace,
     /// Kind of the resource.
     pub kind: Kind,
     /// Name of the resource.
@@ -101,11 +91,7 @@ pub struct Key {
 impl Key {
     /// Builds a resource key from its parts.
     #[must_use = "the key must be stored or used"]
-    pub const fn new(namespace: Namespace, kind: Kind, name: Name) -> Self {
-        Self {
-            namespace,
-            kind,
-            name,
-        }
+    pub const fn new(kind: Kind, name: Name) -> Self {
+        Self { kind, name }
     }
 }

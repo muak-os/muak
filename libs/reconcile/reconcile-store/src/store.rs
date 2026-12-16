@@ -24,7 +24,7 @@ pub trait Store {
         now: Timestamp,
     ) -> Result<ResourceVersion, StoreError>;
 
-    /// Applies desired documents, which all land in `DEFAULT_NAMESPACE`, and returns what changed.
+    /// Applies desired documents and returns what changed.
     ///
     /// # Errors
     ///
