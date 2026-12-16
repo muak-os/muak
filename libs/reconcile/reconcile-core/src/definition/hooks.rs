@@ -82,7 +82,7 @@ impl Definition {
         self
     }
 
-    /// Marks the kind as deprecated.
+    /// Marks the kind as deprecated, a flag reserved and inert in this slice.
     #[must_use = "the definition must be stored in a registry"]
     pub const fn with_deprecated(mut self) -> Self {
         self.deprecated = true;
@@ -132,7 +132,7 @@ impl Definition {
         self.status
     }
 
-    /// Returns whether the kind is deprecated.
+    /// Returns whether the kind is deprecated, a flag reserved and inert in this slice.
     #[must_use = "callers need the deprecation flag"]
     pub const fn deprecated(&self) -> bool {
         self.deprecated

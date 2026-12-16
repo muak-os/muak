@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 
 use reconcile_core::any::ErasedResource;
 use reconcile_core::definition::ValidationContext;
-use reconcile_core::key::{DEFAULT_NAMESPACE, Key};
+use reconcile_core::key::Key;
 use reconcile_core::meta::{Meta, Timestamp, Uid};
 
 use super::MemoryStore;
@@ -44,10 +44,10 @@ pub(super) fn run(
         if spec.type_id() != definition.spec_type() {
             return Err(StoreError::TypeMismatch);
         }
-        let context = ValidationContext::new(DEFAULT_NAMESPACE, document.name);
+        let context = ValidationContext::new(document.name);
         definition.validate(spec, &context)?;
 
-        let key = Key::new(DEFAULT_NAMESPACE, document.kind, document.name);
+        let key = Key::new(document.kind, document.name);
         let Some(existing) = store.resources.get(&key) else {
             let uid = allocate_uid(next_uid)?;
             let meta = Meta::new(key, Uid::new(uid), now);

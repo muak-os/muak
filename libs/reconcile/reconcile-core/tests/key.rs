@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use reconcile_core::key::{Key, Kind, Name, NameError, Namespace};
+    use reconcile_core::key::{Key, Kind, Name, NameError};
 
     #[test]
     fn valid_name_is_accepted() {
@@ -73,16 +73,8 @@ mod tests {
     #[test]
     fn equal_keys_compare_equal() {
         // ARRANGE
-        let left = Key::new(
-            Namespace::new("default"),
-            Kind::new("Link"),
-            Name::new("muak-dummy0").unwrap(),
-        );
-        let right = Key::new(
-            Namespace::new("default"),
-            Kind::new("Link"),
-            Name::new("muak-dummy0").unwrap(),
-        );
+        let left = Key::new(Kind::new("Link"), Name::new("muak-dummy0").unwrap());
+        let right = Key::new(Kind::new("Link"), Name::new("muak-dummy0").unwrap());
 
         // ACT
         let equal = left == right;
@@ -92,28 +84,23 @@ mod tests {
     }
 
     #[test]
-    fn keys_order_by_namespace_then_kind_then_name() {
+    fn keys_order_by_kind_then_name() {
         // ARRANGE
-        let make = |namespace: &'static str, kind: &'static str, name: &str| {
-            Key::new(
-                Namespace::new(namespace),
-                Kind::new(kind),
-                Name::new(name).unwrap(),
-            )
-        };
-        let base = make("alpha", "Kind", "name");
-        let later_namespace = make("beta", "Kind", "name");
-        let later_kind = make("alpha", "Later", "name");
-        let later_name = make("alpha", "Kind", "other");
+        let make =
+            |kind: &'static str, name: &str| Key::new(Kind::new(kind), Name::new(name).unwrap());
+        let base = make("Kind", "name");
+        let later_kind = make("Later", "name");
+        let later_name = make("Kind", "other");
+        let later_kind_lower_name = make("Later", "aaa");
 
         // ACT
-        let namespace_order = base.cmp(&later_namespace);
         let kind_order = base.cmp(&later_kind);
         let name_order = base.cmp(&later_name);
+        let kind_dominates = base.cmp(&later_kind_lower_name);
 
         // ASSERT
-        assert!(namespace_order.is_lt());
         assert!(kind_order.is_lt());
         assert!(name_order.is_lt());
+        assert!(kind_dominates.is_lt());
     }
 }

@@ -8,7 +8,7 @@ use reconcile_core::definition::{
     Definition, ValidationContext, ValidationError, ValidationErrors,
 };
 use reconcile_core::impl_any_resource;
-use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
+use reconcile_core::key::{ApiVersion, Key, Kind, Name};
 use reconcile_core::meta::{Meta, Timestamp, Uid};
 use reconcile_core::registry::Registry;
 use reconcile_core::resource::Resource;
@@ -246,7 +246,7 @@ pub fn registry() -> Registry {
 /// Panics when `name` is empty or longer than the maximum name length.
 #[must_use = "the key must be used"]
 pub fn key(name: &str) -> Key {
-    Key::new(DEFAULT_NAMESPACE, KIND, Name::new(name).unwrap())
+    Key::new(KIND, Name::new(name).unwrap())
 }
 
 /// Builds the key of the named no-status resource.
@@ -256,7 +256,7 @@ pub fn key(name: &str) -> Key {
 /// Panics when `name` is empty or longer than the maximum name length.
 #[must_use = "the key must be used"]
 pub fn no_status_key(name: &str) -> Key {
-    Key::new(DEFAULT_NAMESPACE, NO_STATUS_KIND, Name::new(name).unwrap())
+    Key::new(NO_STATUS_KIND, Name::new(name).unwrap())
 }
 
 /// Builds the key of the named multi-failure resource.
@@ -266,7 +266,7 @@ pub fn no_status_key(name: &str) -> Key {
 /// Panics when `name` is empty or longer than the maximum name length.
 #[must_use = "the key must be used"]
 pub fn pair_key(name: &str) -> Key {
-    Key::new(DEFAULT_NAMESPACE, PAIR_KIND, Name::new(name).unwrap())
+    Key::new(PAIR_KIND, Name::new(name).unwrap())
 }
 
 /// Builds a timestamp from milliseconds since boot.

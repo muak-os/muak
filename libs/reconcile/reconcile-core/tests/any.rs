@@ -4,7 +4,7 @@
 mod tests {
     use reconcile_core::any::{ErasedResource, Factory};
     use reconcile_core::impl_any_resource;
-    use reconcile_core::key::{Key, Kind, Name, Namespace};
+    use reconcile_core::key::{Key, Kind, Name};
     use reconcile_core::meta::{Meta, Timestamp, Uid};
     use reconcile_core::resource::Resource;
 
@@ -65,11 +65,7 @@ mod tests {
     #[test]
     fn erased_resource_round_trips_through_the_box() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let resource = TestResource::new(meta, TestSpec { value: 7 }, TestStatus { ready: true });
         let boxed: Box<dyn ErasedResource> = Box::new(resource);
@@ -97,11 +93,7 @@ mod tests {
     #[test]
     fn clone_box_produces_an_independent_copy() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let resource = TestResource::new(meta, TestSpec { value: 7 }, TestStatus { ready: true });
         let boxed: Box<dyn ErasedResource> = Box::new(resource);
@@ -130,11 +122,7 @@ mod tests {
     #[test]
     fn mutations_through_the_box_are_visible() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let resource = TestResource::new(meta, TestSpec { value: 7 }, TestStatus::default());
         let mut boxed: Box<dyn ErasedResource> = Box::new(resource);
@@ -162,11 +150,7 @@ mod tests {
     #[test]
     fn factory_make_builds_a_resource_with_the_given_spec() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let spec = TestSpec { value: 9 };
 
@@ -183,11 +167,7 @@ mod tests {
     #[test]
     fn factory_spec_changed_compares_without_mutating() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
 
@@ -209,11 +189,7 @@ mod tests {
     #[test]
     fn factory_set_spec_replaces_the_spec() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let mut resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
 
@@ -232,11 +208,7 @@ mod tests {
     #[test]
     fn factory_set_status_replaces_matching_status() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let mut resource = <TestResource as Factory>::make(meta, &TestSpec { value: 7 }).unwrap();
 
@@ -255,11 +227,7 @@ mod tests {
     #[test]
     fn factory_rejects_a_wrong_spec_type() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Test"),
-            Name::new("sample").unwrap(),
-        );
+        let key = Key::new(Kind::new("Test"), Name::new("sample").unwrap());
         let meta = Meta::new(key, Uid::new(1), Timestamp::new(0));
         let mut resource =
             <TestResource as Factory>::make(meta.clone(), &TestSpec { value: 7 }).unwrap();

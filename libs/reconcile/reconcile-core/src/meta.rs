@@ -104,7 +104,7 @@ pub struct Meta {
     pub deletion_timestamp: Option<Timestamp>,
     /// Finalizers that must run before the resource is deleted.
     pub finalizers: finalizer::Set,
-    /// Owners of the resource.
+    /// Owners of the resource, reserved and inert in this slice.
     pub owner_refs: owner::Set,
     /// Creation timestamp.
     pub created_at: Timestamp,

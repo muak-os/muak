@@ -9,7 +9,7 @@ mod tests {
         ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError, ValidationErrors,
     };
     use reconcile_core::impl_any_resource;
-    use reconcile_core::key::{ApiVersion, DEFAULT_NAMESPACE, Key, Kind, Name};
+    use reconcile_core::key::{ApiVersion, Key, Kind, Name};
     use reconcile_core::meta::{Generation, Meta, Timestamp, Uid};
     use reconcile_core::resource::Resource;
     use reconcile_core::spec::{Conditioned, Spec};
@@ -134,7 +134,7 @@ mod tests {
     }
 
     fn sample_meta() -> Meta {
-        let key = Key::new(DEFAULT_NAMESPACE, KIND, Name::new("sample").expect("name"));
+        let key = Key::new(KIND, Name::new("sample").expect("name"));
 
         Meta::new(key, Uid::new(1), Timestamp::new(0))
     }
@@ -192,7 +192,7 @@ mod tests {
         );
         let spec = ProbeSpec { value: 7 };
         let mut resource = definition.make(sample_meta(), &spec).expect("resource");
-        let context = ValidationContext::new(DEFAULT_NAMESPACE, Name::new("sample").expect("name"));
+        let context = ValidationContext::new(Name::new("sample").expect("name"));
         let mut conditions = Set::default();
         conditions
             .set(ready_condition(), Timestamp::new(10))
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn validator_reports_every_failure_in_order() {
         // ARRANGE
-        let context = ValidationContext::new(DEFAULT_NAMESPACE, Name::new("sample").expect("name"));
+        let context = ValidationContext::new(Name::new("sample").expect("name"));
         let spec = ProbeSpec { value: 0 };
 
         // ACT
@@ -323,7 +323,7 @@ mod tests {
             "probe",
             validate_every_field,
         );
-        let context = ValidationContext::new(DEFAULT_NAMESPACE, Name::new("sample").expect("name"));
+        let context = ValidationContext::new(Name::new("sample").expect("name"));
 
         // ACT
         let errors = definition

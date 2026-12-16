@@ -2,17 +2,13 @@
 
 #[cfg(test)]
 mod tests {
-    use reconcile_core::key::{Key, Kind, Name, Namespace};
+    use reconcile_core::key::{Key, Kind, Name};
     use reconcile_core::meta::{Generation, Meta, ResourceVersion, Timestamp, Uid};
 
     #[test]
     fn new_meta_starts_at_generation_one_and_version_one() {
         // ARRANGE
-        let key = Key::new(
-            Namespace::new("default"),
-            Kind::new("Link"),
-            Name::new("muak-dummy0").unwrap(),
-        );
+        let key = Key::new(Kind::new("Link"), Name::new("muak-dummy0").unwrap());
         let uid = Uid::new(7);
         let created = Timestamp::new(1_000);
 

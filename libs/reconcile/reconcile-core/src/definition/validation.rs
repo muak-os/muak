@@ -3,14 +3,14 @@
 use alloc::vec::Vec;
 
 use super::{ValidationContext, ValidationError, ValidationErrors};
-use crate::key::{Name, Namespace};
+use crate::key::Name;
 use crate::text::{FieldPath, Reason};
 
 impl ValidationContext {
-    /// Builds a validation context from its parts.
+    /// Builds a validation context for the given name.
     #[must_use = "the context must be passed to validation"]
-    pub const fn new(namespace: Namespace, name: Name) -> Self {
-        Self { namespace, name }
+    pub const fn new(name: Name) -> Self {
+        Self { name }
     }
 }
 

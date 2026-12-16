@@ -10,15 +10,13 @@ use core::any::{Any, TypeId};
 
 use crate::any::ErasedResource;
 use crate::condition;
-use crate::key::{ApiVersion, Kind, Name, Namespace};
+use crate::key::{ApiVersion, Kind, Name};
 use crate::meta::Meta;
 use crate::text::{FieldPath, Reason, Text};
 
 /// Identity a resource is validated against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ValidationContext {
-    /// Namespace the resource will live in.
-    pub namespace: Namespace,
     /// Name the resource will have.
     pub name: Name,
 }
