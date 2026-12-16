@@ -78,6 +78,10 @@ members = [
 
     "libs/kernel/kmod",
     "libs/kernel/kmsg",
+
+    "libs/reconcile/reconcile-core",
+    "libs/reconcile/reconcile-store",
+    "libs/reconcile/reconcile-toml",
 ]
 resolver = "3"
 
@@ -168,6 +172,10 @@ oci-client = { path = "libs/container/oci-client", default-features = false }
 ## Kernel
 kmod = { path = "libs/kernel/kmod" }
 kmsg = { path = "libs/kernel/kmsg" }
+
+## Reconcile
+reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
+reconcile-store = { path = "libs/reconcile/reconcile-store", default-features = false }
 
 # External crates
 

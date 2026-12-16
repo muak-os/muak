@@ -1,0 +1,45 @@
+//! Store failures returned to callers.
+
+use core::fmt;
+
+use reconcile_core::text::{FieldPath, Reason};
+
+/// Failure returned by a [`Store`](crate::store::Store) operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoreError {
+    /// The write is rejected because the precondition is stale, the resource is terminating, or the finalizer set is full.
+    Conflict,
+    /// No resource exists under the requested key.
+    NotFound,
+    /// A field failed validation.
+    Invalid {
+        /// Field the failure points at.
+        field: FieldPath,
+        /// Short reason code.
+        reason: Reason,
+    },
+    /// The same document was supplied more than once.
+    Duplicate,
+    /// A type-erased spec or status does not match the resource kind.
+    TypeMismatch,
+    /// The store lock was poisoned by a panic and must be treated as unusable.
+    Poisoned,
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Conflict => f.write_str("resource version or uid conflict"),
+            Self::NotFound => f.write_str("resource not found"),
+            Self::Invalid {
+                ref field,
+                ref reason,
+            } => write!(f, "{field}: {reason}"),
+            Self::Duplicate => f.write_str("duplicate resource"),
+            Self::TypeMismatch => f.write_str("spec or status type mismatch"),
+            Self::Poisoned => f.write_str("store lock poisoned"),
+        }
+    }
+}
+
+impl core::error::Error for StoreError {}
