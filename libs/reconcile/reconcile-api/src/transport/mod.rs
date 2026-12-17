@@ -1,15 +1,4 @@
 //! HTTP/2 prior-knowledge transport over a Unix socket.
-//!
-//! Routes are strict literal paths: `/apis`, `/apply`,
-//! `/apis/{api_version}/{plural}` (list or `watch=1&from=N`),
-//! `/apis/{api_version}/{plural}/{name}` (get or delete) and
-//! `/apis/{api_version}/{plural}/{name}/status` (update status).
-//! Unknown paths return 404 and wrong methods on a known path return 405, both
-//! with the JSON error envelope; finalizer routes are intentionally absent.
-//!
-//! Defaults from [`crate::api::Limits`] and [`crate::api::WatchPolicy`]: body
-//! limit 1 MiB, list limit cap 1000, watch heartbeat 30 s, watch max lifetime
-//! 30 min.
 
 mod handler;
 mod http;
