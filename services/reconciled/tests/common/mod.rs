@@ -37,9 +37,35 @@ impl Daemon {
     #[must_use = "the daemon must be kept alive while serving"]
     pub fn start() -> Self {
         let dir = TempDir::new().unwrap();
-        let resources = dir.path().join("resources.toml");
+
+        Self::spawn(dir, None)
+    }
+
+    /// Starts the daemon with `resources` written to its `resources.toml`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the temporary directory, resources, socket or server cannot be prepared.
+    #[must_use = "the daemon must be kept alive while serving"]
+    pub fn start_with(resources: &str) -> Self {
+        let dir = TempDir::new().unwrap();
+
+        Self::spawn(dir, Some(resources))
+    }
+
+    /// Returns the socket path the daemon listens on.
+    #[must_use = "the test needs the socket path"]
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    fn spawn(dir: TempDir, resources: Option<&str>) -> Self {
+        let resources_path = dir.path().join("resources.toml");
+        if let Some(source) = resources {
+            std::fs::write(&resources_path, source).unwrap();
+        }
         let socket = dir.path().join("run/reconciled.sock");
-        let api = build_api(&resources, fixed_clock).unwrap();
+        let api = build_api(&resources_path, fixed_clock).unwrap();
         prepare_socket(&socket).unwrap();
         let server = Server::bind(&socket, Arc::new(api)).unwrap();
         let handle = tokio::spawn(server.serve());
@@ -49,12 +75,6 @@ impl Daemon {
             _dir: dir,
             handle,
         }
-    }
-
-    /// Returns the socket path the daemon listens on.
-    #[must_use = "the test needs the socket path"]
-    pub fn socket(&self) -> &Path {
-        &self.socket
     }
 }
 

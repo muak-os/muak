@@ -84,6 +84,8 @@ pub fn build_api(resources: &Path, clock: fn() -> Timestamp) -> anyhow::Result<A
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use net_resource::{LinkSpec, LinkType};
+    use reconcile_core::key::{Kind, Name};
     use tempfile::TempDir;
 
     use super::*;
@@ -177,7 +179,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = write_source(
             dir.path(),
-            "api_version = \"muak.dev/v1\"\n[[link]]\nname = \"wan\"\n",
+            "api_version = \"muak.dev/v1\"\n[[widget]]\nname = \"wan\"\n",
         );
 
         // ACT
@@ -185,8 +187,52 @@ mod tests {
         let rendered = format!("{error:#}");
 
         // ASSERT
-        assert!(rendered.contains("unknown table link"));
+        assert!(rendered.contains("unknown table widget"));
         assert!(rendered.contains(&path.display().to_string()));
+    }
+
+    #[test]
+    fn link_document_loads_with_expected_kind_and_spec() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(
+            dir.path(),
+            "api_version = \"muak.dev/v1\"\n\n[[link]]\nname = \"muak-dummy0\"\ntype = \"dummy\"\nup = true\nmtu = 1500\n",
+        );
+
+        // ACT
+        let documents = load_documents(&path).unwrap();
+
+        // ASSERT
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0].kind, Kind::new("Link"));
+        assert_eq!(documents[0].name, Name::new("muak-dummy0").unwrap());
+        assert_eq!(
+            documents[0].spec.downcast_ref::<LinkSpec>(),
+            Some(&LinkSpec {
+                type_: LinkType::Dummy,
+                up: true,
+                mtu: Some(1500),
+            })
+        );
+    }
+
+    #[test]
+    fn invalid_link_mtu_reports_the_codec_validation_error_text() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(
+            dir.path(),
+            "api_version = \"muak.dev/v1\"\n\n[[link]]\nname = \"muak-dummy0\"\ntype = \"dummy\"\nmtu = 100\n",
+        );
+
+        // ACT
+        let error = load_documents(&path).unwrap_err();
+        let rendered = format!("{error:#}");
+
+        // ASSERT
+        assert!(rendered.contains("failed to parse"));
+        assert!(rendered.contains("Link muak-dummy0: mtu: OutOfRange"));
     }
 
     #[test]
