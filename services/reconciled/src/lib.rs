@@ -20,7 +20,7 @@ use reconcile_toml::codec::Codec;
 pub const DEFAULT_RESOURCES_PATH: &str = "/etc/muak/resources.toml";
 
 /// Default path of the Unix socket serving the resource API.
-pub const DEFAULT_SOCKET_PATH: &str = "/run/muak/reconciled.sock";
+pub const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
 
 /// Loads and decodes the resource documents at `path`, treating a missing or blank file as empty.
 ///

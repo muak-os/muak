@@ -8,7 +8,7 @@ mod tests {
     fn default_paths_match_the_daemon_contract() {
         // ARRANGE
         let expected_resources = "/etc/muak/resources.toml";
-        let expected_socket = "/run/muak/reconciled.sock";
+        let expected_socket = "/run/reconcile/reconciled.sock";
 
         // ACT
         let resources = DEFAULT_RESOURCES_PATH;
