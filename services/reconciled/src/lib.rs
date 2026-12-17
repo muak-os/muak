@@ -17,7 +17,7 @@ use reconcile_store::shared::StoreHandle;
 use reconcile_toml::codec::Codec;
 
 /// Default path of the resource documents loaded at startup.
-pub const DEFAULT_RESOURCES_PATH: &str = "/etc/muak/resources.toml";
+pub const DEFAULT_RESOURCES_PATH: &str = "/run/state/resources.toml";
 
 /// Default path of the Unix socket serving the resource API.
 pub const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
