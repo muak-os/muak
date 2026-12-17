@@ -6,7 +6,6 @@ extern crate alloc;
 
 use alloc::sync::Arc;
 use core::time::Duration;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use http_body_util::{BodyExt as _, Full};
@@ -26,7 +25,7 @@ use tokio::task::JoinHandle;
 pub struct Daemon {
     socket: PathBuf,
     _dir: TempDir,
-    handle: JoinHandle<io::Result<()>>,
+    handle: JoinHandle<std::io::Result<()>>,
 }
 
 impl Daemon {

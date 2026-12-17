@@ -2,7 +2,6 @@
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::path::{Path, PathBuf};
 
     use reconciled::load_documents;
@@ -110,7 +109,7 @@ mod tests {
 
     fn write_source(dir: &Path, source: &str) -> PathBuf {
         let path = dir.join("resources.toml");
-        fs::write(&path, source).unwrap();
+        std::fs::write(&path, source).unwrap();
 
         path
     }

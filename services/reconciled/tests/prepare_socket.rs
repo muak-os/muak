@@ -2,7 +2,6 @@
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
 
@@ -29,9 +28,9 @@ mod tests {
         // ARRANGE
         let dir = TempDir::new().unwrap();
         let root = dir.path().join("run");
-        fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
         let socket = root.join("reconciled.sock");
-        fs::write(&socket, b"stale").unwrap();
+        std::fs::write(&socket, b"stale").unwrap();
 
         // ACT
         prepare_socket(&socket).unwrap();
@@ -42,6 +41,6 @@ mod tests {
     }
 
     fn mode_of(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 }

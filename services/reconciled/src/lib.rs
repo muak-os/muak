@@ -7,7 +7,6 @@ pub mod kinds;
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::{fs, io};
 
 use anyhow::Context as _;
 use reconcile_api::api::Api;
@@ -29,9 +28,9 @@ pub const DEFAULT_SOCKET_PATH: &str = "/run/muak/reconciled.sock";
 ///
 /// Returns an error when the file cannot be read, when it is not valid TOML, or when the codec rejects a table, field or duplicate document.
 pub fn load_documents(path: &Path) -> anyhow::Result<Vec<Document>> {
-    let source = match fs::read_to_string(path) {
+    let source = match std::fs::read_to_string(path) {
         Ok(source) => source,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
             return Err(error).with_context(|| format!("failed to read {}", path.display()));
         }
@@ -51,13 +50,13 @@ pub fn load_documents(path: &Path) -> anyhow::Result<Vec<Document>> {
 /// # Errors
 ///
 /// Returns an error when the parent directory cannot be created or chmodded, or when an existing file at `path` cannot be removed.
-pub fn prepare_socket(path: &Path) -> io::Result<()> {
+pub fn prepare_socket(path: &Path) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        std::fs::create_dir_all(parent)?;
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
     }
-    if let Err(error) = fs::remove_file(path)
-        && error.kind() != io::ErrorKind::NotFound
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != std::io::ErrorKind::NotFound
     {
         return Err(error);
     }
