@@ -185,6 +185,9 @@ reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = fa
 reconcile-store = { path = "libs/reconcile/reconcile-store", default-features = false }
 reconcile-toml = { path = "libs/reconcile/reconcile-toml" }
 
+## Services
+reconciled = { path = "services/reconciled" }
+
 # External crates
 
 ## Asynchronous

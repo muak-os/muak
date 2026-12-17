@@ -10,6 +10,7 @@ pub mod logs;
 pub mod power;
 pub mod process;
 pub mod reset;
+mod resource;
 pub mod rollback;
 pub mod security;
 pub mod service;
@@ -110,6 +111,9 @@ async fn run_version_preflight(channel: Channel, console: &Console) {
 
 /// Routes CLI commands to their handlers.
 pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
+    if resource::try_run(&cli, console).await? {
+        return Ok(());
+    }
     if handle_offline_cmd(&cli, console).await? {
         return Ok(());
     }
@@ -197,6 +201,11 @@ async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
         | Commands::Dmesg { .. }
         | Commands::Logs { .. }
         | Commands::Reset { .. }
+        | Commands::Apply { .. }
+        | Commands::Get { .. }
+        | Commands::Watch { .. }
+        | Commands::Describe { .. }
+        | Commands::Delete { .. }
         | Commands::Reboot
         | Commands::Shutdown { .. }
         | Commands::Version => Ok(false),
@@ -312,6 +321,11 @@ async fn handle_cmd(
             power::shutdown(&mut client, console, yes).await
         }
         Commands::Version => version::handle(channel, console).await,
-        Commands::Context { .. } => bail!("Command not handled"),
+        Commands::Context { .. }
+        | Commands::Apply { .. }
+        | Commands::Get { .. }
+        | Commands::Watch { .. }
+        | Commands::Describe { .. }
+        | Commands::Delete { .. } => bail!("Command not handled"),
     }
 }
