@@ -67,13 +67,19 @@ impl MemoryStore {
     fn check(resource: &dyn ErasedResource, precondition: Precondition) -> Result<(), StoreError> {
         let meta = resource.meta();
         if precondition.uid.is_some_and(|uid| uid != meta.uid) {
-            return Err(StoreError::Conflict);
+            return Err(StoreError::Conflict {
+                uid: meta.uid,
+                resource_version: meta.resource_version,
+            });
         }
         if precondition
             .resource_version
             .is_some_and(|version| version != meta.resource_version)
         {
-            return Err(StoreError::Conflict);
+            return Err(StoreError::Conflict {
+                uid: meta.uid,
+                resource_version: meta.resource_version,
+            });
         }
 
         Ok(())

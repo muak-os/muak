@@ -3,13 +3,19 @@
 use core::fmt;
 
 use reconcile_core::definition::{ValidationError, ValidationErrors};
+use reconcile_core::meta::{ResourceVersion, Uid};
 use reconcile_core::text::{FieldPath, Reason};
 
 /// Failure returned by a [`Store`](crate::store::Store) operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
     /// The write is rejected because the precondition is stale, the resource is terminating, or the finalizer set is full.
-    Conflict,
+    Conflict {
+        /// Identifier of the stored resource that conflicts with the write.
+        uid: Uid,
+        /// Resource version of the stored resource that conflicts with the write.
+        resource_version: ResourceVersion,
+    },
     /// No resource exists under the requested key.
     NotFound,
     /// One or more fields failed validation.
@@ -25,7 +31,15 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Self::Conflict => f.write_str("resource version or uid conflict"),
+            Self::Conflict {
+                uid,
+                resource_version,
+            } => write!(
+                f,
+                "conflict with stored resource {} at version {}",
+                uid.get(),
+                resource_version.get()
+            ),
             Self::NotFound => f.write_str("resource not found"),
             Self::Invalid(ref errors) => write!(f, "{errors}"),
             Self::Duplicate => f.write_str("duplicate resource"),

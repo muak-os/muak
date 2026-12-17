@@ -22,7 +22,10 @@ pub(super) fn add(
     let stored = store.resources.get(key).ok_or(StoreError::NotFound)?;
     MemoryStore::check(stored.as_ref(), precondition)?;
     if stored.meta().deletion_timestamp.is_some() {
-        return Err(StoreError::Conflict);
+        return Err(StoreError::Conflict {
+            uid: stored.meta().uid,
+            resource_version: stored.meta().resource_version,
+        });
     }
     let stored_version = stored.meta().resource_version;
     let mut candidate = stored.clone_box();
@@ -30,7 +33,12 @@ pub(super) fn add(
     match candidate.meta_mut().finalizers.insert(finalizer) {
         Ok(()) => {}
         Err(InsertError::Duplicate) => return Ok(stored_version),
-        Err(InsertError::Full) => return Err(StoreError::Conflict),
+        Err(InsertError::Full) => {
+            return Err(StoreError::Conflict {
+                uid: stored.meta().uid,
+                resource_version: stored.meta().resource_version,
+            });
+        }
     }
 
     let version = store.next_version();

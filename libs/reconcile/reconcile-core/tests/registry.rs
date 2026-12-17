@@ -150,7 +150,7 @@ mod tests {
 
     impl_any_resource!(LinkResource);
 
-    fn ready(_resource: &dyn Any) -> ColumnValue {
+    fn ready(_spec: &(dyn Any + Send + Sync), _status: &(dyn Any + Send + Sync)) -> ColumnValue {
         ColumnValue::Bool(true)
     }
 

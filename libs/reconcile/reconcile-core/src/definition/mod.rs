@@ -62,8 +62,8 @@ pub enum ColumnValue {
 pub struct PrintColumn {
     /// Column header name.
     pub name: &'static str,
-    /// Extracts the column value from a resource.
-    pub value: fn(&dyn Any) -> ColumnValue,
+    /// Extracts the column value from the resource spec and status.
+    pub value: fn(&(dyn Any + Send + Sync), &(dyn Any + Send + Sync)) -> ColumnValue,
 }
 
 /// Static description of a resource kind.

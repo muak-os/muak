@@ -1,0 +1,31 @@
+[package]
+name = "reconcile-api"
+description = "Resource API wire format, JSON codecs and synchronous service for reconcile"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Internal
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+
+# Encoding
+serde_json = { workspace = true }
+
+# Transport
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt", "time", "sync"] }
+tokio-stream = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

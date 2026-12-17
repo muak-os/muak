@@ -79,6 +79,7 @@ members = [
     "libs/kernel/kmod",
     "libs/kernel/kmsg",
 
+    "libs/reconcile/reconcile-api",
     "libs/reconcile/reconcile-core",
     "libs/reconcile/reconcile-store",
     "libs/reconcile/reconcile-toml",
