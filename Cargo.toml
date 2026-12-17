@@ -12,6 +12,7 @@ members = [
     "services/modd",
     "services/networkd",
     "services/provisiond",
+    "services/reconciled",
     "services/timed",
     "services/workloadd",
 
@@ -78,6 +79,15 @@ members = [
 
     "libs/kernel/kmod",
     "libs/kernel/kmsg",
+
+    "libs/reconcile/reconcile-api",
+    "libs/reconcile/reconcile-api-unix",
+    "libs/reconcile/reconcile-codegen",
+    "libs/reconcile/reconcile-core",
+    "libs/reconcile/reconcile-queue",
+    "libs/reconcile/reconcile-runtime",
+    "libs/reconcile/reconcile-store",
+    "libs/reconcile/reconcile-toml",
 ]
 resolver = "3"
 
@@ -168,6 +178,16 @@ oci-client = { path = "libs/container/oci-client", default-features = false }
 ## Kernel
 kmod = { path = "libs/kernel/kmod" }
 kmsg = { path = "libs/kernel/kmsg" }
+
+## Reconcile
+reconcile-api = { path = "libs/reconcile/reconcile-api" }
+reconcile-api-unix = { path = "libs/reconcile/reconcile-api-unix" }
+reconcile-codegen = { path = "libs/reconcile/reconcile-codegen" }
+reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
+reconcile-queue = { path = "libs/reconcile/reconcile-queue", default-features = false }
+reconcile-runtime = { path = "libs/reconcile/reconcile-runtime" }
+reconcile-store = { path = "libs/reconcile/reconcile-store", default-features = false }
+reconcile-toml = { path = "libs/reconcile/reconcile-toml" }
 
 # External crates
 

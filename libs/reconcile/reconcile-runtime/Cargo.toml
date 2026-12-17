@@ -1,0 +1,13 @@
+[package]
+name = "reconcile-runtime"
+description = "Generic watcher, controller, and executor loops for extensions"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
