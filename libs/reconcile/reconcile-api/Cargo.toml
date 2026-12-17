@@ -10,24 +10,12 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-# Asynchronous
-tokio = { workspace = true, features = ["net", "rt", "time", "sync"] }
-tokio-stream = { workspace = true }
-
 # Encoding
 serde_json = { workspace = true }
-
-# HTTP
-http-body-util = { workspace = true }
-hyper = { workspace = true }
-hyper-util = { workspace = true }
 
 # Internal
 reconcile-core = { workspace = true }
 reconcile-store = { workspace = true }
-
-[dev-dependencies]
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

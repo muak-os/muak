@@ -4,6 +4,8 @@ use alloc::sync::Arc;
 
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response};
+use reconcile_api::api::Api;
+use reconcile_api::errors::ApiError;
 use reconcile_store::store::Store;
 
 use super::http::{
@@ -12,8 +14,6 @@ use super::http::{
 use super::query::{self, Collection};
 use super::route::{self, Endpoint};
 use super::stream;
-use crate::api::Api;
-use crate::errors::ApiError;
 
 pub(crate) async fn handle<S: Store + Send + 'static>(
     api: Arc<Api<S>>,

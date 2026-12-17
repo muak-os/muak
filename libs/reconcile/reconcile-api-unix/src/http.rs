@@ -6,10 +6,9 @@ use http_body_util::{BodyExt as _, Either, Full, StreamBody};
 use hyper::body::{Bytes, Frame, Incoming};
 use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderValue};
 use hyper::{HeaderMap, Response, StatusCode};
+use reconcile_api::errors::ApiError;
 use serde_json::Value;
 use tokio_stream::wrappers::ReceiverStream;
-
-use crate::errors::ApiError;
 
 pub(crate) type WatchBody = StreamBody<ReceiverStream<Result<Frame<Bytes>, Infallible>>>;
 

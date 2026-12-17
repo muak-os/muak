@@ -1,8 +1,7 @@
 //! Literal path matching for the transport routes.
 
+use reconcile_api::api::Api;
 use reconcile_store::store::Store;
-
-use crate::api::Api;
 
 pub(crate) enum Endpoint<'a> {
     Catalog,

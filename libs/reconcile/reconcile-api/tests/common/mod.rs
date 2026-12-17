@@ -6,23 +6,15 @@ extern crate alloc;
 
 use alloc::sync::Arc;
 use core::any::{Any, TypeId};
-use core::time::Duration;
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use http_body_util::{BodyExt as _, Full};
-use hyper::body::{Bytes, Incoming};
-use hyper::client::conn::http2;
-use hyper::{Request, Response, StatusCode};
-use hyper_util::rt::{TokioExecutor, TokioIo};
-use reconcile_api::api::{Api, Limits, WatchPolicy};
+use reconcile_api::api::Api;
 use reconcile_api::codec::{KindJson, reject_unknown_json};
-use reconcile_api::transport::Server;
 use reconcile_core::definition::{
     ColumnValue, Definition, PrintColumn, ValidationContext, ValidationError, ValidationErrors,
 };
 use reconcile_core::impl_any_resource;
-use reconcile_core::key::{ApiVersion, Key, Kind, Name};
+use reconcile_core::key::{ApiVersion, Key, Kind};
 use reconcile_core::meta::{Meta, ResourceVersion, Timestamp};
 use reconcile_core::registry::Registry;
 use reconcile_core::resource::Resource;
@@ -38,9 +30,6 @@ use reconcile_store::store::{
 use reconcile_store::updates::StatusUpdate;
 use reconcile_store::views::ResourceView;
 use serde_json::{Map, Value, json};
-use tempfile::TempDir;
-use tokio::net::UnixStream;
-use tokio::task::JoinHandle;
 
 /// API version every test kind is registered under.
 pub const API_VERSION: ApiVersion = ApiVersion::new("muak.dev/v1");
@@ -377,55 +366,6 @@ impl KindJson for PairCodec {
     }
 }
 
-/// Running HTTP/2 server bound to a temporary Unix socket.
-pub struct TestServer {
-    path: PathBuf,
-    api: Arc<Api<MemoryStore>>,
-    _dir: TempDir,
-    handle: JoinHandle<std::io::Result<()>>,
-}
-
-impl TestServer {
-    /// Starts a server with a freshly bound socket and spawned accept loop.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the temporary directory or socket cannot be created.
-    #[must_use = "the server must be used"]
-    pub fn start(api: Api<MemoryStore>) -> Self {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("reconcile.sock");
-        let api = Arc::new(api);
-        let server = Server::bind(&path, Arc::clone(&api)).unwrap();
-        let handle = tokio::spawn(server.serve());
-
-        Self {
-            path,
-            api,
-            _dir: dir,
-            handle,
-        }
-    }
-
-    /// Returns the socket path the server listens on.
-    #[must_use = "the test needs the path"]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Returns the service backing the server for direct fixture writes.
-    #[must_use = "the service must be used"]
-    pub fn api(&self) -> &Api<MemoryStore> {
-        &self.api
-    }
-}
-
-impl Drop for TestServer {
-    fn drop(&mut self) {
-        self.handle.abort();
-    }
-}
-
 /// Store test double recording unsubscribe calls before delegating to a memory store.
 pub struct RecordingStore {
     inner: MemoryStore,
@@ -495,154 +435,6 @@ impl Store for RecordingStore {
     }
 }
 
-/// HTTP/2 prior-knowledge client over the test socket.
-pub struct Client {
-    sender: http2::SendRequest<Full<Bytes>>,
-    _conn: JoinHandle<()>,
-}
-
-impl Client {
-    /// Connects to the server socket and completes the HTTP/2 handshake.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the socket connection or HTTP/2 handshake fails.
-    pub async fn connect(server: &TestServer) -> Self {
-        let stream = UnixStream::connect(server.path()).await.unwrap();
-        let (sender, conn) = http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
-            .await
-            .unwrap();
-        let handle = tokio::spawn(async move {
-            let _result = conn.await;
-        });
-
-        Self {
-            sender,
-            _conn: handle,
-        }
-    }
-
-    /// Sends one request and returns the response headers and streaming body.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the request cannot be built or sent.
-    pub async fn request(
-        &mut self,
-        method: &str,
-        path: &str,
-        body: Option<Vec<u8>>,
-    ) -> Response<Incoming> {
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(format!("http://localhost{path}"));
-        let payload = body.unwrap_or_default();
-        if !payload.is_empty() {
-            builder = builder.header(hyper::header::CONTENT_TYPE, "application/json");
-        }
-        let request = builder.body(Full::new(Bytes::from(payload))).unwrap();
-
-        tokio::time::timeout(Duration::from_secs(5), self.sender.send_request(request))
-            .await
-            .expect("request timed out")
-            .expect("request failed")
-    }
-
-    /// Sends one request with an explicit `content-length` header.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the request cannot be built or sent.
-    pub async fn request_declared(
-        &mut self,
-        method: &str,
-        path: &str,
-        body: Vec<u8>,
-        length: u64,
-    ) -> Response<Incoming> {
-        let request = Request::builder()
-            .method(method)
-            .uri(format!("http://localhost{path}"))
-            .header(hyper::header::CONTENT_TYPE, "application/json")
-            .header(hyper::header::CONTENT_LENGTH, length.to_string())
-            .body(Full::new(Bytes::from(body)))
-            .unwrap();
-
-        tokio::time::timeout(Duration::from_secs(5), self.sender.send_request(request))
-            .await
-            .expect("request timed out")
-            .expect("request failed")
-    }
-}
-
-/// Collected HTTP response with status, content type and body bytes.
-pub struct HttpResponse {
-    pub status: StatusCode,
-    pub content_type: Option<String>,
-    pub body: Bytes,
-}
-
-impl HttpResponse {
-    /// Parses the collected body as JSON.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the body is not valid JSON.
-    #[must_use = "the parsed value must be asserted"]
-    pub fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap()
-    }
-}
-
-/// Incremental NDJSON line reader over a streaming response body.
-pub struct LineStream {
-    body: Incoming,
-    buffer: Vec<u8>,
-    eof: bool,
-}
-
-enum Piece {
-    Line(String),
-    Eof(Option<String>),
-    More,
-}
-
-impl LineStream {
-    /// Wraps a response body.
-    #[must_use = "the stream must be read"]
-    pub fn new(body: Incoming) -> Self {
-        Self {
-            body,
-            buffer: Vec::new(),
-            eof: false,
-        }
-    }
-
-    /// Reads the next line or `None` at EOF.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `timeout` elapses before the next line or EOF.
-    pub async fn next_line(&mut self, timeout: Duration) -> Option<String> {
-        tokio::time::timeout(timeout, self.read_line())
-            .await
-            .unwrap()
-    }
-
-    async fn read_line(&mut self) -> Option<String> {
-        let mut piece = next_piece(self).await;
-        while matches!(piece, Piece::More) {
-            piece = next_piece(self).await;
-        }
-
-        match piece {
-            Piece::Line(line) => Some(line),
-            Piece::Eof(rest) => rest,
-            Piece::More => None,
-        }
-    }
-}
-
 /// Builds a registry over the test definitions.
 #[must_use = "the registry must be used"]
 pub fn registry() -> Registry {
@@ -683,25 +475,6 @@ pub fn later_clock() -> Timestamp {
 #[must_use = "the service must be used"]
 pub fn api() -> Api<MemoryStore> {
     Api::new(registry(), &CODECS, store()).with_clock(fixed_clock)
-}
-
-/// Builds a service with an explicit clock, watch policy and limits.
-#[must_use = "the service must be used"]
-pub fn api_with(clock: fn() -> Timestamp, policy: WatchPolicy, limits: Limits) -> Api<MemoryStore> {
-    Api::new(registry(), &CODECS, store())
-        .with_clock(clock)
-        .with_watch_policy(policy)
-        .with_limits(limits)
-}
-
-/// Builds the key of the named primary test resource.
-///
-/// # Panics
-///
-/// Panics when `name` is empty or longer than the maximum name length.
-#[must_use = "the key must be used"]
-pub fn key(name: &str) -> Key {
-    Key::new(TEST_KIND, Name::new(name).unwrap())
 }
 
 /// Builds one apply document object.
@@ -805,59 +578,6 @@ pub fn validate_pair(
     errors.finish()
 }
 
-/// Sends one request on a fresh connection and collects the full response.
-///
-/// # Panics
-///
-/// Panics when the connection, request or body collection fails.
-pub async fn send(
-    server: &TestServer,
-    method: &str,
-    path: &str,
-    body: Option<Vec<u8>>,
-) -> HttpResponse {
-    let mut client = Client::connect(server).await;
-    let response = client.request(method, path, body).await;
-
-    collect_response(response).await
-}
-
-/// Collects the status, content type and body of one response.
-///
-/// # Panics
-///
-/// Panics when the response body cannot be read.
-pub async fn collect_response(response: Response<Incoming>) -> HttpResponse {
-    let status = response.status();
-    let content_type = response
-        .headers()
-        .get(hyper::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-
-    HttpResponse {
-        status,
-        content_type,
-        body,
-    }
-}
-
-/// Reads every NDJSON line until EOF with a per-line timeout.
-///
-/// # Panics
-///
-/// Panics when the line timeout elapses.
-pub async fn read_ndjson(response: Response<Incoming>, timeout: Duration) -> Vec<String> {
-    let mut stream = LineStream::new(response.into_body());
-    let mut lines = Vec::new();
-    while let Some(line) = stream.next_line(timeout).await {
-        lines.push(line);
-    }
-
-    lines
-}
-
 fn decode_u32(value: &Value) -> Result<u32, ValidationErrors> {
     let Some(object) = value.as_object() else {
         return Err(ValidationErrors::from(failure(
@@ -953,45 +673,4 @@ fn label_column(_spec: &(dyn Any + Send + Sync), status: &(dyn Any + Send + Sync
 
 fn encode_unit_status(status: &(dyn Any + Send + Sync)) -> Option<Value> {
     status.downcast_ref::<()>().map(|_unit| Value::Null)
-}
-
-async fn next_piece(stream: &mut LineStream) -> Piece {
-    if let Some(line) = pop_line(&mut stream.buffer) {
-        return Piece::Line(line);
-    }
-    if stream.eof {
-        return Piece::Eof(take_rest(&mut stream.buffer));
-    }
-    let frame = match stream.body.frame().await {
-        Some(Ok(frame)) => frame,
-        Some(Err(error)) => panic!("failed to read response body frame: {error}"),
-        None => {
-            stream.eof = true;
-
-            return Piece::More;
-        }
-    };
-    let Ok(data) = frame.into_data() else {
-        return Piece::More;
-    };
-    stream.buffer.extend_from_slice(&data);
-
-    Piece::More
-}
-
-fn pop_line(buffer: &mut Vec<u8>) -> Option<String> {
-    let position = buffer.iter().position(|byte| *byte == b'\n')?;
-    let line = buffer.drain(..=position).collect::<Vec<_>>();
-    let text = String::from_utf8(line).unwrap();
-
-    Some(text.trim_end().to_owned())
-}
-
-fn take_rest(buffer: &mut Vec<u8>) -> Option<String> {
-    if buffer.is_empty() {
-        return None;
-    }
-    let rest = core::mem::take(buffer);
-
-    Some(String::from_utf8(rest).unwrap())
 }

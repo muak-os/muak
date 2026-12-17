@@ -2119,9 +2119,19 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 name = "reconcile-api"
 version = "0.0.0"
 dependencies = [
+ "reconcile-core",
+ "reconcile-store",
+ "serde_json",
+]
+
+[[package]]
+name = "reconcile-api-unix"
+version = "0.0.0"
+dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "reconcile-api",
  "reconcile-core",
  "reconcile-store",
  "serde_json",

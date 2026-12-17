@@ -7,6 +7,8 @@ use core::time::Duration;
 use http_body_util::StreamBody;
 use hyper::Response;
 use hyper::body::{Bytes, Frame};
+use reconcile_api::api::{WatchFeed, WatchPolicy, WatchPoll};
+use reconcile_api::wire;
 use reconcile_store::store::Store;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -14,8 +16,6 @@ use tokio::time::{Instant, MissedTickBehavior, Sleep, interval, sleep};
 use tokio_stream::wrappers::ReceiverStream;
 
 use super::http::{ResponseBody, WatchBody, ndjson_response};
-use crate::api::{WatchFeed, WatchPolicy, WatchPoll};
-use crate::wire;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const MIN_HEARTBEAT: Duration = Duration::from_millis(1);

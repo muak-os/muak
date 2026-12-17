@@ -1,5 +1,10 @@
 //! HTTP/2 prior-knowledge transport over a Unix socket.
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+extern crate alloc;
+
 mod handler;
 mod http;
 mod query;
@@ -14,10 +19,9 @@ use std::path::Path;
 use hyper::server::conn::http2;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use reconcile_api::api::Api;
 use reconcile_store::store::Store;
 use tokio::net::{UnixListener, UnixStream};
-
-use crate::api::Api;
 
 /// HTTP/2 server bound to a Unix socket and serving one [`Api`].
 pub struct Server<S> {

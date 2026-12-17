@@ -9,5 +9,4 @@ pub mod api;
 pub mod codec;
 pub mod errors;
 mod request;
-pub mod transport;
 pub mod wire;

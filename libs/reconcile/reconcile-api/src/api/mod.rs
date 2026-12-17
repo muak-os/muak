@@ -249,7 +249,7 @@ impl<S: Store + Send> Api<S> {
     /// # Errors
     ///
     /// Returns [`ApiError::NotFound`] when the path pair is unknown and [`ApiError::Internal`] when no codec matches the kind.
-    pub(crate) fn resolve(
+    pub fn resolve(
         &self,
         api_version: &str,
         plural: &str,
