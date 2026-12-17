@@ -99,7 +99,7 @@ mod tests {
     }
 
     fn has_kind_dependency(manifest: &str) -> bool {
-        const KINDS: [&str; 2] = ["net-resource", "net-controller"];
+        const KINDS: [&str; 2] = ["network", "net-controller"];
         manifest
             .lines()
             .any(|line| line_has_kind_dependency(line, &KINDS))
@@ -135,11 +135,9 @@ mod tests {
     #[test]
     fn kind_dependency_detection_handles_comments_and_renames() {
         // ARRANGE
-        let commented = strip_comments(
-            "# net-resource = { workspace = true }\nreconciled = { workspace = true }\n",
-        );
-        let renamed =
-            strip_comments("network = { package = \"net-resource\", workspace = true }\n");
+        let commented =
+            strip_comments("# network = { workspace = true }\nreconciled = { workspace = true }\n");
+        let renamed = strip_comments("net = { package = \"network\", workspace = true }\n");
         let direct = strip_comments("net-controller = { workspace = true }\n");
 
         // ACT
