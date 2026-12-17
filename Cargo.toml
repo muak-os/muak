@@ -79,6 +79,8 @@ members = [
     "libs/kernel/kmod",
     "libs/kernel/kmsg",
 
+    "libs/reconcile/reconcile-api",
+    "libs/reconcile/reconcile-api-unix",
     "libs/reconcile/reconcile-core",
     "libs/reconcile/reconcile-store",
     "libs/reconcile/reconcile-toml",
@@ -174,6 +176,7 @@ kmod = { path = "libs/kernel/kmod" }
 kmsg = { path = "libs/kernel/kmsg" }
 
 ## Reconcile
+reconcile-api = { path = "libs/reconcile/reconcile-api" }
 reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
 reconcile-store = { path = "libs/reconcile/reconcile-store", default-features = false }
 

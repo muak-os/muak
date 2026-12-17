@@ -1,0 +1,21 @@
+[package]
+name = "reconcile-api"
+description = "Resource API wire format, JSON codecs and synchronous service for reconcile"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Encoding
+serde_json = { workspace = true }
+
+# Internal
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+
+[lints]
+workspace = true

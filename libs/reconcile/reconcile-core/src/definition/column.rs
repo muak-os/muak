@@ -17,7 +17,10 @@ impl core::fmt::Display for ColumnValue {
 impl PrintColumn {
     /// Builds a print column from its parts.
     #[must_use = "the column must be stored in a definition"]
-    pub const fn new(name: &'static str, value: fn(&dyn Any) -> ColumnValue) -> Self {
+    pub const fn new(
+        name: &'static str,
+        value: fn(&(dyn Any + Send + Sync), &(dyn Any + Send + Sync)) -> ColumnValue,
+    ) -> Self {
         Self { name, value }
     }
 }

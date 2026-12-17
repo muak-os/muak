@@ -288,6 +288,11 @@ mod tests {
             TestSpec { value: 1 },
         )];
         store.apply(&documents, now(10)).unwrap();
+        let stored = store.get(&key("a")).unwrap().unwrap();
+        let conflict = StoreError::Conflict {
+            uid: stored.meta().uid,
+            resource_version: stored.meta().resource_version,
+        };
         let wrong_uid = Precondition {
             uid: Some(Uid::new(99)),
             resource_version: None,
@@ -308,14 +313,16 @@ mod tests {
         let remove_stale = store.remove_finalizer(&key("a"), "f", stale, now(20));
 
         // ASSERT
-        assert_eq!(status_wrong_uid, Err(StoreError::Conflict));
-        assert_eq!(status_stale, Err(StoreError::Conflict));
-        assert_eq!(delete_wrong_uid, Err(StoreError::Conflict));
-        assert_eq!(delete_stale, Err(StoreError::Conflict));
-        assert_eq!(add_wrong_uid, Err(StoreError::Conflict));
-        assert_eq!(add_stale, Err(StoreError::Conflict));
-        assert_eq!(remove_wrong_uid, Err(StoreError::Conflict));
-        assert_eq!(remove_stale, Err(StoreError::Conflict));
+        assert_eq!(stored.meta().uid, Uid::new(1));
+        assert_eq!(stored.meta().resource_version, ResourceVersion::new(1));
+        assert_eq!(status_wrong_uid, Err(conflict.clone()));
+        assert_eq!(status_stale, Err(conflict.clone()));
+        assert_eq!(delete_wrong_uid, Err(conflict.clone()));
+        assert_eq!(delete_stale, Err(conflict.clone()));
+        assert_eq!(add_wrong_uid, Err(conflict.clone()));
+        assert_eq!(add_stale, Err(conflict.clone()));
+        assert_eq!(remove_wrong_uid, Err(conflict.clone()));
+        assert_eq!(remove_stale, Err(conflict));
     }
 
     #[test]
@@ -383,7 +390,13 @@ mod tests {
         assert_eq!(added, ResourceVersion::new(2));
         assert_eq!(terminating.meta().deletion_timestamp, Some(now(30)));
         assert_eq!(terminating.meta().resource_version, ResourceVersion::new(3));
-        assert_eq!(blocked, Err(StoreError::Conflict));
+        assert_eq!(
+            blocked,
+            Err(StoreError::Conflict {
+                uid: terminating.meta().uid,
+                resource_version: terminating.meta().resource_version,
+            })
+        );
         assert_eq!(removed, FinalizerOutcome::Removed(ResourceVersion::new(4)));
         assert!(store.get(&key("a")).unwrap().is_none());
     }
@@ -405,13 +418,21 @@ mod tests {
         store
             .delete(&key("a"), Precondition::default(), now(30))
             .unwrap();
+        let stored = store.get(&key("a")).unwrap().unwrap();
 
         // ACT
         let readded =
             store.add_finalizer(&key("a"), "muak.dev/f", Precondition::default(), now(40));
 
         // ASSERT
-        assert_eq!(readded, Err(StoreError::Conflict));
+        assert_eq!(stored.meta().resource_version, ResourceVersion::new(3));
+        assert_eq!(
+            readded,
+            Err(StoreError::Conflict {
+                uid: stored.meta().uid,
+                resource_version: stored.meta().resource_version,
+            })
+        );
     }
 
     #[test]
@@ -718,12 +739,20 @@ mod tests {
                 .add_finalizer(&key("a"), finalizer, Precondition::default(), now(20))
                 .unwrap();
         }
+        let stored = store.get(&key("a")).unwrap().unwrap();
 
         // ACT
         let ninth = store.add_finalizer(&key("a"), "f8", Precondition::default(), now(30));
 
         // ASSERT
-        assert_eq!(ninth, Err(StoreError::Conflict));
+        assert_eq!(stored.meta().resource_version, ResourceVersion::new(9));
+        assert_eq!(
+            ninth,
+            Err(StoreError::Conflict {
+                uid: stored.meta().uid,
+                resource_version: stored.meta().resource_version,
+            })
+        );
     }
 
     #[test]
@@ -1725,7 +1754,13 @@ mod tests {
         let after_unchanged = store.get(&key("a")).unwrap().unwrap();
 
         // ASSERT
-        assert_eq!(rejected, Err(StoreError::Conflict));
+        assert_eq!(
+            rejected,
+            Err(StoreError::Conflict {
+                uid: before.meta().uid,
+                resource_version: before.meta().resource_version,
+            })
+        );
         assert_eq!(
             after_rejected
                 .spec()

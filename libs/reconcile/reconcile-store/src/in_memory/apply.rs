@@ -68,7 +68,10 @@ pub(super) fn run(
             None => return Err(StoreError::TypeMismatch),
         }
         if existing.meta().deletion_timestamp.is_some() {
-            return Err(StoreError::Conflict);
+            return Err(StoreError::Conflict {
+                uid: existing.meta().uid,
+                resource_version: existing.meta().resource_version,
+            });
         }
         let mut candidate = existing.clone_box();
         if definition.set_spec(candidate.as_mut(), spec).is_none() {

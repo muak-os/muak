@@ -1,0 +1,34 @@
+[package]
+name = "reconcile-api-unix"
+description = "HTTP/2 prior-knowledge transport over a Unix socket for the reconcile resource API"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net", "rt", "time", "sync"] }
+tokio-stream = { workspace = true }
+
+# Encoding
+serde_json = { workspace = true }
+
+# HTTP
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+
+# Internal
+reconcile-api = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

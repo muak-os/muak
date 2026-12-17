@@ -19,6 +19,7 @@ mod tests {
     const API_VERSION: ApiVersion = ApiVersion::new("muak.dev/v1");
     const KIND: Kind = Kind::new("Probe");
     static COLUMNS: [PrintColumn; 1] = [PrintColumn::new("READY", ready)];
+    static COMBINED_COLUMNS: [PrintColumn; 1] = [PrintColumn::new("COMBINED", combined)];
 
     #[derive(Clone, Debug, Default, PartialEq)]
     struct ProbeSpec {
@@ -89,8 +90,17 @@ mod tests {
         value: u32,
     }
 
-    fn ready(_resource: &dyn Any) -> ColumnValue {
+    fn ready(_spec: &(dyn Any + Send + Sync), _status: &(dyn Any + Send + Sync)) -> ColumnValue {
         ColumnValue::Bool(true)
+    }
+
+    fn combined(spec: &(dyn Any + Send + Sync), status: &(dyn Any + Send + Sync)) -> ColumnValue {
+        let spec = spec.downcast_ref::<ProbeSpec>().expect("probe spec");
+        let status = status.downcast_ref::<ProbeStatus>().expect("probe status");
+
+        let ready = u64::from(status.conditions.get(Type::READY).is_some());
+
+        ColumnValue::Number(u64::from(spec.value).saturating_add(ready))
     }
 
     fn validate(
@@ -323,6 +333,33 @@ mod tests {
         assert_eq!(definition.print_columns().len(), 1);
         assert!(definition.status());
         assert!(definition.deprecated());
+    }
+
+    #[test]
+    fn print_column_reads_spec_and_status() {
+        // ARRANGE
+        let definition = Definition::for_resource::<ProbeResource>(
+            API_VERSION,
+            KIND,
+            "probes",
+            "probe",
+            validate,
+        )
+        .with_columns(&COMBINED_COLUMNS);
+        let spec = ProbeSpec { value: 4 };
+        let mut conditions = Set::default();
+        conditions
+            .set(ready_condition(), Timestamp::new(10))
+            .expect("condition");
+        let status = ProbeStatus { conditions };
+        let column = &definition.print_columns()[0];
+
+        // ACT
+        let value = (column.value)(&spec, &status);
+
+        // ASSERT
+        assert_eq!(column.name, "COMBINED");
+        assert_eq!(value, ColumnValue::Number(5));
     }
 
     #[test]
