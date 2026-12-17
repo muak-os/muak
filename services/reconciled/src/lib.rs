@@ -79,3 +79,170 @@ pub fn build_api(resources: &Path, clock: fn() -> Timestamp) -> anyhow::Result<A
 
     Ok(Api::new(registry, &kinds::JSON_CODECS, store).with_clock(clock))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn default_paths_match_the_daemon_contract() {
+        // ARRANGE
+        let expected_resources = "/run/state/resources.toml";
+        let expected_socket = "/run/reconcile/reconciled.sock";
+
+        // ACT
+        let resources = DEFAULT_RESOURCES_PATH;
+        let socket = DEFAULT_SOCKET_PATH;
+
+        // ASSERT
+        assert_eq!(resources, expected_resources);
+        assert_eq!(socket, expected_socket);
+    }
+
+    #[test]
+    fn missing_file_loads_as_empty() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("resources.toml");
+
+        // ACT
+        let documents = load_documents(&path).unwrap();
+
+        // ASSERT
+        assert!(documents.is_empty());
+    }
+
+    #[test]
+    fn empty_file_loads_as_empty() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(dir.path(), "");
+
+        // ACT
+        let documents = load_documents(&path).unwrap();
+
+        // ASSERT
+        assert!(documents.is_empty());
+    }
+
+    #[test]
+    fn whitespace_only_file_loads_as_empty() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(dir.path(), "  \n\t\n");
+
+        // ACT
+        let documents = load_documents(&path).unwrap();
+
+        // ASSERT
+        assert!(documents.is_empty());
+    }
+
+    #[test]
+    fn api_version_without_tables_loads_as_empty() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(dir.path(), "api_version = \"muak.dev/v1\"\n");
+
+        // ACT
+        let documents = load_documents(&path).unwrap();
+
+        // ASSERT
+        assert!(documents.is_empty());
+    }
+
+    #[test]
+    fn malformed_toml_reports_the_codec_parse_error() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(dir.path(), "api_version = \"muak.dev/v1\"\n[[link]\n");
+
+        // ACT
+        let error = load_documents(&path).unwrap_err();
+        let rendered = format!("{error:#}");
+
+        // ASSERT
+        assert!(rendered.contains("failed to parse"));
+        assert!(rendered.contains(&path.display().to_string()));
+        assert!(rendered.contains("parse error:"));
+    }
+
+    #[test]
+    fn unknown_table_reports_the_codec_error_text() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(
+            dir.path(),
+            "api_version = \"muak.dev/v1\"\n[[link]]\nname = \"wan\"\n",
+        );
+
+        // ACT
+        let error = load_documents(&path).unwrap_err();
+        let rendered = format!("{error:#}");
+
+        // ASSERT
+        assert!(rendered.contains("unknown table link"));
+        assert!(rendered.contains(&path.display().to_string()));
+    }
+
+    #[test]
+    fn missing_api_version_is_rejected() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = write_source(dir.path(), "[[link]]\nname = \"wan\"\n");
+
+        // ACT
+        let error = load_documents(&path).unwrap_err();
+        let rendered = format!("{error:#}");
+
+        // ASSERT
+        assert!(rendered.contains("missing api_version"));
+    }
+
+    #[test]
+    fn creates_missing_parent_with_private_permissions() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join("run");
+        let socket = root.join("reconciled.sock");
+
+        // ACT
+        prepare_socket(&socket).unwrap();
+
+        // ASSERT
+        assert!(!socket.exists());
+        assert_eq!(mode_of(&root), 0o700);
+    }
+
+    #[test]
+    fn removes_stale_file_and_keeps_private_parent_permissions() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join("run");
+        std::fs::create_dir_all(&root).unwrap();
+        let socket = root.join("reconciled.sock");
+        std::fs::write(&socket, b"stale").unwrap();
+
+        // ACT
+        prepare_socket(&socket).unwrap();
+
+        // ASSERT
+        assert!(!socket.exists());
+        assert_eq!(mode_of(&root), 0o700);
+    }
+
+    fn write_source(dir: &Path, source: &str) -> PathBuf {
+        let path = dir.join("resources.toml");
+        std::fs::write(&path, source).unwrap();
+
+        path
+    }
+
+    fn mode_of(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+}
