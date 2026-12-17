@@ -28,21 +28,14 @@ use mac::Mac;
 const MAX_LEN: usize = 15;
 
 /// Opaque backend link identifier.
-///
-/// The identifier's value is only meaningful for comparison within one backend or inventory
-/// snapshot. It is explicitly not a Linux ifindex.
 pub type LinkId = ids::LinkId;
 
 /// Backend-reported link kind.
-///
-/// Identifies whether a link is Ethernet, loopback, wireless, bridge, VLAN, bond, dummy, tunnel, or
-/// another virtual or unknown kind reported by the backend.
 pub type LinkKind = kinds::LinkKind;
 
 /// A validated interface label.
 ///
-/// The payload is at most 15 bytes, bounded for compatibility with common Unix interface naming
-/// limits.
+/// The payload is at most 15 bytes, bounded for compatibility with common Unix interface naming limits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Name {
     bytes: [u8; MAX_LEN],

@@ -1,9 +1,6 @@
 //! Opaque backend link identifiers.
 
 /// Opaque backend link identifier.
-///
-/// The value is only meaningful for comparison within one backend or inventory snapshot. It is
-/// explicitly not a Linux ifindex.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LinkId(u32);
 
