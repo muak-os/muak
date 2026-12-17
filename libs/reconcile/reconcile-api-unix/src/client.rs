@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn extract_line_waits_for_split_multibyte_utf8() {
         // ARRANGE
-        let mut buffer = b"caf\xc3".to_vec();
+        let mut buffer = b"muak\xc3".to_vec();
 
         // ACT
         let pending = extract_line(&mut buffer).unwrap();
@@ -301,7 +301,7 @@ mod tests {
 
         // ASSERT
         assert!(pending.is_none());
-        assert_eq!(line.as_deref(), Some("café"));
+        assert_eq!(line.as_deref(), Some("muaké"));
     }
 
     #[test]
