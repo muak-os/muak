@@ -2161,6 +2161,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "reconciled"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "granola",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "reconcile-api",
+ "reconcile-api-unix",
+ "reconcile-core",
+ "reconcile-store",
+ "reconcile-toml",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
