@@ -2122,6 +2122,15 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-api-unix"
 version = "0.0.0"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+]
 
 [[package]]
 name = "reconcile-codegen"
