@@ -29,6 +29,7 @@ members = [
     "domain/disk",
     "domain/luks-seal",
     "domain/medium",
+    "domain/network",
     "domain/volume",
 
     "libs/tui",
@@ -48,7 +49,6 @@ members = [
     "libs/network/net-loop",
     "libs/network/netmodel",
     "libs/network/net-observe",
-    "libs/network/net-resource",
     "libs/network/net-runtime",
     "libs/network/net-runtime-tokio",
     "libs/network/net-supervisor",
@@ -116,6 +116,7 @@ config = { path = "domain/config" }
 disk = { path = "domain/disk" }
 luks-seal = { path = "domain/luks-seal" }
 medium = { path = "domain/medium" }
+network = { path = "domain/network" }
 volume = { path = "domain/volume" }
 
 ## Libraries
@@ -139,7 +140,6 @@ netlink-linux = { path = "libs/network/netlink-linux" }
 net-loop = { path = "libs/network/net-loop" }
 netmodel = { path = "libs/network/netmodel" }
 net-observe = { path = "libs/network/net-observe" }
-net-resource = { path = "libs/network/net-resource" }
 net-runtime = { path = "libs/network/net-runtime", default-features = false }
 net-runtime-tokio = { path = "libs/network/net-runtime-tokio" }
 net-supervisor = { path = "libs/network/net-supervisor", default-features = false }

@@ -1,5 +1,5 @@
 [package]
-name = "net-resource"
+name = "network"
 description = "Reconcile resource kind for network links"
 edition.workspace = true
 rust-version.workspace = true

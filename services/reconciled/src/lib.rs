@@ -84,7 +84,7 @@ pub fn build_api(resources: &Path, clock: fn() -> Timestamp) -> anyhow::Result<A
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use net_resource::{LinkSpec, LinkType};
+    use network::{LinkSpec, LinkType};
     use reconcile_core::key::{Kind, Name};
     use tempfile::TempDir;
 

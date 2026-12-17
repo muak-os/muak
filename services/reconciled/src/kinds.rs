@@ -1,6 +1,6 @@
-//! Composition root for the resource kinds the daemon registers.
+//! Composition root for the resource kinds registered from the network domain.
 
-use net_resource::{LINK, LINK_DECODER, LINK_JSON};
+use network::{LINK, LINK_DECODER, LINK_JSON};
 use reconcile_api::codec::KindJson;
 use reconcile_core::definition::Definition;
 use reconcile_core::registry::Registry;

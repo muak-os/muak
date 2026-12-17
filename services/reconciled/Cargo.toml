@@ -18,7 +18,7 @@ anyhow = { workspace = true }
 
 # Internal
 granola = { workspace = true }
-net-resource = { workspace = true }
+network = { workspace = true }
 reconcile-api = { workspace = true }
 reconcile-api-unix = { workspace = true }
 reconcile-core = { workspace = true }

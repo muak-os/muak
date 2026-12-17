@@ -1516,18 +1516,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "net-resource"
-version = "0.0.0"
-dependencies = [
- "reconcile-api",
- "reconcile-core",
- "reconcile-store",
- "reconcile-toml",
- "serde_json",
- "toml",
-]
-
-[[package]]
 name = "net-runtime"
 version = "0.0.0"
 dependencies = [
@@ -1649,6 +1637,18 @@ dependencies = [
  "mac",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "network"
+version = "0.0.0"
+dependencies = [
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "reconcile-toml",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -2181,7 +2181,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "net-resource",
+ "network",
  "reconcile-api",
  "reconcile-api-unix",
  "reconcile-core",

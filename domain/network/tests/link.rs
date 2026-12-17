@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use net_resource::{DECODERS, LINK, LinkSpec, LinkStatus, LinkType};
+    use network::{DECODERS, LINK, LinkSpec, LinkStatus, LinkType};
     use reconcile_core::condition::{Condition, Set, State, Type};
     use reconcile_core::definition::{Definition, ValidationErrors};
     use reconcile_core::key::{ApiVersion, Key, Kind, Name};
