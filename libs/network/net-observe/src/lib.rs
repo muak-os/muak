@@ -121,10 +121,10 @@ impl fmt::Display for EffectKind {
 /// Administrative and carrier state of a discovered link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkSnapshot {
-    /// Interface name.
+    /// Interface label.
     pub name: Name,
-    /// Kernel interface index.
-    pub index: u32,
+    /// Opaque backend link identifier.
+    pub id: netmodel::LinkId,
     /// Administrative state.
     pub admin: AdminState,
     /// Carrier state.
@@ -135,7 +135,7 @@ impl From<&Link> for LinkSnapshot {
     fn from(link: &Link) -> Self {
         Self {
             name: link.name,
-            index: link.index,
+            id: link.id,
             admin: link.admin,
             carrier: link.carrier,
         }
@@ -183,10 +183,10 @@ pub enum Event {
     },
     /// A link created by the runtime reported itself ready.
     LinkReady {
-        /// Link name.
+        /// Link label.
         name: Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: netmodel::LinkId,
         /// Current link state.
         state: LinkState,
     },
@@ -309,16 +309,16 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_conversion_keeps_name_index_and_state() {
+    fn snapshot_conversion_keeps_name_id_and_state() {
         // ARRANGE
         let link = netmodel::Link {
             name: name("eth0"),
-            index: 2,
+            id: netmodel::LinkId::new(2),
             mac: mac::Mac::default(),
             mtu: 1500,
             admin: netmodel::AdminState::Up,
             carrier: netmodel::CarrierState::Down,
-            is_virtual: false,
+            kind: netmodel::LinkKind::Other,
             master: None,
             bond: None,
         };
@@ -328,7 +328,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(snapshot.name, name("eth0"));
-        assert_eq!(snapshot.index, 2);
+        assert_eq!(snapshot.id, netmodel::LinkId::new(2));
         assert_eq!(snapshot.admin, netmodel::AdminState::Up);
         assert_eq!(snapshot.carrier, netmodel::CarrierState::Down);
     }

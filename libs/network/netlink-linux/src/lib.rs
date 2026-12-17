@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 mod carrier;
+mod kind;
 mod message;
 mod parse;
 

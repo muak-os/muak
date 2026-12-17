@@ -6,13 +6,13 @@ use core::fmt;
 
 #[cfg(feature = "alloc")]
 use crate::LinkSpec;
-use crate::Name;
+use crate::{LinkId, Name};
 
-/// Kernel-visible state of a bond link.
+/// Backend-reported state of a bond link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct State {
-    /// Kernel interface index of the port the kernel reports as active, if any.
-    pub active: Option<u32>,
+    /// Identifier of the port the backend reports as active, if any.
+    pub active: Option<LinkId>,
 }
 
 /// Aggregation mode of a bond link.

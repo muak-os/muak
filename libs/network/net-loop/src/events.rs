@@ -83,6 +83,6 @@ const fn event_name(event: &netmodel::LinkEvent) -> Option<&netmodel::Name> {
         netmodel::LinkEvent::Up { ref name, .. }
         | netmodel::LinkEvent::Down { ref name, .. }
         | netmodel::LinkEvent::Added { ref name, .. } => Some(name),
-        netmodel::LinkEvent::Deleted { .. } | netmodel::LinkEvent::Error(_) => None,
+        netmodel::LinkEvent::Deleted { .. } => None,
     }
 }

@@ -82,41 +82,49 @@ fn ensure(state: &mut State, name: &netmodel::Name, spec: netmodel::LinkSpec) ->
         return Ok(());
     }
 
-    let bond = match spec {
-        netmodel::LinkSpec::Dummy => None,
+    let (bond, kind) = match spec {
+        netmodel::LinkSpec::Dummy => (None, netmodel::LinkKind::Dummy),
         netmodel::LinkSpec::Bridge { stp } => {
             state.bridges.push((*name, stp));
-            None
+            (None, netmodel::LinkKind::Bridge)
         }
         netmodel::LinkSpec::Vlan { parent, id } => {
             if !state.links.iter().any(|link| link.name == parent) {
                 return Err(super::not_found());
             }
             state.vlans.push((*name, parent, id));
-            None
+            (None, netmodel::LinkKind::Vlan)
         }
         netmodel::LinkSpec::Bond { options } => {
             state.bonds.push((*name, options));
-            Some(netmodel::bond::State { active: None })
+            (
+                Some(netmodel::bond::State { active: None }),
+                netmodel::LinkKind::Bond,
+            )
         }
     };
-    create_virtual(state, name, bond);
+    create_virtual(state, name, bond, kind);
 
     Ok(())
 }
 
-fn create_virtual(state: &mut State, name: &netmodel::Name, bond: Option<netmodel::bond::State>) {
-    let index = state.next_link_index;
-    state.next_link_index = state.next_link_index.wrapping_add(1);
+fn create_virtual(
+    state: &mut State,
+    name: &netmodel::Name,
+    bond: Option<netmodel::bond::State>,
+    kind: netmodel::LinkKind,
+) {
+    let id = netmodel::LinkId::new(state.next_link_id);
+    state.next_link_id = state.next_link_id.wrapping_add(1);
     let link_state = netmodel::LinkState::Down;
     state.links.push(netmodel::Link {
         name: *name,
-        index,
+        id,
         mac: mac::Mac::default(),
         mtu: 1500,
         admin: link_state.admin(),
         carrier: link_state.carrier(),
-        is_virtual: true,
+        kind,
         master: None,
         bond,
     });
@@ -150,18 +158,18 @@ fn set_state(
 }
 
 fn set_master(state: &mut State, port: &netmodel::Name, master: &netmodel::Name) -> Result<()> {
-    let index = state
+    let master_id = state
         .links
         .iter()
         .find(|link| &link.name == master)
-        .map(|link| link.index)
+        .map(|link| link.id)
         .ok_or_else(super::not_found)?;
     let link = state
         .links
         .iter_mut()
         .find(|link| &link.name == port)
         .ok_or_else(super::not_found)?;
-    link.master = Some(index);
+    link.master = Some(master_id);
 
     Ok(())
 }

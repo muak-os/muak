@@ -58,7 +58,7 @@ impl Observed {
 fn link() -> LinkInfo {
     LinkInfo {
         name: Name::new("eth0").expect("valid name"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
         mac: Mac::new(MAC),
         state: LinkState::Up,
     }

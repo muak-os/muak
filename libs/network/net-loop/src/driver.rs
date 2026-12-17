@@ -176,7 +176,7 @@ pub(crate) async fn owner_link<R: net_runtime::Runtime>(
     };
     let info = ip_method::LinkInfo {
         name: *owner,
-        index: link.index,
+        id: link.id,
         mac: link.mac,
         state,
     };
@@ -188,7 +188,7 @@ pub(crate) async fn owner_link<R: net_runtime::Runtime>(
 pub(crate) const fn link_info(link: &netmodel::Link) -> ip_method::LinkInfo {
     ip_method::LinkInfo {
         name: link.name,
-        index: link.index,
+        id: link.id,
         mac: link.mac,
         state: link.state(),
     }

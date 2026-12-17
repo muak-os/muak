@@ -40,9 +40,9 @@ impl fmt::Display for Line<'_> {
             },
             Event::LinkReady {
                 ref name,
-                index,
+                id,
                 state,
-            } => write!(f, "Link {name} ready (index {index}, state: {state})"),
+            } => write!(f, "Link {name} ready (id {}, state: {state})", id.get()),
             Event::Enslaved {
                 ref port,
                 ref master,
@@ -123,20 +123,17 @@ fn optional_name(formatter: &mut fmt::Formatter<'_>, name: Option<&netmodel::Nam
 
 fn link_event(formatter: &mut fmt::Formatter<'_>, event: &netmodel::LinkEvent) -> fmt::Result {
     match *event {
-        netmodel::LinkEvent::Up { ref name, index } => {
-            write!(formatter, "Event: Link up {name} (index {index})")
+        netmodel::LinkEvent::Up { ref name, id } => {
+            write!(formatter, "Event: Link up {name} (id {})", id.get())
         }
-        netmodel::LinkEvent::Down { ref name, index } => {
-            write!(formatter, "Event: Link down {name} (index {index})")
+        netmodel::LinkEvent::Down { ref name, id } => {
+            write!(formatter, "Event: Link down {name} (id {})", id.get())
         }
-        netmodel::LinkEvent::Added {
-            ref name, index, ..
-        } => write!(formatter, "Event: Link added {name} (index {index})"),
-        netmodel::LinkEvent::Deleted { ref name, index } => {
-            write!(formatter, "Event: Link deleted {name} (index {index})")
+        netmodel::LinkEvent::Added { ref name, id, .. } => {
+            write!(formatter, "Event: Link added {name} (id {})", id.get())
         }
-        netmodel::LinkEvent::Error(failure) => {
-            write!(formatter, "Event: Link monitor error: {failure}")
+        netmodel::LinkEvent::Deleted { ref name, id } => {
+            write!(formatter, "Event: Link deleted {name} (id {})", id.get())
         }
     }
 }
@@ -202,7 +199,6 @@ fn finished(
 #[cfg(test)]
 mod tests {
     use core::fmt::Write as _;
-    use core::num::NonZeroI32;
 
     use net_observe::{EffectKind, Event, SupervisorState, interface};
 
@@ -280,12 +276,12 @@ mod tests {
         // ARRANGE
         let physical = netmodel::Link {
             name: name("eth0"),
-            index: 8,
+            id: netmodel::LinkId::new(8),
             mac: mac::Mac::default(),
             mtu: 1500,
             admin: netmodel::AdminState::Up,
             carrier: netmodel::CarrierState::Up,
-            is_virtual: false,
+            kind: netmodel::LinkKind::Ethernet,
             master: None,
             bond: None,
         };
@@ -305,12 +301,12 @@ mod tests {
         // ARRANGE
         let physical = netmodel::Link {
             name: name("eth0"),
-            index: 8,
+            id: netmodel::LinkId::new(8),
             mac: mac::Mac::default(),
             mtu: 1500,
             admin: netmodel::AdminState::Up,
             carrier: netmodel::CarrierState::Up,
-            is_virtual: false,
+            kind: netmodel::LinkKind::Ethernet,
             master: None,
             bond: None,
         };
@@ -336,12 +332,12 @@ mod tests {
     }
 
     #[test]
-    fn link_events_name_the_link_and_index() {
+    fn link_events_name_the_link_and_id() {
         // ARRANGE
         let event = Event::LinkEvent {
             event: netmodel::LinkEvent::Up {
                 name: name("eth0"),
-                index: 8,
+                id: netmodel::LinkId::new(8),
             },
         };
 
@@ -349,23 +345,7 @@ mod tests {
         let text = render(&event);
 
         // ASSERT
-        assert_eq!(text, "Event: Link up eth0 (index 8)");
-    }
-
-    #[test]
-    fn monitor_failures_report_the_cause() {
-        // ARRANGE
-        let event = Event::LinkEvent {
-            event: netmodel::LinkEvent::Error(netmodel::error::LinkError::Errno(
-                NonZeroI32::new(105_i32).expect("non-zero"),
-            )),
-        };
-
-        // ACT
-        let text = render(&event);
-
-        // ASSERT
-        assert_eq!(text, "Event: Link monitor error: error code 105");
+        assert_eq!(text, "Event: Link up eth0 (id 8)");
     }
 
     #[test]
@@ -374,10 +354,10 @@ mod tests {
         assert_eq!(
             render(&Event::LinkReady {
                 name: name("br0"),
-                index: 9,
+                id: netmodel::LinkId::new(9),
                 state: netmodel::LinkState::Up,
             }),
-            "Link br0 ready (index 9, state: up)"
+            "Link br0 ready (id 9, state: up)"
         );
         assert_eq!(
             render(&Event::Enslaved {

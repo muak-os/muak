@@ -27,7 +27,7 @@ pub(crate) fn on_snapshot(
 pub(crate) fn on_link_ready(
     supervisor: &mut Supervisor,
     name: &netmodel::Name,
-    index: u32,
+    id: netmodel::LinkId,
     mac: mac::Mac,
     mtu: u32,
     state: netmodel::LinkState,
@@ -41,7 +41,7 @@ pub(crate) fn on_link_ready(
     {
         supervisor.state.l3_owner = Some(*name);
     }
-    upsert_link(supervisor, name, index, mac, mtu, state);
+    upsert_link(supervisor, name, id, mac, mtu, state);
     provision::configure_link(supervisor, name);
     dns::flush(supervisor);
 }
@@ -70,7 +70,7 @@ pub(crate) fn on_detached(supervisor: &mut Supervisor, port: &netmodel::Name) {
 fn upsert_link(
     supervisor: &mut Supervisor,
     name: &netmodel::Name,
-    index: u32,
+    id: netmodel::LinkId,
     mac: mac::Mac,
     mtu: u32,
     state: netmodel::LinkState,
@@ -84,12 +84,12 @@ fn upsert_link(
 
     supervisor.links.push(netmodel::Link {
         name: *name,
-        index,
+        id,
         mac,
         mtu,
         admin: state.admin(),
         carrier: state.carrier(),
-        is_virtual: false,
+        kind: netmodel::LinkKind::Other,
         master: None,
         bond: None,
     });
@@ -119,7 +119,7 @@ mod tests {
         on_link_ready(
             &mut supervisor,
             &name,
-            2,
+            netmodel::LinkId::new(2),
             mac::Mac::default(),
             9000,
             netmodel::LinkState::Up,
@@ -128,7 +128,7 @@ mod tests {
         on_link_ready(
             &mut supervisor,
             &name,
-            2,
+            netmodel::LinkId::new(2),
             mac::Mac::default(),
             1400,
             netmodel::LinkState::Up,

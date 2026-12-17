@@ -9,7 +9,7 @@ mod backend {
     use ip_method::{SocketKind, SocketSlot, SocketSpec};
     use net_runtime::error::RuntimeError;
     use net_runtime_tokio::Tokio;
-    use netmodel::Name;
+    use netmodel::{LinkId, Name};
     use tokio::time::timeout;
 
     fn spec(kind: SocketKind, bind: core::net::SocketAddr) -> SocketSpec {
@@ -132,8 +132,9 @@ mod backend {
             .expect("loopback should exist");
 
         // ASSERT
-        assert!(link.index > 0);
         assert_eq!(link.name, name);
+        assert_eq!(LinkId::new(link.id.get()), link.id);
+        assert_eq!(link.kind, netmodel::LinkKind::Loopback);
     }
 
     #[tokio::test]

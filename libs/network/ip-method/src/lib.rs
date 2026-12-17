@@ -9,7 +9,7 @@ use std::io;
 use std::time::{Instant, SystemTime};
 
 use mac::Mac;
-use netmodel::{LinkState, MethodState, Name};
+use netmodel::{LinkId, LinkState, MethodState, Name};
 
 use crate::error::IpMethodError;
 
@@ -101,10 +101,10 @@ pub struct SocketSpec {
 /// A snapshot of the link an address method runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkInfo {
-    /// Interface name.
+    /// Interface label.
     pub name: Name,
-    /// Kernel interface index.
-    pub index: u32,
+    /// Opaque backend link identifier.
+    pub id: LinkId,
     /// Hardware address.
     pub mac: Mac,
     /// Current link state.

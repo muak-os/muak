@@ -9,7 +9,9 @@ extern crate alloc;
 
 pub mod bond;
 pub mod error;
+pub mod ids;
 mod interface;
+pub mod kinds;
 mod link;
 mod name;
 mod state;
@@ -23,13 +25,24 @@ use core::net::{Ipv4Addr, Ipv6Addr};
 
 use mac::Mac;
 
-use crate::error::LinkError;
-
 const MAX_LEN: usize = 15;
 
-/// A validated Linux network interface name.
+/// Opaque backend link identifier.
 ///
-/// The payload is at most 15 bytes, the `IFNAMSIZ` bound without the NUL terminator.
+/// The identifier's value is only meaningful for comparison within one backend or inventory
+/// snapshot. It is explicitly not a Linux ifindex.
+pub type LinkId = ids::LinkId;
+
+/// Backend-reported link kind.
+///
+/// Identifies whether a link is Ethernet, loopback, wireless, bridge, VLAN, bond, dummy, tunnel, or
+/// another virtual or unknown kind reported by the backend.
+pub type LinkKind = kinds::LinkKind;
+
+/// A validated interface label.
+///
+/// The payload is at most 15 bytes, bounded for compatibility with common Unix interface naming
+/// limits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Name {
     bytes: [u8; MAX_LEN],
@@ -104,10 +117,10 @@ pub enum LinkState {
 /// A domain snapshot of a network link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
-    /// Interface name.
+    /// Interface label.
     pub name: Name,
-    /// Kernel interface index.
-    pub index: u32,
+    /// Opaque backend link identifier.
+    pub id: LinkId,
     /// Hardware address.
     pub mac: Mac,
     /// Maximum transmission unit in bytes.
@@ -116,11 +129,11 @@ pub struct Link {
     pub admin: AdminState,
     /// Carrier state.
     pub carrier: CarrierState,
-    /// Whether the device carries a virtual link kind.
-    pub is_virtual: bool,
-    /// Index of the master (bridge/bond) this device is enslaved to, if any.
-    pub master: Option<u32>,
-    /// Bond state the kernel reports for this link, when the link is a bond.
+    /// Backend-reported kind of the link.
+    pub kind: LinkKind,
+    /// Identifier of the master (bridge/bond) this device is enslaved to, if any.
+    pub master: Option<LinkId>,
+    /// Bond state the backend reports for this link, when the link is a bond.
     pub bond: Option<bond::State>,
 }
 
@@ -282,34 +295,32 @@ pub struct Ipv6Config {
 pub enum LinkEvent {
     /// Carrier detected on the link.
     Up {
-        /// Interface name.
+        /// Interface label.
         name: Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: LinkId,
     },
     /// Carrier lost on the link.
     Down {
-        /// Interface name.
+        /// Interface label.
         name: Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: LinkId,
     },
     /// The link was added.
     Added {
-        /// Interface name.
+        /// Interface label.
         name: Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: LinkId,
         /// Hardware address.
         mac: Mac,
     },
     /// The link was removed.
     Deleted {
-        /// Interface name.
+        /// Interface label.
         name: Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: LinkId,
     },
-    /// Link monitoring reported a failure.
-    Error(LinkError),
 }

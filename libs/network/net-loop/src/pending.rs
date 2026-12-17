@@ -18,10 +18,10 @@ pub(crate) enum Pending {
     },
     /// Link the runtime created or updated.
     LinkReady {
-        /// Link name.
+        /// Link label.
         name: netmodel::Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: netmodel::LinkId,
         /// Hardware address.
         mac: mac::Mac,
         /// Maximum transmission unit in bytes.

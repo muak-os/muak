@@ -20,20 +20,4 @@ impl Link {
     pub const fn has_carrier(&self) -> bool {
         self.state().has_carrier()
     }
-
-    /// Returns true when the name follows a physical Ethernet naming convention. Loopback, wireless, and unrecognised
-    /// names are rejected.
-    #[must_use = "callers must skip links that are not Ethernet"]
-    pub fn is_ethernet(&self) -> bool {
-        let name = self.name.as_str();
-        if name == "lo" || name.starts_with("wlan") || name.starts_with("wlp") {
-            return false;
-        }
-
-        name.starts_with("eth")
-            || name.starts_with("enp")
-            || name.starts_with("ens")
-            || name.starts_with("eno")
-            || name.starts_with("end")
-    }
 }

@@ -54,7 +54,7 @@ pub(crate) async fn apply<R: net_runtime::Runtime>(
             };
             pending.push_back(Pending::LinkReady {
                 name,
-                index: link.index,
+                id: link.id,
                 mac: link.mac,
                 mtu: link.mtu,
                 state: link.state(),

@@ -10,8 +10,8 @@ use std::time::Instant;
 use mac::Mac;
 use net_supervisor::{Command, Effect, EffectKind, Input, State, Step, Supervisor};
 use netmodel::{
-    BridgeConfig, Config, InterfaceConfig, InterfaceKind, Link, LinkSpec, LinkState, Name,
-    VlanConfig, VlanId,
+    BridgeConfig, Config, InterfaceConfig, InterfaceKind, Link, LinkId, LinkKind, LinkSpec,
+    LinkState, Name, VlanConfig, VlanId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,26 +46,45 @@ fn name(value: &str) -> Name {
     Name::new(value).expect("valid name")
 }
 
-fn link(label: &str, index: u32, state: LinkState) -> Link {
+fn kind(label: &str) -> LinkKind {
+    if label == "lo" {
+        return LinkKind::Loopback;
+    }
+    if label.starts_with("wlan") || label.starts_with("wlp") {
+        return LinkKind::Wireless;
+    }
+    if label.starts_with("eth")
+        || label.starts_with("enp")
+        || label.starts_with("ens")
+        || label.starts_with("eno")
+        || label.starts_with("end")
+    {
+        return LinkKind::Ethernet;
+    }
+
+    LinkKind::Other
+}
+
+fn link(label: &str, id: u32, state: LinkState) -> Link {
     Link {
         name: name(label),
-        index,
+        id: LinkId::new(id),
         mac: Mac::default(),
         mtu: 1500,
         admin: state.admin(),
         carrier: state.carrier(),
-        is_virtual: false,
+        kind: kind(label),
         master: None,
         bond: None,
     }
 }
 
-fn bond_active_inventory(active: Option<u32>) -> [Link; 3] {
+fn bond_active_inventory(active: Option<LinkId>) -> [Link; 3] {
     [
         link("eno1", 2, LinkState::Up),
         link("eno2", 3, LinkState::Up),
         Link {
-            is_virtual: true,
+            kind: LinkKind::Bond,
             bond: Some(netmodel::bond::State { active }),
             ..link("bond0", 4, LinkState::Up)
         },
@@ -396,7 +415,7 @@ fn missing_link_in_carrier_probe_degrades_without_an_uplink() {
 fn no_physical_links_degrades() {
     // ARRANGE
     let virtual_link = Link {
-        is_virtual: true,
+        kind: LinkKind::Virtual,
         ..link("veth0", 4, LinkState::Up)
     };
     let mut supervisor = Supervisor::new(config(Vec::new()));
@@ -475,7 +494,7 @@ fn degraded_link_event_up_requeues_discovery() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Up {
             name: name("eth0"),
-            index: 2,
+            id: LinkId::new(2),
         }),
     );
 
@@ -679,7 +698,7 @@ fn configured_owner_recovers_operational() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Down {
             name: name("eth0"),
-            index: 2,
+            id: LinkId::new(2),
         }),
     );
     assert_eq!(supervisor.status().state, State::Degraded);
@@ -794,7 +813,7 @@ fn reconcile_heals_without_requeuing_a_satisfied_bridge() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -840,7 +859,7 @@ fn satisfied_reconcile_journals_no_operator_observations() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1060,9 +1079,10 @@ fn link_events_are_counted() {
     run(
         &mut supervisor,
         now,
-        Input::LinkEvent(netmodel::LinkEvent::Error(
-            netmodel::error::LinkError::Closed,
-        )),
+        Input::LinkEvent(netmodel::LinkEvent::Down {
+            name: name("eth0"),
+            id: LinkId::new(2),
+        }),
     );
 
     // ASSERT
@@ -1081,7 +1101,7 @@ fn link_ready_registers_the_link() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1104,7 +1124,7 @@ fn added_link_is_queued_for_discovery() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Added {
             name: name("eth0"),
-            index: 2,
+            id: LinkId::new(2),
             mac: Mac::default(),
         }),
     );
@@ -1171,11 +1191,11 @@ fn existing_bridge_inventory_reaches_ready_after_feedback() {
     // ARRANGE
     let links = [
         Link {
-            is_virtual: true,
+            kind: LinkKind::Bridge,
             ..link("br0", 5, LinkState::Up)
         },
         Link {
-            master: Some(5),
+            master: Some(LinkId::new(5)),
             ..link("eth0", 2, LinkState::Up)
         },
     ];
@@ -1254,7 +1274,7 @@ fn deleted_unknown_link_does_not_shutdown() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("ghost0"),
-            index: 9,
+            id: LinkId::new(9),
         }),
     );
 
@@ -1471,7 +1491,7 @@ fn transient_owner_without_a_link_is_deferred_until_the_snapshot() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1556,7 +1576,7 @@ fn link_event_is_recorded_before_it_is_applied() {
     run(&mut supervisor, now, Input::Carriers(&links));
     let event = netmodel::LinkEvent::Down {
         name: name("eth0"),
-        index: 2,
+        id: LinkId::new(2),
     };
 
     // ACT
@@ -1595,7 +1615,7 @@ fn repeated_link_ready_journals_the_link_once() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1606,7 +1626,7 @@ fn repeated_link_ready_journals_the_link_once() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1795,7 +1815,7 @@ fn vlan_link_is_ensured_after_its_bridge() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1806,7 +1826,7 @@ fn vlan_link_is_ensured_after_its_bridge() {
         now,
         Input::LinkReady {
             name: name("br0.100"),
-            index: 6,
+            id: LinkId::new(6),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1901,7 +1921,7 @@ fn reconcile_ensures_the_vlan_again_when_it_is_gone() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1912,7 +1932,7 @@ fn reconcile_ensures_the_vlan_again_when_it_is_gone() {
         now,
         Input::LinkReady {
             name: name("br0.100"),
-            index: 6,
+            id: LinkId::new(6),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -1923,7 +1943,7 @@ fn reconcile_ensures_the_vlan_again_when_it_is_gone() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("br0.100"),
-            index: 6,
+            id: LinkId::new(6),
         }),
     );
 
@@ -2047,7 +2067,7 @@ fn vlan_addresses_are_configured_as_soon_as_the_link_is_ready() {
         now,
         Input::LinkReady {
             name: name("br0.100"),
-            index: 6,
+            id: LinkId::new(6),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -2128,7 +2148,7 @@ fn bridge_stays_the_layer_three_owner_when_a_vlan_becomes_ready() {
         now,
         Input::LinkReady {
             name: name("br0"),
-            index: 5,
+            id: LinkId::new(5),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -2140,7 +2160,7 @@ fn bridge_stays_the_layer_three_owner_when_a_vlan_becomes_ready() {
         now,
         Input::LinkReady {
             name: name("br0.100"),
-            index: 6,
+            id: LinkId::new(6),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -2287,7 +2307,7 @@ fn bridge_over_bond_is_created_at_boot() {
 #[test]
 fn bond_active_port_change_is_journaled() {
     // ARRANGE
-    let inventory = bond_active_inventory(Some(2));
+    let inventory = bond_active_inventory(Some(LinkId::new(2)));
     let mut supervisor = boot(
         vec![
             ethernet("eno1", true),
@@ -2308,7 +2328,7 @@ fn bond_active_port_change_is_journaled() {
     let moved = observed(
         &mut supervisor,
         now,
-        Input::Links(&bond_active_inventory(Some(3))),
+        Input::Links(&bond_active_inventory(Some(LinkId::new(3)))),
     );
 
     // ASSERT
@@ -2325,7 +2345,7 @@ fn bond_active_port_change_is_journaled() {
 #[test]
 fn unchanged_bond_active_port_is_not_journaled() {
     // ARRANGE
-    let inventory = bond_active_inventory(Some(2));
+    let inventory = bond_active_inventory(Some(LinkId::new(2)));
     let mut supervisor = boot(
         vec![
             ethernet("eno1", true),
@@ -2360,7 +2380,7 @@ fn unchanged_bond_active_port_is_not_journaled() {
 #[test]
 fn lacp_bond_does_not_report_an_active_port() {
     // ARRANGE
-    let inventory = bond_active_inventory(Some(2));
+    let inventory = bond_active_inventory(Some(LinkId::new(2)));
     let mut supervisor = boot(
         vec![
             ethernet("eno1", true),
@@ -2487,7 +2507,7 @@ fn bond_without_an_active_port_is_journaled_once() {
 #[test]
 fn recreated_bond_reports_its_active_port_again() {
     // ARRANGE
-    let inventory = bond_active_inventory(Some(2));
+    let inventory = bond_active_inventory(Some(LinkId::new(2)));
     let mut supervisor = boot(
         vec![
             ethernet("eno1", true),
@@ -2508,7 +2528,7 @@ fn recreated_bond_reports_its_active_port_again() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("bond0"),
-            index: 4,
+            id: LinkId::new(4),
         }),
     );
     run(&mut supervisor, now, Input::Links(&inventory));
@@ -2554,7 +2574,7 @@ fn reconcile_ensures_the_bond_again_when_it_is_gone() {
         now,
         Input::LinkReady {
             name: name("bond0"),
-            index: 4,
+            id: LinkId::new(4),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -2575,7 +2595,7 @@ fn reconcile_ensures_the_bond_again_when_it_is_gone() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("bond0"),
-            index: 4,
+            id: LinkId::new(4),
         }),
     );
     run(&mut supervisor, now, Input::Links(&links));
@@ -2730,7 +2750,7 @@ fn bond_ports_are_not_configured() {
         now,
         Input::LinkReady {
             name: name("bond0"),
-            index: 4,
+            id: LinkId::new(4),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -2785,7 +2805,7 @@ fn deleted_bond_re_enslaves_its_ports_on_recovery() {
         now,
         Input::LinkReady {
             name: name("bond0"),
-            index: 4,
+            id: LinkId::new(4),
             mac: Mac::default(),
             mtu: 1500,
             state: LinkState::Up,
@@ -2806,7 +2826,7 @@ fn deleted_bond_re_enslaves_its_ports_on_recovery() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("bond0"),
-            index: 4,
+            id: LinkId::new(4),
         }),
     );
 
@@ -2943,7 +2963,7 @@ fn deleted_uplink_degrades() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("eth0"),
-            index: 2,
+            id: LinkId::new(2),
         }),
     );
 
@@ -2969,7 +2989,7 @@ fn deleted_uplink_does_not_adopt_another_link() {
         now,
         Input::LinkEvent(netmodel::LinkEvent::Deleted {
             name: name("eth0"),
-            index: 2,
+            id: LinkId::new(2),
         }),
     );
 
