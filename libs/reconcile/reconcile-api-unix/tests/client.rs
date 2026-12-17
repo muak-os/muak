@@ -256,7 +256,7 @@ mod tests {
         vec![
             b"{\"name\":\"a\"}\n".to_vec(),
             b"{\"name\":\"b\"}\r\n".to_vec(),
-            b"{\"name\":\"caf".to_vec(),
+            b"{\"name\":\"muak".to_vec(),
             vec![0xC3],
             vec![0xA9, b'"', b'}', b'\n'],
             b"{\"name\":\"tail\"}".to_vec(),
@@ -538,7 +538,7 @@ mod tests {
             vec![
                 "{\"name\":\"a\"}",
                 "{\"name\":\"b\"}",
-                "{\"name\":\"café\"}",
+                "{\"name\":\"muaké\"}",
                 "{\"name\":\"tail\"}",
             ]
         );
