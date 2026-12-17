@@ -1,0 +1,13 @@
+[package]
+name = "reconcile-queue"
+description = "Deterministic bounded keyed work queue with delays and backoff"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
