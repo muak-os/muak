@@ -2116,6 +2116,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "reconcile-api"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-api-unix"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-codegen"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-core"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-queue"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-runtime"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-store"
+version = "0.0.0"
+
+[[package]]
+name = "reconcile-toml"
+version = "0.0.0"
+
+[[package]]
+name = "reconciled"
+version = "0.0.0"
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
