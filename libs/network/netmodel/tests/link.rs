@@ -4,7 +4,9 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use netmodel::{AdminState, CarrierState, LinkState};
+    use core::mem::size_of;
+
+    use netmodel::{AdminState, CarrierState, LinkId, LinkKind, LinkState};
 
     use crate::common;
 
@@ -33,7 +35,12 @@ mod tests {
     #[test]
     fn unknown_carrier_while_admin_up_is_usable() {
         // ARRANGE
-        let link = common::link_with_parts("eth0", 2, AdminState::Up, CarrierState::Unknown);
+        let link = common::link_with_parts(
+            "eth0",
+            LinkId::new(2),
+            AdminState::Up,
+            CarrierState::Unknown,
+        );
 
         // ACT
         let state = link.state();
@@ -46,7 +53,8 @@ mod tests {
     #[test]
     fn admin_state_is_reported_independently_of_carrier() {
         // ARRANGE
-        let link = common::link_with_parts("eth0", 2, AdminState::Up, CarrierState::Down);
+        let link =
+            common::link_with_parts("eth0", LinkId::new(2), AdminState::Up, CarrierState::Down);
 
         // ACT / ASSERT
         assert!(link.is_admin_up());
@@ -55,24 +63,46 @@ mod tests {
     }
 
     #[test]
-    fn is_ethernet_accepts_wired_names() {
+    fn link_id_roundtrips_through_new_and_get() {
         // ARRANGE
-        let names = ["eth0", "enp3s0f0", "ens18", "eno1", "end0"];
+        let value = 42_u32;
 
-        // ACT / ASSERT
-        for name in names {
-            assert!(common::link(name, LinkState::Up).is_ethernet(), "{name}");
-        }
+        // ACT
+        let id = LinkId::new(value);
+
+        // ASSERT
+        assert_eq!(id.get(), value);
     }
 
     #[test]
-    fn is_ethernet_rejects_loopback_and_wireless_names() {
+    fn link_id_is_copy_and_compares_by_value() {
         // ARRANGE
-        let names = ["lo", "wlan0", "wlp2s0", "veth0", "docker0"];
+        let id = LinkId::new(9);
+        let same = LinkId::new(9);
+        let other = LinkId::new(10);
 
-        // ACT / ASSERT
-        for name in names {
-            assert!(!common::link(name, LinkState::Up).is_ethernet(), "{name}");
-        }
+        // ACT
+        let copied = id;
+
+        // ASSERT
+        assert_eq!(size_of::<LinkId>(), size_of::<u32>());
+        assert_eq!(copied, id);
+        assert_eq!(id, same);
+        assert_ne!(id, other);
+        assert!(id < other);
+    }
+
+    #[test]
+    fn link_kind_variants_are_distinct() {
+        // ARRANGE
+        let ethernet = LinkKind::Ethernet;
+
+        // ACT
+        let copied = ethernet;
+
+        // ASSERT
+        assert_eq!(copied, ethernet);
+        assert_ne!(ethernet, LinkKind::Loopback);
+        assert_ne!(LinkKind::Virtual, LinkKind::Tunnel);
     }
 }

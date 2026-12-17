@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use netmodel::{AdminState, CarrierState, Link, Name};
+use netmodel::{AdminState, CarrierState, Link, LinkKind, Name};
 
 use crate::actions::Action;
 use crate::{State, Supervisor, dns, links, provision, retry, uplink};
@@ -21,7 +21,7 @@ pub(crate) fn on_links(
 
     let physical: Vec<Link> = links
         .iter()
-        .filter(|link| !link.is_virtual && link.is_ethernet())
+        .filter(|link| link.kind == LinkKind::Ethernet)
         .cloned()
         .collect();
 
@@ -85,7 +85,7 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
     }
 
     for link in &mut supervisor.links {
-        if let Some(fresh) = links.iter().find(|fresh| fresh.index == link.index) {
+        if let Some(fresh) = links.iter().find(|fresh| fresh.id == link.id) {
             link.admin = fresh.admin;
             link.carrier = fresh.carrier;
         } else {

@@ -17,7 +17,7 @@ impl Mock {
                 now,
                 wall,
                 entropy: 0,
-                next_link_index: 1,
+                next_link_id: 1,
                 next_socket: 0,
                 links: Vec::new(),
                 bridges: Vec::new(),
@@ -52,8 +52,8 @@ impl Mock {
         );
     }
 
-    /// Sets the active port index the mock reports for a bond link.
-    pub fn set_bond_active(&self, name: &netmodel::Name, active: Option<u32>) {
+    /// Sets the active port identifier the mock reports for a bond link.
+    pub fn set_bond_active(&self, name: &netmodel::Name, active: Option<netmodel::LinkId>) {
         self.write(|state| set_bond(state, name, active));
     }
 
@@ -211,7 +211,7 @@ impl Mock {
     }
 }
 
-fn set_bond(state: &mut State, name: &netmodel::Name, active: Option<u32>) {
+fn set_bond(state: &mut State, name: &netmodel::Name, active: Option<netmodel::LinkId>) {
     assert!(
         state.links.iter().any(|link| &link.name == name),
         "unknown bond link {name}"

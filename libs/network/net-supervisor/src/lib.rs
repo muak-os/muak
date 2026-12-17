@@ -89,10 +89,10 @@ pub enum Input<'a> {
     },
     /// A link created by the runtime reported ready.
     LinkReady {
-        /// Link name.
+        /// Link label.
         name: netmodel::Name,
-        /// Kernel interface index.
-        index: u32,
+        /// Opaque backend link identifier.
+        id: netmodel::LinkId,
         /// Hardware address.
         mac: mac::Mac,
         /// Maximum transmission unit in bytes.
@@ -267,7 +267,7 @@ pub struct Supervisor {
     pub(crate) snapshots: HashMap<netmodel::Name, iface::Snapshot>,
     pub(crate) owners: HashMap<netmodel::Name, netmodel::Name>,
     pub(crate) enslaved: HashMap<netmodel::Name, netmodel::Name>,
-    pub(crate) bond_active: HashMap<netmodel::Name, Option<u32>>,
+    pub(crate) bond_active: HashMap<netmodel::Name, Option<netmodel::LinkId>>,
     pub(crate) queue: VecDeque<actions::Action>,
     pub(crate) resolver_v4: Vec<Ipv4Addr>,
     pub(crate) resolver_v6: Vec<Ipv6Addr>,

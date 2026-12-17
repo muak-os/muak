@@ -26,7 +26,7 @@ struct State {
     now: Instant,
     wall: SystemTime,
     entropy: u64,
-    next_link_index: u32,
+    next_link_id: u32,
     next_socket: u32,
     links: Vec<netmodel::Link>,
     bridges: Vec<(netmodel::Name, bool)>,
@@ -218,17 +218,17 @@ mod tests {
         Mock::new(Instant::now(), SystemTime::UNIX_EPOCH)
     }
 
-    fn link(name: &netmodel::Name, index: u32) -> netmodel::Link {
+    fn link(name: &netmodel::Name, id: u32) -> netmodel::Link {
         let state = netmodel::LinkState::Down;
 
         netmodel::Link {
             name: *name,
-            index,
+            id: netmodel::LinkId::new(id),
             mac: mac::Mac::default(),
             mtu: 1500,
             admin: state.admin(),
             carrier: state.carrier(),
-            is_virtual: false,
+            kind: netmodel::LinkKind::Other,
             master: None,
             bond: None,
         }
@@ -458,8 +458,14 @@ mod tests {
         // ARRANGE
         let mock = runtime();
         let name = netmodel::Name::new("eth0").expect("valid name");
-        let first = netmodel::LinkEvent::Up { name, index: 1 };
-        let second = netmodel::LinkEvent::Deleted { name, index: 1 };
+        let first = netmodel::LinkEvent::Up {
+            name,
+            id: netmodel::LinkId::new(1),
+        };
+        let second = netmodel::LinkEvent::Deleted {
+            name,
+            id: netmodel::LinkId::new(1),
+        };
         mock.push_event(first.clone());
         mock.push_event(second.clone());
 
@@ -552,7 +558,10 @@ mod tests {
         let detached = block_on(Link::link(&mock, &port)).expect("link query");
 
         // ASSERT
-        assert_eq!(attached.expect("port").master, Some(2));
+        assert_eq!(
+            attached.expect("port").master,
+            Some(netmodel::LinkId::new(2))
+        );
         assert_eq!(all.len(), 2);
         assert_eq!(detached.expect("port").master, None);
     }
@@ -639,10 +648,16 @@ mod tests {
         assert_eq!(recorded_bond, Some(bond_params));
         assert_eq!(missing_bond, None);
         let bond_link = bond_link.expect("bond link");
-        assert!(bond_link.is_virtual);
+        assert_eq!(bond_link.kind, netmodel::LinkKind::Bond);
         assert!(bond_link.bond.is_some());
         assert_eq!(links.len(), 4);
-        assert_eq!(links.iter().filter(|link| link.is_virtual).count(), 3);
+        assert_eq!(
+            links
+                .iter()
+                .filter(|link| link.kind != netmodel::LinkKind::Other)
+                .count(),
+            3
+        );
     }
 
     #[test]
@@ -657,7 +672,7 @@ mod tests {
 
         // ASSERT
         let created = created.expect("dummy link");
-        assert!(created.is_virtual);
+        assert_eq!(created.kind, netmodel::LinkKind::Dummy);
         assert_eq!(created.mtu, 1500);
         assert_eq!(created.bond, None);
         assert_eq!(mock.bridge_stp(&name), None);

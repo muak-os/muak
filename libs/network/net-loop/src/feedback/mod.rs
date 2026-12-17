@@ -32,21 +32,21 @@ pub(crate) async fn feed<R: net_runtime::Runtime>(
         }
         Pending::LinkReady {
             name,
-            index,
+            id,
             mac,
             mtu,
             state,
         } => {
             let info = ip_method::LinkInfo {
                 name,
-                index,
+                id,
                 mac,
                 state,
             };
             driver::ensure(driver, info);
             let input = net_supervisor::Input::LinkReady {
                 name,
-                index,
+                id,
                 mac,
                 mtu,
                 state,

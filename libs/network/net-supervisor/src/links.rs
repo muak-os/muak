@@ -1,9 +1,9 @@
 //! Link lifecycle events applied to the supervisor state.
 
-use netmodel::{Link, LinkEvent, Name};
+use netmodel::{Link, LinkEvent, LinkId, Name};
 
 use crate::actions::Action;
-use crate::{State, Supervisor, dns, owner, reconcile, topology};
+use crate::{State, Supervisor, dns, owner, topology};
 
 /// Records the bond active port changes of a full link inventory.
 pub(crate) fn observe_bonds(
@@ -22,7 +22,7 @@ pub(crate) fn observe_bonds(
             continue;
         }
         let active = match state.active {
-            Some(index) => match inventory.iter().find(|slave| slave.index == index) {
+            Some(id) => match inventory.iter().find(|slave| slave.id == id) {
                 Some(slave) => Some(slave.name),
                 None => continue,
             },
@@ -47,9 +47,8 @@ pub(crate) fn apply(supervisor: &mut Supervisor, event: &LinkEvent) {
     match *event {
         LinkEvent::Up { name, .. } => on_up(supervisor, &name),
         LinkEvent::Down { name, .. } => on_down(supervisor, &name),
-        LinkEvent::Added { name, index, mac } => on_added(supervisor, &name, index, mac),
+        LinkEvent::Added { name, id, mac } => on_added(supervisor, &name, id, mac),
         LinkEvent::Deleted { name, .. } => on_deleted(supervisor, &name),
-        LinkEvent::Error(_) => reconcile::run(supervisor),
     }
 }
 
@@ -96,7 +95,7 @@ fn on_down(supervisor: &mut Supervisor, name: &Name) {
     }
 }
 
-fn on_added(supervisor: &mut Supervisor, _name: &Name, _index: u32, _mac: mac::Mac) {
+fn on_added(supervisor: &mut Supervisor, _name: &Name, _id: LinkId, _mac: mac::Mac) {
     supervisor.queue.push_back(Action::Discover);
 }
 

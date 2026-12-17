@@ -6,8 +6,7 @@ use std::io;
 use futures_util::StreamExt as _;
 use netlink_packet_core::NetlinkPayload;
 use netlink_packet_route::RouteNetlinkMessage;
-use netmodel::error::LinkError;
-use netmodel::{LinkEvent, LinkState};
+use netmodel::{LinkEvent, LinkId, LinkState};
 use tokio::sync::Mutex;
 
 use crate::control::{self, Messages};
@@ -20,9 +19,8 @@ pub(crate) struct Events {
 struct State {
     messages: Messages,
     handle: control::Handle,
-    previous: HashMap<u32, LinkState>,
+    previous: HashMap<LinkId, LinkState>,
     seeded: bool,
-    closed: bool,
 }
 
 impl Events {
@@ -33,7 +31,6 @@ impl Events {
                 handle,
                 previous: HashMap::new(),
                 seeded: false,
-                closed: false,
             }),
         }
     }
@@ -72,63 +69,69 @@ async fn seed(state: &mut State) {
 
     state.previous = links
         .into_iter()
-        .map(|link| (link.index, link.state()))
+        .map(|link| (link.id, link.state()))
         .collect();
 }
 
 async fn step(state: &mut State) -> Result<Option<LinkEvent>> {
-    match state.messages.next().await {
-        Some((message, _source)) => Ok(classify(message.payload, &mut state.previous)),
-        None => closed(state),
-    }
+    let payload = state
+        .messages
+        .next()
+        .await
+        .map(|(message, _source)| message.payload);
+
+    classify_stream(payload, &mut state.previous)
 }
 
-fn closed(state: &mut State) -> Result<Option<LinkEvent>> {
-    if state.closed {
-        return Err(TokioError::Io(io::Error::new(
+fn classify_stream(
+    payload: Option<NetlinkPayload<RouteNetlinkMessage>>,
+    previous: &mut HashMap<LinkId, LinkState>,
+) -> Result<Option<LinkEvent>> {
+    match payload {
+        Some(payload) => classify(payload, previous),
+        None => Err(TokioError::Io(io::Error::new(
             io::ErrorKind::BrokenPipe,
             "netlink event stream closed",
-        )));
+        ))),
     }
-
-    state.closed = true;
-
-    Ok(Some(LinkEvent::Error(LinkError::Closed)))
 }
 
 fn classify(
     payload: NetlinkPayload<RouteNetlinkMessage>,
-    previous: &mut HashMap<u32, LinkState>,
-) -> Option<LinkEvent> {
+    previous: &mut HashMap<LinkId, LinkState>,
+) -> Result<Option<LinkEvent>> {
     if let NetlinkPayload::Error(error) = payload {
-        return error
-            .code
-            .map(|code| LinkEvent::Error(LinkError::Errno(code)));
+        return match error.code {
+            Some(_) => Err(TokioError::Io(error.to_io())),
+            None => Ok(None),
+        };
     }
     if let NetlinkPayload::Overrun(_) = payload {
-        return Some(LinkEvent::Error(LinkError::Overrun));
+        return Err(TokioError::Io(io::Error::other(
+            "netlink event buffer overran, events may be lost",
+        )));
     }
     if let NetlinkPayload::InnerMessage(message) = payload {
-        return classify_inner(&message, previous);
+        return Ok(classify_inner(&message, previous));
     }
 
-    None
+    Ok(None)
 }
 
 fn classify_inner(
     message: &RouteNetlinkMessage,
-    previous: &mut HashMap<u32, LinkState>,
+    previous: &mut HashMap<LinkId, LinkState>,
 ) -> Option<LinkEvent> {
     if let RouteNetlinkMessage::DelLink(ref reply) = *message {
-        previous.remove(&reply.header.index);
+        previous.remove(&LinkId::new(reply.header.index));
     }
 
-    let state = netlink_linux::parse_link(message).map(|link| (link.index, link.state()));
-    let known = state.and_then(|(index, _)| previous.get(&index).copied());
+    let state = netlink_linux::parse_link(message).map(|link| (link.id, link.state()));
+    let known = state.and_then(|(id, _)| previous.get(&id).copied());
     let event = netlink_linux::parse_event(message, known);
 
-    if let Some((index, link_state)) = state {
-        previous.insert(index, link_state);
+    if let Some((id, link_state)) = state {
+        previous.insert(id, link_state);
     }
 
     event
@@ -150,28 +153,52 @@ mod tests {
     }
 
     #[test]
-    fn overrun_is_reported_as_a_link_failure() {
+    fn closed_stream_is_reported_as_an_error() {
         // ARRANGE
         let mut previous = HashMap::new();
 
         // ACT
-        let event = classify(NetlinkPayload::Overrun(Vec::new()), &mut previous);
+        let result = classify_stream(None, &mut previous);
 
         // ASSERT
-        assert_eq!(event, Some(LinkEvent::Error(LinkError::Overrun)));
+        assert!(matches!(
+            result,
+            Err(TokioError::Io(error))
+                if error.kind() == io::ErrorKind::BrokenPipe
+                    && error.to_string() == "netlink event stream closed"
+        ));
     }
 
     #[test]
-    fn kernel_rejection_is_reported_as_a_link_failure() {
+    fn overrun_is_reported_as_an_error() {
+        // ARRANGE
+        let mut previous = HashMap::new();
+
+        // ACT
+        let result = classify(NetlinkPayload::Overrun(Vec::new()), &mut previous);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(TokioError::Io(error))
+                if error.to_string() == "netlink event buffer overran, events may be lost"
+        ));
+    }
+
+    #[test]
+    fn kernel_rejection_is_reported_as_an_error() {
         // ARRANGE
         let code = NonZeroI32::new(-17_i32).expect("nonzero errno");
         let mut previous = HashMap::new();
 
         // ACT
-        let event = classify(NetlinkPayload::Error(nack(code.get())), &mut previous);
+        let result = classify(NetlinkPayload::Error(nack(code.get())), &mut previous);
 
         // ASSERT
-        assert_eq!(event, Some(LinkEvent::Error(LinkError::Errno(code))));
+        assert!(matches!(
+            result,
+            Err(TokioError::Io(error)) if error.raw_os_error() == Some(17_i32)
+        ));
     }
 
     #[test]
@@ -180,12 +207,12 @@ mod tests {
         let mut previous = HashMap::new();
 
         // ACT
-        let event = classify(
+        let result = classify(
             NetlinkPayload::Error(ErrorMessage::default()),
             &mut previous,
         );
 
         // ASSERT
-        assert_eq!(event, None);
+        assert!(matches!(result, Ok(None)));
     }
 }

@@ -63,7 +63,7 @@ pub(crate) enum Trace {
 pub(crate) fn link() -> ip_method::LinkInfo {
     ip_method::LinkInfo {
         name: Name::new("eth0").unwrap(),
-        index: 2,
+        id: netmodel::LinkId::new(2),
         mac: Mac::new(MAC),
         state: LinkState::Up,
     }

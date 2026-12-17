@@ -6,9 +6,9 @@ use mac::Mac;
 use netlink_packet_route::RouteNetlinkMessage;
 use netlink_packet_route::address::AddressAttribute;
 use netlink_packet_route::link::{InfoBond, InfoData, LinkAttribute, LinkInfo, LinkMessage};
-use netmodel::{Address, Link, LinkEvent, LinkState, Name, bond};
+use netmodel::{Address, Link, LinkEvent, LinkId, LinkState, Name, bond};
 
-use crate::carrier;
+use crate::{carrier, kind};
 
 const DEFAULT_MTU: u32 = 1500;
 
@@ -20,15 +20,17 @@ pub(crate) fn link(message: &RouteNetlinkMessage) -> Option<Link> {
     };
 
     let (admin, carrier) = carrier::parts(message);
+    let name = link_name(message)?;
+    let kind = kind::resolve(message, name.as_str());
 
     Some(Link {
-        name: link_name(message)?,
-        index: message.header.index,
+        name,
+        id: LinkId::new(message.header.index),
         mac: link_mac(message),
         mtu: link_mtu(message),
         admin,
         carrier,
-        is_virtual: is_virtual_link(message),
+        kind,
         master: link_master(message),
         bond: link_bond(message),
     })
@@ -56,7 +58,7 @@ pub(crate) fn event(
     if let RouteNetlinkMessage::DelLink(ref message) = *message {
         return Some(LinkEvent::Deleted {
             name: link_name(message)?,
-            index: message.header.index,
+            id: LinkId::new(message.header.index),
         });
     }
 
@@ -64,29 +66,29 @@ pub(crate) fn event(
         return None;
     };
     let name = link_name(message)?;
-    let index = message.header.index;
+    let id = LinkId::new(message.header.index);
     let Some(previous) = previous else {
         return Some(LinkEvent::Added {
             name,
-            index,
+            id,
             mac: Mac::new(link_mac_array(message)?),
         });
     };
 
-    carrier_event(previous, message, name, index)
+    carrier_event(previous, message, name, id)
 }
 
 fn carrier_event(
     previous: LinkState,
     message: &LinkMessage,
     name: Name,
-    index: u32,
+    id: LinkId,
 ) -> Option<LinkEvent> {
     let current = carrier::state(message);
 
     match (previous.has_carrier(), current.has_carrier()) {
-        (false, true) => Some(LinkEvent::Up { name, index }),
-        (true, false) => Some(LinkEvent::Down { name, index }),
+        (false, true) => Some(LinkEvent::Up { name, id }),
+        (true, false) => Some(LinkEvent::Down { name, id }),
         (false, false) | (true, true) => None,
     }
 }
@@ -126,21 +128,12 @@ fn link_mtu(message: &LinkMessage) -> u32 {
         .unwrap_or(DEFAULT_MTU)
 }
 
-fn is_virtual_link(message: &LinkMessage) -> bool {
-    message.attributes.iter().any(|attribute| {
-        let LinkAttribute::LinkInfo(ref infos) = *attribute else {
-            return false;
-        };
-        infos.iter().any(|info| matches!(info, LinkInfo::Kind(_)))
-    })
-}
-
-fn link_master(message: &LinkMessage) -> Option<u32> {
+fn link_master(message: &LinkMessage) -> Option<LinkId> {
     message.attributes.iter().find_map(|attribute| {
         let LinkAttribute::Controller(ref master) = *attribute else {
             return None;
         };
-        (*master != 0).then_some(*master)
+        (*master != 0).then_some(LinkId::new(*master))
     })
 }
 
@@ -165,12 +158,12 @@ fn bond_entries(attribute: &LinkAttribute) -> Option<&[InfoBond]> {
     })
 }
 
-fn active_port(entries: &[InfoBond]) -> Option<u32> {
+fn active_port(entries: &[InfoBond]) -> Option<LinkId> {
     entries.iter().find_map(|entry| {
         let InfoBond::ActivePort(index) = *entry else {
             return None;
         };
-        (index != 0).then_some(index)
+        (index != 0).then_some(LinkId::new(index))
     })
 }
 
@@ -194,7 +187,9 @@ mod tests {
     };
     use netlink_packet_route::route::RouteMessage;
     use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
-    use netmodel::{Address, AdminState, CarrierState, Link, LinkEvent, LinkState};
+    use netmodel::{
+        Address, AdminState, CarrierState, Link, LinkEvent, LinkId, LinkKind, LinkState,
+    };
 
     use super::*;
 
@@ -279,13 +274,13 @@ mod tests {
             parsed,
             Some(Link {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
                 mac: Mac::new([1, 2, 3, 4, 5, 6]),
                 mtu: 1400,
                 admin: AdminState::Up,
                 carrier: CarrierState::Up,
-                is_virtual: true,
-                master: Some(3),
+                kind: LinkKind::Virtual,
+                master: Some(LinkId::new(3)),
                 bond: None,
             })
         );
@@ -324,7 +319,9 @@ mod tests {
         // ASSERT
         assert_eq!(
             parsed.and_then(|link| link.bond),
-            Some(bond::State { active: Some(7) })
+            Some(bond::State {
+                active: Some(LinkId::new(7)),
+            })
         );
     }
 
@@ -648,7 +645,7 @@ mod tests {
             parsed,
             Some(LinkEvent::Added {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
                 mac: Mac::new([1, 2, 3, 4, 5, 6]),
             })
         );
@@ -672,7 +669,7 @@ mod tests {
             parsed,
             Some(LinkEvent::Deleted {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
             })
         );
     }
@@ -695,7 +692,7 @@ mod tests {
             parsed,
             Some(LinkEvent::Up {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
             })
         );
     }
@@ -718,7 +715,7 @@ mod tests {
             parsed,
             Some(LinkEvent::Down {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
             })
         );
     }
@@ -761,7 +758,7 @@ mod tests {
             parsed,
             Some(LinkEvent::Up {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
             })
         );
     }
@@ -780,7 +777,7 @@ mod tests {
             parsed,
             Some(LinkEvent::Down {
                 name: "eth0".parse().expect("valid name"),
-                index: 7,
+                id: LinkId::new(7),
             })
         );
     }
@@ -810,5 +807,118 @@ mod tests {
 
         // ACT / ASSERT
         assert!(event(&message, None).is_none());
+    }
+
+    #[test]
+    fn parse_link_classifies_wired_names_as_ethernet() {
+        // ARRANGE
+        let names = ["eth0", "enp3s0f0", "ens18", "eno1", "end0"];
+
+        // ACT / ASSERT
+        for name in names {
+            let message = RouteNetlinkMessage::NewLink(link_message(
+                1,
+                name,
+                LinkFlags::Up,
+                LinkFlags::empty(),
+            ));
+            assert_eq!(
+                link(&message).map(|link| link.kind),
+                Some(LinkKind::Ethernet),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_link_classifies_loopback_wireless_and_unknown_names() {
+        // ARRANGE
+        let cases = [
+            ("lo", LinkKind::Loopback),
+            ("wlan0", LinkKind::Wireless),
+            ("wlp2s0", LinkKind::Wireless),
+            ("veth0", LinkKind::Other),
+            ("docker0", LinkKind::Other),
+        ];
+
+        // ACT / ASSERT
+        for (name, expected) in cases {
+            let message = RouteNetlinkMessage::NewLink(link_message(
+                1,
+                name,
+                LinkFlags::Up,
+                LinkFlags::empty(),
+            ));
+            assert_eq!(
+                link(&message).map(|link| link.kind),
+                Some(expected),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_link_maps_link_info_kinds_to_domain_kinds() {
+        // ARRANGE
+        let cases = [
+            (InfoKind::Bond, LinkKind::Bond),
+            (InfoKind::Bridge, LinkKind::Bridge),
+            (InfoKind::Vlan, LinkKind::Vlan),
+            (InfoKind::Dummy, LinkKind::Dummy),
+            (InfoKind::Veth, LinkKind::Virtual),
+            (InfoKind::Vxlan, LinkKind::Tunnel),
+            (InfoKind::IpIp, LinkKind::Tunnel),
+        ];
+
+        // ACT / ASSERT
+        for (info, expected) in cases {
+            let mut message = link_message(1, "eth0", LinkFlags::Up, LinkFlags::empty());
+            message
+                .attributes
+                .push(LinkAttribute::LinkInfo(vec![LinkInfo::Kind(info)]));
+            let message = RouteNetlinkMessage::NewLink(message);
+            assert_eq!(link(&message).map(|link| link.kind), Some(expected));
+        }
+    }
+
+    #[test]
+    fn parse_link_scans_all_link_info_attributes_for_kind() {
+        // ARRANGE
+        let mut message = link_message(1, "eth0", LinkFlags::Up, LinkFlags::empty());
+        message
+            .attributes
+            .push(LinkAttribute::LinkInfo(vec![LinkInfo::Data(
+                InfoData::Bond(Vec::new()),
+            )]));
+        message
+            .attributes
+            .push(LinkAttribute::LinkInfo(vec![LinkInfo::Kind(
+                InfoKind::Veth,
+            )]));
+        let message = RouteNetlinkMessage::NewLink(message);
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(parsed.map(|link| link.kind), Some(LinkKind::Virtual));
+    }
+
+    #[test]
+    fn parse_link_never_classifies_virtual_kinds_as_ethernet() {
+        // ARRANGE
+        let mut message = link_message(1, "eth0", LinkFlags::Up, LinkFlags::empty());
+        message
+            .attributes
+            .push(LinkAttribute::LinkInfo(vec![LinkInfo::Kind(
+                InfoKind::Other("custom".to_owned()),
+            )]));
+        let message = RouteNetlinkMessage::NewLink(message);
+
+        // ACT
+        let parsed = link(&message);
+
+        // ASSERT
+        assert_eq!(parsed.map(|link| link.kind), Some(LinkKind::Virtual));
     }
 }

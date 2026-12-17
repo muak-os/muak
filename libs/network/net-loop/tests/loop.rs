@@ -252,24 +252,24 @@ fn name(text: &str) -> netmodel::Name {
     netmodel::Name::new(text).expect("valid name")
 }
 
-fn link(text: &str, index: u32) -> ip_method::LinkInfo {
+fn link(text: &str, id: u32) -> ip_method::LinkInfo {
     ip_method::LinkInfo {
         name: name(text),
-        index,
+        id: netmodel::LinkId::new(id),
         mac: mac::Mac::default(),
         state: netmodel::LinkState::Up,
     }
 }
 
-fn model_link(text: &str, index: u32, state: netmodel::LinkState) -> netmodel::Link {
+fn model_link(text: &str, id: u32, state: netmodel::LinkState) -> netmodel::Link {
     netmodel::Link {
         name: name(text),
-        index,
+        id: netmodel::LinkId::new(id),
         mac: mac::Mac::default(),
         mtu: 1500,
         admin: state.admin(),
         carrier: state.carrier(),
-        is_virtual: false,
+        kind: netmodel::LinkKind::Ethernet,
         master: None,
         bond: None,
     }
@@ -585,7 +585,7 @@ fn bridge_setup_enslaves_the_port_and_takes_ownership() {
     let master = block_on(net_runtime::Link::link(driver.runtime(), &name("br0")))
         .expect("query bridge")
         .expect("known bridge");
-    assert_eq!(port.master, Some(master.index));
+    assert_eq!(port.master, Some(master.id));
     assert_eq!(addresses(&driver, &name("br0")), vec![assigned()]);
 }
 
@@ -660,10 +660,12 @@ fn bond_failover_is_journaled_end_to_end() {
     driver.drain_observations().for_each(drop);
 
     // ACT
-    driver.runtime().set_bond_active(&name("bond0"), Some(3));
+    driver
+        .runtime()
+        .set_bond_active(&name("bond0"), Some(netmodel::LinkId::new(3)));
     driver.runtime().push_event(netmodel::LinkEvent::Down {
         name: name("eno1"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
     block_on(settle(&mut driver, now, wall));
@@ -767,7 +769,7 @@ fn slow_phy_link_up_event_recovers_the_supervisor() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::Up));
     driver.runtime().mock.push_event(netmodel::LinkEvent::Up {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
     block_on(settle(&mut driver, now, wall));
@@ -790,7 +792,7 @@ fn link_event_reaches_the_controller_and_the_supervisor() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::Down));
     driver.runtime().push_event(netmodel::LinkEvent::Down {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
 
     // ACT
@@ -818,7 +820,7 @@ fn deleted_link_skips_the_interface_transition() {
     block_on(boot(&mut driver, now, wall));
     driver.runtime().push_event(netmodel::LinkEvent::Deleted {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
 
     // ACT
@@ -864,7 +866,7 @@ fn reconcile_reaches_the_interface_controller() {
     .expect("remove address");
     driver.runtime().push_event(netmodel::LinkEvent::Up {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
 
     // ACT
@@ -925,7 +927,7 @@ fn wait_event_handles_one_event() {
     block_on(boot(&mut driver, now, wall));
     driver.runtime().push_event(netmodel::LinkEvent::Up {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
 
     // ACT
@@ -949,7 +951,7 @@ fn link_event_updates_the_controller_before_the_supervisor() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::Down));
     driver.runtime().push_event(netmodel::LinkEvent::Down {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
 
@@ -977,7 +979,7 @@ fn port_carrier_down_reaches_the_bridge_owner() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::Down));
     driver.runtime().push_event(netmodel::LinkEvent::Down {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
 
@@ -989,7 +991,7 @@ fn port_carrier_down_reaches_the_bridge_owner() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::Up));
     driver.runtime().push_event(netmodel::LinkEvent::Up {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
     block_on(settle(&mut driver, now, wall));
@@ -1016,7 +1018,7 @@ fn port_carrier_loss_degrades_and_recovers_the_bridge_owner() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::NoCarrier));
     driver.runtime().push_event(netmodel::LinkEvent::Down {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
 
@@ -1028,7 +1030,7 @@ fn port_carrier_loss_degrades_and_recovers_the_bridge_owner() {
         .set_link(model_link("eth0", 2, netmodel::LinkState::Up));
     driver.runtime().push_event(netmodel::LinkEvent::Up {
         name: name("eth0"),
-        index: 2,
+        id: netmodel::LinkId::new(2),
     });
     block_on(driver.wait_event()).expect("wait event");
     block_on(settle(&mut driver, now, wall));
@@ -1136,7 +1138,7 @@ fn add_interface_exposes_the_controller_without_a_wake() {
 
     // ASSERT
     assert_eq!(controllers.len(), 1);
-    assert_eq!(controllers[0].link().index, 3);
+    assert_eq!(controllers[0].link().id, netmodel::LinkId::new(3));
     assert!(driver.next_wake(now).is_none());
 }
 

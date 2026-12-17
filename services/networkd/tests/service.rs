@@ -76,12 +76,12 @@ mod tests {
         let mock = Mock::new(Instant::now(), SystemTime::UNIX_EPOCH);
         mock.set_link(netmodel::Link {
             name: netmodel::Name::new("eth0").expect("valid name"),
-            index: 2,
+            id: netmodel::LinkId::new(2),
             mac: mac::Mac::default(),
             mtu: 1500,
             admin: state.admin(),
             carrier: state.carrier(),
-            is_virtual: false,
+            kind: netmodel::LinkKind::Ethernet,
             master: None,
             bond: None,
         });
