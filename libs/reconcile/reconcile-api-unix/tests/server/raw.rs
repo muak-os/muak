@@ -89,6 +89,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bodyless_routes_ignore_request_bodies_and_length_limits() {
+        timed(bodyless_body()).await;
+    }
+
+    async fn bodyless_body() {
+        // ARRANGE
+        let limits = Limits {
+            max_body_bytes: SMALL_LIMIT,
+            ..Limits::default()
+        };
+        let server = TestServer::start(api_with(WatchPolicy::default(), limits));
+        let payload = vec![b'x'; SMALL_LIMIT * 2];
+        let length = HeaderValue::from_str(&payload.len().to_string()).unwrap();
+        let headers = vec![("content-length", length)];
+
+        // ACT
+        let catalog = raw_request(
+            server.path(),
+            "GET",
+            "/apis",
+            headers.clone(),
+            vec![payload.clone()],
+        )
+        .await;
+        let list = raw_request(
+            server.path(),
+            "GET",
+            &format!("/apis/{LINK_API}/links"),
+            headers,
+            vec![payload],
+        )
+        .await;
+
+        // ASSERT
+        assert_eq!(catalog.status, 200);
+        assert_eq!(catalog.content_type.as_deref(), Some("application/json"));
+        assert_eq!(catalog.json()["kinds"].as_array().unwrap().len(), 2);
+        assert_eq!(list.status, 200);
+        assert_eq!(list.json()["items"], json!([]));
+    }
+
+    #[tokio::test]
     async fn invalid_content_type_header_bytes_return_bad_request() {
         timed(invalid_content_type_body()).await;
     }
