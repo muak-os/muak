@@ -1,6 +1,6 @@
 [package]
 name = "reconcile-toml"
-description = "TOML codec and file format helpers for reconcile values and snapshots"
+description = "TOML boundary codec for JSON values, resource files and snapshots"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,3 +11,14 @@ categories.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Encoding
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+# Internal
+reconcile-core = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
