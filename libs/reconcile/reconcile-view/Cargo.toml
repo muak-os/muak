@@ -1,0 +1,20 @@
+[package]
+name = "reconcile-view"
+description = "Display-neutral resource tables and details for the reconcile API"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Encoding
+serde_json = { workspace = true }
+
+# Internal
+reconcile-client = { workspace = true }
+
+[lints]
+workspace = true
