@@ -33,6 +33,10 @@ pub struct Definition {
     /// Resource file cardinality.
     pub cardinality: Cardinality,
     /// Schema validating resource names.
+    ///
+    /// Parsed definitions fold the base resource name limits of 1 to 63 bytes into
+    /// this schema. Hand-built definitions bypassing [`Definition::parse_document`]
+    /// are not guaranteed those base bounds.
     pub name_schema: Schema,
     /// Schema validating and defaulting specs.
     pub spec_schema: Schema,
@@ -45,6 +49,9 @@ pub struct Definition {
 impl Definition {
     /// Parses every definition entry from a definition document value.
     ///
+    /// Each parsed `name_schema` has the base resource name limits of 1 to 63 bytes
+    /// folded into its root string constraints.
+    ///
     /// # Errors
     ///
     /// Returns [`DefinitionError`] with document or entry context on malformed documents.
@@ -52,7 +59,12 @@ impl Definition {
         parse::parse_document(value)
     }
 
-    /// Validates a candidate resource name against base rules and the name schema.
+    /// Validates a candidate resource name against the parsed name schema.
+    ///
+    /// Definitions parsed via [`Definition::parse_document`] enforce the base resource
+    /// name limits of 1 to 63 bytes because those bounds are folded into `name_schema`.
+    /// Hand-built definitions bypassing `parse_document` are not guaranteed those base
+    /// bounds.
     ///
     /// # Errors
     ///
@@ -503,6 +515,74 @@ mod tests {
         assert_eq!(long, (String::from("name"), String::from("too long")));
         assert_eq!(empty, (String::from("name"), String::from("too short")));
         ok.unwrap();
+    }
+
+    #[test]
+    fn unbounded_name_schema_inherits_base_bounds() {
+        // ARRANGE
+        let mut entry = minimal_entry().as_object().unwrap().clone();
+        entry.insert(String::from("name_schema"), json!({"type": "string"}));
+        let definition = Definition::parse_document(&minimal_document(&Value::Object(entry)))
+            .unwrap()
+            .remove(0);
+        let mut pathological = minimal_entry().as_object().unwrap().clone();
+        pathological.insert(
+            String::from("name_schema"),
+            json!({"type": "string", "minLength": 70_i64}),
+        );
+        let pathological =
+            Definition::parse_document(&minimal_document(&Value::Object(pathological)))
+                .unwrap()
+                .remove(0);
+
+        // ACT
+        let long = name_error(definition.validate_name(&"a".repeat(64)));
+        let empty = name_error(definition.validate_name(""));
+        let ok = definition.validate_name(&"a".repeat(63));
+        let pathological_short =
+            status_fields(&pathological.validate_name(&"a".repeat(64)).unwrap_err());
+        let pathological_ok = name_error(pathological.validate_name(&"a".repeat(70)));
+
+        // ASSERT
+        assert_eq!(long, (String::from("name"), String::from("too long")));
+        assert_eq!(empty, (String::from("name"), String::from("too short")));
+        ok.unwrap();
+        assert_eq!(
+            pathological_short,
+            vec![
+                (String::from("name"), String::from("too short")),
+                (String::from("name"), String::from("too long")),
+            ]
+        );
+        assert_eq!(
+            pathological_ok,
+            (String::from("name"), String::from("too long"))
+        );
+    }
+
+    #[test]
+    fn unbounded_name_schema_reports_length_before_character_errors() {
+        // ARRANGE
+        let mut entry = minimal_entry().as_object().unwrap().clone();
+        entry.insert(
+            String::from("name_schema"),
+            json!({"type": "string", "forbiddenCharacters": "/"}),
+        );
+        let definition = Definition::parse_document(&minimal_document(&Value::Object(entry)))
+            .unwrap()
+            .remove(0);
+        let overlong_slash = format!("{}/", "a".repeat(63));
+
+        // ACT
+        let errors = status_fields(&definition.validate_name(&overlong_slash).unwrap_err());
+
+        // ASSERT
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors[0], (String::from("name"), String::from("too long")));
+        assert_eq!(
+            errors[1],
+            (String::from("name"), String::from("forbidden character"))
+        );
     }
 
     #[test]
