@@ -424,6 +424,26 @@ mod tests {
     }
 
     #[test]
+    fn apply_reports_unknown_kind_when_version_exists_without_kind() {
+        // ARRANGE
+        let api = api();
+        let body = apply_body(&[document(
+            PLAIN_API,
+            LINK_KIND,
+            "link0",
+            json!({"type": "dummy"}),
+        )]);
+
+        // ACT
+        let error = invalid_parts(api.apply(None, &body).unwrap_err());
+        let listed = api.list(PLAIN_API, "plains", ListQuery::default()).unwrap();
+
+        // ASSERT
+        assert_eq!(error, (None, expected(&[("kind", "UnknownKind")])));
+        assert_eq!(listed["items"], json!([]));
+    }
+
+    #[test]
     fn apply_terminating_spec_change_maps_conflict_envelope() {
         // ARRANGE
         let api = api();
