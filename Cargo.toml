@@ -90,6 +90,7 @@ members = [
     "libs/reconcile/reconcile-runtime",
     "libs/reconcile/reconcile-store",
     "libs/reconcile/reconcile-toml",
+    "libs/reconcile/reconcile-view",
 ]
 resolver = "3"
 
@@ -192,6 +193,7 @@ reconcile-queue = { path = "libs/reconcile/reconcile-queue", default-features = 
 reconcile-runtime = { path = "libs/reconcile/reconcile-runtime" }
 reconcile-store = { path = "libs/reconcile/reconcile-store", default-features = false }
 reconcile-toml = { path = "libs/reconcile/reconcile-toml" }
+reconcile-view = { path = "libs/reconcile/reconcile-view" }
 
 # External crates
 

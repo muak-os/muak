@@ -1448,12 +1448,16 @@ dependencies = [
  "anyhow",
  "clap",
  "config",
+ "http-body-util",
  "hyper",
  "hyper-util",
  "pki",
  "prost",
  "protox",
+ "reconcile-client",
+ "reconcile-view",
  "rustls",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -2196,6 +2200,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "reconcile-view"
+version = "0.0.0"
+dependencies = [
+ "reconcile-client",
+ "serde_json",
 ]
 
 [[package]]
