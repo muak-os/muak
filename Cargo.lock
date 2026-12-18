@@ -2158,6 +2158,12 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-toml"
 version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
 
 [[package]]
 name = "reconciled"
