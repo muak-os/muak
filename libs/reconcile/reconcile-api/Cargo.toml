@@ -11,3 +11,12 @@ categories.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Encoding
+serde_json = { workspace = true }
+
+# Internal
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+reconcile-toml = { workspace = true }
