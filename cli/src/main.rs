@@ -30,6 +30,9 @@ pub struct Cli {
     #[arg(long, short = 'c', global = true, env = "MUAK_CONTEXT")]
     pub context: Option<String>,
 
+    #[arg(long, global = true, env = "MUAK_RECONCILE_SOCKET")]
+    pub socket: Option<PathBuf>,
+
     #[arg(long, global = true)]
     pub insecure: bool,
 
@@ -156,6 +159,25 @@ pub enum Commands {
         #[arg(long, short, value_parser = commands::logs::parse_level)]
         level: Option<i32>,
     },
+    Apply {
+        #[arg(long, short)]
+        file: PathBuf,
+    },
+    Get {
+        resource: String,
+        name: Option<String>,
+    },
+    Watch {
+        resource: String,
+    },
+    Describe {
+        resource: String,
+        name: String,
+    },
+    Delete {
+        resource: String,
+        name: String,
+    },
     Version,
 }
 
@@ -227,6 +249,8 @@ fn status_message(status: &tonic::Status) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use clap::Parser as _;
     use tui::output::Flags;
 
@@ -581,5 +605,107 @@ mod tests {
         assert_eq!(flags.quiet, output.quiet);
         assert_eq!(flags.no_color, output.no_color);
         assert_eq!(flags.verbose, output.verbose);
+    }
+
+    #[test]
+    fn apply_parses_the_file_flag() {
+        // ARRANGE
+        let cli =
+            Cli::try_parse_from(["muakctl", "apply", "-f", "resources.toml"]).expect("parse apply");
+
+        // ACT
+        let Commands::Apply { file } = cli.command else {
+            panic!("expected the apply command");
+        };
+
+        // ASSERT
+        assert_eq!(file, PathBuf::from("resources.toml"));
+    }
+
+    #[test]
+    fn get_parses_resource_and_optional_name() {
+        // ARRANGE
+        let list = Cli::try_parse_from(["muakctl", "get", "links"]).expect("parse get list");
+        let single = Cli::try_parse_from(["muakctl", "get", "link", "muak-dummy0"])
+            .expect("parse get single");
+
+        // ACT
+        let Commands::Get {
+            resource: list_resource,
+            name: list_name,
+        } = list.command
+        else {
+            panic!("expected the get command");
+        };
+        let Commands::Get {
+            resource: single_resource,
+            name: single_name,
+        } = single.command
+        else {
+            panic!("expected the get command");
+        };
+
+        // ASSERT
+        assert_eq!(list_resource, "links");
+        assert!(list_name.is_none());
+        assert_eq!(single_resource, "link");
+        assert_eq!(single_name.as_deref(), Some("muak-dummy0"));
+    }
+
+    #[test]
+    fn watch_describe_and_delete_parse_resource_arguments() {
+        // ARRANGE
+        let watch = Cli::try_parse_from(["muakctl", "watch", "links"]).expect("parse watch");
+        let describe = Cli::try_parse_from(["muakctl", "describe", "link", "muak-dummy0"])
+            .expect("parse describe");
+        let delete = Cli::try_parse_from(["muakctl", "delete", "link", "muak-dummy0"])
+            .expect("parse delete");
+
+        // ACT
+        let Commands::Watch {
+            resource: watch_resource,
+        } = watch.command
+        else {
+            panic!("expected the watch command");
+        };
+        let Commands::Describe {
+            resource: describe_resource,
+            name: describe_name,
+        } = describe.command
+        else {
+            panic!("expected the describe command");
+        };
+        let Commands::Delete {
+            resource: delete_resource,
+            name: delete_name,
+        } = delete.command
+        else {
+            panic!("expected the delete command");
+        };
+
+        // ASSERT
+        assert_eq!(watch_resource, "links");
+        assert_eq!(describe_resource, "link");
+        assert_eq!(describe_name, "muak-dummy0");
+        assert_eq!(delete_resource, "link");
+        assert_eq!(delete_name, "muak-dummy0");
+    }
+
+    #[test]
+    fn global_socket_parses_before_and_after_the_subcommand() {
+        // ARRANGE
+        let before =
+            Cli::try_parse_from(["muakctl", "--socket", "/tmp/before.sock", "get", "links"])
+                .expect("parse socket before subcommand");
+        let after = Cli::try_parse_from(["muakctl", "get", "links", "--socket", "/tmp/after.sock"])
+            .expect("parse socket after subcommand");
+
+        // ACT
+        let before_socket = before.socket;
+        let after_socket = after.socket;
+
+        // ASSERT
+        assert_eq!(before_socket, Some(PathBuf::from("/tmp/before.sock")));
+        assert_eq!(after_socket, Some(PathBuf::from("/tmp/after.sock")));
     }
 }
