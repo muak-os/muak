@@ -1646,9 +1646,12 @@ dependencies = [
 name = "network-extension"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
+ "granola",
  "net-runtime",
  "net-runtime-tokio",
  "netmodel",
+ "reconcile-runtime",
  "serde",
  "serde_json",
  "tokio",

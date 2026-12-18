@@ -1,6 +1,6 @@
 [package]
 name = "network-extension"
-description = "Network extension definitions and pure Link reconciliation policy"
+description = "Network extension definitions, Link policy, controller, and executor"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,18 +11,23 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
 
 # Encoding
 serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+# Service runtime
+granola = { workspace = true }
 
 # Internal
 net-runtime = { workspace = true, default-features = false }
 net-runtime-tokio = { workspace = true }
 netmodel = { workspace = true }
-
-[dev-dependencies]
-serde_json = { workspace = true }
+reconcile-runtime = { workspace = true }
 
 [lints]
 workspace = true
