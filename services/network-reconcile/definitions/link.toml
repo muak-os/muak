@@ -1,0 +1,58 @@
+api_version = "network.muak.dev/v1alpha1"
+kind = "Link"
+plural = "links"
+singular = "link"
+short_names = ["ln"]
+status = true
+conditions = true
+cardinality = "many"
+
+[name_schema]
+type = "string"
+minLength = 1
+maxLength = 15
+forbiddenCharacters = "/:"
+forbidWhitespace = true
+not = { enum = [".", ".."] }
+
+[spec_schema]
+type = "object"
+additionalProperties = false
+required = ["type"]
+
+[spec_schema.properties.type]
+type = "string"
+enum = ["dummy"]
+
+[spec_schema.properties.up]
+type = "boolean"
+default = false
+
+[spec_schema.properties.mtu]
+type = "integer"
+minimum = 576
+maximum = 65535
+
+[status_schema]
+type = "object"
+additionalProperties = false
+
+[status_schema.properties.ready]
+type = "boolean"
+
+[status_schema.properties.exists]
+type = "boolean"
+
+[status_schema.properties.admin]
+type = "boolean"
+
+[status_schema.properties.mtu]
+type = "integer"
+
+[[print_columns]]
+name = "Ready"
+path = "status.ready"
+
+[[print_columns]]
+name = "Admin"
+path = "status.admin"
