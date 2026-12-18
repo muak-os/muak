@@ -5,17 +5,12 @@ use alloc::collections::BTreeSet;
 use reconcile_core::meta::{Meta, Resource, ResourceDocument, ResourceKey, Timestamp};
 use serde_json::{Map, Value};
 
+use super::Store;
 use super::commit::{self, Pending};
-use super::{Store, support};
+use super::support::{self, Candidate};
 use crate::events::WatchEvent;
 use crate::failure::{PersistError, StoreError};
-use crate::types::{ApplyResult, ResourceSnapshot};
-
-struct ValidatedDocument {
-    key: ResourceKey,
-    spec: Value,
-    has_status: bool,
-}
+use crate::types::{ApplyError, ApplyInput, ApplyResult, ResourceSnapshot, ValidatedDocument};
 
 pub(super) fn run<F>(
     store: &mut Store,
@@ -26,7 +21,57 @@ pub(super) fn run<F>(
 where
     F: FnMut(&Value) -> Result<(), PersistError> + ?Sized,
 {
-    let validated = validate_documents(store, documents)?;
+    let validated_documents = validate_documents(store, documents).map_err(store_error)?;
+
+    validated(store, validated_documents, now, persist)
+}
+
+pub(super) fn validate_inputs<'a, 'b>(
+    store: &Store,
+    documents: &'a [ApplyInput<'b>],
+) -> Result<Vec<ValidatedDocument>, ApplyError>
+where
+    'b: 'a,
+{
+    validate_batch(
+        store,
+        documents.len(),
+        documents.iter().map(|document| Candidate {
+            api_version: document.api_version,
+            kind: document.kind,
+            name: document.name,
+            spec: document.spec,
+            prevalidated: None,
+        }),
+    )
+}
+
+pub(super) fn validate_documents(
+    store: &Store,
+    documents: &[ResourceDocument],
+) -> Result<Vec<ValidatedDocument>, ApplyError> {
+    validate_batch(
+        store,
+        documents.len(),
+        documents.iter().map(|document| Candidate {
+            api_version: document.api_version.as_str(),
+            kind: document.kind.as_str(),
+            name: document.name.as_str(),
+            spec: &document.spec,
+            prevalidated: Some(&document.name),
+        }),
+    )
+}
+
+pub(super) fn validated<F>(
+    store: &mut Store,
+    validated: Vec<ValidatedDocument>,
+    now: Timestamp,
+    persist: &mut F,
+) -> Result<ApplyResult, StoreError>
+where
+    F: FnMut(&Value) -> Result<(), PersistError> + ?Sized,
+{
     let mut created = Vec::new();
     let mut updated = Vec::new();
     let mut pending = Pending::new(store.resource_version, store.next_uid);
@@ -47,52 +92,38 @@ where
     Ok(ApplyResult {
         created,
         updated,
-        deleted: Vec::new(),
         resource_version: store.resource_version,
     })
 }
 
-fn validate_documents(
+fn validate_batch<'a, I>(
     store: &Store,
-    documents: &[ResourceDocument],
-) -> Result<Vec<ValidatedDocument>, StoreError> {
+    capacity: usize,
+    candidates: I,
+) -> Result<Vec<ValidatedDocument>, ApplyError>
+where
+    I: Iterator<Item = Candidate<'a>>,
+{
     let mut seen = BTreeSet::new();
-    let mut validated = Vec::with_capacity(documents.len());
-    for document in documents {
-        validate_document(store, &mut seen, &mut validated, document)?;
+    let mut validated = Vec::with_capacity(capacity);
+    for candidate in candidates {
+        validated.push(support::validate_one(store, &mut seen, candidate)?);
     }
 
     Ok(validated)
 }
 
-fn validate_document(
-    store: &Store,
-    seen: &mut BTreeSet<ResourceKey>,
-    validated: &mut Vec<ValidatedDocument>,
-    document: &ResourceDocument,
-) -> Result<(), StoreError> {
-    let key = ResourceKey::new(
-        document.api_version.as_str(),
-        document.kind.as_str(),
-        document.name.clone(),
-    );
-    if !seen.insert(key.clone()) {
-        return Err(StoreError::Duplicate(key));
+fn store_error(error: ApplyError) -> StoreError {
+    match error {
+        ApplyError::UnknownApiVersion { api_version } => {
+            StoreError::UnknownApiVersion { api_version }
+        }
+        ApplyError::UnknownKind { api_version, kind } => {
+            StoreError::UnknownKind { api_version, kind }
+        }
+        ApplyError::Duplicate(key) => StoreError::Duplicate(key),
+        ApplyError::Invalid { errors, .. } => StoreError::Invalid(errors),
     }
-    let definition = support::definition_for_kind(store, &document.api_version, &document.kind)?;
-    definition
-        .validate_name(document.name.as_str())
-        .map_err(StoreError::Invalid)?;
-    let spec = definition
-        .validate_spec(&document.spec)
-        .map_err(StoreError::Invalid)?;
-    validated.push(ValidatedDocument {
-        key,
-        spec,
-        has_status: definition.has_status(),
-    });
-
-    Ok(())
 }
 
 fn plan_document(
