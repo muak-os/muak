@@ -1,7 +1,6 @@
 //! Definition document and entry parser.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::{Map, Value};
 
 use super::Definition;
 use super::columns::parse_columns;
@@ -12,7 +11,6 @@ use super::fields::{
 use super::identity::{parse_short_names, validate_api_version, validate_identifier};
 use crate::failure::DefinitionError;
 use crate::schema::{Schema, SchemaType};
-use crate::value::{Object, Value};
 
 const DOCUMENT_KEYS: &[&str] = &["api_version", "definition"];
 const DOCUMENT_API_VERSION: &str = "muak.dev/v1";
@@ -31,7 +29,7 @@ pub(super) fn parse_document(value: &Value) -> Result<Vec<Definition>, Definitio
         return Err(DefinitionError::new(
             "document",
             "api_version",
-            alloc::format!("expected `{DOCUMENT_API_VERSION}`"),
+            format!("expected `{DOCUMENT_API_VERSION}`"),
         ));
     }
     let Some(raw_definitions) = object.get("definition") else {
@@ -57,7 +55,7 @@ pub(super) fn parse_document(value: &Value) -> Result<Vec<Definition>, Definitio
 }
 
 fn parse_entry(value: &Value, index: usize) -> Result<Definition, DefinitionError> {
-    let base = alloc::format!("definition[{index}]");
+    let base = format!("definition[{index}]");
     let Some(object) = value.as_object() else {
         return Err(DefinitionError::new(
             base,
@@ -70,7 +68,7 @@ fn parse_entry(value: &Value, index: usize) -> Result<Definition, DefinitionErro
     validate_api_version(api_version, &base, "api_version")?;
     let api_version = String::from(api_version);
     let kind = validate_identifier(required_string(object, &base, "kind")?, &base, "kind")?;
-    let context = alloc::format!("{base} ({kind})");
+    let context = format!("{base} ({kind})");
     let plural = validate_identifier(
         required_string(object, &context, "plural")?,
         &context,
@@ -113,15 +111,21 @@ fn parse_entry(value: &Value, index: usize) -> Result<Definition, DefinitionErro
     })
 }
 
-fn parse_name_schema(object: &Object, context: &str) -> Result<Schema, DefinitionError> {
+fn parse_name_schema(
+    object: &Map<String, Value>,
+    context: &str,
+) -> Result<Schema, DefinitionError> {
     let default = default_name_schema();
     let raw = object.get("name_schema").unwrap_or(&default);
 
-    parse_schema(raw, "name_schema", context, SchemaType::String)
+    let mut schema = parse_schema(raw, "name_schema", context, SchemaType::String)?;
+    schema.apply_name_bounds();
+
+    Ok(schema)
 }
 
 fn parse_required_schema(
-    object: &Object,
+    object: &Map<String, Value>,
     context: &str,
     field: &str,
 ) -> Result<Schema, DefinitionError> {
@@ -133,7 +137,7 @@ fn parse_required_schema(
 }
 
 fn parse_status_schema(
-    object: &Object,
+    object: &Map<String, Value>,
     context: &str,
     status: bool,
     conditions: bool,
@@ -155,15 +159,12 @@ fn parse_status_schema(
             "missing field",
         ));
     };
-    let modified;
-    let source = if conditions {
-        modified = inject_conditions(raw, context)?;
-
-        &modified
-    } else {
-        raw
-    };
-    let schema = parse_schema(source, "status_schema", context, SchemaType::Object)?;
+    let schema = parse_schema(raw, "status_schema", context, SchemaType::Object)?;
+    if !conditions {
+        return Ok(Some(schema));
+    }
+    let modified = inject_conditions(raw, context)?;
+    let schema = parse_schema(&modified, "status_schema", context, SchemaType::Object)?;
 
     Ok(Some(schema))
 }

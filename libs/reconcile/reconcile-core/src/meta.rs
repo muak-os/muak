@@ -1,10 +1,8 @@
 //! Resource metadata, identity, cardinality and runtime resource model.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::Value;
 
 use crate::name::Name;
-use crate::value::Value;
 
 macro_rules! counter_newtype {
     ($name:ident, $doc:literal) => {
@@ -134,6 +132,19 @@ impl ResourceKey {
     }
 }
 
+/// Shared input document for apply codecs, API parsing and store apply.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResourceDocument {
+    /// API version of the kind.
+    pub api_version: String,
+    /// Kind of the resource.
+    pub kind: String,
+    /// Validated resource name.
+    pub name: Name,
+    /// Resource spec value.
+    pub spec: Value,
+}
+
 /// Runtime resource object with metadata, spec and optional status.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resource {
@@ -186,6 +197,8 @@ impl Cardinality {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -219,11 +232,7 @@ mod tests {
 
         // ACT
         let meta = Meta::new(Uid::new(1), Timestamp::new(55));
-        let resource = Resource::new(
-            meta.clone(),
-            Value::Object(crate::value::Object::new()),
-            Some(Value::Object(crate::value::Object::new())),
-        );
+        let resource = Resource::new(meta.clone(), json!({}), Some(json!({})));
 
         // ASSERT
         assert_eq!(meta.generation, Generation::new(1));
@@ -233,7 +242,29 @@ mod tests {
         assert_eq!(meta.created_at, meta.updated_at);
         assert_eq!(key.kind, "Link");
         assert_eq!(resource.meta.uid, Uid::new(1));
-        assert!(resource.status.is_some());
+        assert_eq!(resource.spec, json!({}));
+        assert_eq!(resource.status, Some(json!({})));
+    }
+
+    #[test]
+    fn resource_document_holds_identity_and_spec() {
+        // ARRANGE
+        let name = Name::new("link0").unwrap();
+        let spec = json!({"type": "dummy", "mtu": 1500_i64});
+
+        // ACT
+        let document = ResourceDocument {
+            api_version: String::from("network.muak.dev/v1alpha1"),
+            kind: String::from("Link"),
+            name: name.clone(),
+            spec: spec.clone(),
+        };
+
+        // ASSERT
+        assert_eq!(document.api_version, "network.muak.dev/v1alpha1");
+        assert_eq!(document.kind, "Link");
+        assert_eq!(document.name, name);
+        assert_eq!(document.spec, spec);
     }
 
     #[test]

@@ -1,12 +1,11 @@
 //! Definition document field parsing helpers.
 
-use alloc::string::String;
+use serde_json::{Map, Value};
 
 use crate::conditions;
 use crate::failure::DefinitionError;
 use crate::meta::Cardinality;
 use crate::schema::{Schema, SchemaType};
-use crate::value::{Object, Value};
 
 pub(super) const ENTRY_KEYS: &[&str] = &[
     "api_version",
@@ -24,7 +23,7 @@ pub(super) const ENTRY_KEYS: &[&str] = &[
 ];
 
 pub(super) fn reject_unknown(
-    object: &Object,
+    object: &Map<String, Value>,
     allowed: &[&str],
     context: &str,
 ) -> Result<(), DefinitionError> {
@@ -38,7 +37,7 @@ pub(super) fn reject_unknown(
 }
 
 pub(super) fn required_string<'a>(
-    object: &'a Object,
+    object: &'a Map<String, Value>,
     context: &str,
     field: &str,
 ) -> Result<&'a str, DefinitionError> {
@@ -53,7 +52,7 @@ pub(super) fn required_string<'a>(
 }
 
 pub(super) fn optional_bool(
-    object: &Object,
+    object: &Map<String, Value>,
     context: &str,
     field: &str,
     default: bool,
@@ -69,7 +68,7 @@ pub(super) fn optional_bool(
 }
 
 pub(super) fn parse_cardinality(
-    object: &Object,
+    object: &Map<String, Value>,
     context: &str,
 ) -> Result<Cardinality, DefinitionError> {
     let Some(raw) = object.get("cardinality") else {
@@ -87,7 +86,7 @@ pub(super) fn parse_cardinality(
         DefinitionError::new(
             context,
             "cardinality",
-            alloc::format!("unsupported cardinality `{value}`"),
+            format!("unsupported cardinality `{value}`"),
         )
     })
 }
@@ -102,7 +101,7 @@ pub(super) fn parse_schema(
         let path = if error.path.is_empty() {
             String::from(field)
         } else {
-            alloc::format!("{field}.{}", error.path)
+            format!("{field}.{}", error.path)
         };
 
         DefinitionError::new(context, path, error.message)
@@ -111,7 +110,7 @@ pub(super) fn parse_schema(
         let message = if expected == SchemaType::Object {
             String::from("must be an object schema")
         } else {
-            alloc::format!("must be a {} schema", expected.as_str())
+            format!("must be a {} schema", expected.as_str())
         };
         return Err(DefinitionError::new(context, field, message));
     }
@@ -120,12 +119,11 @@ pub(super) fn parse_schema(
 }
 
 pub(super) fn default_name_schema() -> Value {
-    let mut map = Object::new();
-    map.insert(String::from("maxLength"), Value::unsigned(63));
-    map.insert(String::from("minLength"), Value::unsigned(1));
-    map.insert(String::from("type"), Value::string("string"));
-
-    Value::object(map)
+    serde_json::json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 63
+    })
 }
 
 pub(super) fn inject_conditions(raw: &Value, context: &str) -> Result<Value, DefinitionError> {
@@ -161,9 +159,9 @@ pub(super) fn inject_conditions(raw: &Value, context: &str) -> Result<Value, Def
         }
         map.insert(String::from("conditions"), conditions::standard_schema());
     } else {
-        let mut map = Object::new();
+        let mut map = Map::new();
         map.insert(String::from("conditions"), conditions::standard_schema());
-        object.insert(String::from("properties"), Value::object(map));
+        object.insert(String::from("properties"), Value::Object(map));
     }
 
     Ok(modified)
