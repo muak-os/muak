@@ -2147,6 +2147,12 @@ dependencies = [
 [[package]]
 name = "reconcile-codegen"
 version = "0.0.0"
+dependencies = [
+ "reconcile-core",
+ "reconcile-toml",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "reconcile-core"
