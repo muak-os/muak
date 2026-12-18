@@ -1,18 +1,66 @@
 //! Shared store lookup, watcher publishing, and pruning helpers.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use std::sync::Mutex;
 
 use reconcile_core::definition::Definition;
+use reconcile_core::failure::{NameError, ValidationError, ValidationErrors};
 use reconcile_core::meta::{Meta, ResourceKey};
 use reconcile_core::name::Name;
+use reconcile_core::text::{FieldPath, Reason};
+use serde_json::Value;
 
 use super::Store;
 use crate::events::{WatchEvent, WatcherQueue};
 use crate::failure::StoreError;
 use crate::rings::{KindHistory, KindId};
-use crate::types::Precondition;
+use crate::types::{ApplyError, Precondition, ValidatedDocument};
+
+#[derive(Clone, Copy)]
+pub(super) struct Candidate<'a> {
+    pub(super) api_version: &'a str,
+    pub(super) kind: &'a str,
+    pub(super) name: &'a str,
+    pub(super) spec: &'a Value,
+    pub(super) prevalidated: Option<&'a Name>,
+}
+
+pub(super) fn validate_one(
+    store: &Store,
+    seen: &mut BTreeSet<ResourceKey>,
+    candidate: Candidate<'_>,
+) -> Result<ValidatedDocument, ApplyError> {
+    let definition = resolve(store, candidate.api_version, candidate.kind)?;
+    let name = match candidate.prevalidated {
+        Some(name) => name.clone(),
+        None => Name::new(candidate.name)
+            .map_err(|error| base_name_error(definition, candidate.name, error))?,
+    };
+    let key = key_for(definition, &name);
+    if !seen.insert(key.clone()) {
+        return Err(ApplyError::Duplicate(key));
+    }
+    let identity = format!("{} {}", definition.kind, key.name);
+    definition
+        .validate_name(key.name.as_str())
+        .map_err(|errors| ApplyError::Invalid {
+            document: Some(identity.clone()),
+            errors,
+        })?;
+    let spec = definition
+        .validate_spec(candidate.spec)
+        .map_err(|errors| ApplyError::Invalid {
+            document: Some(identity),
+            errors,
+        })?;
+
+    Ok(ValidatedDocument {
+        key,
+        spec,
+        has_status: definition.has_status(),
+    })
+}
 
 pub(super) fn definition_for_collection<'a>(
     store: &'a Store,
@@ -92,13 +140,46 @@ pub(super) fn prune_watchers(store: &mut Store) {
     store.watchers.retain(|_, watchers| !watchers.is_empty());
 }
 
-fn unknown_kind(store: &Store, api_version: &str, kind: &str) -> StoreError {
-    let has_version = store
+fn version_known(store: &Store, api_version: &str) -> bool {
+    store
         .registry
         .definitions()
         .iter()
-        .any(|definition| definition.api_version == api_version);
-    if has_version {
+        .any(|definition| definition.api_version == api_version)
+}
+
+fn resolve<'a>(
+    store: &'a Store,
+    api_version: &str,
+    kind: &str,
+) -> Result<&'a Definition, ApplyError> {
+    if let Some(definition) = store.registry.by_api_kind(api_version, kind) {
+        return Ok(definition);
+    }
+    if version_known(store, api_version) {
+        return Err(ApplyError::UnknownKind {
+            api_version: api_version.into(),
+            kind: kind.into(),
+        });
+    }
+
+    Err(ApplyError::UnknownApiVersion {
+        api_version: api_version.into(),
+    })
+}
+
+fn base_name_error(definition: &Definition, raw_name: &str, error: NameError) -> ApplyError {
+    ApplyError::Invalid {
+        document: Some(format!("{} {raw_name}", definition.kind)),
+        errors: ValidationErrors::from(ValidationError::new(
+            FieldPath::new("name"),
+            Reason::owned(error.to_string()),
+        )),
+    }
+}
+
+fn unknown_kind(store: &Store, api_version: &str, kind: &str) -> StoreError {
+    if version_known(store, api_version) {
         return StoreError::UnknownKind {
             api_version: api_version.into(),
             kind: kind.into(),

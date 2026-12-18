@@ -100,7 +100,7 @@ pub(crate) fn apply_result(result: &ApplyResult) -> Value {
     json!({
         "created": keys_json(&result.created),
         "updated": keys_json(&result.updated),
-        "deleted": keys_json(&result.deleted),
+        "deleted": [],
         "resource_version": result.resource_version.get(),
     })
 }

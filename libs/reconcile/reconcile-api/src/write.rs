@@ -25,8 +25,7 @@ pub(crate) fn update_status(
     body: &[u8],
 ) -> Result<Value, ApiError> {
     api.check_body_size(body)?;
-    let definition = api.resolve(api_version, collection)?;
-    let name = resource_name(name)?;
+    let (definition, name) = resolve_target(api, api_version, collection, name)?;
     let parsed = parse::status(body)?;
     let target = ResourceTarget::new(
         definition.api_version.as_str(),
@@ -59,8 +58,7 @@ pub(crate) fn update_finalizers(
     body: &[u8],
 ) -> Result<Value, ApiError> {
     api.check_body_size(body)?;
-    let definition = api.resolve(api_version, collection)?;
-    let name = resource_name(name)?;
+    let (definition, name) = resolve_target(api, api_version, collection, name)?;
     let parsed = parse::finalizers(body)?;
     let target = ResourceTarget::new(
         definition.api_version.as_str(),
@@ -90,8 +88,7 @@ pub(crate) fn delete(
     name: &str,
     precondition: Precondition,
 ) -> Result<Value, ApiError> {
-    let definition = api.resolve(api_version, collection)?;
-    let name = resource_name(name)?;
+    let (definition, name) = resolve_target(api, api_version, collection, name)?;
     let target = ResourceTarget::new(
         definition.api_version.as_str(),
         definition.kind.as_str(),
@@ -104,23 +101,25 @@ pub(crate) fn delete(
     Ok(wire::key_json(&result.key))
 }
 
+fn resolve_target<'a>(
+    api: &'a Api,
+    api_version: &str,
+    collection: &str,
+    name: &str,
+) -> Result<(&'a Definition, Name), ApiError> {
+    let definition = api.resolve(api_version, collection)?;
+    let name = resource_name(name)?;
+
+    Ok((definition, name))
+}
+
 fn document_error(error: StoreError, definition: &Definition, name: &Name) -> ApiError {
-    match error {
-        StoreError::Invalid(errors) => ApiError::Invalid {
+    if let StoreError::Invalid(errors) = error {
+        return ApiError::Invalid {
             document: Some(format!("{} {name}", definition.kind)),
             errors,
-        },
-        other @ (StoreError::NotFound
-        | StoreError::Conflict { .. }
-        | StoreError::Duplicate(_)
-        | StoreError::UnknownKind { .. }
-        | StoreError::UnknownApiVersion { .. }
-        | StoreError::NoStatusSubresource
-        | StoreError::StaleObservedGeneration { .. }
-        | StoreError::AheadOfGeneration { .. }
-        | StoreError::InvalidLimit(_)
-        | StoreError::Gone
-        | StoreError::InvalidSnapshot { .. }
-        | StoreError::Persistence(_)) => ApiError::from(other),
+        };
     }
+
+    ApiError::from(error)
 }
