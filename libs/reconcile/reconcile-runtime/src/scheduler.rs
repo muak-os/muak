@@ -1,16 +1,13 @@
-//! Bounded work queue wrapper retaining capacity-overflow keys for later enqueue.
+//! Bounded work queue adapter adding conflict rate limiting over the shared queue.
 
-use alloc::collections::BTreeSet;
-
+use reconcile_queue::Queue;
 use reconcile_queue::limiter::TokenBucket;
-use reconcile_queue::{Queue, QueueError};
 
 use crate::wire::identity::ResourceKey;
 
-/// Bounded work queue retaining deduplicated overflow keys until capacity frees.
+/// Bounded work queue delegating overflow retention and rescheduling to `reconcile_queue`.
 pub(crate) struct WorkQueue {
     queue: Queue<ResourceKey>,
-    pending: BTreeSet<ResourceKey>,
 }
 
 impl WorkQueue {
@@ -26,26 +23,17 @@ impl WorkQueue {
             queue = queue.with_max_attempts(max_attempts);
         }
 
-        Self {
-            queue,
-            pending: BTreeSet::new(),
-        }
+        Self { queue }
     }
 
-    /// Inserts a key immediately or retains it in the overflow set when full.
+    /// Inserts a key immediately or retains it as pending overflow when full.
     pub(crate) fn enqueue(&mut self, key: ResourceKey, now_ms: u64) {
-        if let Err(QueueError::Full) = self.queue.insert(key.clone(), now_ms) {
-            let _inserted = self.pending.insert(key);
-        }
-        self.refill(now_ms);
+        let _outcome = self.queue.enqueue(key, now_ms);
     }
 
-    /// Pops the oldest ready key and refills any free capacity from overflow keys.
+    /// Pops the oldest ready key.
     pub(crate) fn pop_ready(&mut self, now_ms: u64) -> Option<ResourceKey> {
-        let key = self.queue.pop_ready(now_ms);
-        self.refill(now_ms);
-
-        key
+        self.queue.pop_ready(now_ms)
     }
 
     /// Returns the earliest wake-up timestamp for queued work.
@@ -53,28 +41,29 @@ impl WorkQueue {
         self.queue.next_due_ms(now_ms)
     }
 
-    /// Completes an in-flight key and re-enqueues overflow keys into freed capacity.
-    pub(crate) fn done(&mut self, key: &ResourceKey, now_ms: u64) {
-        let _result = self.queue.done(key);
-        self.refill(now_ms);
+    /// Completes an in-flight key and promotes any pending overflow keys.
+    pub(crate) fn done(&mut self, key: &ResourceKey, _now_ms: u64) {
+        if self.queue.done(key).is_err() {
+            let _removed = self.queue.discard_pending(key);
+        }
     }
 
     /// Completes an in-flight key and schedules it again after `delay_ms`.
     pub(crate) fn reschedule(&mut self, key: &ResourceKey, now_ms: u64, delay_ms: u64) {
-        let _result = self.queue.done(key);
-        let _result = self.queue.insert_after(key.clone(), now_ms, delay_ms);
-        self.refill(now_ms);
+        if self.queue.reschedule(key, now_ms, delay_ms).is_err() {
+            let _outcome = self.queue.enqueue(key.clone(), now_ms);
+        }
     }
 
     /// Requeues an in-flight key with backoff or drops it when retries are exhausted.
     pub(crate) fn requeue_backoff(&mut self, key: &ResourceKey, now_ms: u64) {
-        match self.queue.requeue(key, now_ms) {
-            Ok(()) => {}
-            Err(QueueError::Invalid | QueueError::Exhausted | QueueError::Full) => {
-                let _result = self.queue.done(key);
-            }
+        let result = match self.queue.requeue(key, now_ms) {
+            Ok(()) => Ok(()),
+            Err(_) => self.queue.done(key),
+        };
+        if result.is_err() {
+            let _removed = self.queue.discard_pending(key);
         }
-        self.refill(now_ms);
     }
 
     /// Requeues a conflict immediately while tokens remain, then falls back to backoff.
@@ -93,44 +82,25 @@ impl WorkQueue {
 
     /// Removes a pending overflow key so deleted resources are not re-enqueued.
     pub(crate) fn discard_pending(&mut self, key: &ResourceKey) {
-        let _removed = self.pending.remove(key);
-    }
-
-    fn refill(&mut self, now_ms: u64) {
-        while self.insert_next_pending(now_ms) {}
-    }
-
-    fn insert_next_pending(&mut self, now_ms: u64) -> bool {
-        let Some(key) = self.pending.first().cloned() else {
-            return false;
-        };
-        if matches!(
-            self.queue.insert(key.clone(), now_ms),
-            Err(QueueError::Full)
-        ) {
-            return false;
-        }
-        let _removed = self.pending.remove(&key);
-
-        true
+        let _removed = self.queue.discard_pending(key);
     }
 
     /// Returns the total number of active and pending keys.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.queue.len().saturating_add(self.pending.len())
+        self.queue.len()
     }
 
     /// Returns whether no active or pending keys remain.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.queue.is_empty() && self.pending.is_empty()
+        self.queue.is_empty()
     }
 
     /// Returns the number of queued overflow keys.
     #[cfg(test)]
     pub(crate) fn pending_len(&self) -> usize {
-        self.pending.len()
+        self.queue.pending_len()
     }
 
     /// Returns a key's current retry attempt count.

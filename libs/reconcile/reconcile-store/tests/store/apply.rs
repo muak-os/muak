@@ -4,6 +4,7 @@ mod tests {
     use reconcile_core::name::Name;
     use reconcile_store::events::WatchEvent;
     use reconcile_store::failure::{PersistError, StoreError};
+    use reconcile_store::types::{ApplyError, ApplyInput};
     use serde_json::{Value, json};
 
     use crate::common::{
@@ -27,7 +28,6 @@ mod tests {
         assert_eq!(key.kind, LINK_KIND);
         assert_eq!(key.name.as_str(), "link0");
         assert_eq!(result.updated, Vec::new());
-        assert_eq!(result.deleted, Vec::new());
         assert_eq!(result.resource_version, ResourceVersion::new(1));
         let view = store.get(LINK_API, "links", &key.name).unwrap();
         let meta = &view.resource.meta;
@@ -87,7 +87,6 @@ mod tests {
         // ASSERT
         assert_eq!(result.created, Vec::new());
         assert_eq!(result.updated.len(), 1);
-        assert_eq!(result.deleted, Vec::new());
         assert_eq!(result.resource_version, ResourceVersion::new(1));
         assert_eq!(persist_calls, 0);
         let view = store.get(LINK_API, "links", &duplicate[0].name).unwrap();
@@ -198,7 +197,6 @@ mod tests {
         assert_eq!(result.created[1].name.as_str(), "new-b");
         assert_eq!(result.updated.len(), 1);
         assert_eq!(result.updated[0].name.as_str(), "existing");
-        assert_eq!(result.deleted, Vec::new());
         assert_eq!(result.resource_version, ResourceVersion::new(4));
         assert_eq!(persist_calls, 1);
         let events = drain_feed(&mut feed);
@@ -495,7 +493,6 @@ mod tests {
         // ASSERT
         assert_eq!(result.created, Vec::new());
         assert_eq!(result.updated, Vec::new());
-        assert_eq!(result.deleted, Vec::new());
         assert_eq!(result.resource_version, ResourceVersion::new(0));
         assert_eq!(persist_calls, 0);
     }
@@ -583,5 +580,156 @@ mod tests {
                 .uid,
             Uid::new(1)
         );
+    }
+
+    #[test]
+    fn validate_apply_rejects_raw_documents_with_context() {
+        // ARRANGE
+        let store = new_store();
+        let spec = link_spec();
+        let extra_spec = json!({"type": "dummy", "extra": true});
+        let duplicate_spec = link_spec();
+        let unknown_kind = [ApplyInput {
+            api_version: LINK_API,
+            kind: "Missing",
+            name: "link0",
+            spec: &spec,
+        }];
+        let unknown_version = [ApplyInput {
+            api_version: "missing.muak.dev/v1",
+            kind: LINK_KIND,
+            name: "link0",
+            spec: &spec,
+        }];
+        let empty_name = [ApplyInput {
+            api_version: LINK_API,
+            kind: LINK_KIND,
+            name: "",
+            spec: &spec,
+        }];
+        let bad_name = [ApplyInput {
+            api_version: LINK_API,
+            kind: LINK_KIND,
+            name: "bad/name",
+            spec: &spec,
+        }];
+        let bad_spec = [ApplyInput {
+            api_version: LINK_API,
+            kind: LINK_KIND,
+            name: "link0",
+            spec: &extra_spec,
+        }];
+        let duplicates = [
+            ApplyInput {
+                api_version: LINK_API,
+                kind: LINK_KIND,
+                name: "dup",
+                spec: &duplicate_spec,
+            },
+            ApplyInput {
+                api_version: LINK_API,
+                kind: LINK_KIND,
+                name: "dup",
+                spec: &duplicate_spec,
+            },
+        ];
+
+        // ACT
+        let kind_error = store.validate_apply(&unknown_kind).unwrap_err();
+        let version_error = store.validate_apply(&unknown_version).unwrap_err();
+        let empty_error = apply_invalid_pairs(store.validate_apply(&empty_name).unwrap_err());
+        let name_error = apply_invalid_pairs(store.validate_apply(&bad_name).unwrap_err());
+        let spec_error = apply_invalid_pairs(store.validate_apply(&bad_spec).unwrap_err());
+        let duplicate_error = store.validate_apply(&duplicates).unwrap_err();
+
+        // ASSERT
+        assert_eq!(
+            kind_error,
+            ApplyError::UnknownKind {
+                api_version: String::from(LINK_API),
+                kind: String::from("Missing"),
+            }
+        );
+        assert_eq!(
+            version_error,
+            ApplyError::UnknownApiVersion {
+                api_version: String::from("missing.muak.dev/v1"),
+            }
+        );
+        assert_eq!(
+            empty_error,
+            (
+                Some(String::from("Link ")),
+                vec![(String::from("name"), String::from("name is empty"))]
+            )
+        );
+        assert_eq!(
+            name_error,
+            (
+                Some(String::from("Link bad/name")),
+                vec![(String::from("name"), String::from("forbidden character"))]
+            )
+        );
+        assert_eq!(
+            spec_error,
+            (
+                Some(String::from("Link link0")),
+                vec![(String::from("extra"), String::from("unknown field"))]
+            )
+        );
+        let ApplyError::Duplicate(key) = duplicate_error else {
+            panic!("expected duplicate error, got {duplicate_error:?}");
+        };
+        assert_eq!(key.name.as_str(), "dup");
+        assert_eq!(store.resource_version(), ResourceVersion::new(0));
+    }
+
+    #[test]
+    fn validate_apply_defaults_specs_and_apply_validated_commits() {
+        // ARRANGE
+        let mut store = new_store();
+        let spec = link_spec();
+        let input = [ApplyInput {
+            api_version: LINK_API,
+            kind: LINK_KIND,
+            name: "link0",
+            spec: &spec,
+        }];
+        let mut persist = noop;
+
+        // ACT
+        let validated = store.validate_apply(&input).unwrap();
+        let before = store.resource_version();
+        let result = store
+            .apply_validated(validated, Timestamp::new(10), &mut persist)
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(before, ResourceVersion::new(0));
+        assert_eq!(result.created.len(), 1);
+        assert_eq!(result.created[0].name.as_str(), "link0");
+        assert_eq!(result.resource_version, ResourceVersion::new(1));
+        let view = store
+            .get(LINK_API, "links", &Name::new("link0").unwrap())
+            .unwrap();
+        assert_eq!(view.resource.spec, json!({"type": "dummy", "up": false}));
+        assert_eq!(view.resource.status, Some(json!({})));
+    }
+
+    fn apply_invalid_pairs(error: ApplyError) -> (Option<String>, Vec<(String, String)>) {
+        let ApplyError::Invalid { document, errors } = error else {
+            panic!("expected invalid apply error, got {error:?}");
+        };
+        let pairs = errors
+            .iter()
+            .map(|error| {
+                (
+                    String::from(error.field.as_str()),
+                    String::from(error.reason.as_str()),
+                )
+            })
+            .collect();
+
+        (document, pairs)
     }
 }

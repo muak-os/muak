@@ -1,16 +1,12 @@
-//! Content-type dispatch, document validation, and atomic apply execution.
+//! Content-type dispatch and atomic apply execution.
 
-use alloc::collections::BTreeSet;
-
-use reconcile_core::failure::ValidationErrors;
-use reconcile_core::meta::{ResourceDocument, ResourceKey};
-use reconcile_core::name::Name;
-use reconcile_core::registry::Registry;
+use reconcile_core::meta::ResourceDocument;
+use reconcile_store::types::ApplyInput;
 use reconcile_toml::failure::ResourceFileError;
 use serde_json::Value;
 
 use crate::api::Api;
-use crate::errors::{ApiError, field_error, invalid_name};
+use crate::errors::ApiError;
 use crate::{parse, wire};
 
 /// Supported apply request body formats.
@@ -21,17 +17,36 @@ pub(crate) enum Format {
     Toml,
 }
 
+enum Parsed {
+    Json(Vec<parse::ApplyDocument>),
+    Toml(Vec<ResourceDocument>),
+}
+
 /// Parses and applies one JSON or TOML apply request.
 pub(crate) fn run(api: &Api, content_type: Option<&str>, body: &[u8]) -> Result<Value, ApiError> {
     api.check_body_size(body)?;
-    let documents = match format_for(content_type)? {
-        Format::Json => resolve_json(api.registry(), parse::apply_json(body)?)?,
-        Format::Toml => parse_toml(api, body)?,
+    let parsed = match format_for(content_type)? {
+        Format::Json => Parsed::Json(parse::apply_json(body)?),
+        Format::Toml => Parsed::Toml(parse_toml(api, body)?),
     };
-    let documents = validate_documents(api.registry(), documents)?;
     let mut store = api.lock()?;
+    let validated = match parsed {
+        Parsed::Json(documents) => {
+            let inputs = documents
+                .iter()
+                .map(|document| ApplyInput {
+                    api_version: document.api_version.as_str(),
+                    kind: document.kind.as_str(),
+                    name: document.name.as_str(),
+                    spec: &document.spec,
+                })
+                .collect::<Vec<_>>();
+            store.validate_apply(&inputs)?
+        }
+        Parsed::Toml(documents) => store.validate_documents(&documents)?,
+    };
     let mut persist = |snapshot: &Value| api.save(snapshot);
-    let result = store.apply(&documents, api.now(), &mut persist)?;
+    let result = store.apply_validated(validated, api.now(), &mut persist)?;
 
     Ok(wire::apply_result(&result))
 }
@@ -56,37 +71,6 @@ fn format_for(content_type: Option<&str>) -> Result<Format, ApiError> {
     })
 }
 
-fn resolve_json(
-    registry: &Registry,
-    documents: Vec<parse::ApplyDocument>,
-) -> Result<Vec<ResourceDocument>, ApiError> {
-    let mut resolved = Vec::with_capacity(documents.len());
-    for document in documents {
-        let Some(definition) = registry.by_kind(&document.kind) else {
-            return Err(ApiError::Invalid {
-                document: None,
-                errors: ValidationErrors::from(field_error("kind", "UnknownKind")),
-            });
-        };
-        if definition.api_version != document.api_version {
-            return Err(ApiError::Invalid {
-                document: None,
-                errors: ValidationErrors::from(field_error("api_version", "UnknownApiVersion")),
-            });
-        }
-        let name = Name::new(&document.name)
-            .map_err(|error| invalid_name(definition, &document.name, error))?;
-        resolved.push(ResourceDocument {
-            api_version: definition.api_version.clone(),
-            kind: definition.kind.clone(),
-            name,
-            spec: document.spec,
-        });
-    }
-
-    Ok(resolved)
-}
-
 fn parse_toml(api: &Api, body: &[u8]) -> Result<Vec<ResourceDocument>, ApiError> {
     let source = core::str::from_utf8(body).map_err(|_error| ApiError::BadRequest {
         message: String::from("TOML body is not valid UTF-8"),
@@ -98,55 +82,4 @@ fn parse_toml(api: &Api, body: &[u8]) -> Result<Vec<ResourceDocument>, ApiError>
         },
         ResourceFileError::Invalid { document, errors } => ApiError::Invalid { document, errors },
     })
-}
-
-fn validate_documents(
-    registry: &Registry,
-    mut documents: Vec<ResourceDocument>,
-) -> Result<Vec<ResourceDocument>, ApiError> {
-    let mut seen = BTreeSet::new();
-    for document in &mut documents {
-        let key = ResourceKey::new(
-            document.api_version.as_str(),
-            document.kind.as_str(),
-            document.name.clone(),
-        );
-        if !seen.insert(key) {
-            return Err(ApiError::Invalid {
-                document: Some(format!("{} {}", document.kind, document.name)),
-                errors: ValidationErrors::from(field_error("name", "Duplicate")),
-            });
-        }
-        let Some(definition) = registry.by_kind(&document.kind) else {
-            return Err(ApiError::Invalid {
-                document: None,
-                errors: ValidationErrors::from(field_error("kind", "UnknownKind")),
-            });
-        };
-        if definition.api_version != document.api_version {
-            return Err(ApiError::Invalid {
-                document: None,
-                errors: ValidationErrors::from(field_error("api_version", "UnknownApiVersion")),
-            });
-        }
-        let identity = format!("{} {}", definition.kind, document.name);
-        definition
-            .validate_name(document.name.as_str())
-            .map_err(|errors| ApiError::Invalid {
-                document: Some(identity.clone()),
-                errors,
-            })?;
-        let spec =
-            definition
-                .validate_spec(&document.spec)
-                .map_err(|errors| ApiError::Invalid {
-                    document: Some(identity),
-                    errors,
-                })?;
-        document.api_version = definition.api_version.clone();
-        document.kind = definition.kind.clone();
-        document.spec = spec;
-    }
-
-    Ok(documents)
 }

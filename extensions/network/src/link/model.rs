@@ -65,14 +65,14 @@ pub struct LinkStatus {
     pub conditions: Vec<LinkCondition>,
 }
 
-/// Metadata fields consumed by pure Link policy.
+/// Metadata fields carried into pure Link policy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkMeta {
     /// Spec generation.
     pub generation: u64,
     /// Generation last observed by a status writer.
     pub observed_generation: u64,
-    /// Store version pinned as a write precondition.
+    /// Resource version mirrored from wire metadata; runtime pins write preconditions from the wire Resource.
     pub resource_version: u64,
     /// Deletion timestamp when deletion has started.
     pub deletion_timestamp: Option<u64>,

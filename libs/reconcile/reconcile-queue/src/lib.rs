@@ -1,4 +1,4 @@
-//! Deterministic bounded keyed work queue with delays, backoff, and token-bucket rate limiting.
+//! Deterministic keyed work queue with bounded active capacity, overflow retention, delays, and backoff.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -7,6 +7,7 @@
 extern crate alloc;
 
 pub mod limiter;
+mod overflow;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 
@@ -15,14 +16,16 @@ use alloc::collections::{BTreeMap, BTreeSet};
 pub enum InsertOutcome {
     /// The key was newly queued.
     Inserted,
-    /// The key was already queued or in flight and was left untouched.
+    /// The key was already queued, pending, or in flight and was left untouched.
     Duplicate,
+    /// The key was retained in the overflow set because active capacity is full.
+    Pending,
 }
 
 /// Error returned by queue operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueError {
-    /// The queue is at capacity.
+    /// The active queue is at capacity.
     Full,
     /// The key is unknown or not in the state required by the operation.
     Invalid,
@@ -30,7 +33,7 @@ pub enum QueueError {
     Exhausted,
 }
 
-/// Bounded keyed work queue with deterministic ordering, delays, and exponential backoff.
+/// Keyed work queue with bounded active capacity, overflow retention, delays, and backoff.
 pub struct Queue<K> {
     capacity: usize,
     base_delay_ms: u64,
@@ -38,6 +41,7 @@ pub struct Queue<K> {
     max_attempts: Option<u32>,
     next_seq: u64,
     records: BTreeMap<K, Record>,
+    pending: BTreeSet<K>,
     ready: BTreeSet<(u64, K)>,
     delayed: BTreeSet<(u64, u64, K)>,
 }
@@ -64,6 +68,7 @@ impl<K: Ord + Clone> Queue<K> {
             max_attempts: None,
             next_seq: 0,
             records: BTreeMap::new(),
+            pending: BTreeSet::new(),
             ready: BTreeSet::new(),
             delayed: BTreeSet::new(),
         }
@@ -97,24 +102,32 @@ impl<K: Ord + Clone> Queue<K> {
         now_ms: u64,
         delay_ms: u64,
     ) -> Result<InsertOutcome, QueueError> {
-        if self.records.contains_key(&key) {
+        if self.records.contains_key(&key) || self.pending.contains(&key) {
             return Ok(InsertOutcome::Duplicate);
         }
         if self.records.len() >= self.capacity {
             return Err(QueueError::Full);
         }
-        let seq = self.take_seq();
-        let due_ms = now_ms.saturating_add(delay_ms);
-        self.records.insert(
-            key.clone(),
-            Record {
-                attempts: 0,
-                state: State::Delayed,
-            },
-        );
-        self.delayed.insert((due_ms, seq, key));
+        overflow::insert_record(self, key, now_ms, delay_ms);
 
         Ok(InsertOutcome::Inserted)
+    }
+
+    /// Inserts a key or retains it in the overflow set when active capacity is full.
+    ///
+    /// Promoted overflow keys become immediately due at the current monotonic `now_ms`
+    /// passed to the promoting operation.
+    pub fn enqueue(&mut self, key: K, now_ms: u64) -> InsertOutcome {
+        overflow::enqueue(self, key, now_ms)
+    }
+
+    /// Reschedules an in-flight key with a zero attempt counter and explicit delay.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueueError::Invalid`] for unknown or non in-flight keys.
+    pub fn reschedule(&mut self, key: &K, now_ms: u64, delay_ms: u64) -> Result<(), QueueError> {
+        overflow::reschedule(self, key, now_ms, delay_ms)
     }
 
     /// Pops the oldest ready key due at or before `now_ms`, marking it in flight.
@@ -164,7 +177,10 @@ impl<K: Ord + Clone> Queue<K> {
         Ok(())
     }
 
-    /// Removes an in-flight key and frees its capacity.
+    /// Removes an in-flight key, frees its capacity, and promotes pending overflow keys.
+    ///
+    /// Promoted overflow keys become immediately due. Callers must pass monotonic
+    /// `now_ms` values to later queue operations.
     ///
     /// # Errors
     ///
@@ -177,20 +193,32 @@ impl<K: Ord + Clone> Queue<K> {
             return Err(QueueError::Invalid);
         }
         self.records.remove(key);
+        overflow::promote_pending(self, 0);
 
         Ok(())
     }
 
-    /// Returns the number of queued and in-flight keys.
-    #[must_use = "reports the queue length"]
-    pub fn len(&self) -> usize {
-        self.records.len()
+    /// Discards a retained overflow key without touching active queue records.
+    pub fn discard_pending(&mut self, key: &K) -> bool {
+        overflow::discard_pending(self, key)
     }
 
-    /// Returns whether no keys are queued or in flight.
+    /// Returns the number of active, in-flight, and pending overflow keys.
+    #[must_use = "reports the queue length"]
+    pub fn len(&self) -> usize {
+        overflow::len(self)
+    }
+
+    /// Returns the number of keys retained in the overflow set.
+    #[must_use = "reports the pending length"]
+    pub fn pending_len(&self) -> usize {
+        overflow::pending_len(self)
+    }
+
+    /// Returns whether no active or pending keys remain.
     #[must_use = "reports whether the queue is empty"]
     pub fn is_empty(&self) -> bool {
-        self.records.is_empty()
+        overflow::is_empty(self)
     }
 
     /// Returns a known key's current attempt count.
@@ -613,5 +641,127 @@ mod tests {
         // ASSERT
         assert_eq!(queue.next_due_ms(u64::MAX), Some(u64::MAX));
         assert_eq!(queue.pop_ready(u64::MAX), Some("a"));
+    }
+
+    #[test]
+    fn enqueue_retains_overflow_keys_and_refills_after_done() {
+        // ARRANGE
+        let mut queue = Queue::new(1, 10, 100);
+
+        // ACT
+        let first = queue.enqueue("a", 0);
+        let second = queue.enqueue("b", 0);
+        let duplicate = queue.enqueue("b", 0);
+        let pending_before = queue.pending_len();
+        let popped_a = queue.pop_ready(0);
+        let while_full = queue.pop_ready(0);
+        let done_a = queue.done(&"a");
+        let popped_b = queue.pop_ready(0);
+        let done_b = queue.done(&"b");
+
+        // ASSERT
+        assert_eq!(first, InsertOutcome::Inserted);
+        assert_eq!(second, InsertOutcome::Pending);
+        assert_eq!(duplicate, InsertOutcome::Duplicate);
+        assert_eq!(pending_before, 1);
+        assert_eq!(popped_a, Some("a"));
+        assert_eq!(while_full, None);
+        assert_eq!(done_a, Ok(()));
+        assert_eq!(popped_b, Some("b"));
+        assert_eq!(done_b, Ok(()));
+        assert!(queue.is_empty());
+        assert_eq!(queue.len(), 0);
+    }
+
+    #[test]
+    fn reschedule_resets_attempts_and_keeps_overflow_pending() {
+        // ARRANGE
+        let mut queue = Queue::new(1, 10, 100);
+        queue.enqueue("one", 0);
+        queue.pop_ready(0).unwrap();
+        queue.requeue(&"one", 0).unwrap();
+        queue.pop_ready(10).unwrap();
+        let overflow = queue.enqueue("two", 10);
+
+        // ACT
+        let rescheduled = queue.reschedule(&"one", 10, 250);
+        let attempts = queue.attempts(&"one");
+        let early = queue.pop_ready(259);
+        let due = queue.pop_ready(260);
+        let pending = queue.pending_len();
+        queue.done(&"one").unwrap();
+        let next = queue.pop_ready(260);
+
+        // ASSERT
+        assert_eq!(overflow, InsertOutcome::Pending);
+        assert_eq!(rescheduled, Ok(()));
+        assert_eq!(attempts, Some(0));
+        assert_eq!(early, None);
+        assert_eq!(due, Some("one"));
+        assert_eq!(pending, 1);
+        assert_eq!(next, Some("two"));
+    }
+
+    #[test]
+    fn reschedule_rejects_unknown_and_non_in_flight_keys() {
+        // ARRANGE
+        let mut queue = Queue::new(2, 10, 100);
+        queue.insert("a", 0).unwrap();
+
+        // ACT
+        let queued = queue.reschedule(&"a", 0, 50);
+        let unknown = queue.reschedule(&"missing", 0, 50);
+        queue.pop_ready(0).unwrap();
+        let in_flight = queue.reschedule(&"a", 5, 50);
+        let due = queue.next_due_ms(5);
+
+        // ASSERT
+        assert_eq!(queued, Err(QueueError::Invalid));
+        assert_eq!(unknown, Err(QueueError::Invalid));
+        assert_eq!(in_flight, Ok(()));
+        assert_eq!(due, Some(55));
+        assert_eq!(queue.pop_ready(54), None);
+        assert_eq!(queue.pop_ready(55), Some("a"));
+    }
+
+    #[test]
+    fn done_promotes_overflow_key_ready_for_non_zero_now() {
+        // ARRANGE
+        let mut queue = Queue::new(1, 10, 100);
+        queue.enqueue("a", 0);
+        queue.enqueue("b", 0);
+        let first = queue.pop_ready(0);
+
+        // ACT
+        queue.done(&"a").unwrap();
+        let due = queue.next_due_ms(50);
+        let promoted = queue.pop_ready(50);
+
+        // ASSERT
+        assert_eq!(first, Some("a"));
+        assert_eq!(due, Some(50));
+        assert_eq!(promoted, Some("b"));
+    }
+
+    #[test]
+    fn discard_pending_removes_only_overflow_keys() {
+        // ARRANGE
+        let mut queue = Queue::new(1, 10, 100);
+        queue.enqueue("a", 0);
+        queue.enqueue("b", 0);
+
+        // ACT
+        let removed = queue.discard_pending(&"b");
+        let missing = queue.discard_pending(&"b");
+        let pending = queue.pending_len();
+        queue.pop_ready(0).unwrap();
+        queue.done(&"a").unwrap();
+
+        // ASSERT
+        assert!(removed);
+        assert!(!missing);
+        assert_eq!(pending, 0);
+        assert!(queue.is_empty());
+        assert_eq!(queue.pop_ready(0), None);
     }
 }

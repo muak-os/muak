@@ -1,9 +1,9 @@
-//! Executor loop driving watcher events, work queue, and timer waits.
+//! Shared runtime loop driving watcher events, work queue, and timer waits.
 
 use std::path::PathBuf;
 
 use super::worker::State;
-use super::{Config, Handler};
+use super::{Config, Worker};
 use crate::clock::Timer;
 use crate::discovery::ResolvedKind;
 use crate::feed::{Event, Watcher};
@@ -14,7 +14,7 @@ enum WaitOutcome {
     TimedOut,
 }
 
-pub(super) async fn serve<H: Handler, T: Timer>(
+pub(super) async fn serve<H: Worker, T: Timer>(
     socket: PathBuf,
     kinds: Vec<ResolvedKind>,
     config: Config,
@@ -47,7 +47,7 @@ pub(super) async fn serve<H: Handler, T: Timer>(
     }
 }
 
-fn drain_events<H: Handler, T: Timer>(worker: &mut State<H>, watcher: &mut Watcher, timer: &T) {
+fn drain_events<H: Worker, T: Timer>(worker: &mut State<H>, watcher: &mut Watcher, timer: &T) {
     while let Some(event) = watcher.try_next_event() {
         let now = timer.now_ms();
         worker.apply_event(&event, now);

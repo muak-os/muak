@@ -1,21 +1,21 @@
-//! Executor worker state machine for queue, cache, convergence, and status writes.
+//! Shared worker state machine for queue, cache, callbacks, and conflict retries.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use reconcile_queue::limiter::TokenBucket;
 
-use super::{Config, Handler, StatusUpdate, work};
+use super::{Config, Step, Worker, work};
 use crate::clock::Timer;
 use crate::discovery::ResolvedKind;
 use crate::failure::RuntimeError;
-use crate::feed::Event;
+use crate::feed::{Event, connected};
 use crate::scheduler::WorkQueue;
 use crate::transport::ApiClient;
 use crate::wire::identity::ResourceKey;
 use crate::wire::object::Resource;
 use crate::wire::store::Cache;
 
-pub(super) struct State<H: Handler> {
+pub(super) struct State<H: Worker> {
     socket: PathBuf,
     kinds: Vec<ResolvedKind>,
     handler: H,
@@ -25,7 +25,7 @@ pub(super) struct State<H: Handler> {
     conflicts: TokenBucket,
 }
 
-impl<H: Handler> State<H> {
+impl<H: Worker> State<H> {
     pub(super) const fn new(
         socket: PathBuf,
         kinds: Vec<ResolvedKind>,
@@ -70,17 +70,24 @@ impl<H: Handler> State<H> {
             self.queue.done(&key, timer.now_ms());
             return;
         };
-        let Some(resource) = self.cache.get(&key).cloned() else {
-            self.cache.remove(&key);
-            self.queue.done(&key, timer.now_ms());
+        let Some(resource) = self.resolve_resource(&key, &kind, timer).await else {
             return;
         };
-        let result = self.handler.converge(&resource).await;
+        let result = self
+            .handler
+            .process(resource, &kind, &mut self.client, &self.socket)
+            .await;
 
         match result {
-            Ok(None) => self.queue.done(&key, timer.now_ms()),
-            Ok(Some(update)) => {
-                self.write_update(key, kind, &resource, update, timer).await;
+            Ok(Step::Done) => self.queue.done(&key, timer.now_ms()),
+            Ok(Step::RequeueAfter(duration)) => {
+                let now = timer.now_ms();
+                self.queue
+                    .reschedule(&key, now, work::duration_ms(duration));
+            }
+            Ok(Step::RequeueImmediate) => {
+                let now = timer.now_ms();
+                self.queue.reschedule(&key, now, 0);
             }
             Err(error) if error.is_conflict() => {
                 self.handle_conflict(key, kind, timer).await;
@@ -95,39 +102,34 @@ impl<H: Handler> State<H> {
         }
     }
 
-    async fn write_update<T: Timer>(
+    async fn resolve_resource<T: Timer>(
         &mut self,
-        key: ResourceKey,
-        kind: ResolvedKind,
-        resource: &Resource,
-        update: StatusUpdate,
+        key: &ResourceKey,
+        kind: &ResolvedKind,
         timer: &mut T,
-    ) {
-        let Ok(client) = connected(&mut self.client, &self.socket).await else {
-            self.queue.requeue_backoff(&key, timer.now_ms());
-            return;
-        };
-        let result = client
-            .update_status(
-                &kind,
-                resource.name(),
-                resource.precondition(),
-                update.observed_generation,
-                update.status,
-            )
-            .await;
+    ) -> Option<Resource> {
+        if let Some(resource) = self.cache.get(key) {
+            return Some(resource.clone());
+        }
+        if !H::FETCH_MISSING {
+            self.cache.remove(key);
+            self.queue.done(key, timer.now_ms());
+            return None;
+        }
 
-        match result {
-            Ok(_version) => self.queue.done(&key, timer.now_ms()),
-            Err(error) if error.is_conflict() => {
-                self.handle_conflict(key, kind, timer).await;
+        match self.fetch_latest(kind, &key.name).await {
+            Ok(Some(resource)) => {
+                self.cache.insert(key.clone(), resource.clone());
+                Some(resource)
             }
-            Err(error) if error.is_not_found() => {
-                self.cache.remove(&key);
-                self.queue.done(&key, timer.now_ms());
+            Ok(None) => {
+                self.cache.remove(key);
+                self.queue.done(key, timer.now_ms());
+                None
             }
             Err(error) => {
-                self.on_error(&key, &error, timer.now_ms());
+                self.on_error(key, &error, timer.now_ms());
+                None
             }
         }
     }
@@ -182,17 +184,4 @@ impl<H: Handler> State<H> {
             }
         }
     }
-}
-
-async fn connected<'a>(
-    slot: &'a mut Option<ApiClient>,
-    socket: &Path,
-) -> Result<&'a mut ApiClient, RuntimeError> {
-    if slot.is_none() {
-        let client = ApiClient::connect(socket).await?;
-        *slot = Some(client);
-    }
-
-    slot.as_mut()
-        .ok_or_else(|| RuntimeError::Other(String::from("client connection unavailable")))
 }

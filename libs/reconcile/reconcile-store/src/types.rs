@@ -1,7 +1,9 @@
 //! Request, response, precondition, and borrowed view types for the store API.
 
+use reconcile_core::failure::ValidationErrors;
 use reconcile_core::meta::{Meta, Resource, ResourceKey, ResourceVersion, Uid};
 use reconcile_core::name::Name;
+use serde_json::Value;
 
 /// Maximum number of finalizers allowed on one resource.
 pub const MAX_FINALIZERS: usize = 8;
@@ -52,6 +54,19 @@ impl Precondition {
     }
 }
 
+/// Borrowed raw resource document accepted by the apply boundary before resolution.
+#[derive(Clone, Copy, Debug)]
+pub struct ApplyInput<'a> {
+    /// Requested API version.
+    pub api_version: &'a str,
+    /// Requested kind.
+    pub kind: &'a str,
+    /// Raw resource name before base validation.
+    pub name: &'a str,
+    /// Raw spec before schema validation and defaulting.
+    pub spec: &'a Value,
+}
+
 /// Outcome of an apply batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyResult {
@@ -59,10 +74,42 @@ pub struct ApplyResult {
     pub created: Vec<ResourceKey>,
     /// Existing resource keys in input order, including no-op updates.
     pub updated: Vec<ResourceKey>,
-    /// Always empty for apply results.
-    pub deleted: Vec<ResourceKey>,
     /// Store resource version after the batch committed.
     pub resource_version: ResourceVersion,
+}
+
+/// Failure reported when validating apply documents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplyError {
+    /// No definition is registered for the given API version.
+    UnknownApiVersion {
+        /// API version from the request.
+        api_version: String,
+    },
+    /// The kind is not registered under the given API version.
+    UnknownKind {
+        /// API version from the request.
+        api_version: String,
+        /// Kind or collection alias from the request.
+        kind: String,
+    },
+    /// The same canonical resource key appeared twice in one batch.
+    Duplicate(ResourceKey),
+    /// Name or spec validation failed with optional document context.
+    Invalid {
+        /// Identity of the document the failures belong to, when known.
+        document: Option<String>,
+        /// Every field failure reported in one pass.
+        errors: ValidationErrors,
+    },
+}
+
+/// Resource document that passed resolution, name validation, and spec defaulting.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ValidatedDocument {
+    pub(crate) key: ResourceKey,
+    pub(crate) spec: Value,
+    pub(crate) has_status: bool,
 }
 
 /// Outcome of a finalizer update.

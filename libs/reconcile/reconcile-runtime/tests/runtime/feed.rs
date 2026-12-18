@@ -1,7 +1,6 @@
 #[cfg(test)]
 mod tests {
     use reconcile_runtime::feed::{Config, Event, spawn};
-    use reconcile_runtime::wire::identity::ResourceKey;
     use serde_json::{Value, json};
 
     use crate::common::{
@@ -33,16 +32,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn watcher_replays_initial_stream_and_live_events_into_cache() {
+    async fn watcher_replays_initial_stream_and_live_events() {
         tokio::time::timeout(
             TEST_TIMEOUT,
-            watcher_replays_initial_stream_and_live_events_into_cache_body(),
+            watcher_replays_initial_stream_and_live_events_body(),
         )
         .await
         .unwrap();
     }
 
-    async fn watcher_replays_initial_stream_and_live_events_into_cache_body() {
+    async fn watcher_replays_initial_stream_and_live_events_body() {
         // ARRANGE
         let server = TestServer::start();
         server.enqueue_watch(WatchPlan::Open).await;
@@ -93,7 +92,8 @@ mod tests {
         assert!(matches!(&deleted, Event::Deleted { key, .. } if key.name == "a"));
         assert!(matches!(
             &second_added,
-            Event::Added { key, .. } if key.name == "b"
+            Event::Added { key, resource }
+                if key.name == "b" && resource.resource_version() == 4
         ));
         assert!(matches!(
             final_bookmark,
@@ -101,17 +101,6 @@ mod tests {
                 resource_version: 9
             }
         ));
-        assert_eq!(watcher.cache().resource_version(), Some(9));
-        assert_eq!(watcher.cache().len(), 1);
-        let cached_key = ResourceKey {
-            api_version: "example.test/v1".to_owned(),
-            kind: "Widget".to_owned(),
-            name: "b".to_owned(),
-        };
-        assert_eq!(
-            watcher.cache().get(&cached_key).unwrap().resource_version(),
-            4
-        );
     }
 
     #[tokio::test]
@@ -285,13 +274,7 @@ mod tests {
                 if key.name == "a" && resource.resource_version() == 7
         ));
         assert!(matches!(&deleted_late, Event::Deleted { key, .. } if key.name == "c"));
-        let key_a = ResourceKey {
-            api_version: "example.test/v1".to_owned(),
-            kind: "Widget".to_owned(),
-            name: "a".to_owned(),
-        };
-        assert_eq!(watcher.cache().get(&key_a).unwrap().resource_version(), 7);
-        assert_eq!(watcher.cache().len(), 1);
+        assert_eq!(watcher.try_next_event(), None);
     }
 
     #[tokio::test]

@@ -14,35 +14,27 @@ const MISMATCH_MESSAGE: &str = "link does not match spec";
 /// Action the controller must perform for the latest Link resource.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Add the controller finalizer using the full list and pinned version.
+    /// Add the controller finalizer using the full list.
     AddFinalizer {
         /// Complete finalizer list after the addition.
         finalizers: Vec<String>,
-        /// Resource version precondition.
-        resource_version: u64,
     },
-    /// Remove the controller finalizer using the remaining list and pinned version.
+    /// Remove the controller finalizer using the remaining list.
     RemoveFinalizer {
         /// Complete finalizer list after the removal.
         finalizers: Vec<String>,
-        /// Resource version precondition.
-        resource_version: u64,
     },
-    /// Write the computed status using the observed generation and pinned version.
+    /// Write the computed status using the observed generation.
     WriteStatus {
         /// Complete replacement status preserving executor fields.
         status: LinkStatus,
         /// Observed generation to submit with the status.
         observed_generation: u64,
-        /// Resource version precondition.
-        resource_version: u64,
     },
     /// No write is needed because the current resource already matches policy.
     Noop,
     /// Wait for a future watch event before acting again.
     Wait,
-    /// Requeue immediately, for example after a conflict or stale read.
-    Requeue,
 }
 
 /// Returns whether the Link fields satisfy the ready policy.
@@ -73,10 +65,7 @@ pub fn decide(resource: &LinkResource, now: u64) -> Action {
     if !has_finalizer(resource) {
         let mut finalizers = resource.meta.finalizers.clone();
         finalizers.push(String::from(FINALIZER));
-        return Action::AddFinalizer {
-            finalizers,
-            resource_version: resource.meta.resource_version,
-        };
+        return Action::AddFinalizer { finalizers };
     }
     status_action(resource, now)
 }
@@ -96,10 +85,7 @@ fn deletion_action(resource: &LinkResource) -> Action {
         .cloned()
         .collect();
 
-    Action::RemoveFinalizer {
-        finalizers,
-        resource_version: resource.meta.resource_version,
-    }
+    Action::RemoveFinalizer { finalizers }
 }
 
 fn has_finalizer(resource: &LinkResource) -> bool {
@@ -119,7 +105,6 @@ fn status_action(resource: &LinkResource, now: u64) -> Action {
     Action::WriteStatus {
         status,
         observed_generation: resource.meta.observed_generation,
-        resource_version: resource.meta.resource_version,
     }
 }
 
@@ -263,8 +248,7 @@ mod tests {
         assert_eq!(
             action,
             Action::AddFinalizer {
-                finalizers: vec![String::from("other.example/keep"), String::from(FINALIZER)],
-                resource_version: 7
+                finalizers: vec![String::from("other.example/keep"), String::from(FINALIZER)]
             }
         );
     }
@@ -292,13 +276,11 @@ mod tests {
         let Action::WriteStatus {
             status,
             observed_generation,
-            resource_version,
         } = action
         else {
             panic!("expected status write");
         };
         assert_eq!(observed_generation, 1);
-        assert_eq!(resource_version, 7);
         assert_eq!(status.ready, Some(false));
         assert_eq!(status.exists, None);
         assert_eq!(status.admin, None);
@@ -362,13 +344,11 @@ mod tests {
         let Action::WriteStatus {
             status,
             observed_generation,
-            resource_version,
         } = action
         else {
             panic!("expected status write");
         };
         assert_eq!(observed_generation, 1);
-        assert_eq!(resource_version, 7);
         assert_eq!(status.ready, Some(false));
         assert_eq!(status.exists, Some(true));
         assert_eq!(status.admin, Some(true));
@@ -598,8 +578,7 @@ mod tests {
         assert_eq!(
             action,
             Action::RemoveFinalizer {
-                finalizers: vec![String::from("other.example/keep")],
-                resource_version: 7
+                finalizers: vec![String::from("other.example/keep")]
             }
         );
     }
