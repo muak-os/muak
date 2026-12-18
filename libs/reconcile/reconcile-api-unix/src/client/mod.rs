@@ -8,11 +8,10 @@ use std::path::PathBuf;
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::{Bytes, Frame, Incoming};
 use hyper::client::conn::http2;
-use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Method, Request};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use line::{extract, extract_tail};
-use request::{JSON_CONTENT_TYPE, content_type, parse_method, parse_uri};
+use request::{JSON_CONTENT_TYPE, build_request, parse_uri, response_content_type};
 use serde_json::Value;
 use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
@@ -59,7 +58,10 @@ impl Client {
         })
     }
 
-    /// Sends one request and collects the full response.
+    /// Sends one JSON request and collects the full response.
+    ///
+    /// Sends `application/json` as the content type only when `body` is `Some`;
+    /// when `body` is `None`, no content-type header is sent.
     ///
     /// # Errors
     ///
@@ -70,20 +72,32 @@ impl Client {
         path: &str,
         body: Option<&[u8]>,
     ) -> std::io::Result<Response> {
-        let method = parse_method(method)?;
-        let uri = parse_uri(path)?;
-        let payload = body.map_or_else(Vec::new, <[u8]>::to_vec);
-        let mut request = Request::new(Full::new(Bytes::from(payload)));
-        *request.method_mut() = method;
-        *request.uri_mut() = uri;
-        if body.is_some() {
-            request
-                .headers_mut()
-                .insert(CONTENT_TYPE, HeaderValue::from_static(JSON_CONTENT_TYPE));
-        }
+        let content_type = body.map(|_| JSON_CONTENT_TYPE);
+
+        self.request_with_content_type(method, path, content_type, body)
+            .await
+    }
+
+    /// Sends one request with an optional explicit content type and collects the full response.
+    ///
+    /// `content_type` is applied only when `body` is `Some`; when `body` is `None`,
+    /// no content-type header is sent and `content_type` is ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the method or path is invalid, when `body` is present and
+    /// the content type header is invalid, or when the request or response body fails.
+    pub async fn request_with_content_type(
+        &mut self,
+        method: &str,
+        path: &str,
+        content_type: Option<&str>,
+        body: Option<&[u8]>,
+    ) -> std::io::Result<Response> {
+        let request = build_request(method, path, content_type, body)?;
         let response = self.send(request).await?;
         let status = response.status().as_u16();
-        let content_type = content_type(response.headers());
+        let content_type = response_content_type(response.headers());
         let body = response
             .into_body()
             .collect()
@@ -111,7 +125,7 @@ impl Client {
         *request.uri_mut() = uri;
         let response = self.send(request).await?;
         let status = response.status().as_u16();
-        let content_type = content_type(response.headers());
+        let content_type = response_content_type(response.headers());
         let lines = LineStream::new(response.into_body(), self.path.clone());
 
         Ok(StreamResponse {
