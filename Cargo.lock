@@ -2180,6 +2180,17 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-runtime"
 version = "0.0.0"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "reconcile-api-unix",
+ "reconcile-queue",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+]
 
 [[package]]
 name = "reconcile-store"

@@ -9,5 +9,23 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+reconcile-api-unix = { workspace = true }
+reconcile-queue = { workspace = true }
+
+# Asynchronous
+tokio = { workspace = true, features = ["sync", "time"] }
+
+# Encoding
+serde_json = { workspace = true }
+
+[dev-dependencies]
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["net", "sync", "time"] }
+tokio-stream = { workspace = true }
+
 [lints]
 workspace = true
