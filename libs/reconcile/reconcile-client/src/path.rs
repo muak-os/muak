@@ -1,68 +1,92 @@
 //! Path and query construction for the generic reconcile API.
 
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
+use crate::catalog::ResolvedKind;
+use crate::failure::ClientError;
 use crate::wire::identity::Precondition;
 
-pub(super) const LIST_LIMIT: usize = 100;
+/// Default page size used when listing all resources across pages.
+pub(crate) const LIST_LIMIT: usize = 100;
 
-pub(super) fn collection(kind: &ResolvedKind) -> String {
+/// Builds the collection path for a kind.
+pub(crate) fn collection(kind: &ResolvedKind) -> String {
     format!("/apis/{}/{}", kind.api_version, kind.plural)
 }
 
-pub(super) fn resource(kind: &ResolvedKind, name: &str) -> Result<String, RuntimeError> {
+/// Builds the resource path for a validated name.
+pub(crate) fn resource(kind: &ResolvedKind, name: &str) -> Result<String, ClientError> {
     validate_name(name)?;
 
     Ok(format!("{}/{name}", collection(kind)))
 }
 
-pub(super) fn status(kind: &ResolvedKind, name: &str) -> Result<String, RuntimeError> {
+/// Builds the single resource GET path with optional computed columns.
+pub(crate) fn get(kind: &ResolvedKind, name: &str, columns: bool) -> Result<String, ClientError> {
+    let target = resource(kind, name)?;
+
+    Ok(if columns {
+        format!("{target}?columns=1")
+    } else {
+        target
+    })
+}
+
+/// Builds the status update path for a resource.
+pub(crate) fn status(kind: &ResolvedKind, name: &str) -> Result<String, ClientError> {
     Ok(format!("{}/status", resource(kind, name)?))
 }
 
-pub(super) fn finalizers(kind: &ResolvedKind, name: &str) -> Result<String, RuntimeError> {
+/// Builds the finalizers update path for a resource.
+pub(crate) fn finalizers(kind: &ResolvedKind, name: &str) -> Result<String, ClientError> {
     Ok(format!("{}/finalizers", resource(kind, name)?))
 }
 
-pub(super) fn pins(target: &str, precondition: Precondition) -> String {
+/// Appends UID and resource version precondition query parameters.
+pub(crate) fn pins(target: &str, precondition: Precondition) -> String {
     format!(
         "{target}?uid={}&resource_version={}",
         precondition.uid, precondition.resource_version
     )
 }
 
-pub(super) fn list(
+/// Builds the paged list path with optional columns and continue token.
+pub(crate) fn list(
     kind: &ResolvedKind,
     limit: usize,
     continue_token: Option<&str>,
-) -> Result<String, RuntimeError> {
-    let base = collection(kind);
-    let Some(token) = continue_token else {
-        return Ok(format!("{base}?limit={limit}"));
-    };
-    validate_continue_token(token)?;
+    columns: bool,
+) -> Result<String, ClientError> {
+    let mut target = format!("{}?limit={limit}", collection(kind));
+    if columns {
+        target.push_str("&columns=1");
+    }
+    if let Some(token) = continue_token {
+        validate_continue_token(token)?;
+        target.push_str("&continue=");
+        target.push_str(token);
+    }
 
-    Ok(format!("{base}?limit={limit}&continue={token}"))
+    Ok(target)
 }
 
-pub(super) fn watch(kind: &ResolvedKind, from: u64) -> String {
+/// Builds the watch stream path from a resource version cursor.
+pub(crate) fn watch(kind: &ResolvedKind, from: u64) -> String {
     format!("{}?watch=1&from={from}", collection(kind))
 }
 
-fn validate_name(name: &str) -> Result<(), RuntimeError> {
+fn validate_name(name: &str) -> Result<(), ClientError> {
     validate_literal("resource name", name)
 }
 
-fn validate_continue_token(token: &str) -> Result<(), RuntimeError> {
+fn validate_continue_token(token: &str) -> Result<(), ClientError> {
     validate_literal("continue token", token)
 }
 
-fn validate_literal(target: &str, value: &str) -> Result<(), RuntimeError> {
+fn validate_literal(target: &str, value: &str) -> Result<(), ClientError> {
     if !value.is_empty() && value.bytes().all(is_safe_byte) {
         return Ok(());
     }
 
-    Err(RuntimeError::Other(format!(
+    Err(ClientError::Other(format!(
         "invalid {target} '{value}': must be non-empty and use only literal URI-safe ASCII characters"
     )))
 }
@@ -73,8 +97,8 @@ fn is_safe_byte(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{collection, finalizers, list, pins, resource, status, watch};
-    use crate::discovery::{Cardinality, ResolvedKind};
+    use super::{collection, finalizers, get, list, pins, resource, status, watch};
+    use crate::catalog::{Cardinality, ResolvedKind};
     use crate::wire::identity::Precondition;
 
     fn kind() -> ResolvedKind {
@@ -120,8 +144,9 @@ mod tests {
 
         // ACT
         let pinned = pins(&resource(&kind, "one").unwrap(), precondition);
-        let first = list(&kind, 100, None).unwrap();
-        let next = list(&kind, 100, Some("one")).unwrap();
+        let first = list(&kind, 100, None, false).unwrap();
+        let next = list(&kind, 100, Some("one"), false).unwrap();
+        let with_columns = list(&kind, 100, Some("one"), true).unwrap();
         let watch = watch(&kind, 5);
 
         // ASSERT
@@ -131,7 +156,25 @@ mod tests {
         );
         assert_eq!(first, "/apis/example.test/v1/widgets?limit=100");
         assert_eq!(next, "/apis/example.test/v1/widgets?limit=100&continue=one");
+        assert_eq!(
+            with_columns,
+            "/apis/example.test/v1/widgets?limit=100&columns=1&continue=one"
+        );
         assert_eq!(watch, "/apis/example.test/v1/widgets?watch=1&from=5");
+    }
+
+    #[test]
+    fn builds_get_paths_with_optional_columns() {
+        // ARRANGE
+        let kind = kind();
+
+        // ACT
+        let plain = get(&kind, "one", false).unwrap();
+        let columns = get(&kind, "one", true).unwrap();
+
+        // ASSERT
+        assert_eq!(plain, "/apis/example.test/v1/widgets/one");
+        assert_eq!(columns, "/apis/example.test/v1/widgets/one?columns=1");
     }
 
     #[test]
@@ -142,7 +185,7 @@ mod tests {
 
         // ACT
         let path = resource(&kind, name).unwrap();
-        let query = list(&kind, 100, Some(name)).unwrap();
+        let query = list(&kind, 100, Some(name), false).unwrap();
 
         // ASSERT
         assert_eq!(path, format!("/apis/example.test/v1/widgets/{name}"));
@@ -183,7 +226,7 @@ mod tests {
         // ACT
         let errors = unsafe_tokens
             .iter()
-            .map(|token| list(&kind, 100, Some(token)).unwrap_err())
+            .map(|token| list(&kind, 100, Some(token), false).unwrap_err())
             .collect::<Vec<_>>();
 
         // ASSERT

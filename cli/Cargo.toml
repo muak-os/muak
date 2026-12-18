@@ -40,7 +40,7 @@ hyper-util = { workspace = true }
 pki = { workspace = true }
 config = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
-reconcile-api-unix = { workspace = true }
+reconcile-client = { workspace = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }

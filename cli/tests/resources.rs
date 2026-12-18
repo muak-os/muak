@@ -143,8 +143,29 @@ fn catalog_value() -> Value {
             "short_names": ["ln"],
             "status": true,
             "conditions": true,
+            "cardinality": "many",
             "print_columns": ["Ready", "Admin"],
         }],
+    })
+}
+
+fn resource_with_columns(name: &str, ready: bool, admin: Option<bool>) -> Value {
+    let admin = admin.map_or(Value::Null, Value::Bool);
+
+    json!({
+        "api_version": API_VERSION,
+        "kind": "Link",
+        "name": name,
+        "uid": 1_u64,
+        "generation": 1_u64,
+        "resource_version": 1_u64,
+        "observed_generation": 0_u64,
+        "finalizers": [],
+        "spec": {},
+        "columns": [
+            { "name": "Ready", "value": ready },
+            { "name": "Admin", "value": admin },
+        ],
     })
 }
 
@@ -212,20 +233,8 @@ async fn get_list_follows_pagination_and_get_single_renders_columns_case() {
                 StatusCode::OK,
                 &json!({
                     "items": [
-                        {
-                            "name": "link000",
-                            "columns": [
-                                { "name": "Ready", "value": true },
-                                { "name": "Admin", "value": false },
-                            ],
-                        },
-                        {
-                            "name": "link001",
-                            "columns": [
-                                { "name": "Ready", "value": false },
-                                { "name": "Admin", "value": null },
-                            ],
-                        },
+                        resource_with_columns("link000", true, Some(false)),
+                        resource_with_columns("link001", false, None),
                     ],
                     "resource_version": 3_u64,
                     "continue": "link001",
@@ -237,25 +246,13 @@ async fn get_list_follows_pagination_and_get_single_renders_columns_case() {
             ) => json_response(
                 StatusCode::OK,
                 &json!({
-                    "items": [{
-                        "name": "link002",
-                        "columns": [
-                            { "name": "Ready", "value": true },
-                            { "name": "Admin", "value": true },
-                        ],
-                    }],
+                    "items": [resource_with_columns("link002", true, Some(true))],
                     "resource_version": 3_u64,
                 }),
             ),
             ("GET", "/apis/network.muak.dev/v1alpha1/links/link000?columns=1") => json_response(
                 StatusCode::OK,
-                &json!({
-                    "name": "link000",
-                    "columns": [
-                        { "name": "Ready", "value": true },
-                        { "name": "Admin", "value": false },
-                    ],
-                }),
+                &resource_with_columns("link000", true, Some(false)),
             ),
             _ => json_response(
                 StatusCode::NOT_FOUND,
@@ -758,13 +755,7 @@ async fn socket_env_override_is_used_and_connection_errors_include_the_path_case
             ("GET", "/apis/network.muak.dev/v1alpha1/links?limit=100&columns=1") => json_response(
                 StatusCode::OK,
                 &json!({
-                    "items": [{
-                        "name": "link000",
-                        "columns": [
-                            { "name": "Ready", "value": true },
-                            { "name": "Admin", "value": true },
-                        ],
-                    }],
+                    "items": [resource_with_columns("link000", true, Some(true))],
                     "resource_version": 1_u64,
                 }),
             ),

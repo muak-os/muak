@@ -1,7 +1,6 @@
+use reconcile_client::catalog::ResolvedKind;
 use serde_json::Value;
 use tui::table::Table;
-
-use super::catalog::KindInfo;
 
 const CONDITION_FIELDS: [&str; 6] = [
     "type",
@@ -39,7 +38,7 @@ pub(crate) fn field_text(value: &Value, field: &str) -> String {
 }
 
 /// Builds the resource table with `NAME` plus catalog print column headers and values.
-pub(crate) fn resources_table(kind: &KindInfo, items: &[Value]) -> Table {
+pub(crate) fn resources_table(kind: &ResolvedKind, items: &[Value]) -> Table {
     let headers = resource_headers(kind);
     let header_refs = refs(&headers);
     let mut table = Table::new().header(&header_refs);
@@ -77,7 +76,7 @@ pub(crate) fn conditions_table(conditions: &[Value]) -> Table {
     table
 }
 
-fn resource_headers(kind: &KindInfo) -> Vec<String> {
+fn resource_headers(kind: &ResolvedKind) -> Vec<String> {
     let mut headers = Vec::with_capacity(kind.print_columns.len().saturating_add(1));
     headers.push(String::from("NAME"));
     for column in &kind.print_columns {
@@ -87,7 +86,7 @@ fn resource_headers(kind: &KindInfo) -> Vec<String> {
     headers
 }
 
-fn resource_cells(kind: &KindInfo, item: &Value) -> Vec<String> {
+fn resource_cells(kind: &ResolvedKind, item: &Value) -> Vec<String> {
     let mut cells = Vec::with_capacity(kind.print_columns.len().saturating_add(1));
     cells.push(field_text(item, "name"));
     for (index, column) in kind.print_columns.iter().enumerate() {
@@ -125,6 +124,7 @@ fn refs(cells: &[String]) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use reconcile_client::catalog::{Cardinality, ResolvedKind};
     use serde_json::json;
     use tui::screen::ansi::Ansi;
     use tui::size::Size;
@@ -132,7 +132,6 @@ mod tests {
     use tui::table::Table;
 
     use super::{column_value, conditions_table, fields_table, resources_table};
-    use crate::commands::resource::catalog::Catalog;
 
     fn rendered(table: &Table) -> String {
         let mut screen = Ansi::new(Vec::new(), Size::default());
@@ -141,20 +140,18 @@ mod tests {
         String::from_utf8(screen.into_inner()).unwrap()
     }
 
-    fn catalog() -> Catalog {
-        Catalog::from_json(&json!({
-            "kinds": [{
-                "api_version": "muak.dev/v1",
-                "kind": "Link",
-                "plural": "links",
-                "singular": "link",
-                "short_names": ["ln"],
-                "status": true,
-                "conditions": true,
-                "print_columns": ["Ready", "Admin"],
-            }],
-        }))
-        .unwrap()
+    fn catalog() -> ResolvedKind {
+        ResolvedKind {
+            api_version: String::from("muak.dev/v1"),
+            kind: String::from("Link"),
+            plural: String::from("links"),
+            singular: String::from("link"),
+            short_names: vec![String::from("ln")],
+            status: true,
+            conditions: true,
+            cardinality: Cardinality::Many,
+            print_columns: vec![String::from("Ready"), String::from("Admin")],
+        }
     }
 
     #[test]
@@ -178,8 +175,7 @@ mod tests {
     #[test]
     fn resources_table_uses_uppercase_headers_and_column_values() {
         // ARRANGE
-        let catalog = catalog();
-        let kind = catalog.resolve("links").unwrap();
+        let kind = catalog();
         let items = [json!({
             "name": "muak-dummy0",
             "columns": [
@@ -189,7 +185,7 @@ mod tests {
         })];
 
         // ACT
-        let output = rendered(&resources_table(kind, &items));
+        let output = rendered(&resources_table(&kind, &items));
 
         // ASSERT
         assert!(output.contains("NAME"));
@@ -203,8 +199,7 @@ mod tests {
     #[test]
     fn resources_table_matches_columns_by_name_then_index() {
         // ARRANGE
-        let catalog = catalog();
-        let kind = catalog.resolve("links").unwrap();
+        let kind = catalog();
         let items = [json!({
             "name": "muak-dummy0",
             "columns": [
@@ -214,7 +209,7 @@ mod tests {
         })];
 
         // ACT
-        let output = rendered(&resources_table(kind, &items));
+        let output = rendered(&resources_table(&kind, &items));
 
         // ASSERT
         let row = output

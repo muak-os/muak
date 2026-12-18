@@ -1,7 +1,6 @@
 //! Resource commands talking directly to the `reconciled` Unix socket.
 
 mod apply;
-mod catalog;
 mod delete;
 mod describe;
 mod error;
@@ -12,7 +11,7 @@ mod watch;
 use std::path::Path;
 
 use anyhow::Result;
-use reconcile_api_unix::client::Client;
+use reconcile_client::transport::ApiClient;
 use tui::console::Console;
 
 use crate::{Cli, Commands};
@@ -37,7 +36,9 @@ pub(crate) async fn try_run(cli: &Cli, console: &Console) -> Result<bool> {
         return Ok(false);
     }
 
-    let mut client = Client::connect(socket_path(cli)).await?;
+    let mut client = ApiClient::connect(socket_path(cli))
+        .await
+        .map_err(error::convert)?;
     let command = &cli.command;
     match *command {
         Commands::Apply { ref file } => apply::handle(&mut client, file, console).await?,

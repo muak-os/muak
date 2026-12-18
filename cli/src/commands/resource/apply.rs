@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow};
-use reconcile_api_unix::client::Client;
+use reconcile_client::transport::ApiClient;
 use serde_json::Value;
 use tui::console::Console;
 
@@ -14,13 +14,13 @@ const CHANGE_VERBS: [&str; 3] = ["created", "updated", "deleted"];
 /// # Errors
 ///
 /// Returns file, transport, API or response parsing errors.
-pub(crate) async fn handle(client: &mut Client, file: &Path, console: &Console) -> Result<()> {
+pub(crate) async fn handle(client: &mut ApiClient, file: &Path, console: &Console) -> Result<()> {
     let bytes =
         std::fs::read(file).with_context(|| format!("failed to read {}", file.display()))?;
-    let response = client
-        .request_with_content_type("POST", "/apply", Some("application/toml"), Some(&bytes))
-        .await?;
-    let value = error::success_json(&response)?;
+    let value = client
+        .apply("application/toml", &bytes)
+        .await
+        .map_err(error::convert)?;
 
     print_changes(&value, console)
 }

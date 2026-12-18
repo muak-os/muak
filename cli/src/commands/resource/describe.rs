@@ -1,10 +1,10 @@
 use anyhow::{Result, anyhow};
-use reconcile_api_unix::client::Client;
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::transport::ApiClient;
 use serde_json::Value;
 use tui::console::Console;
 use tui::style::Role;
 
-use super::catalog::{self, Catalog, KindInfo};
 use super::{error, render};
 
 /// Describes one resource with its metadata, spec, status and conditions.
@@ -13,22 +13,22 @@ use super::{error, render};
 ///
 /// Returns catalog resolution, transport, API or response formatting errors.
 pub(crate) async fn handle(
-    client: &mut Client,
+    client: &mut ApiClient,
     resource: &str,
     name: &str,
     console: &Console,
 ) -> Result<()> {
-    let catalog = Catalog::fetch(client).await?;
-    let kind = catalog.resolve(resource)?;
-    catalog::validate_name(name)?;
-    let path = format!("/apis/{}/{}/{}", kind.api_version, kind.plural, name);
-    let response = client.request("GET", &path, None).await?;
-    let value = error::success_json(&response)?;
-    print_metadata(&value, console)?;
-    let spec = value
-        .get("spec")
-        .ok_or_else(|| anyhow!("invalid resource response: missing spec"))?;
-    print_section("Spec", spec, console)?;
+    let catalog = client.catalog().await.map_err(error::convert)?;
+    let kind = catalog
+        .resolve_alias(resource)
+        .ok_or_else(|| anyhow!("unknown resource '{resource}'"))?;
+    let resource = client
+        .get_resource(kind, name)
+        .await
+        .map_err(error::convert)?;
+    let value = resource.value();
+    print_metadata(value, console)?;
+    print_section("Spec", resource.spec(), console)?;
     let status = value.get("status");
     if kind.status
         && let Some(status) = status
@@ -106,7 +106,7 @@ fn print_section(heading: &str, value: &Value, console: &Console) -> Result<()> 
     Ok(())
 }
 
-fn print_conditions(kind: &KindInfo, status: Option<&Value>, console: &Console) -> Result<()> {
+fn print_conditions(kind: &ResolvedKind, status: Option<&Value>, console: &Console) -> Result<()> {
     let conditions = condition_list(kind, status);
     let Some(conditions) = conditions.filter(|conditions| !conditions.is_empty()) else {
         console.line(Role::Warn, "No conditions")?;
@@ -119,7 +119,7 @@ fn print_conditions(kind: &KindInfo, status: Option<&Value>, console: &Console) 
     Ok(())
 }
 
-fn condition_list<'a>(kind: &KindInfo, status: Option<&'a Value>) -> Option<&'a [Value]> {
+fn condition_list<'a>(kind: &ResolvedKind, status: Option<&'a Value>) -> Option<&'a [Value]> {
     if !kind.conditions {
         return None;
     }
@@ -132,27 +132,23 @@ fn condition_list<'a>(kind: &KindInfo, status: Option<&'a Value>) -> Option<&'a 
 
 #[cfg(test)]
 mod tests {
+    use reconcile_client::catalog::{Cardinality, ResolvedKind};
     use serde_json::{Value, json};
 
     use super::{condition_list, metadata_rows};
-    use crate::commands::resource::catalog::{Catalog, KindInfo};
 
-    fn kind(conditions: bool) -> KindInfo {
-        let catalog = Catalog::from_json(&json!({
-            "kinds": [{
-                "api_version": "muak.dev/v1",
-                "kind": "Link",
-                "plural": "links",
-                "singular": "link",
-                "short_names": ["ln"],
-                "status": true,
-                "conditions": conditions,
-                "print_columns": ["Ready"],
-            }],
-        }))
-        .unwrap();
-
-        catalog.resolve("links").unwrap().clone()
+    fn kind(conditions: bool) -> ResolvedKind {
+        ResolvedKind {
+            api_version: String::from("muak.dev/v1"),
+            kind: String::from("Link"),
+            plural: String::from("links"),
+            singular: String::from("link"),
+            short_names: vec![String::from("ln")],
+            status: true,
+            conditions,
+            cardinality: Cardinality::Many,
+            print_columns: vec![String::from("Ready")],
+        }
     }
 
     #[test]

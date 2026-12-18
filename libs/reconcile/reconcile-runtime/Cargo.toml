@@ -11,6 +11,7 @@ categories.workspace = true
 
 [dependencies]
 reconcile-api-unix = { workspace = true }
+reconcile-client = { workspace = true }
 reconcile-queue = { workspace = true }
 
 # Asynchronous

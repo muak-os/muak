@@ -2,20 +2,30 @@
 
 use alloc::collections::BTreeMap;
 
+use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
-use crate::transport::{ApiClient, ListPage, ListSnapshot, path, raw, response};
+use super::{ApiClient, ListPage, ListSnapshot, raw, response};
+use crate::catalog::ResolvedKind;
+use crate::failure::ClientError;
+use crate::path;
 use crate::wire::object::Resource;
 
+#[derive(serde::Deserialize)]
+struct PageBody {
+    items: Vec<Value>,
+    resource_version: u64,
+}
+
+/// Requests one list page with optional computed columns.
 pub(super) async fn list_page(
     client: &mut ApiClient,
     kind: &ResolvedKind,
     limit: usize,
     continue_token: Option<&str>,
-) -> Result<ListPage, RuntimeError> {
-    let target = path::list(kind, limit, continue_token)?;
+    columns: bool,
+) -> Result<ListPage, ClientError> {
+    let target = path::list(kind, limit, continue_token, columns)?;
     let response = raw(client).request("GET", &target, None).await?;
     let response = response::ensure_success(response)?;
     let value = response::parse_json(&response)?;
@@ -23,16 +33,18 @@ pub(super) async fn list_page(
     parse_page(&value)
 }
 
+/// Pages through every list page into one keyed snapshot.
 pub(super) async fn list_all(
     client: &mut ApiClient,
     kind: &ResolvedKind,
-) -> Result<ListSnapshot, RuntimeError> {
+    columns: bool,
+) -> Result<ListSnapshot, ClientError> {
     let mut items = BTreeMap::new();
     let mut token: Option<String> = None;
     let mut snapshot_version: Option<u64> = None;
 
     loop {
-        let page = list_page(client, kind, path::LIST_LIMIT, token.as_deref()).await?;
+        let page = list_page(client, kind, path::LIST_LIMIT, token.as_deref(), columns).await?;
         snapshot_version = Some(match snapshot_version {
             Some(current) => current.min(page.resource_version),
             None => page.resource_version,
@@ -49,7 +61,7 @@ pub(super) async fn list_all(
             });
         };
         if token.as_deref() == Some(next.as_str()) {
-            return Err(RuntimeError::decode(
+            return Err(ClientError::decode(
                 "list pagination repeated continue token",
             ));
         }
@@ -57,40 +69,27 @@ pub(super) async fn list_all(
     }
 }
 
-fn parse_page(value: &Value) -> Result<ListPage, RuntimeError> {
+fn parse_page(value: &Value) -> Result<ListPage, ClientError> {
     let object = value
         .as_object()
-        .ok_or_else(|| RuntimeError::decode("list response must be a JSON object"))?;
-    let entries = object
-        .get("items")
-        .and_then(Value::as_array)
-        .ok_or_else(|| RuntimeError::decode("list response missing array field `items`"))?;
-    let items = parse_items(entries)?;
-    let resource_version = object
-        .get("resource_version")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            RuntimeError::decode("list response missing integer field `resource_version`")
-        })?;
+        .ok_or_else(|| ClientError::decode("list response must be a JSON object"))?;
     let continue_token = parse_continue(object)?;
+    let body = PageBody::deserialize(value)
+        .map_err(|error| ClientError::decode(format!("list response: {error}")))?;
+    let items = body
+        .items
+        .into_iter()
+        .map(Resource::parse)
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(ListPage {
         items,
-        resource_version,
+        resource_version: body.resource_version,
         continue_token,
     })
 }
 
-fn parse_items(entries: &[Value]) -> Result<Vec<Resource>, RuntimeError> {
-    let mut items = Vec::with_capacity(entries.len());
-    for entry in entries {
-        items.push(Resource::parse(entry.clone())?);
-    }
-
-    Ok(items)
-}
-
-fn parse_continue(object: &Map<String, Value>) -> Result<Option<String>, RuntimeError> {
+fn parse_continue(object: &Map<String, Value>) -> Result<Option<String>, ClientError> {
     let Some(value) = object.get("continue") else {
         return Ok(None);
     };
@@ -101,7 +100,7 @@ fn parse_continue(object: &Map<String, Value>) -> Result<Option<String>, Runtime
         return Ok(Some(token.to_owned()));
     }
 
-    Err(RuntimeError::decode(
+    Err(ClientError::decode(
         "list response field `continue` must be a string or null",
     ))
 }

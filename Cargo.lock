@@ -1454,7 +1454,7 @@ dependencies = [
  "pki",
  "prost",
  "protox",
- "reconcile-api-unix",
+ "reconcile-client",
  "rustls",
  "serde_json",
  "tempfile",
@@ -2161,6 +2161,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "reconcile-client"
+version = "0.0.0"
+dependencies = [
+ "reconcile-api-unix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "reconcile-codegen"
 version = "0.0.0"
 dependencies = [
@@ -2189,6 +2198,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "reconcile-api-unix",
+ "reconcile-client",
  "reconcile-queue",
  "serde_json",
  "tempfile",
