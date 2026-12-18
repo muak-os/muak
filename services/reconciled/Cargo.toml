@@ -11,3 +11,24 @@ categories.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["time"] }
+
+# Error handling
+anyhow = { workspace = true }
+
+# Encoding
+serde_json = { workspace = true }
+
+# Internal
+granola = { workspace = true }
+reconcile-api = { workspace = true }
+reconcile-api-unix = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+reconcile-toml = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
