@@ -24,13 +24,13 @@ use crate::events::{WatchFeed, WatcherQueue};
 use crate::failure::{PersistError, StoreError};
 use crate::rings::{KindHistory, KindId};
 use crate::types::{
-    ApplyResult, DeleteResult, FinalizerResult, ListResult, Precondition, ResourceTarget,
-    ResourceView,
+    ApplyError, ApplyInput, ApplyResult, DeleteResult, FinalizerResult, ListResult, Precondition,
+    ResourceTarget, ResourceView, ValidatedDocument,
 };
 
 /// Dynamic resource store with watch history and transactional persistence hooks.
 pub struct Store {
-    registry: Registry,
+    registry: Arc<Registry>,
     resources: BTreeMap<ResourceKey, Resource>,
     resource_version: ResourceVersion,
     next_uid: Uid,
@@ -44,9 +44,9 @@ pub struct Store {
 impl Store {
     /// Creates an empty store backed by the given registry.
     #[must_use = "the store must be stored or used"]
-    pub const fn new(registry: Registry) -> Self {
+    pub fn new(registry: Registry) -> Self {
         Self {
-            registry,
+            registry: Arc::new(registry),
             resources: BTreeMap::new(),
             resource_version: ResourceVersion::new(0),
             next_uid: Uid::new(1),
@@ -60,8 +60,14 @@ impl Store {
 
     /// Returns the registry used to resolve kinds and validate resources.
     #[must_use = "callers need the registry"]
-    pub const fn registry(&self) -> &Registry {
-        &self.registry
+    pub fn registry(&self) -> &Registry {
+        self.registry.as_ref()
+    }
+
+    /// Returns a shared handle to the store registry.
+    #[must_use = "the shared registry must be stored or used"]
+    pub fn shared_registry(&self) -> Arc<Registry> {
+        Arc::clone(&self.registry)
     }
 
     /// Returns the current global resource version.
@@ -145,6 +151,52 @@ impl Store {
         F: FnMut(&Value) -> Result<(), PersistError> + ?Sized,
     {
         apply::run(self, documents, now, persist)
+    }
+
+    /// Validates raw apply documents in one pass, resolving kinds and defaulting specs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApplyError`] with document context for unknown kinds or versions,
+    /// duplicate keys, invalid names, and invalid specs.
+    pub fn validate_apply(
+        &self,
+        documents: &[ApplyInput<'_>],
+    ) -> Result<Vec<ValidatedDocument>, ApplyError> {
+        apply::validate_inputs(self, documents)
+    }
+
+    /// Validates resolved resource documents in one pass, defaulting their specs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApplyError`] with document context for unknown kinds or versions,
+    /// duplicate keys, invalid names, and invalid specs.
+    pub fn validate_documents(
+        &self,
+        documents: &[ResourceDocument],
+    ) -> Result<Vec<ValidatedDocument>, ApplyError> {
+        apply::validate_documents(self, documents)
+    }
+
+    /// Applies documents returned by store validation without revalidating names or specs.
+    ///
+    /// Documents must come from [`Store::validate_apply`] or [`Store::validate_documents`]
+    /// on this same store.
+    ///
+    /// # Errors
+    ///
+    /// Returns terminating spec conflict and persistence failures.
+    pub fn apply_validated<F>(
+        &mut self,
+        documents: Vec<ValidatedDocument>,
+        now: Timestamp,
+        persist: &mut F,
+    ) -> Result<ApplyResult, StoreError>
+    where
+        F: FnMut(&Value) -> Result<(), PersistError> + ?Sized,
+    {
+        apply::validated(self, documents, now, persist)
     }
 
     /// Replaces a resource status and observed generation after validation.

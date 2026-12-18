@@ -58,7 +58,7 @@ pub struct ListQuery {
 
 /// Persistence sink invoked with the canonical snapshot before each commit.
 pub trait Persistence: Send + Sync {
-    /// Validates and stores one canonical snapshot; failure aborts the mutation.
+    /// Stores one canonical snapshot; failure aborts the mutation.
     ///
     /// # Errors
     ///

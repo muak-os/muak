@@ -68,10 +68,11 @@ impl Pending {
 }
 
 pub(super) fn current(store: &Store) -> Value {
-    snapshot::document(
+    snapshot::current(
+        &store.resources,
+        &store.unregistered,
         store.resource_version,
         store.next_uid,
-        snapshot::collect(&store.resources, &store.unregistered),
     )
 }
 
@@ -105,27 +106,12 @@ where
 }
 
 fn planned(store: &Store, pending: &Pending) -> Value {
-    let capacity = store
-        .resources
-        .len()
-        .saturating_add(store.unregistered.len())
-        .saturating_add(pending.upserts.len());
-    let mut entries = Vec::with_capacity(capacity);
-    for (key, resource) in &store.resources {
-        if pending.removals.contains(key) {
-            continue;
-        }
-        let resource = pending.upserts.get(key).map_or(resource, |next| next);
-        entries.push((key.clone(), snapshot::entry(key, resource)));
-    }
-    for (key, resource) in &pending.upserts {
-        if !store.resources.contains_key(key) {
-            entries.push((key.clone(), snapshot::entry(key, resource)));
-        }
-    }
-    for (key, raw) in &store.unregistered {
-        entries.push((key.clone(), raw.clone()));
-    }
-
-    snapshot::document(pending.resource_version, pending.next_uid, entries)
+    snapshot::planned(
+        &store.resources,
+        &store.unregistered,
+        &pending.upserts,
+        &pending.removals,
+        pending.resource_version,
+        pending.next_uid,
+    )
 }
