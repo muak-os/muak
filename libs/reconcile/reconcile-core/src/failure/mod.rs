@@ -2,9 +2,6 @@
 
 mod render;
 
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use crate::text::{FieldPath, Reason};
 
 /// One validation failure with its field path and deterministic reason.
@@ -95,19 +92,19 @@ impl SchemaError {
     }
 }
 
-/// Failure encountered while parsing or validating a definition document.
+/// Failure encountered while parsing or validating a definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DefinitionError {
-    /// Document or definition entry context.
+    /// Definition context.
     pub context: String,
-    /// Field path inside the document or entry.
+    /// Field path inside the definition.
     pub field: String,
     /// Human readable failure description.
     pub message: String,
 }
 
 impl DefinitionError {
-    /// Builds a definition error from context, field path and message.
+    /// Builds a definition error from definition context, field path and message.
     #[must_use = "the error must be returned to the caller"]
     pub fn new<C: Into<String>, F: Into<String>, M: Into<String>>(
         context: C,
@@ -199,7 +196,7 @@ mod tests {
 
         // ACT
         errors.push(error.clone());
-        let rendered = alloc::format!("{errors}");
+        let rendered = format!("{errors}");
         let finished = errors.finish();
 
         // ASSERT
@@ -219,34 +216,34 @@ mod tests {
         let name = NameError::Empty;
 
         // ACT
-        let rendered = alloc::format!("{schema} | {definition} | {path} | {name}");
+        let rendered = format!("{schema} | {definition} | {path} | {name}");
 
         // ASSERT
         assert_eq!(
             rendered,
             "properties.mtu.type: unsupported | definition[0]: kind: missing field | bad[: unclosed selector | name is empty"
         );
-        assert_eq!(alloc::format!("{}", NameError::TooLong), "name is too long");
-        assert_eq!(alloc::format!("{}", SchemaError::new("", "plain")), "plain");
+        assert_eq!(format!("{}", NameError::TooLong), "name is too long");
+        assert_eq!(format!("{}", SchemaError::new("", "plain")), "plain");
         assert_eq!(
-            alloc::format!("{}", DefinitionError::new("context", "", "plain")),
+            format!("{}", DefinitionError::new("context", "", "plain")),
             "context: plain"
         );
         assert_eq!(
-            alloc::format!(
+            format!(
                 "{}",
                 ValidationError::new(FieldPath::new(""), Reason::new("reason"))
             ),
             "reason"
         );
-        assert_eq!(alloc::format!("{}", ValidationErrors::default()), "");
+        assert_eq!(format!("{}", ValidationErrors::default()), "");
         let collected: ValidationErrors = [
             ValidationError::new(FieldPath::new("a"), Reason::new("b")),
             ValidationError::new(FieldPath::new("c"), Reason::new("d")),
         ]
         .into_iter()
         .collect();
-        assert_eq!(alloc::format!("{collected}"), "a: b, c: d");
+        assert_eq!(format!("{collected}"), "a: b, c: d");
     }
 
     #[test]
@@ -271,9 +268,9 @@ mod tests {
         };
 
         // ACT
-        let rendered = alloc::format!("{error}");
-        let kind_rendered = alloc::format!("{duplicate_kind}");
-        let pair_rendered = alloc::format!("{duplicate_pair}");
+        let rendered = format!("{error}");
+        let kind_rendered = format!("{duplicate_kind}");
+        let pair_rendered = format!("{duplicate_pair}");
 
         // ASSERT
         assert!(rendered.contains("definition[0] a/v1/A"));

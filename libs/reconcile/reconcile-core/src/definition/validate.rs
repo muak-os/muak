@@ -1,29 +1,17 @@
 //! Definition-backed name, spec and status validation.
 
+use serde_json::Value;
+
 use super::Definition;
 use crate::conditions;
 use crate::failure::ValidationErrors;
-use crate::name::MAX_NAME_LEN;
 use crate::text::{FieldPath, Reason};
-use crate::value::Value;
 
 pub(super) fn validate_name(definition: &Definition, name: &str) -> Result<(), ValidationErrors> {
     let mut errors = ValidationErrors::new();
     definition
         .name_schema
         .validate_str_at(name, "name", &mut errors);
-    let has_short = errors
-        .iter()
-        .any(|error| error.field.as_str() == "name" && error.reason.as_str() == "too short");
-    let has_long = errors
-        .iter()
-        .any(|error| error.field.as_str() == "name" && error.reason.as_str() == "too long");
-    if !has_short && name.is_empty() {
-        errors.push_error(FieldPath::new("name"), Reason::new("too short"));
-    }
-    if !has_long && name.len() > MAX_NAME_LEN {
-        errors.push_error(FieldPath::new("name"), Reason::new("too long"));
-    }
 
     errors.finish()
 }

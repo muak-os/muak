@@ -1,6 +1,5 @@
 //! Stack-only validation path rendering for error reporting.
 
-use alloc::string::String;
 use core::fmt::Write as _;
 
 use crate::failure::ValidationErrors;
