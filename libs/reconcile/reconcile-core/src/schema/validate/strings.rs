@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::path::{Path, push_error};
 use crate::failure::ValidationErrors;
 use crate::schema::node::{Node, SchemaType};
-use crate::schema::{Schema, matches};
+use crate::schema::{Schema, matches, predicates};
 
 pub(super) fn validate_value(
     node: &Node,
@@ -49,16 +49,10 @@ fn validate_borrowed_node(
         push_error(path, root_field, kind.expected_reason(), errors);
         return;
     }
-    if let Some(values) = node.enum_values.as_ref()
-        && !values
-            .iter()
-            .any(|candidate| candidate.as_str() == Some(text))
-    {
+    if !predicates::enum_matches_str(node, text) {
         push_error(path, root_field, "unsupported value", errors);
     }
-    if let Some(expected) = node.const_value.as_ref()
-        && expected.as_str() != Some(text)
-    {
+    if !predicates::const_matches_str(node, text) {
         push_error(path, root_field, "unsupported value", errors);
     }
     if let Some(not_index) = node.not
@@ -78,19 +72,16 @@ fn validate_constraints(
     root_field: &'static str,
     errors: &mut ValidationErrors,
 ) {
-    let length = text.len();
-    if node.min_length.is_some_and(|minimum| length < minimum) {
+    if predicates::string_too_short(node, text) {
         push_error(path, root_field, "too short", errors);
     }
-    if node.max_length.is_some_and(|maximum| length > maximum) {
+    if predicates::string_too_long(node, text) {
         push_error(path, root_field, "too long", errors);
     }
-    if let Some(forbidden) = node.forbidden_characters.as_ref()
-        && text.chars().any(|character| forbidden.contains(character))
-    {
+    if predicates::contains_forbidden(node, text) {
         push_error(path, root_field, "forbidden character", errors);
     }
-    if node.forbid_whitespace && text.chars().any(char::is_whitespace) {
+    if predicates::contains_whitespace(node, text) {
         push_error(path, root_field, "whitespace forbidden", errors);
     }
 }
