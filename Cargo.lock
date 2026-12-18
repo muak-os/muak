@@ -1645,9 +1645,14 @@ dependencies = [
 name = "network-reconcile"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
+ "granola",
  "net-runtime",
  "net-runtime-tokio",
  "netmodel",
+ "reconcile-client-unix",
+ "reconcile-core",
+ "reconcile-runtime",
  "serde",
  "serde_json",
  "tokio",
