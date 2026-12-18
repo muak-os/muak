@@ -1,11 +1,12 @@
 //! Schema validation for arrays and objects.
 
+use serde_json::{Map, Value};
+
 use super::path::{Path, Segment, push_error};
 use super::validate_node;
 use crate::failure::ValidationErrors;
 use crate::schema::Schema;
 use crate::schema::node::Node;
-use crate::value::{Object, Value};
 
 pub(super) fn validate_array(
     schema: &Schema,
@@ -52,7 +53,7 @@ pub(super) fn validate_object(
     if !node.additional_properties {
         validate_unknown(node, map, path, root_field, errors);
     }
-    for (name, child_index) in &node.properties {
+    for (name, child_index) in node.properties.iter().map(|entry| (&entry.0, &entry.1)) {
         if let Some(child_value) = map.get(name) {
             let child = path.child(Segment::Key(name));
             validate_node(
@@ -69,13 +70,13 @@ pub(super) fn validate_object(
 
 fn validate_unknown(
     node: &Node,
-    map: &Object,
+    map: &Map<String, Value>,
     path: &Path<'_>,
     root_field: &'static str,
     errors: &mut ValidationErrors,
 ) {
     for key in map.keys() {
-        if !node.properties.contains_key(key) {
+        if !node.has_property(key) {
             let child = path.child(Segment::Key(key));
             push_error(&child, root_field, "unknown field", errors);
         }

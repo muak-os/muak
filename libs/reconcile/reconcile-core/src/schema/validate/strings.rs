@@ -1,10 +1,11 @@
 //! Borrowed and value string schema validation.
 
+use serde_json::Value;
+
 use super::path::{Path, push_error};
 use crate::failure::ValidationErrors;
 use crate::schema::node::{Node, SchemaType};
 use crate::schema::{Schema, matches};
-use crate::value::Value;
 
 pub(super) fn validate_value(
     node: &Node,

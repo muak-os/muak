@@ -1,4 +1,4 @@
-//! Runtime resource definitions parsed from codec-neutral documents.
+//! Runtime resource definitions parsed from JSON definition documents.
 
 mod columns;
 mod fields;
@@ -6,14 +6,12 @@ mod identity;
 mod parse;
 mod validate;
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::Value;
 
 use crate::columns::PrintColumn;
 use crate::failure::{DefinitionError, ValidationErrors};
 use crate::meta::Cardinality;
 use crate::schema::Schema;
-use crate::value::Value;
 
 /// Runtime definition of a resource kind.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,119 +100,57 @@ impl Definition {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::String;
-    use alloc::vec;
-    use alloc::vec::Vec;
+    use serde_json::{Map, Value, json};
 
     use super::Definition;
     use crate::meta::Cardinality;
-    use crate::value::{Object, Value};
-
-    fn object(entries: &[(&str, Value)]) -> Value {
-        let mut map = Object::new();
-        for entry in entries {
-            map.insert(String::from(entry.0), entry.1.clone());
-        }
-
-        Value::object(map)
-    }
-
-    fn string(value: &str) -> Value {
-        Value::string(value)
-    }
-
-    fn strings(values: &[&str]) -> Value {
-        Value::Array(values.iter().map(|value| string(value)).collect())
-    }
-
-    fn name_schema_value() -> Value {
-        object(&[
-            ("type", string("string")),
-            ("minLength", Value::unsigned(1)),
-            ("maxLength", Value::unsigned(15)),
-            ("forbiddenCharacters", string("/:")),
-            ("forbidWhitespace", Value::boolean(true)),
-            ("not", object(&[("enum", strings(&[".", ".."]))])),
-        ])
-    }
-
-    fn spec_schema_value() -> Value {
-        object(&[
-            ("type", string("object")),
-            ("additionalProperties", Value::boolean(false)),
-            ("required", strings(&["type"])),
-            (
-                "properties",
-                object(&[
-                    (
-                        "type",
-                        object(&[("type", string("string")), ("enum", strings(&["dummy"]))]),
-                    ),
-                    (
-                        "up",
-                        object(&[
-                            ("type", string("boolean")),
-                            ("default", Value::boolean(false)),
-                        ]),
-                    ),
-                    (
-                        "mtu",
-                        object(&[
-                            ("type", string("integer")),
-                            ("minimum", Value::signed(576)),
-                            ("maximum", Value::signed(0xFFFF)),
-                        ]),
-                    ),
-                ]),
-            ),
-        ])
-    }
-
-    fn status_schema_value() -> Value {
-        object(&[
-            ("type", string("object")),
-            ("additionalProperties", Value::boolean(false)),
-            (
-                "properties",
-                object(&[
-                    ("ready", object(&[("type", string("boolean"))])),
-                    ("exists", object(&[("type", string("boolean"))])),
-                    ("admin", object(&[("type", string("boolean"))])),
-                    ("mtu", object(&[("type", string("integer"))])),
-                ]),
-            ),
-        ])
-    }
-
-    fn columns_value() -> Value {
-        Value::Array(vec![
-            object(&[("name", string("Ready")), ("path", string("status.ready"))]),
-            object(&[("name", string("Admin")), ("path", string("status.admin"))]),
-        ])
-    }
-
-    fn link_entry() -> Value {
-        object(&[
-            ("api_version", string("network.muak.dev/v1alpha1")),
-            ("kind", string("Link")),
-            ("plural", string("links")),
-            ("singular", string("link")),
-            ("short_names", strings(&["ln"])),
-            ("status", Value::boolean(true)),
-            ("conditions", Value::boolean(true)),
-            ("cardinality", string("many")),
-            ("name_schema", name_schema_value()),
-            ("spec_schema", spec_schema_value()),
-            ("status_schema", status_schema_value()),
-            ("print_columns", columns_value()),
-        ])
-    }
 
     fn link_document() -> Value {
-        object(&[
-            ("api_version", string("muak.dev/v1")),
-            ("definition", Value::Array(vec![link_entry()])),
-        ])
+        json!({
+            "api_version": "muak.dev/v1",
+            "definition": [{
+                "api_version": "network.muak.dev/v1alpha1",
+                "kind": "Link",
+                "plural": "links",
+                "singular": "link",
+                "short_names": ["ln"],
+                "status": true,
+                "conditions": true,
+                "cardinality": "many",
+                "name_schema": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 15,
+                    "forbiddenCharacters": "/:",
+                    "forbidWhitespace": true,
+                    "not": {"enum": [".", ".."]}
+                },
+                "spec_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type"],
+                    "properties": {
+                        "type": {"type": "string", "enum": ["dummy"]},
+                        "up": {"type": "boolean", "default": false},
+                        "mtu": {"type": "integer", "minimum": 576_i64, "maximum": 0xFFFF_i64}
+                    }
+                },
+                "status_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "ready": {"type": "boolean"},
+                        "exists": {"type": "boolean"},
+                        "admin": {"type": "boolean"},
+                        "mtu": {"type": "integer"}
+                    }
+                },
+                "print_columns": [
+                    {"name": "Ready", "path": "status.ready"},
+                    {"name": "Admin", "path": "status.admin"}
+                ]
+            }]
+        })
     }
 
     fn link() -> Definition {
@@ -224,20 +160,34 @@ mod tests {
     }
 
     fn minimal_entry() -> Value {
-        object(&[
-            ("api_version", string("example.muak.dev/v1")),
-            ("kind", string("Thing")),
-            ("plural", string("things")),
-            ("singular", string("thing")),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ])
+        json!({
+            "api_version": "example.muak.dev/v1",
+            "kind": "Thing",
+            "plural": "things",
+            "singular": "thing",
+            "spec_schema": {"type": "object"}
+        })
     }
 
-    fn minimal_document(entry: Value) -> Value {
-        object(&[
-            ("api_version", string("muak.dev/v1")),
-            ("definition", Value::Array(vec![entry])),
-        ])
+    fn minimal_document(entry: &Value) -> Value {
+        json!({
+            "api_version": "muak.dev/v1",
+            "definition": [entry]
+        })
+    }
+
+    fn entry_mut(document: &mut Value) -> &mut Map<String, Value> {
+        document
+            .as_object_mut()
+            .unwrap()
+            .get_mut("definition")
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .first_mut()
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
     }
 
     fn status_fields(errors: &crate::failure::ValidationErrors) -> Vec<(String, String)> {
@@ -326,40 +276,28 @@ mod tests {
         let definition = link();
 
         // ACT
-        let defaulted = definition
-            .validate_spec(&object(&[("type", string("dummy"))]))
-            .unwrap();
+        let defaulted = definition.validate_spec(&json!({"type": "dummy"})).unwrap();
         let explicit = definition
-            .validate_spec(&object(&[
-                ("type", string("dummy")),
-                ("up", Value::boolean(true)),
-                ("mtu", Value::signed(1500)),
-            ]))
+            .validate_spec(&json!({"type": "dummy", "up": true, "mtu": 1500_i64}))
             .unwrap();
-        let missing_type = status_fields(&definition.validate_spec(&object(&[])).unwrap_err());
+        let missing_type = status_fields(&definition.validate_spec(&json!({})).unwrap_err());
         let unknown = status_fields(
             &definition
-                .validate_spec(&object(&[
-                    ("type", string("dummy")),
-                    ("bogus", Value::Null),
-                ]))
+                .validate_spec(&json!({"type": "dummy", "bogus": null}))
                 .unwrap_err(),
         );
         let small_mtu = status_fields(
             &definition
-                .validate_spec(&object(&[
-                    ("type", string("dummy")),
-                    ("mtu", Value::signed(100)),
-                ]))
+                .validate_spec(&json!({"type": "dummy", "mtu": 100_i64}))
                 .unwrap_err(),
         );
-        let root = status_fields(&definition.validate_spec(&Value::signed(1)).unwrap_err());
+        let root = status_fields(&definition.validate_spec(&json!(1_i64)).unwrap_err());
 
         // ASSERT
-        assert_eq!(defaulted.get("up"), Some(&Value::boolean(false)));
+        assert_eq!(defaulted.get("up"), Some(&json!(false)));
         assert_eq!(defaulted.get("mtu"), None);
-        assert_eq!(explicit.get("up"), Some(&Value::boolean(true)));
-        assert_eq!(explicit.get("mtu"), Some(&Value::signed(1500)));
+        assert_eq!(explicit.get("up"), Some(&json!(true)));
+        assert_eq!(explicit.get("mtu"), Some(&json!(1500_i64)));
         assert_eq!(
             missing_type,
             vec![(String::from("type"), String::from("missing field"))]
@@ -379,53 +317,50 @@ mod tests {
     }
 
     fn ready_condition(status: &str) -> Value {
-        object(&[
-            ("type", string("Ready")),
-            ("status", string(status)),
-            ("reason", string("Ready")),
-            ("message", string("link matches spec")),
-            ("observed_generation", Value::signed(1)),
-            ("last_transition_time", Value::signed(100)),
-        ])
+        json!({
+            "type": "Ready",
+            "status": status,
+            "reason": "Ready",
+            "message": "link matches spec",
+            "observed_generation": 1_i64,
+            "last_transition_time": 100_i64
+        })
     }
 
     #[test]
     fn validates_status_conditions_and_uniqueness() {
         // ARRANGE
         let definition = link();
-        let valid_with_conditions = object(&[
-            ("ready", Value::boolean(true)),
-            ("conditions", Value::Array(vec![ready_condition("True")])),
-        ]);
-        let invalid_condition = object(&[
-            ("type", string("Ready")),
-            ("status", string("Maybe")),
-            ("reason", string("R")),
-            ("message", string("M")),
-            ("observed_generation", Value::signed(-1)),
-        ]);
-        let duplicate = object(&[(
-            "conditions",
-            Value::Array(vec![ready_condition("True"), ready_condition("False")]),
-        )]);
-        let unknown_condition_field = object(&[(
-            "conditions",
-            Value::Array(vec![object(&[
-                ("type", string("Ready")),
-                ("status", string("True")),
-                ("reason", string("R")),
-                ("message", string("M")),
-                ("observed_generation", Value::signed(1)),
-                ("last_transition_time", Value::signed(1)),
-                ("extra", Value::Null),
-            ])]),
-        )]);
+        let valid_with_conditions = json!({
+            "ready": true,
+            "conditions": [ready_condition("True")]
+        });
+        let invalid_condition = json!({
+            "type": "Ready",
+            "status": "Maybe",
+            "reason": "R",
+            "message": "M",
+            "observed_generation": -1_i64
+        });
+        let duplicate = json!({
+            "conditions": [ready_condition("True"), ready_condition("False")]
+        });
+        let unknown_condition_field = json!({
+            "conditions": [{
+                "type": "Ready",
+                "status": "True",
+                "reason": "R",
+                "message": "M",
+                "observed_generation": 1_i64,
+                "last_transition_time": 1_i64,
+                "extra": null
+            }]
+        });
 
         // ACT
-        let empty_valid = definition.validate_status(&object(&[])).unwrap();
+        let empty_valid = definition.validate_status(&json!({})).unwrap();
         let valid = definition.validate_status(&valid_with_conditions).unwrap();
-        let invalid_condition_status =
-            object(&[("conditions", Value::Array(vec![invalid_condition]))]);
+        let invalid_condition_status = json!({"conditions": [invalid_condition]});
         let invalid = status_fields(
             &definition
                 .validate_status(&invalid_condition_status)
@@ -440,8 +375,8 @@ mod tests {
         let root = status_fields(&definition.validate_status(&Value::Null).unwrap_err());
 
         // ASSERT
-        assert_eq!(empty_valid, object(&[]));
-        assert_eq!(valid.get("ready"), Some(&Value::boolean(true)));
+        assert_eq!(empty_valid, json!({}));
+        assert_eq!(valid.get("ready"), Some(&json!(true)));
         assert_eq!(
             invalid,
             vec![
@@ -482,11 +417,11 @@ mod tests {
     #[test]
     fn minimal_definition_defaults_and_no_status_subresource() {
         // ARRANGE
-        let document = minimal_document(minimal_entry());
+        let document = minimal_document(&minimal_entry());
 
         // ACT
         let definition = Definition::parse_document(&document).unwrap().remove(0);
-        let status = definition.validate_status(&object(&[])).unwrap_err();
+        let status = definition.validate_status(&json!({})).unwrap_err();
         let empty_name = name_error(definition.validate_name(""));
 
         // ASSERT
@@ -515,36 +450,31 @@ mod tests {
     fn status_without_conditions_skips_condition_injection() {
         // ARRANGE
         let mut entry = minimal_entry().as_object().unwrap().clone();
-        entry.insert(String::from("status"), Value::boolean(true));
+        entry.insert(String::from("status"), json!(true));
         entry.insert(
             String::from("status_schema"),
-            object(&[
-                ("type", string("object")),
-                ("additionalProperties", Value::boolean(false)),
-                (
-                    "properties",
-                    object(&[("ready", object(&[("type", string("boolean"))]))]),
-                ),
-            ]),
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {"ready": {"type": "boolean"}}
+            }),
         );
-        let definition = Definition::parse_document(&minimal_document(Value::object(entry)))
+        let definition = Definition::parse_document(&minimal_document(&Value::Object(entry)))
             .unwrap()
             .remove(0);
 
         // ACT
-        let accepted = definition
-            .validate_status(&object(&[("ready", Value::boolean(true))]))
-            .unwrap();
+        let accepted = definition.validate_status(&json!({"ready": true})).unwrap();
         let rejected = status_fields(
             &definition
-                .validate_status(&object(&[("conditions", Value::Array(Vec::new()))]))
+                .validate_status(&json!({"conditions": []}))
                 .unwrap_err(),
         );
 
         // ASSERT
         assert!(definition.has_status());
         assert!(!definition.is_conditioned());
-        assert_eq!(accepted.get("ready"), Some(&Value::boolean(true)));
+        assert_eq!(accepted.get("ready"), Some(&json!(true)));
         assert_eq!(
             rejected,
             vec![(String::from("conditions"), String::from("unknown field"))]
@@ -557,13 +487,9 @@ mod tests {
         let mut entry = minimal_entry().as_object().unwrap().clone();
         entry.insert(
             String::from("name_schema"),
-            object(&[
-                ("type", string("string")),
-                ("minLength", Value::unsigned(0)),
-                ("maxLength", Value::unsigned(100)),
-            ]),
+            json!({"type": "string", "minLength": 0_i64, "maxLength": 100_i64}),
         );
-        let definition = Definition::parse_document(&minimal_document(Value::object(entry)))
+        let definition = Definition::parse_document(&minimal_document(&Value::Object(entry)))
             .unwrap()
             .remove(0);
         let too_long = "a".repeat(64);
@@ -582,20 +508,14 @@ mod tests {
     #[test]
     fn rejects_document_envelope_errors() {
         // ARRANGE
-        let wrong_version = object(&[
-            ("api_version", string("muak.dev/v2")),
-            ("definition", Value::Array(vec![])),
-        ]);
-        let unknown_key = object(&[
-            ("api_version", string("muak.dev/v1")),
-            ("definition", Value::Array(vec![])),
-            ("extra", Value::Null),
-        ]);
-        let missing_list = object(&[("api_version", string("muak.dev/v1"))]);
-        let wrong_list = object(&[
-            ("api_version", string("muak.dev/v1")),
-            ("definition", Value::Null),
-        ]);
+        let wrong_version = json!({"api_version": "muak.dev/v2", "definition": []});
+        let unknown_key = json!({
+            "api_version": "muak.dev/v1",
+            "definition": [],
+            "extra": null
+        });
+        let missing_list = json!({"api_version": "muak.dev/v1"});
+        let wrong_list = json!({"api_version": "muak.dev/v1", "definition": null});
 
         // ACT
         let not_object = Definition::parse_document(&Value::Null).unwrap_err();
@@ -612,66 +532,66 @@ mod tests {
         assert_eq!(list.field, "definition");
     }
 
-    fn entry_error(entry: Value) -> crate::failure::DefinitionError {
+    fn entry_error(entry: &Value) -> crate::failure::DefinitionError {
         Definition::parse_document(&minimal_document(entry)).unwrap_err()
     }
 
     #[test]
     fn rejects_entry_identity_and_alias_errors() {
         // ARRANGE
-        let unknown_key = object(&[
-            ("api_version", string("example.muak.dev/v1")),
-            ("kind", string("Thing")),
-            ("plural", string("things")),
-            ("singular", string("thing")),
-            ("spec_schema", object(&[("type", string("object"))])),
-            ("extra", Value::Null),
-        ]);
-        let bad_version = object(&[
-            ("api_version", string("example.muak.dev")),
-            ("kind", string("Thing")),
-            ("plural", string("things")),
-            ("singular", string("thing")),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ]);
-        let bad_kind = object(&[
-            ("api_version", string("example.muak.dev/v1")),
-            ("kind", string("Bad Kind")),
-            ("plural", string("things")),
-            ("singular", string("thing")),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ]);
-        let duplicate_alias = object(&[
-            ("api_version", string("example.muak.dev/v1")),
-            ("kind", string("Thing")),
-            ("plural", string("things")),
-            ("singular", string("things")),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ]);
-        let duplicate_short = object(&[
-            ("api_version", string("example.muak.dev/v1")),
-            ("kind", string("Thing")),
-            ("plural", string("things")),
-            ("singular", string("thing")),
-            ("short_names", strings(&["t", "t"])),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ]);
-        let overlapping_short = object(&[
-            ("api_version", string("example.muak.dev/v1")),
-            ("kind", string("Thing")),
-            ("plural", string("things")),
-            ("singular", string("thing")),
-            ("short_names", strings(&["things"])),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ]);
+        let unknown_key = json!({
+            "api_version": "example.muak.dev/v1",
+            "kind": "Thing",
+            "plural": "things",
+            "singular": "thing",
+            "spec_schema": {"type": "object"},
+            "extra": null
+        });
+        let bad_version = json!({
+            "api_version": "example.muak.dev",
+            "kind": "Thing",
+            "plural": "things",
+            "singular": "thing",
+            "spec_schema": {"type": "object"}
+        });
+        let bad_kind = json!({
+            "api_version": "example.muak.dev/v1",
+            "kind": "Bad Kind",
+            "plural": "things",
+            "singular": "thing",
+            "spec_schema": {"type": "object"}
+        });
+        let duplicate_alias = json!({
+            "api_version": "example.muak.dev/v1",
+            "kind": "Thing",
+            "plural": "things",
+            "singular": "things",
+            "spec_schema": {"type": "object"}
+        });
+        let duplicate_short = json!({
+            "api_version": "example.muak.dev/v1",
+            "kind": "Thing",
+            "plural": "things",
+            "singular": "thing",
+            "short_names": ["t", "t"],
+            "spec_schema": {"type": "object"}
+        });
+        let overlapping_short = json!({
+            "api_version": "example.muak.dev/v1",
+            "kind": "Thing",
+            "plural": "things",
+            "singular": "thing",
+            "short_names": ["things"],
+            "spec_schema": {"type": "object"}
+        });
 
         // ACT
-        let unknown = entry_error(unknown_key);
-        let version = entry_error(bad_version);
-        let kind = entry_error(bad_kind);
-        let singular = entry_error(duplicate_alias);
-        let short = entry_error(duplicate_short);
-        let overlap = entry_error(overlapping_short);
+        let unknown = entry_error(&unknown_key);
+        let version = entry_error(&bad_version);
+        let kind = entry_error(&bad_kind);
+        let singular = entry_error(&duplicate_alias);
+        let short = entry_error(&duplicate_short);
+        let overlap = entry_error(&overlapping_short);
 
         // ASSERT
         assert!(unknown.context.contains("definition[0]"));
@@ -693,40 +613,40 @@ mod tests {
         conditions_without_status
             .as_object_mut()
             .unwrap()
-            .insert(String::from("conditions"), Value::boolean(true));
+            .insert(String::from("conditions"), json!(true));
         let mut status_without_schema = minimal_entry();
         status_without_schema
             .as_object_mut()
             .unwrap()
-            .insert(String::from("status"), Value::boolean(true));
+            .insert(String::from("status"), json!(true));
         let mut schema_without_status = minimal_entry();
-        schema_without_status.as_object_mut().unwrap().insert(
-            String::from("status_schema"),
-            object(&[("type", string("object"))]),
-        );
+        schema_without_status
+            .as_object_mut()
+            .unwrap()
+            .insert(String::from("status_schema"), json!({"type": "object"}));
         let mut bad_cardinality = minimal_entry();
         bad_cardinality
             .as_object_mut()
             .unwrap()
-            .insert(String::from("cardinality"), string("some"));
+            .insert(String::from("cardinality"), json!("some"));
         let mut bad_spec_kind = minimal_entry();
-        bad_spec_kind.as_object_mut().unwrap().insert(
-            String::from("spec_schema"),
-            object(&[("type", string("string"))]),
-        );
+        bad_spec_kind
+            .as_object_mut()
+            .unwrap()
+            .insert(String::from("spec_schema"), json!({"type": "string"}));
         let mut bad_name_kind = minimal_entry();
-        bad_name_kind.as_object_mut().unwrap().insert(
-            String::from("name_schema"),
-            object(&[("type", string("integer"))]),
-        );
+        bad_name_kind
+            .as_object_mut()
+            .unwrap()
+            .insert(String::from("name_schema"), json!({"type": "integer"}));
 
         // ACT
-        let conditions = entry_error(conditions_without_status);
-        let status_missing = entry_error(status_without_schema);
-        let status_forbidden = entry_error(schema_without_status);
-        let cardinality = entry_error(bad_cardinality);
-        let spec_kind = entry_error(bad_spec_kind);
-        let name_kind = entry_error(bad_name_kind);
+        let conditions = entry_error(&conditions_without_status);
+        let status_missing = entry_error(&status_without_schema);
+        let status_forbidden = entry_error(&schema_without_status);
+        let cardinality = entry_error(&bad_cardinality);
+        let spec_kind = entry_error(&bad_spec_kind);
+        let name_kind = entry_error(&bad_name_kind);
 
         // ASSERT
         assert_eq!(conditions.field, "conditions");
@@ -746,90 +666,39 @@ mod tests {
         // ARRANGE
         let mut bad_schema_keyword = link_document();
         {
-            let entry = bad_schema_keyword
-                .as_object_mut()
-                .unwrap()
-                .get_mut("definition")
-                .unwrap()
-                .as_array_mut()
-                .unwrap()
-                .first_mut()
-                .unwrap()
-                .as_object_mut()
-                .unwrap();
-            let spec = entry
+            let spec = entry_mut(&mut bad_schema_keyword)
                 .get_mut("spec_schema")
                 .unwrap()
                 .as_object_mut()
                 .unwrap();
             let properties = spec.get_mut("properties").unwrap().as_object_mut().unwrap();
             let type_property = properties.get_mut("type").unwrap().as_object_mut().unwrap();
-            type_property.insert(String::from("pattern"), string("["));
+            type_property.insert(String::from("pattern"), json!("["));
         }
         let mut bad_default = link_document();
         {
-            let entry = bad_default
-                .as_object_mut()
-                .unwrap()
-                .get_mut("definition")
-                .unwrap()
-                .as_array_mut()
-                .unwrap()
-                .first_mut()
-                .unwrap()
-                .as_object_mut()
-                .unwrap();
-            let spec = entry
+            let spec = entry_mut(&mut bad_default)
                 .get_mut("spec_schema")
                 .unwrap()
                 .as_object_mut()
                 .unwrap();
             let properties = spec.get_mut("properties").unwrap().as_object_mut().unwrap();
             let up = properties.get_mut("up").unwrap().as_object_mut().unwrap();
-            up.insert(String::from("default"), string("not"));
+            up.insert(String::from("default"), json!("not"));
         }
         let mut bad_path = link_document();
-        {
-            let entry = bad_path
-                .as_object_mut()
-                .unwrap()
-                .get_mut("definition")
-                .unwrap()
-                .as_array_mut()
-                .unwrap()
-                .first_mut()
-                .unwrap()
-                .as_object_mut()
-                .unwrap();
-            entry.insert(
-                String::from("print_columns"),
-                Value::Array(vec![object(&[
-                    ("name", string("Ready")),
-                    ("path", string("status[")),
-                ])]),
-            );
-        }
+        entry_mut(&mut bad_path).insert(
+            String::from("print_columns"),
+            json!([{"name": "Ready", "path": "status["}]),
+        );
         let mut duplicate_column = link_document();
-        {
-            let entry = duplicate_column
-                .as_object_mut()
-                .unwrap()
-                .get_mut("definition")
-                .unwrap()
-                .as_array_mut()
-                .unwrap()
-                .first_mut()
-                .unwrap()
-                .as_object_mut()
-                .unwrap();
-            entry.insert(
-                String::from("print_columns"),
-                Value::Array(vec![
-                    object(&[("name", string("Ready")), ("path", string("status.ready"))]),
-                    object(&[("name", string("Ready")), ("path", string("status.admin"))]),
-                ]),
-            );
-        }
+        entry_mut(&mut duplicate_column).insert(
+            String::from("print_columns"),
+            json!([
+                {"name": "Ready", "path": "status.ready"},
+                {"name": "Ready", "path": "status.admin"}
+            ]),
+        );
 
         // ACT
         let keyword = Definition::parse_document(&bad_schema_keyword).unwrap_err();
@@ -850,18 +719,7 @@ mod tests {
         // ARRANGE
         let mut collision = link_document();
         {
-            let entry = collision
-                .as_object_mut()
-                .unwrap()
-                .get_mut("definition")
-                .unwrap()
-                .as_array_mut()
-                .unwrap()
-                .first_mut()
-                .unwrap()
-                .as_object_mut()
-                .unwrap();
-            let status = entry
+            let status = entry_mut(&mut collision)
                 .get_mut("status_schema")
                 .unwrap()
                 .as_object_mut()
@@ -871,39 +729,18 @@ mod tests {
                 .unwrap()
                 .as_object_mut()
                 .unwrap();
-            properties.insert(
-                String::from("conditions"),
-                object(&[("type", string("string"))]),
-            );
+            properties.insert(String::from("conditions"), json!({"type": "string"}));
         }
         let mut bare_status = link_document();
-        {
-            let entry = bare_status
-                .as_object_mut()
-                .unwrap()
-                .get_mut("definition")
-                .unwrap()
-                .as_array_mut()
-                .unwrap()
-                .first_mut()
-                .unwrap()
-                .as_object_mut()
-                .unwrap();
-            entry.insert(
-                String::from("status_schema"),
-                object(&[("type", string("object"))]),
-            );
-        }
+        entry_mut(&mut bare_status)
+            .insert(String::from("status_schema"), json!({"type": "object"}));
 
         // ACT
         let collision = Definition::parse_document(&collision).unwrap_err();
         let definition = Definition::parse_document(&bare_status).unwrap().remove(0);
         let missing = status_fields(
             &definition
-                .validate_status(&object(&[(
-                    "conditions",
-                    Value::Array(vec![object(&[("type", string("Ready"))])]),
-                )]))
+                .validate_status(&json!({"conditions": [{"type": "Ready"}]}))
                 .unwrap_err(),
         );
 
@@ -918,29 +755,36 @@ mod tests {
     }
 
     #[test]
+    fn conditions_reject_non_object_status_schema_before_injection() {
+        // ARRANGE
+        let mut document = link_document();
+        entry_mut(&mut document).insert(String::from("status_schema"), json!({"type": "string"}));
+
+        // ACT
+        let error = Definition::parse_document(&document).unwrap_err();
+
+        // ASSERT
+        assert_eq!(error.field, "status_schema");
+        assert_eq!(error.message, "must be an object schema");
+    }
+
+    #[test]
     fn print_columns_reject_empty_names_and_unknown_keys() {
         // ARRANGE
         let mut empty_name = minimal_entry();
         empty_name.as_object_mut().unwrap().insert(
             String::from("print_columns"),
-            Value::Array(vec![object(&[
-                ("name", string("")),
-                ("path", string("status.ready")),
-            ])]),
+            json!([{"name": "", "path": "status.ready"}]),
         );
         let mut unknown_key = minimal_entry();
         unknown_key.as_object_mut().unwrap().insert(
             String::from("print_columns"),
-            Value::Array(vec![object(&[
-                ("name", string("Ready")),
-                ("path", string("status.ready")),
-                ("format", string("text")),
-            ])]),
+            json!([{"name": "Ready", "path": "status.ready", "format": "text"}]),
         );
 
         // ACT
-        let empty = entry_error(empty_name);
-        let unknown = entry_error(unknown_key);
+        let empty = entry_error(&empty_name);
+        let unknown = entry_error(&unknown_key);
 
         // ASSERT
         assert_eq!(empty.field, "print_columns[0].name");
@@ -952,7 +796,7 @@ mod tests {
     #[test]
     fn default_name_schema_enforces_63_byte_boundary() {
         // ARRANGE
-        let definition = Definition::parse_document(&minimal_document(minimal_entry()))
+        let definition = Definition::parse_document(&minimal_document(&minimal_entry()))
             .unwrap()
             .remove(0);
         let accepted_name = "a".repeat(63);
@@ -976,14 +820,14 @@ mod tests {
         let mut second = minimal_entry();
         {
             let object = second.as_object_mut().unwrap();
-            object.insert(String::from("kind"), string("Widget"));
-            object.insert(String::from("plural"), string("widgets"));
-            object.insert(String::from("singular"), string("widget"));
+            object.insert(String::from("kind"), json!("Widget"));
+            object.insert(String::from("plural"), json!("widgets"));
+            object.insert(String::from("singular"), json!("widget"));
         }
-        let document = object(&[
-            ("api_version", string("muak.dev/v1")),
-            ("definition", Value::Array(vec![first, second])),
-        ]);
+        let document = json!({
+            "api_version": "muak.dev/v1",
+            "definition": [first, second]
+        });
 
         // ACT
         let definitions = Definition::parse_document(&document).unwrap();

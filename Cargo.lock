@@ -2139,6 +2139,9 @@ version = "0.0.0"
 [[package]]
 name = "reconcile-core"
 version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "reconcile-queue"

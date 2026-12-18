@@ -1,6 +1,6 @@
 [package]
 name = "reconcile-core"
-description = "Canonical dynamic value, schema, definition, registry, and resource model for reconciled"
+description = "JSON resource schema, definition, registry, and resource model for reconciled"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -8,6 +8,9 @@ repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

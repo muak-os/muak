@@ -1,11 +1,12 @@
 //! Definition-backed name, spec and status validation.
 
+use serde_json::Value;
+
 use super::Definition;
 use crate::conditions;
 use crate::failure::ValidationErrors;
 use crate::name::MAX_NAME_LEN;
 use crate::text::{FieldPath, Reason};
-use crate::value::Value;
 
 pub(super) fn validate_name(definition: &Definition, name: &str) -> Result<(), ValidationErrors> {
     let mut errors = ValidationErrors::new();

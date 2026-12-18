@@ -6,13 +6,14 @@ mod strings;
 
 use core::cmp::Ordering;
 
-use path::{Path, Segment, push_error};
+use path::Path;
+use serde_json::Value;
 use strings::{validate_borrowed, validate_value};
 
 use super::node::{Node, SchemaType};
-use super::{Schema, matches};
+use super::{Schema, equality, matches};
 use crate::failure::ValidationErrors;
-use crate::value::{Number, Value, compare_numbers};
+use crate::number;
 
 pub(super) fn validate_root(
     schema: &Schema,
@@ -21,9 +22,6 @@ pub(super) fn validate_root(
     errors: &mut ValidationErrors,
 ) {
     let root = Path::root();
-    if report_non_finite(value, &root, root_field, errors) {
-        return;
-    }
     validate_node(schema, schema.root, value, &root, root_field, errors);
 }
 
@@ -61,7 +59,7 @@ fn validate_node(
     if let Some(kind) = node.kind
         && !matches_kind(value, kind)
     {
-        push_error(path, root_field, kind.expected_reason(), errors);
+        path::push_error(path, root_field, kind.expected_reason(), errors);
         return;
     }
     validate_generic(schema, node, value, path, root_field, errors);
@@ -90,19 +88,21 @@ fn validate_generic(
     errors: &mut ValidationErrors,
 ) {
     if let Some(values) = node.enum_values.as_ref()
-        && !values.iter().any(|candidate| candidate == value)
+        && !values
+            .iter()
+            .any(|candidate| equality::values_match(candidate, value))
     {
-        push_error(path, root_field, "unsupported value", errors);
+        path::push_error(path, root_field, "unsupported value", errors);
     }
     if let Some(expected) = node.const_value.as_ref()
-        && expected != value
+        && !equality::values_match(expected, value)
     {
-        push_error(path, root_field, "unsupported value", errors);
+        path::push_error(path, root_field, "unsupported value", errors);
     }
     if let Some(not_index) = node.not
         && matches::matches_node(schema, not_index, value)
     {
-        push_error(path, root_field, "not satisfied", errors);
+        path::push_error(path, root_field, "not satisfied", errors);
     }
 }
 
@@ -116,67 +116,28 @@ fn validate_number(
     let Some(number) = value.as_number() else {
         return;
     };
-    if !number.is_finite() {
-        push_error(path, root_field, "out of range", errors);
-        return;
-    }
-    if let Some(minimum) = node.minimum
-        && compare_numbers(number, minimum) == Some(Ordering::Less)
+    if let Some(minimum) = node.minimum.as_ref()
+        && number::compare(number, minimum) == Some(Ordering::Less)
     {
-        push_error(path, root_field, "out of range", errors);
+        path::push_error(path, root_field, "out of range", errors);
     }
-    if let Some(maximum) = node.maximum
-        && compare_numbers(number, maximum) == Some(Ordering::Greater)
+    if let Some(maximum) = node.maximum.as_ref()
+        && number::compare(number, maximum) == Some(Ordering::Greater)
     {
-        push_error(path, root_field, "out of range", errors);
+        path::push_error(path, root_field, "out of range", errors);
     }
 }
 
-const fn matches_kind(value: &Value, kind: SchemaType) -> bool {
+fn matches_kind(value: &Value, kind: SchemaType) -> bool {
     match kind {
         SchemaType::Boolean => matches!(value, Value::Bool(_)),
-        SchemaType::Integer => {
-            matches!(
-                value,
-                Value::Number(Number::Signed(_) | Number::Unsigned(_))
-            )
-        }
+        SchemaType::Integer => matches!(
+            value,
+            Value::Number(number) if number.is_i64() || number.is_u64()
+        ),
         SchemaType::Number => matches!(value, Value::Number(_)),
         SchemaType::String => matches!(value, Value::String(_)),
         SchemaType::Array => matches!(value, Value::Array(_)),
         SchemaType::Object => matches!(value, Value::Object(_)),
-    }
-}
-
-fn report_non_finite(
-    value: &Value,
-    path: &Path<'_>,
-    root_field: &'static str,
-    errors: &mut ValidationErrors,
-) -> bool {
-    match *value {
-        Value::Number(Number::Float(number)) if !number.is_finite() => {
-            push_error(path, root_field, "out of range", errors);
-            true
-        }
-        Value::Array(ref items) => {
-            let mut found = false;
-            for (index, item) in items.iter().enumerate() {
-                let child = path.child(Segment::Index(index));
-                found |= report_non_finite(item, &child, root_field, errors);
-            }
-
-            found
-        }
-        Value::Object(ref map) => {
-            let mut found = false;
-            for (key, item) in map {
-                let child = path.child(Segment::Key(key));
-                found |= report_non_finite(item, &child, root_field, errors);
-            }
-
-            found
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
 }

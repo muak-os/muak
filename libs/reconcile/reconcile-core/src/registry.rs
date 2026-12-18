@@ -1,9 +1,5 @@
 //! Dynamic registry owning loaded definitions and resolving aliases.
 
-use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use crate::definition::Definition;
 use crate::failure::RegistryError;
 
@@ -186,23 +182,11 @@ fn identity(definition: &Definition, index: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::String;
-    use alloc::vec;
-    use alloc::vec::Vec;
+    use serde_json::{Value, json};
 
     use super::Registry;
     use crate::definition::Definition;
     use crate::failure::RegistryError;
-    use crate::value::{Object, Value};
-
-    fn object(entries: &[(&str, Value)]) -> Value {
-        let mut map = Object::new();
-        for entry in entries {
-            map.insert(String::from(entry.0), entry.1.clone());
-        }
-
-        Value::object(map)
-    }
 
     fn definition(
         api_version: &str,
@@ -214,21 +198,21 @@ mod tests {
         let short_names = Value::Array(
             short_names
                 .iter()
-                .map(|name| Value::string(*name))
+                .map(|name| Value::String(String::from(*name)))
                 .collect(),
         );
-        let entry = object(&[
-            ("api_version", Value::string(api_version)),
-            ("kind", Value::string(kind)),
-            ("plural", Value::string(plural)),
-            ("singular", Value::string(singular)),
-            ("short_names", short_names),
-            ("spec_schema", object(&[("type", Value::string("object"))])),
-        ]);
-        let document = object(&[
-            ("api_version", Value::string("muak.dev/v1")),
-            ("definition", Value::Array(vec![entry])),
-        ]);
+        let entry = json!({
+            "api_version": api_version,
+            "kind": kind,
+            "plural": plural,
+            "singular": singular,
+            "short_names": short_names,
+            "spec_schema": {"type": "object"}
+        });
+        let document = json!({
+            "api_version": "muak.dev/v1",
+            "definition": [entry]
+        });
 
         Definition::parse_document(&document).unwrap().remove(0)
     }
