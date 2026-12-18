@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context as _;
 use reconcile_api::api::Api;
 use reconcile_api::types::Persistence;
+use reconcile_core::clock;
 use reconcile_core::meta::Timestamp;
 use reconcile_core::registry::Registry;
 use reconcile_store::failure::PersistError;
@@ -22,7 +23,7 @@ use reconcile_toml::persisted::{load_snapshot, write_snapshot_atomic};
 use serde_json::Value;
 
 /// Default Unix socket path serving the resource API.
-pub const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
+pub const DEFAULT_SOCKET_PATH: &str = reconcile_api_unix::DEFAULT_SOCKET_PATH;
 
 /// Default root directory containing extension subdirectories.
 pub const DEFAULT_EXTENSIONS_DIR: &str = "/run/reconcile";
@@ -30,7 +31,6 @@ pub const DEFAULT_EXTENSIONS_DIR: &str = "/run/reconcile";
 /// Default path of the persisted resource snapshot.
 pub const DEFAULT_RESOURCES_PATH: &str = "/run/state/resources.toml";
 
-const SOCKET_ENV: &str = "MUAK_RECONCILE_SOCKET";
 const EXTENSIONS_ENV: &str = "MUAK_RECONCILE_EXTENSIONS_DIR";
 const RESOURCES_ENV: &str = "MUAK_RECONCILE_RESOURCES";
 
@@ -60,7 +60,7 @@ impl Config {
             socket_path: socket_path.into(),
             extensions_dir: extensions_dir.into(),
             resources_path: resources_path.into(),
-            clock: unix_now,
+            clock: clock::unix_now,
         }
     }
 
@@ -78,10 +78,14 @@ impl Config {
         F: Fn(&str) -> Option<String>,
     {
         Self {
-            socket_path: path_or_default(&lookup, SOCKET_ENV, DEFAULT_SOCKET_PATH),
+            socket_path: path_or_default(
+                &lookup,
+                reconcile_api_unix::SOCKET_ENV,
+                DEFAULT_SOCKET_PATH,
+            ),
             extensions_dir: path_or_default(&lookup, EXTENSIONS_ENV, DEFAULT_EXTENSIONS_DIR),
             resources_path: path_or_default(&lookup, RESOURCES_ENV, DEFAULT_RESOURCES_PATH),
-            clock: unix_now,
+            clock: clock::unix_now,
         }
     }
 
@@ -194,15 +198,6 @@ where
         Some(value) if !value.trim().is_empty() => PathBuf::from(value),
         _ => PathBuf::from(default),
     }
-}
-
-fn unix_now() -> Timestamp {
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis());
-    let clamped = u64::try_from(millis).unwrap_or(u64::MAX);
-
-    Timestamp::new(clamped)
 }
 
 fn warn_unregistered(registry: &Registry, snapshot: &Value) {

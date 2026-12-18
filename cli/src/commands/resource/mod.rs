@@ -11,13 +11,11 @@ mod watch;
 use std::path::Path;
 
 use anyhow::Result;
+use reconcile_client::DEFAULT_SOCKET_PATH;
 use reconcile_client::transport::ApiClient;
 use tui::console::Console;
 
 use crate::{Cli, Commands};
-
-/// Default Unix socket path of the `reconciled` daemon.
-pub(crate) const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
 
 /// Runs a resource command against the daemon socket, returning false for other commands.
 ///
@@ -249,7 +247,7 @@ mod tests {
         let expected = "/run/reconcile/reconciled.sock";
 
         // ACT
-        let path = super::DEFAULT_SOCKET_PATH;
+        let path = reconcile_client::DEFAULT_SOCKET_PATH;
 
         // ASSERT
         assert_eq!(path, expected);

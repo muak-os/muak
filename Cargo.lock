@@ -1651,6 +1651,8 @@ dependencies = [
  "net-runtime",
  "net-runtime-tokio",
  "netmodel",
+ "reconcile-client",
+ "reconcile-core",
  "reconcile-runtime",
  "serde",
  "serde_json",

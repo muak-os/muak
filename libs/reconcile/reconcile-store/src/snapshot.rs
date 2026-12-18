@@ -86,57 +86,5 @@ fn document(
 }
 
 fn entry(key: &ResourceKey, resource: &Resource) -> Value {
-    let meta = &resource.meta;
-    let mut map = Map::new();
-    map.insert(
-        String::from("api_version"),
-        Value::String(key.api_version.clone()),
-    );
-    map.insert(String::from("kind"), Value::String(key.kind.clone()));
-    map.insert(
-        String::from("name"),
-        Value::String(String::from(key.name.as_str())),
-    );
-    map.insert(String::from("uid"), Value::from(meta.uid.get()));
-    map.insert(
-        String::from("generation"),
-        Value::from(meta.generation.get()),
-    );
-    map.insert(
-        String::from("resource_version"),
-        Value::from(meta.resource_version.get()),
-    );
-    map.insert(
-        String::from("observed_generation"),
-        Value::from(meta.observed_generation.get()),
-    );
-    if let Some(timestamp) = meta.deletion_timestamp {
-        map.insert(
-            String::from("deletion_timestamp"),
-            Value::from(timestamp.get()),
-        );
-    }
-    map.insert(
-        String::from("finalizers"),
-        Value::Array(
-            meta.finalizers
-                .iter()
-                .map(|finalizer| Value::String(finalizer.clone()))
-                .collect(),
-        ),
-    );
-    map.insert(
-        String::from("created_at"),
-        Value::from(meta.created_at.get()),
-    );
-    map.insert(
-        String::from("updated_at"),
-        Value::from(meta.updated_at.get()),
-    );
-    map.insert(String::from("spec"), resource.spec.clone());
-    if let Some(status) = resource.status.as_ref() {
-        map.insert(String::from("status"), status.clone());
-    }
-
-    Value::Object(map)
+    Value::Object(reconcile_core::object::resource(key, resource))
 }

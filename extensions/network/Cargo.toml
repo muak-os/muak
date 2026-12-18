@@ -27,6 +27,8 @@ granola = { workspace = true }
 net-runtime = { workspace = true, default-features = false }
 net-runtime-tokio = { workspace = true }
 netmodel = { workspace = true }
+reconcile-client = { workspace = true }
+reconcile-core = { workspace = true }
 reconcile-runtime = { workspace = true }
 
 [lints]

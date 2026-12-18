@@ -25,55 +25,18 @@ pub(crate) fn resource(
     stored: &Resource,
     columns: bool,
 ) -> Value {
-    let meta = &stored.meta;
-    let finalizers = meta
-        .finalizers
-        .iter()
-        .map(|finalizer| Value::String(finalizer.clone()))
-        .collect();
-    let deletion_timestamp = meta
-        .deletion_timestamp
-        .map_or(Value::Null, |timestamp| Value::from(timestamp.get()));
-    let mut object = Map::new();
-    object.insert(
-        String::from("api_version"),
-        Value::String(key.api_version.clone()),
-    );
-    object.insert(String::from("kind"), Value::String(key.kind.clone()));
-    object.insert(
-        String::from("name"),
-        Value::String(String::from(key.name.as_str())),
-    );
-    object.insert(String::from("uid"), Value::from(meta.uid.get()));
-    object.insert(
-        String::from("generation"),
-        Value::from(meta.generation.get()),
-    );
-    object.insert(
-        String::from("resource_version"),
-        Value::from(meta.resource_version.get()),
-    );
-    object.insert(
-        String::from("observed_generation"),
-        Value::from(meta.observed_generation.get()),
-    );
-    object.insert(String::from("deletion_timestamp"), deletion_timestamp);
-    object.insert(String::from("finalizers"), Value::Array(finalizers));
-    object.insert(
-        String::from("created_at"),
-        Value::from(meta.created_at.get()),
-    );
-    object.insert(
-        String::from("updated_at"),
-        Value::from(meta.updated_at.get()),
-    );
-    object.insert(String::from("spec"), stored.spec.clone());
+    let mut object = reconcile_core::object::resource(key, stored);
+    if !object.contains_key("deletion_timestamp") {
+        object.insert(String::from("deletion_timestamp"), Value::Null);
+    }
     if definition.has_status() {
         let status = stored
             .status
             .clone()
             .unwrap_or_else(|| Value::Object(Map::new()));
         object.insert(String::from("status"), status);
+    } else {
+        object.remove("status");
     }
     let mut value = Value::Object(object);
     if columns {

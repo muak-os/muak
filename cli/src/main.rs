@@ -30,7 +30,7 @@ pub struct Cli {
     #[arg(long, short = 'c', global = true, env = "MUAK_CONTEXT")]
     pub context: Option<String>,
 
-    #[arg(long, global = true, env = "MUAK_RECONCILE_SOCKET")]
+    #[arg(long, global = true, env = reconcile_client::SOCKET_ENV)]
     pub socket: Option<PathBuf>,
 
     #[arg(long, global = true)]

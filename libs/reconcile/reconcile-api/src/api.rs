@@ -3,6 +3,7 @@
 use alloc::sync::Arc;
 use std::sync::{Mutex, MutexGuard};
 
+use reconcile_core::clock;
 use reconcile_core::definition::Definition;
 use reconcile_core::meta::{ResourceVersion, Timestamp};
 use reconcile_core::name::Name;
@@ -37,7 +38,7 @@ impl Api {
             registry,
             store: Arc::new(Mutex::new(store)),
             persistence,
-            clock: unix_now,
+            clock: clock::unix_now,
             policy: WatchPolicy::default(),
             limits: Limits::default(),
         }
@@ -270,13 +271,4 @@ const fn clamp_list_limit(limit: usize) -> usize {
     } else {
         limit
     }
-}
-
-fn unix_now() -> Timestamp {
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis());
-    let clamped = u64::try_from(millis).unwrap_or(u64::MAX);
-
-    Timestamp::new(clamped)
 }
