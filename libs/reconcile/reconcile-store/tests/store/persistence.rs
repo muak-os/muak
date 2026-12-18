@@ -761,4 +761,133 @@ mod tests {
         assert!(messages[2].1.contains("field `resource` must be an array"));
         assert!(messages[3].1.contains("missing field `resource_version`"));
     }
+
+    #[test]
+    fn rejects_missing_entry_fields() {
+        // ARRANGE
+        let base = link_entry_json("link0", link_spec_up(false), Some(json!({})));
+        let cases = vec![
+            ("uid", "missing field `uid`"),
+            ("finalizers", "missing field `finalizers`"),
+            ("spec", "missing field `spec`"),
+            ("created_at", "missing field `created_at`"),
+        ];
+
+        // ACT
+        let results: Vec<(StoreError, &str)> = cases
+            .into_iter()
+            .map(|(field, expected)| {
+                let mut entry = base.clone();
+                entry.as_object_mut().unwrap().remove(field);
+                let data = snapshot_value(1, 2, vec![entry]);
+                (Store::restore(registry(), &data).err().unwrap(), expected)
+            })
+            .collect();
+
+        // ASSERT
+        for (error, expected) in results {
+            let (context, message) = invalid_snapshot_parts(error);
+            assert!(context.contains(LINK_API));
+            assert_eq!(message, expected);
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_entry_field_types_and_ranges() {
+        // ARRANGE
+        let base = link_entry_json("link0", link_spec_up(false), Some(json!({})));
+        let mut inputs = Vec::new();
+        for (field, value) in [
+            ("uid", json!(-1_i64)),
+            ("resource_version", json!(-1_i64)),
+            ("resource_version", json!(1.5_f64)),
+            ("deletion_timestamp", json!(-5_i64)),
+            ("deletion_timestamp", Value::Null),
+            ("finalizers", json!([1_i64])),
+            ("api_version", json!(5_u64)),
+        ] {
+            let mut entry = base.clone();
+            entry[field] = value;
+            inputs.push(snapshot_value(1, 2, vec![entry]));
+        }
+        let expected = [
+            "field `uid` must be an unsigned integer",
+            "field `resource_version` must be an unsigned integer",
+            "field `resource_version` must be an unsigned integer",
+            "field `deletion_timestamp` must be an unsigned integer",
+            "field `deletion_timestamp` must be an unsigned integer",
+            "field `finalizers[0]` must be a string",
+            "field `api_version` must be a string",
+        ];
+
+        // ACT
+        let results: Vec<(String, String)> = inputs
+            .into_iter()
+            .map(|data| invalid_snapshot_parts(Store::restore(registry(), &data).err().unwrap()))
+            .collect();
+
+        // ASSERT
+        for ((_, message), expected) in results.into_iter().zip(expected) {
+            assert_eq!(message.as_str(), expected);
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_snapshot_counter_fields() {
+        // ARRANGE
+        let cases = vec![
+            (
+                json!({"api_version": 5_u64, "resource_version": 0_u64, "next_uid": 1_u64}),
+                "field `api_version` must be a string",
+            ),
+            (
+                json!({"api_version": "muak.dev/v1", "resource_version": -1_i64, "next_uid": 1_u64}),
+                "field `resource_version` must be an unsigned integer",
+            ),
+            (
+                json!({"api_version": "muak.dev/v1", "resource_version": 1.5_f64, "next_uid": 1_u64}),
+                "field `resource_version` must be an unsigned integer",
+            ),
+            (
+                json!({"api_version": "muak.dev/v1", "resource_version": 0_u64}),
+                "missing field `next_uid`",
+            ),
+        ];
+
+        // ACT
+        let results: Vec<(String, String)> = cases
+            .into_iter()
+            .map(|(data, expected)| {
+                let error = Store::restore(registry(), &data).err().unwrap();
+                let (_, message) = invalid_snapshot_parts(error);
+                (message, String::from(expected))
+            })
+            .collect();
+
+        // ASSERT
+        for (message, expected) in results {
+            assert_eq!(message, expected);
+        }
+    }
+
+    #[test]
+    fn restore_accepts_metadata_boundaries() {
+        // ARRANGE
+        let link_name = "b".repeat(15);
+        let mut link = link_entry_json(&link_name, link_spec_up(false), Some(json!({})));
+        link["observed_generation"] = json!(1_u64);
+        link["finalizers"] = json!(["a", "b", "c", "d", "e", "f", "g", "h"]);
+        let mut ghost = ghost_raw_entry();
+        ghost["name"] = json!("a".repeat(63));
+        let data = snapshot_value(1, 10, vec![ghost, link]);
+
+        // ACT
+        let restored = Store::restore(registry(), &data).unwrap();
+
+        // ASSERT
+        assert_eq!(restored.snapshot(), data);
+        let stored = restored.get(LINK_API, "links", &name(&link_name)).unwrap();
+        assert_eq!(stored.resource.meta.finalizers.len(), 8);
+        assert_eq!(stored.resource.meta.observed_generation.get(), 1);
+    }
 }

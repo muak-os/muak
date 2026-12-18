@@ -3,13 +3,14 @@
 use alloc::sync::Arc;
 
 use hyper::body::Incoming;
+use hyper::header::HeaderMap;
 use hyper::http::request::Parts;
 use hyper::{Request, Response};
 use reconcile_api::api::Api;
 
 use crate::query::ListPlan;
 use crate::response::{Body, Rejection};
-use crate::route::Action;
+use crate::route::Endpoint;
 use crate::{body, query, response, route, stream};
 
 /// Handles one HTTP/2 request against the API service.
@@ -27,49 +28,20 @@ async fn process(
     parts: &Parts,
     incoming: Incoming,
 ) -> Result<Response<Body>, Rejection> {
-    let target = route::parse(api, parts.uri.path())?;
-    let action = route::action(target, &parts.method).ok_or(Rejection::MethodNotAllowed)?;
-    let content_type = match action {
-        Action::Apply => body::content_type(&parts.headers)?,
-        Action::Catalog
-        | Action::Collection { .. }
-        | Action::Get { .. }
-        | Action::Delete { .. }
-        | Action::Status { .. }
-        | Action::Finalizers { .. } => None,
-    };
-    let max = api.limits().max_body_bytes;
-    body::check_declared_length(&parts.headers, max)?;
-    let mut buffer = Vec::new();
-    body::collect(incoming, max, &mut buffer).await?;
+    let route = route::parse(api, parts.uri.path(), &parts.method)?;
+    let query_text = parts.uri.query();
 
-    dispatch(api, action, parts.uri.query(), content_type, &buffer)
-}
-
-fn dispatch(
-    api: &Api,
-    action: Action<'_>,
-    query_text: Option<&str>,
-    content_type: Option<&str>,
-    body: &[u8],
-) -> Result<Response<Body>, Rejection> {
-    match action {
-        Action::Catalog => {
+    match route {
+        Endpoint::Catalog => {
             query::empty(query_text)?;
 
             Ok(response::ok(&api.catalog()))
         }
-        Action::Apply => {
-            query::empty(query_text)?;
-            let value = api.apply(content_type, body)?;
-
-            Ok(response::ok(&value))
-        }
-        Action::Collection {
+        Endpoint::Collection {
             api_version,
             collection,
         } => collection_response(api, api_version, collection, query_text),
-        Action::Get {
+        Endpoint::Get {
             api_version,
             collection,
             name,
@@ -79,7 +51,7 @@ fn dispatch(
 
             Ok(response::ok(&value))
         }
-        Action::Delete {
+        Endpoint::Delete {
             api_version,
             collection,
             name,
@@ -89,27 +61,51 @@ fn dispatch(
 
             Ok(response::ok(&value))
         }
-        Action::Status {
-            api_version,
-            collection,
-            name,
-        } => {
-            let precondition = query::precondition(query_text)?;
-            let value = api.update_status(api_version, collection, name, precondition, body)?;
+        Endpoint::Apply => {
+            let content_type = body::content_type(&parts.headers)?;
+            let buffer = read_body(api, &parts.headers, incoming).await?;
+            query::empty(query_text)?;
+            let value = api.apply(content_type, &buffer)?;
 
             Ok(response::ok(&value))
         }
-        Action::Finalizers {
+        Endpoint::Status {
             api_version,
             collection,
             name,
         } => {
+            let buffer = read_body(api, &parts.headers, incoming).await?;
             let precondition = query::precondition(query_text)?;
-            let value = api.update_finalizers(api_version, collection, name, precondition, body)?;
+            let value = api.update_status(api_version, collection, name, precondition, &buffer)?;
+
+            Ok(response::ok(&value))
+        }
+        Endpoint::Finalizers {
+            api_version,
+            collection,
+            name,
+        } => {
+            let buffer = read_body(api, &parts.headers, incoming).await?;
+            let precondition = query::precondition(query_text)?;
+            let value =
+                api.update_finalizers(api_version, collection, name, precondition, &buffer)?;
 
             Ok(response::ok(&value))
         }
     }
+}
+
+async fn read_body(
+    api: &Api,
+    headers: &HeaderMap,
+    incoming: Incoming,
+) -> Result<Vec<u8>, Rejection> {
+    let max = api.limits().max_body_bytes;
+    body::check_declared_length(headers, max)?;
+    let mut buffer = Vec::new();
+    body::collect(incoming, max, &mut buffer).await?;
+
+    Ok(buffer)
 }
 
 fn collection_response(

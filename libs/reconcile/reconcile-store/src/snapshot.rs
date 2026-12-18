@@ -1,14 +1,69 @@
 //! Canonical JSON serialization for persisted store snapshots.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use reconcile_core::meta::{Resource, ResourceKey, ResourceVersion, Uid};
 use serde_json::{Map, Value};
 
 use crate::SNAPSHOT_API_VERSION;
 
-/// Builds a canonical snapshot document from entries and counters.
-pub(crate) fn document(
+/// Builds a canonical snapshot document for the current store state.
+pub(crate) fn current(
+    resources: &BTreeMap<ResourceKey, Resource>,
+    unregistered: &BTreeMap<ResourceKey, Value>,
+    resource_version: ResourceVersion,
+    next_uid: Uid,
+) -> Value {
+    let mut entries = Vec::with_capacity(resources.len().saturating_add(unregistered.len()));
+    for (key, resource) in resources {
+        entries.push((key.clone(), entry(key, resource)));
+    }
+    push_unregistered(&mut entries, unregistered);
+
+    document(resource_version, next_uid, entries)
+}
+
+/// Builds a canonical snapshot document with pending upserts and removals applied.
+pub(crate) fn planned(
+    resources: &BTreeMap<ResourceKey, Resource>,
+    unregistered: &BTreeMap<ResourceKey, Value>,
+    upserts: &BTreeMap<ResourceKey, Resource>,
+    removals: &BTreeSet<ResourceKey>,
+    resource_version: ResourceVersion,
+    next_uid: Uid,
+) -> Value {
+    let capacity = resources
+        .len()
+        .saturating_add(unregistered.len())
+        .saturating_add(upserts.len());
+    let mut entries = Vec::with_capacity(capacity);
+    for (key, resource) in resources {
+        if removals.contains(key) {
+            continue;
+        }
+        let resource = upserts.get(key).map_or(resource, |next| next);
+        entries.push((key.clone(), entry(key, resource)));
+    }
+    for (key, resource) in upserts {
+        if !resources.contains_key(key) {
+            entries.push((key.clone(), entry(key, resource)));
+        }
+    }
+    push_unregistered(&mut entries, unregistered);
+
+    document(resource_version, next_uid, entries)
+}
+
+fn push_unregistered(
+    entries: &mut Vec<(ResourceKey, Value)>,
+    unregistered: &BTreeMap<ResourceKey, Value>,
+) {
+    for (key, raw) in unregistered {
+        entries.push((key.clone(), raw.clone()));
+    }
+}
+
+fn document(
     resource_version: ResourceVersion,
     next_uid: Uid,
     mut entries: Vec<(ResourceKey, Value)>,
@@ -30,8 +85,7 @@ pub(crate) fn document(
     Value::Object(map)
 }
 
-/// Builds one canonical JSON resource entry.
-pub(crate) fn entry(key: &ResourceKey, resource: &Resource) -> Value {
+fn entry(key: &ResourceKey, resource: &Resource) -> Value {
     let meta = &resource.meta;
     let mut map = Map::new();
     map.insert(
@@ -85,20 +139,4 @@ pub(crate) fn entry(key: &ResourceKey, resource: &Resource) -> Value {
     }
 
     Value::Object(map)
-}
-
-/// Collects registered and unregistered snapshot entries.
-pub(crate) fn collect(
-    resources: &BTreeMap<ResourceKey, Resource>,
-    unregistered: &BTreeMap<ResourceKey, Value>,
-) -> Vec<(ResourceKey, Value)> {
-    let mut entries = Vec::with_capacity(resources.len().saturating_add(unregistered.len()));
-    for (key, resource) in resources {
-        entries.push((key.clone(), entry(key, resource)));
-    }
-    for (key, raw) in unregistered {
-        entries.push((key.clone(), raw.clone()));
-    }
-
-    entries
 }

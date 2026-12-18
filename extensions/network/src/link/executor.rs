@@ -6,14 +6,12 @@ use crate::link::ports::{BackendError, LinkBackend, LinkObservation};
 /// Action the executor must perform after convergence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Publish the observed status using the generation and pinned version.
+    /// Publish the observed status using the generation.
     WriteStatus {
         /// Complete replacement status preserving controller fields.
         status: LinkStatus,
         /// Observed generation to submit with the status.
         observed_generation: u64,
-        /// Resource version precondition.
-        resource_version: u64,
     },
     /// Observed status and generation already match the latest resource.
     Noop,
@@ -48,7 +46,6 @@ pub fn converge<B: LinkBackend>(
     Ok(Action::WriteStatus {
         status,
         observed_generation,
-        resource_version: resource.meta.resource_version,
     })
 }
 
@@ -141,13 +138,11 @@ mod tests {
         let Action::WriteStatus {
             status,
             observed_generation,
-            resource_version,
         } = action
         else {
             panic!("expected status write");
         };
         assert_eq!(observed_generation, 3);
-        assert_eq!(resource_version, 9);
         assert_eq!(status.exists, Some(true));
         assert_eq!(status.admin, Some(true));
         assert_eq!(status.mtu, Some(1400));
@@ -212,7 +207,6 @@ mod tests {
         let Action::WriteStatus {
             status,
             observed_generation,
-            ..
         } = converge("dummy0", &latest, &mut backend).unwrap()
         else {
             panic!("expected initial write");
@@ -294,7 +288,6 @@ mod tests {
         let Action::WriteStatus {
             status,
             observed_generation,
-            ..
         } = action
         else {
             panic!("expected deletion status write");
@@ -437,8 +430,7 @@ mod tests {
                     mtu: Some(1500),
                     conditions: controller_status().conditions,
                 },
-                observed_generation: 3,
-                resource_version: 9
+                observed_generation: 3
             }
         );
     }
