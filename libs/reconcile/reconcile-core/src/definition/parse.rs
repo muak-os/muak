@@ -118,7 +118,10 @@ fn parse_name_schema(
     let default = default_name_schema();
     let raw = object.get("name_schema").unwrap_or(&default);
 
-    parse_schema(raw, "name_schema", context, SchemaType::String)
+    let mut schema = parse_schema(raw, "name_schema", context, SchemaType::String)?;
+    schema.apply_name_bounds();
+
+    Ok(schema)
 }
 
 fn parse_required_schema(
