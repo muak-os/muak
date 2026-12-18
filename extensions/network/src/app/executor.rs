@@ -32,7 +32,6 @@ impl<B: LinkBackend> Converger<B> {
             Action::WriteStatus {
                 status,
                 observed_generation,
-                ..
             } => Ok(Some(StatusUpdate {
                 observed_generation,
                 status: convert::status(&status)?,

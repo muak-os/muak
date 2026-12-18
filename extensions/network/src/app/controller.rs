@@ -36,8 +36,7 @@ impl Handler for Reconciler {
         mut context: Context<'a>,
     ) -> Result<Outcome, RuntimeError> {
         match planned_action(&resource, (self.clock)())? {
-            Action::AddFinalizer { finalizers, .. }
-            | Action::RemoveFinalizer { finalizers, .. } => {
+            Action::AddFinalizer { finalizers } | Action::RemoveFinalizer { finalizers } => {
                 context.update_finalizers(&resource, &finalizers).await?;
 
                 Ok(Outcome::Done)
@@ -45,7 +44,6 @@ impl Handler for Reconciler {
             Action::WriteStatus {
                 status,
                 observed_generation,
-                ..
             } => {
                 let status = convert::status(&status)?;
                 context
@@ -55,7 +53,6 @@ impl Handler for Reconciler {
                 Ok(Outcome::Done)
             }
             Action::Noop | Action::Wait => Ok(Outcome::Done),
-            Action::Requeue => Ok(Outcome::RequeueImmediate),
         }
     }
 }
@@ -105,8 +102,7 @@ mod tests {
         assert_eq!(
             action,
             Action::AddFinalizer {
-                finalizers: vec![String::from("muak.dev/link")],
-                resource_version: 7
+                finalizers: vec![String::from("muak.dev/link")]
             }
         );
     }
@@ -130,13 +126,11 @@ mod tests {
         let Action::WriteStatus {
             status,
             observed_generation,
-            resource_version,
         } = action
         else {
             panic!("expected status write");
         };
         assert_eq!(observed_generation, 1);
-        assert_eq!(resource_version, 7);
         assert_eq!(status.ready, Some(false));
         assert_eq!(status.exists, Some(true));
         assert_eq!(status.admin, Some(true));
@@ -177,8 +171,7 @@ mod tests {
         assert_eq!(
             confirmed_action,
             Action::RemoveFinalizer {
-                finalizers: vec![String::from("other.example/keep")],
-                resource_version: 7
+                finalizers: vec![String::from("other.example/keep")]
             }
         );
     }
