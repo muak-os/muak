@@ -11,9 +11,10 @@ use tokio::task::JoinHandle;
 
 use crate::clock::Timer;
 use crate::discovery::ResolvedKind;
+use crate::failure::RuntimeError;
+use crate::transport::ApiClient;
 use crate::wire::identity::ResourceKey;
 use crate::wire::object::Resource;
-use crate::wire::store::{Cache, CacheChange};
 
 /// Watcher reconnect backoff configuration in milliseconds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,24 +34,24 @@ impl Default for Config {
     }
 }
 
-/// Event emitted by the watcher after updating its local cache.
+/// Resource change or bookmark event emitted by the watcher feed and snapshot reconciliation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// A resource was added to the cache.
+    /// A resource was added to the watched stream or snapshot.
     Added {
         /// Resource identity.
         key: ResourceKey,
         /// Added resource.
         resource: Resource,
     },
-    /// A cached resource changed.
+    /// A watched resource changed.
     Modified {
         /// Resource identity.
         key: ResourceKey,
         /// Modified resource.
         resource: Resource,
     },
-    /// A cached resource was removed.
+    /// A watched resource was deleted.
     Deleted {
         /// Resource identity.
         key: ResourceKey,
@@ -64,58 +65,22 @@ pub enum Event {
     },
 }
 
-/// Running multi-kind watcher handle with local cache and clean task abort on drop.
+/// Running multi-kind watcher handle with clean task abort on drop.
 pub struct Watcher {
     receiver: mpsc::UnboundedReceiver<Event>,
     tasks: Vec<JoinHandle<()>>,
-    cache: Cache,
 }
 
 impl Watcher {
-    /// Waits for the next watcher event and applies it to the local cache.
+    /// Waits for the next watcher event.
     pub async fn next_event(&mut self) -> Option<Event> {
-        let event = self.receiver.recv().await?;
-        self.apply(&event);
-
-        Some(event)
+        self.receiver.recv().await
     }
 
-    /// Returns the next already buffered event and applies it to the local cache.
+    /// Returns the next already buffered event.
     #[must_use = "the buffered event must be inspected"]
     pub fn try_next_event(&mut self) -> Option<Event> {
-        let Ok(event) = self.receiver.try_recv() else {
-            return None;
-        };
-        self.apply(&event);
-
-        Some(event)
-    }
-
-    /// Returns the local cache maintained from delivered events.
-    #[must_use = "returns the watcher cache"]
-    pub const fn cache(&self) -> &Cache {
-        &self.cache
-    }
-
-    fn apply(&mut self, event: &Event) {
-        match *event {
-            Event::Added {
-                ref key,
-                ref resource,
-            }
-            | Event::Modified {
-                ref key,
-                ref resource,
-            } => {
-                self.cache.insert(key.clone(), resource.clone());
-            }
-            Event::Deleted { ref key, .. } => {
-                self.cache.remove(key);
-            }
-            Event::Bookmark { resource_version } => {
-                self.cache.set_resource_version(resource_version);
-            }
-        }
+        self.receiver.try_recv().ok()
     }
 }
 
@@ -148,17 +113,19 @@ pub fn spawn<T: Timer>(
     }
     drop(sender);
 
-    Watcher {
-        receiver,
-        tasks,
-        cache: Cache::new(),
-    }
+    Watcher { receiver, tasks }
 }
 
-fn event_from_change(change: CacheChange) -> Event {
-    match change {
-        CacheChange::Added { key, resource } => Event::Added { key, resource },
-        CacheChange::Modified { key, resource } => Event::Modified { key, resource },
-        CacheChange::Deleted { key, resource } => Event::Deleted { key, resource },
+/// Returns the shared API client from a connection slot, connecting on first use.
+pub(crate) async fn connected<'a>(
+    slot: &'a mut Option<ApiClient>,
+    socket: &Path,
+) -> Result<&'a mut ApiClient, RuntimeError> {
+    if slot.is_none() {
+        let client = ApiClient::connect(socket).await?;
+        *slot = Some(client);
     }
+
+    slot.as_mut()
+        .ok_or_else(|| RuntimeError::Other(String::from("client connection unavailable")))
 }

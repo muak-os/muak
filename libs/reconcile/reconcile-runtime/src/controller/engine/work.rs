@@ -1,4 +1,4 @@
-//! Pure controller queue and cache transition helpers.
+//! Pure queue and cache transition helpers shared by controller and executor loops.
 
 use core::time::Duration;
 
@@ -136,6 +136,56 @@ mod tests {
     }
 
     #[test]
+    fn apply_event_deleted_removes_cache_and_discards_overflow_key() {
+        // ARRANGE
+        let mut cache = Cache::new();
+        let mut queue = WorkQueue::new(1, 10, 100, None);
+        let item_key = key("one");
+        let pending_key = key("two");
+        cache.insert(item_key.clone(), resource("one", 1));
+        cache.insert(pending_key.clone(), resource("two", 1));
+        apply_event(
+            &Event::Added {
+                key: item_key.clone(),
+                resource: resource("one", 1),
+            },
+            &mut cache,
+            &mut queue,
+            0,
+        );
+        apply_event(
+            &Event::Added {
+                key: pending_key.clone(),
+                resource: resource("two", 1),
+            },
+            &mut cache,
+            &mut queue,
+            0,
+        );
+
+        // ACT
+        apply_event(
+            &Event::Deleted {
+                key: pending_key,
+                resource: resource("two", 1),
+            },
+            &mut cache,
+            &mut queue,
+            0,
+        );
+        let pending_after_delete = queue.pending_len();
+        let queued_after_delete = queue.len();
+        let _popped = queue.pop_ready(0).unwrap();
+        queue.done(&item_key, 0);
+
+        // ASSERT
+        assert_eq!(pending_after_delete, 0);
+        assert_eq!(queued_after_delete, 1);
+        assert_eq!(cache.len(), 1);
+        assert!(queue.is_empty());
+    }
+
+    #[test]
     fn apply_event_deleted_removes_cache_without_queueing() {
         // ARRANGE
         let mut cache = Cache::new();
@@ -185,11 +235,13 @@ mod tests {
 
         // ACT
         let found = find_kind(&kinds, &gadget_key);
+        let widget = find_kind(&kinds, &key("w"));
         let missing = find_kind(&kinds, &wrong_version);
         let saturated = duration_ms(Duration::from_secs(u64::MAX));
 
         // ASSERT
         assert_eq!(found.unwrap().kind, "Gadget");
+        assert_eq!(widget.unwrap().kind, "Widget");
         assert!(missing.is_none());
         assert_eq!(saturated, u64::MAX);
     }

@@ -1,13 +1,13 @@
 //! Generic controller runtime coordinating watched resources and work-queue reconciliation.
 
-mod run;
-mod work;
-mod worker;
+mod adapter;
+pub(crate) mod engine;
 
 use core::future::Future;
 use core::time::Duration;
 use std::path::PathBuf;
 
+use adapter::Adapter;
 use serde_json::Value;
 use tokio::task::JoinHandle;
 
@@ -18,14 +18,14 @@ use crate::feed::Config as WatchConfig;
 use crate::transport::ApiClient;
 use crate::wire::object::Resource;
 
-/// Controller loop configuration.
+/// Controller loop configuration shared with executor loops.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     /// Maximum number of tracked work queue keys.
     pub queue_capacity: usize,
-    /// Base backoff delay for callback errors in milliseconds.
+    /// Base backoff delay for callback or write errors in milliseconds.
     pub base_delay_ms: u64,
-    /// Maximum backoff delay for callback errors in milliseconds.
+    /// Maximum backoff delay for callback or write errors in milliseconds.
     pub max_delay_ms: u64,
     /// Optional maximum number of error requeues per key before dropping it.
     pub max_attempts: Option<u32>,
@@ -48,6 +48,23 @@ impl Default for Config {
             conflict_burst: 10,
             watch: WatchConfig::default(),
         }
+    }
+}
+
+/// Running controller or executor loop handle that aborts its task when dropped.
+pub struct Handle {
+    task: JoinHandle<()>,
+}
+
+impl Handle {
+    pub(crate) const fn new(task: JoinHandle<()>) -> Self {
+        Self { task }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.task.abort();
     }
 }
 
@@ -153,17 +170,6 @@ pub trait Handler: Send + 'static {
     ) -> impl Future<Output = Result<Outcome, RuntimeError>> + Send + 'a;
 }
 
-/// Running controller loop handle that aborts its task when dropped.
-pub struct Handle {
-    task: JoinHandle<()>,
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
 /// Spawns the controller loop over all watched kinds with injected timer and handler.
 #[must_use = "the controller loop stops immediately when the handle is dropped"]
 pub fn spawn<H: Handler, T: Timer, P: Into<PathBuf>>(
@@ -173,9 +179,11 @@ pub fn spawn<H: Handler, T: Timer, P: Into<PathBuf>>(
     timer: T,
     handler: H,
 ) -> Handle {
-    let socket = socket.into();
-    let watcher = crate::feed::spawn(&socket, kinds.clone(), &config.watch, &timer);
-    let task = tokio::spawn(run::serve(socket, kinds, config, timer, handler, watcher));
-
-    Handle { task }
+    Handle::new(engine::spawn(
+        socket,
+        kinds,
+        config,
+        timer,
+        Adapter(handler),
+    ))
 }

@@ -2,34 +2,9 @@
 
 use alloc::collections::BTreeMap;
 
+use crate::feed::Event;
 use crate::wire::identity::ResourceKey;
 use crate::wire::object::Resource;
-
-/// One cache change discovered while reconciling a list snapshot.
-#[derive(Clone, Debug, PartialEq)]
-pub enum CacheChange {
-    /// A resource is newly present in the snapshot.
-    Added {
-        /// Resource identity.
-        key: ResourceKey,
-        /// Current resource object.
-        resource: Resource,
-    },
-    /// A resource changed compared to the cached object.
-    Modified {
-        /// Resource identity.
-        key: ResourceKey,
-        /// Current resource object.
-        resource: Resource,
-    },
-    /// A cached resource is absent from the snapshot.
-    Deleted {
-        /// Resource identity.
-        key: ResourceKey,
-        /// Last cached resource object.
-        resource: Resource,
-    },
-}
 
 /// Local cache of current resources keyed by full resource identity.
 #[derive(Clone, Debug, Default)]
@@ -92,12 +67,12 @@ impl Cache {
         self.resource_version = Some(resource_version);
     }
 
-    /// Replaces the cache contents with a snapshot and returns deterministic diff changes.
+    /// Replaces the cache contents with a snapshot and returns deterministic change events.
     pub fn reconcile(
         &mut self,
         snapshot: BTreeMap<ResourceKey, Resource>,
         resource_version: u64,
-    ) -> Vec<CacheChange> {
+    ) -> Vec<Event> {
         let previous = core::mem::take(&mut self.resources);
         let mut changes = Vec::new();
         collect_deleted(&previous, &snapshot, &mut changes);
@@ -112,13 +87,13 @@ impl Cache {
 fn collect_deleted(
     previous: &BTreeMap<ResourceKey, Resource>,
     snapshot: &BTreeMap<ResourceKey, Resource>,
-    changes: &mut Vec<CacheChange>,
+    changes: &mut Vec<Event>,
 ) {
     for (key, resource) in previous {
         if snapshot.contains_key(key) {
             continue;
         }
-        changes.push(CacheChange::Deleted {
+        changes.push(Event::Deleted {
             key: key.clone(),
             resource: resource.clone(),
         });
@@ -128,15 +103,15 @@ fn collect_deleted(
 fn collect_upserts(
     previous: &BTreeMap<ResourceKey, Resource>,
     snapshot: &BTreeMap<ResourceKey, Resource>,
-    changes: &mut Vec<CacheChange>,
+    changes: &mut Vec<Event>,
 ) {
     for (key, resource) in snapshot {
         match previous.get(key) {
-            None => changes.push(CacheChange::Added {
+            None => changes.push(Event::Added {
                 key: key.clone(),
                 resource: resource.clone(),
             }),
-            Some(cached) if cached != resource => changes.push(CacheChange::Modified {
+            Some(cached) if cached != resource => changes.push(Event::Modified {
                 key: key.clone(),
                 resource: resource.clone(),
             }),
@@ -151,7 +126,8 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{Cache, CacheChange};
+    use super::Cache;
+    use crate::feed::Event;
     use crate::wire::identity::ResourceKey;
     use crate::wire::object::Resource;
 
@@ -215,9 +191,9 @@ mod tests {
 
         // ASSERT
         assert_eq!(changes.len(), 3);
-        assert!(matches!(&changes[0], CacheChange::Deleted { key, .. } if key.name == "gone"));
-        assert!(matches!(&changes[1], CacheChange::Modified { key, .. } if key.name == "change"));
-        assert!(matches!(&changes[2], CacheChange::Added { key, .. } if key.name == "new"));
+        assert!(matches!(&changes[0], Event::Deleted { key, .. } if key.name == "gone"));
+        assert!(matches!(&changes[1], Event::Modified { key, .. } if key.name == "change"));
+        assert!(matches!(&changes[2], Event::Added { key, .. } if key.name == "new"));
         assert_eq!(cache.resource_version(), Some(2));
         assert_eq!(cache.len(), 3);
         assert_eq!(cache.iter().count(), 3);

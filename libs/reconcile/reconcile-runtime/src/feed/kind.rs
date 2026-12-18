@@ -6,7 +6,7 @@ use reconcile_api_unix::client::LineStream;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::stream::{self, End};
-use super::{Config, Event, event_from_change};
+use super::{Config, Event, connected};
 use crate::clock::{Timer, backoff_ms};
 use crate::discovery::ResolvedKind;
 use crate::transport::{ApiClient, ListSnapshot};
@@ -94,7 +94,7 @@ async fn initial_open(
     socket: &Path,
     kind: &ResolvedKind,
 ) -> Initial {
-    let Some(api) = connected(client, socket).await else {
+    let Some(api) = connected(client, socket).await.ok() else {
         return Initial::Retry;
     };
 
@@ -118,7 +118,7 @@ async fn reconnect_once(
     cache: &mut Cache,
     sender: &UnboundedSender<Event>,
 ) -> Reconnect {
-    let Some(api) = connected(client, socket).await else {
+    let Some(api) = connected(client, socket).await.ok() else {
         return Reconnect::Progress { progressed: false };
     };
     let Ok(snapshot) = api.list_all(kind).await else {
@@ -138,30 +138,16 @@ async fn reconnect_once(
     }
 }
 
-async fn connected<'a>(
-    slot: &'a mut Option<ApiClient>,
-    socket: &Path,
-) -> Option<&'a mut ApiClient> {
-    if slot.is_none() {
-        let Ok(client) = ApiClient::connect(socket).await else {
-            return None;
-        };
-        *slot = Some(client);
-    }
-
-    slot.as_mut()
-}
-
 fn emit_snapshot(
     cache: &mut Cache,
     snapshot: ListSnapshot,
     sender: &UnboundedSender<Event>,
 ) -> bool {
     let version = snapshot.resource_version;
-    let changes = cache.reconcile(snapshot.items, version);
-    let sent = changes
+    let sent = cache
+        .reconcile(snapshot.items, version)
         .into_iter()
-        .all(|change| sender.send(event_from_change(change)).is_ok());
+        .all(|event| sender.send(event).is_ok());
     if !sent {
         return false;
     }
