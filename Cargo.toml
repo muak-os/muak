@@ -3,6 +3,8 @@ members = [
     "cli",
     "e2e",
 
+    "extensions/network",
+
     "init/granola",
     "init/granola-macros",
     "init/millefeuille",

@@ -1643,6 +1643,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "network-extension"
+version = "0.0.0"
+dependencies = [
+ "net-runtime",
+ "net-runtime-tokio",
+ "netmodel",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "networkd"
 version = "0.0.0"
 dependencies = [

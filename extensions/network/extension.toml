@@ -1,0 +1,14 @@
+api_version = "muak.dev/v1"
+name = "network"
+
+[controller]
+name = "network-controller"
+binary = "/sbin/network-controller"
+service = "network-controller.service"
+kinds = ["network.muak.dev/v1alpha1/Link"]
+
+[executor]
+name = "network-executor"
+binary = "/sbin/network-executor"
+service = "network-executor.service"
+kinds = ["network.muak.dev/v1alpha1/Link"]
