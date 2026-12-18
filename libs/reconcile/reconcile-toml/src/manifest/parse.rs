@@ -40,9 +40,7 @@ pub(super) fn metadata(value: &Value) -> Result<ExtensionMetadata, FileError> {
 }
 
 fn required_role(object: &Map<String, Value>, field: &str) -> Result<Role, FileError> {
-    let Some(raw) = object.get(field) else {
-        return Err(FileError::new(CONTEXT, field, "missing field"));
-    };
+    let raw = required_field(object, "", field)?;
     let Some(table) = raw.as_object() else {
         return Err(FileError::new(CONTEXT, field, "expected a table"));
     };
@@ -61,10 +59,8 @@ fn required_role(object: &Map<String, Value>, field: &str) -> Result<Role, FileE
 }
 
 fn required_kinds(object: &Map<String, Value>, base: &str) -> Result<Vec<String>, FileError> {
+    let raw = required_field(object, base, "kinds")?;
     let path = field_path(base, "kinds");
-    let Some(raw) = object.get("kinds") else {
-        return Err(FileError::new(CONTEXT, path, "missing field"));
-    };
     let Some(items) = raw.as_array() else {
         return Err(FileError::new(
             CONTEXT,
@@ -106,17 +102,34 @@ fn reject_unknown(
     Ok(())
 }
 
+fn required_field<'a>(
+    object: &'a Map<String, Value>,
+    base: &str,
+    field: &str,
+) -> Result<&'a Value, FileError> {
+    let Some(raw) = object.get(field) else {
+        return Err(FileError::new(
+            CONTEXT,
+            field_path(base, field),
+            "missing field",
+        ));
+    };
+
+    Ok(raw)
+}
+
 fn required_string<'a>(
     object: &'a Map<String, Value>,
     base: &str,
     field: &str,
 ) -> Result<&'a str, FileError> {
-    let path = field_path(base, field);
-    let Some(raw) = object.get(field) else {
-        return Err(FileError::new(CONTEXT, path, "missing field"));
-    };
+    let raw = required_field(object, base, field)?;
     let Some(text) = raw.as_str() else {
-        return Err(FileError::new(CONTEXT, path, "expected a string"));
+        return Err(FileError::new(
+            CONTEXT,
+            field_path(base, field),
+            "expected a string",
+        ));
     };
 
     Ok(text)
@@ -127,10 +140,13 @@ fn required_nonempty_string<'a>(
     base: &str,
     field: &str,
 ) -> Result<&'a str, FileError> {
-    let path = field_path(base, field);
     let text = required_string(object, base, field)?;
     if text.is_empty() {
-        return Err(FileError::new(CONTEXT, path, "must be a non-empty string"));
+        return Err(FileError::new(
+            CONTEXT,
+            field_path(base, field),
+            "must be a non-empty string",
+        ));
     }
 
     Ok(text)

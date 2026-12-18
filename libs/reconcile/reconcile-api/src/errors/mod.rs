@@ -4,11 +4,11 @@ mod details;
 
 use core::fmt;
 
-use reconcile_core::definition::Definition;
-use reconcile_core::failure::{NameError, ValidationError, ValidationErrors};
+use reconcile_core::failure::{ValidationError, ValidationErrors};
 use reconcile_core::meta::{ResourceVersion, Uid};
 use reconcile_core::text::{FieldPath, Reason};
 use reconcile_store::failure::StoreError;
+use reconcile_store::types::ApplyError;
 use serde_json::{Map, Value};
 
 /// Failure returned by a resource API method.
@@ -186,6 +186,26 @@ impl From<StoreError> for ApiError {
     }
 }
 
+impl From<ApplyError> for ApiError {
+    fn from(error: ApplyError) -> Self {
+        match error {
+            ApplyError::UnknownApiVersion { .. } => Self::Invalid {
+                document: None,
+                errors: ValidationErrors::from(field_error("api_version", "UnknownApiVersion")),
+            },
+            ApplyError::UnknownKind { .. } => Self::Invalid {
+                document: None,
+                errors: ValidationErrors::from(field_error("kind", "UnknownKind")),
+            },
+            ApplyError::Duplicate(key) => Self::Invalid {
+                document: Some(format!("{} {}", key.kind, key.name)),
+                errors: ValidationErrors::from(field_error("name", "Duplicate")),
+            },
+            ApplyError::Invalid { document, errors } => Self::Invalid { document, errors },
+        }
+    }
+}
+
 impl From<ValidationErrors> for ApiError {
     fn from(errors: ValidationErrors) -> Self {
         Self::Invalid {
@@ -204,15 +224,4 @@ impl From<ValidationError> for ApiError {
 /// Builds a validation failure from a static field path and reason.
 pub(crate) fn field_error(field: &'static str, reason: &'static str) -> ValidationError {
     ValidationError::new(FieldPath::new(field), Reason::new(reason))
-}
-
-/// Builds the invalid failure for a base name rule error with document context.
-pub(crate) fn invalid_name(definition: &Definition, raw_name: &str, error: NameError) -> ApiError {
-    ApiError::Invalid {
-        document: Some(format!("{} {raw_name}", definition.kind)),
-        errors: ValidationErrors::from(ValidationError::new(
-            FieldPath::new("name"),
-            Reason::owned(error.to_string()),
-        )),
-    }
 }
