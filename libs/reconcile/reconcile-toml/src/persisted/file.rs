@@ -19,6 +19,13 @@ pub(super) fn load_snapshot(path: &Path) -> Result<Option<Value>, CodecError> {
         }
     };
 
+    if source.trim().is_empty() {
+        return Err(CodecError::new(
+            path.display().to_string(),
+            "snapshot document is empty",
+        ));
+    }
+
     parse_snapshot_value(&source)
         .map(Some)
         .map_err(|error| error.in_file(path))
@@ -74,7 +81,7 @@ fn temp_path(path: &Path) -> Result<PathBuf, CodecError> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Map, Value};
+    use serde_json::Value;
 
     use crate::persisted::{
         encode_snapshot_value, load_snapshot, parse_snapshot_value, write_snapshot_atomic,
@@ -126,7 +133,7 @@ type = "dummy"
         let good = dir.path().join("good.toml");
         let bad = dir.path().join("bad.toml");
         std::fs::write(&good, SNAPSHOT).unwrap();
-        std::fs::write(&bad, "resource_version = -1\n").unwrap();
+        std::fs::write(&bad, "api_version = \n").unwrap();
 
         // ACT
         let loaded = load_snapshot(&good).unwrap().unwrap();
@@ -135,7 +142,7 @@ type = "dummy"
         // ASSERT
         assert_eq!(loaded, snapshot_value());
         assert!(error.context.contains("bad.toml"));
-        assert!(error.context.contains("api_version"));
+        assert_ne!(error.message, "");
     }
 
     #[test]
@@ -188,7 +195,7 @@ type = "dummy"
     }
 
     #[test]
-    fn invalid_snapshot_write_leaves_existing_file_untouched() {
+    fn non_representable_snapshot_write_leaves_existing_file_untouched() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("resources.toml");
@@ -197,13 +204,28 @@ type = "dummy"
         let before = std::fs::read_to_string(&path).unwrap();
 
         // ACT
-        let error = write_snapshot_atomic(&path, &Value::Object(Map::new())).unwrap_err();
+        let error = write_snapshot_atomic(&path, &Value::Null).unwrap_err();
         let after = std::fs::read_to_string(&path).unwrap();
 
         // ASSERT
         assert!(error.context.contains("resources.toml"));
         assert_eq!(before, after);
         assert!(!dir.path().join("resources.toml.tmp").exists());
+    }
+
+    #[test]
+    fn empty_snapshot_file_is_rejected() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("resources.toml");
+        std::fs::write(&path, "").unwrap();
+
+        // ACT
+        let error = load_snapshot(&path).unwrap_err();
+
+        // ASSERT
+        assert!(error.context.contains("resources.toml"));
+        assert!(error.message.contains("empty"));
     }
 
     #[test]

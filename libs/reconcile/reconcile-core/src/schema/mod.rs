@@ -7,6 +7,7 @@ mod equality;
 mod matches;
 mod node;
 mod parse;
+mod predicates;
 mod typed;
 mod validate;
 
@@ -79,6 +80,20 @@ impl Schema {
         errors: &mut ValidationErrors,
     ) {
         validate::validate_str(self, text, root_field, errors);
+    }
+
+    /// Tightens root string length bounds to the base resource name limits.
+    pub(crate) fn apply_name_bounds(&mut self) {
+        let Some(node) = self.nodes.get_mut(self.root) else {
+            return;
+        };
+        node.min_length = Some(node.min_length.map_or(1, |minimum| minimum.max(1)));
+        node.max_length = Some(
+            node.max_length
+                .map_or(crate::name::MAX_NAME_LEN, |maximum| {
+                    maximum.min(crate::name::MAX_NAME_LEN)
+                }),
+        );
     }
 
     /// Returns the root schema type when present.
@@ -702,6 +717,70 @@ mod tests {
         // ASSERT
         assert_eq!(blocked, Vec::new());
         assert_eq!(other, (String::new(), String::from("not satisfied")));
+    }
+
+    #[test]
+    fn not_matching_shares_validation_constraint_predicates() {
+        // ARRANGE
+        let numeric = Schema::parse(&json!({
+            "type": "number",
+            "not": {"type": "number", "minimum": 0_i64, "maximum": 5_i64}
+        }))
+        .unwrap();
+        let string = Schema::parse(&json!({
+            "type": "string",
+            "not": {"type": "string", "minLength": 2_i64, "forbiddenCharacters": "/"}
+        }))
+        .unwrap();
+        let array = Schema::parse(&json!({
+            "type": "array",
+            "items": {"type": "integer"},
+            "not": {"type": "array", "items": {"type": "integer"}, "minItems": 2_i64}
+        }))
+        .unwrap();
+        let object = Schema::parse(&json!({
+            "type": "object",
+            "additionalProperties": true,
+            "not": {
+                "type": "object",
+                "required": ["a"],
+                "properties": {"a": {"type": "integer"}}
+            }
+        }))
+        .unwrap();
+        let kind = Schema::parse(&json!({
+            "type": "number",
+            "not": {"type": "integer"}
+        }))
+        .unwrap();
+
+        // ACT
+        let numeric_inside = only_error(&numeric, &json!(3_i64));
+        let numeric_outside = errors_of(&numeric, &json!(6_i64));
+        let string_inside = only_error(&string, &json!("ab"));
+        let string_short = errors_of(&string, &json!("a"));
+        let string_forbidden = errors_of(&string, &json!("a/b"));
+        let array_inside = only_error(&array, &json!([1_i64, 2_i64]));
+        let array_short = errors_of(&array, &json!([1_i64]));
+        let object_inside = only_error(&object, &json!({"a": 1_i64}));
+        let object_unknown = errors_of(&object, &json!({"a": 1_i64, "b": 2_i64}));
+        let object_missing = errors_of(&object, &json!({}));
+        let kind_integer = only_error(&kind, &json!(1_i64));
+        let kind_fraction = errors_of(&kind, &json!(1.5_f64));
+
+        // ASSERT
+        assert_eq!(numeric_inside.1, "not satisfied");
+        assert_eq!(numeric_outside, Vec::new());
+        assert_eq!(string_inside.1, "not satisfied");
+        assert_eq!(string_short, Vec::new());
+        assert_eq!(string_forbidden, Vec::new());
+        assert_eq!(array_inside.1, "not satisfied");
+        assert_eq!(array_short, Vec::new());
+        assert_eq!(object_inside.1, "not satisfied");
+        assert_eq!(object_unknown, Vec::new());
+        assert_eq!(object_missing, Vec::new());
+        assert_eq!(kind_integer.1, "not satisfied");
+        assert_eq!(kind_fraction, Vec::new());
     }
 
     #[test]

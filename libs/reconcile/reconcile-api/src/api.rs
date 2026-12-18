@@ -19,7 +19,7 @@ use crate::{read, wire, write};
 
 /// Synchronous resource API service bound to the registry owned by its shared store.
 pub struct Api {
-    registry: Registry,
+    registry: Arc<Registry>,
     store: Arc<Mutex<Store>>,
     persistence: Arc<dyn Persistence>,
     clock: fn() -> Timestamp,
@@ -31,7 +31,7 @@ impl Api {
     /// Builds a service over the store registry using the system clock, default watch policy, and default limits.
     #[must_use = "the service must be stored or used"]
     pub fn new(store: Store, persistence: Arc<dyn Persistence>) -> Self {
-        let registry = store.registry().clone();
+        let registry = store.shared_registry();
 
         Self {
             registry,
@@ -84,14 +84,14 @@ impl Api {
 
     /// Returns the registry used by the service.
     #[must_use = "callers need the registry"]
-    pub const fn registry(&self) -> &Registry {
-        &self.registry
+    pub fn registry(&self) -> &Registry {
+        self.registry.as_ref()
     }
 
     /// Returns the catalog of registered kinds in registry order.
     #[must_use = "the catalog must be serialized"]
     pub fn catalog(&self) -> Value {
-        wire::catalog(&self.registry)
+        wire::catalog(self.registry.as_ref())
     }
 
     /// Resolves a collection alias to its definition under the exact API version.
@@ -101,6 +101,7 @@ impl Api {
     /// Returns [`ApiError::NotFound`] when the version and collection pair is unknown.
     pub fn resolve(&self, api_version: &str, collection: &str) -> Result<&Definition, ApiError> {
         self.registry
+            .as_ref()
             .by_collection(api_version, collection)
             .ok_or(ApiError::NotFound)
     }

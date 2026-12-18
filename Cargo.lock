@@ -2125,6 +2125,7 @@ dependencies = [
  "reconcile-core",
  "reconcile-store",
  "reconcile-toml",
+ "serde",
  "serde_json",
 ]
 
