@@ -1,0 +1,28 @@
+[package]
+name = "network-reconcile"
+description = "Network reconciliation definitions and pure Link reconciliation policy"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true }
+
+# Encoding
+serde = { workspace = true }
+
+# Internal
+net-runtime = { workspace = true, default-features = false }
+net-runtime-tokio = { workspace = true }
+netmodel = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
