@@ -2156,10 +2156,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "reconcile-codegen"
-version = "0.0.0"
-
-[[package]]
 name = "reconcile-core"
 version = "0.0.0"
 dependencies = [
