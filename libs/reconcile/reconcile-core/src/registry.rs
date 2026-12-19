@@ -1,9 +1,5 @@
 //! Dynamic registry owning loaded definitions and resolving aliases.
 
-use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use crate::definition::Definition;
 use crate::failure::RegistryError;
 
@@ -186,23 +182,11 @@ fn identity(definition: &Definition, index: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::String;
-    use alloc::vec;
-    use alloc::vec::Vec;
+    use serde_json::{Value, json};
 
     use super::Registry;
     use crate::definition::Definition;
     use crate::failure::RegistryError;
-    use crate::value::{Object, Value};
-
-    fn object(entries: &[(&str, Value)]) -> Value {
-        let mut map = Object::new();
-        for entry in entries {
-            map.insert(String::from(entry.0), entry.1.clone());
-        }
-
-        Value::object(map)
-    }
 
     fn definition(
         api_version: &str,
@@ -214,37 +198,33 @@ mod tests {
         let short_names = Value::Array(
             short_names
                 .iter()
-                .map(|name| Value::string(*name))
+                .map(|name| Value::String(String::from(*name)))
                 .collect(),
         );
-        let entry = object(&[
-            ("api_version", Value::string(api_version)),
-            ("kind", Value::string(kind)),
-            ("plural", Value::string(plural)),
-            ("singular", Value::string(singular)),
-            ("short_names", short_names),
-            ("spec_schema", object(&[("type", Value::string("object"))])),
-        ]);
-        let document = object(&[
-            ("api_version", Value::string("muak.dev/v1")),
-            ("definition", Value::Array(vec![entry])),
-        ]);
+        let value = json!({
+            "api_version": api_version,
+            "kind": kind,
+            "plural": plural,
+            "singular": singular,
+            "short_names": short_names,
+            "spec_schema": {"type": "object"}
+        });
 
-        Definition::parse_document(&document).unwrap().remove(0)
+        Definition::parse(&value).unwrap()
     }
 
     #[test]
     fn resolves_kinds_collections_and_tables() {
         // ARRANGE
         let link = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links",
             "link",
             &["ln"],
         );
         let device = definition(
-            "example.muak.dev/v1",
+            "example.reconcile.dev/v1",
             "Device",
             "devices",
             "device",
@@ -254,14 +234,14 @@ mod tests {
 
         // ACT
         let by_kind = registry.by_kind("Link");
-        let by_api_kind = registry.by_api_kind("example.muak.dev/v1", "Device");
-        let wrong_api = registry.by_api_kind("network.muak.dev/v1alpha1", "Device");
-        let plural = registry.by_collection("network.muak.dev/v1alpha1", "links");
-        let singular = registry.by_collection("network.muak.dev/v1alpha1", "link");
-        let short = registry.by_collection("network.muak.dev/v1alpha1", "ln");
-        let table = registry.by_table(Some("network.muak.dev/v1alpha1"), "ln");
+        let by_api_kind = registry.by_api_kind("example.reconcile.dev/v1", "Device");
+        let wrong_api = registry.by_api_kind("network.reconcile.dev/v1alpha1", "Device");
+        let plural = registry.by_collection("network.reconcile.dev/v1alpha1", "links");
+        let singular = registry.by_collection("network.reconcile.dev/v1alpha1", "link");
+        let short = registry.by_collection("network.reconcile.dev/v1alpha1", "ln");
+        let table = registry.by_table(Some("network.reconcile.dev/v1alpha1"), "ln");
         let unfiltered = registry.by_table(None, "dev");
-        let missing = registry.by_collection("network.muak.dev/v1alpha1", "devices");
+        let missing = registry.by_collection("network.reconcile.dev/v1alpha1", "devices");
 
         // ASSERT
         assert_eq!(by_kind.unwrap().kind, "Link");
@@ -285,7 +265,7 @@ mod tests {
 
         // ACT
         let kind = registry.by_kind("Link");
-        let collection = registry.by_collection("network.muak.dev/v1alpha1", "links");
+        let collection = registry.by_collection("network.reconcile.dev/v1alpha1", "links");
         let table = registry.by_table(None, "links");
 
         // ASSERT
@@ -299,14 +279,14 @@ mod tests {
     fn rejects_duplicate_api_version_and_kind() {
         // ARRANGE
         let first = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links",
             "link",
             &["ln"],
         );
         let second = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links2",
             "link2",
@@ -326,25 +306,25 @@ mod tests {
         else {
             panic!("unexpected error: {error:?}");
         };
-        assert_eq!(api_version, "network.muak.dev/v1alpha1");
+        assert_eq!(api_version, "network.reconcile.dev/v1alpha1");
         assert_eq!(kind, "Link");
         assert!(first.contains("definition[0]"));
         assert!(second.contains("definition[1]"));
-        assert!(second.contains("network.muak.dev/v1alpha1/Link"));
+        assert!(second.contains("network.reconcile.dev/v1alpha1/Link"));
     }
 
     #[test]
     fn rejects_duplicate_kind_across_api_versions() {
         // ARRANGE
         let first = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links",
             "link",
             &["ln"],
         );
         let second = definition(
-            "network.muak.dev/v2",
+            "network.reconcile.dev/v2",
             "Link",
             "group2links",
             "group2link",
@@ -364,28 +344,34 @@ mod tests {
             panic!("unexpected error: {error:?}");
         };
         assert_eq!(kind, "Link");
-        assert!(first.contains("network.muak.dev/v1alpha1/Link"));
-        assert!(second.contains("network.muak.dev/v2/Link"));
+        assert!(first.contains("network.reconcile.dev/v1alpha1/Link"));
+        assert!(second.contains("network.reconcile.dev/v2/Link"));
     }
 
     #[test]
     fn rejects_alias_collisions_inside_one_api_version() {
         // ARRANGE
         let first = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links",
             "link",
             &["ln"],
         );
         let clash_short = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Device",
             "devices",
             "device",
             &["ln"],
         );
-        let clash_plural = definition("network.muak.dev/v1alpha1", "Port", "links", "port", &[]);
+        let clash_plural = definition(
+            "network.reconcile.dev/v1alpha1",
+            "Port",
+            "links",
+            "port",
+            &[],
+        );
 
         // ACT
         let short = Registry::from_definitions(vec![first.clone(), clash_short]).unwrap_err();
@@ -401,7 +387,7 @@ mod tests {
         else {
             panic!("unexpected error: {short:?}");
         };
-        assert_eq!(api_version, "network.muak.dev/v1alpha1");
+        assert_eq!(api_version, "network.reconcile.dev/v1alpha1");
         assert_eq!(alias, "ln");
         assert!(first.contains("definition[0]"));
         assert!(second.contains("definition[1]"));
@@ -415,18 +401,24 @@ mod tests {
     fn allows_same_alias_under_different_api_versions() {
         // ARRANGE
         let first = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links",
             "link",
             &["ln"],
         );
-        let second = definition("other.muak.dev/v1", "Device", "links", "device", &["ln"]);
+        let second = definition(
+            "other.reconcile.dev/v1",
+            "Device",
+            "links",
+            "device",
+            &["ln"],
+        );
 
         // ACT
         let registry = Registry::from_definitions(vec![first, second]).unwrap();
-        let network = registry.by_collection("network.muak.dev/v1alpha1", "ln");
-        let other = registry.by_collection("other.muak.dev/v1", "ln");
+        let network = registry.by_collection("network.reconcile.dev/v1alpha1", "ln");
+        let other = registry.by_collection("other.reconcile.dev/v1", "ln");
         let first_by_table = registry.by_table(None, "links");
 
         // ASSERT
@@ -439,7 +431,7 @@ mod tests {
     fn rejects_own_alias_duplicates_mutated_after_parse() {
         // ARRANGE
         let mut definition = definition(
-            "network.muak.dev/v1alpha1",
+            "network.reconcile.dev/v1alpha1",
             "Link",
             "links",
             "link",

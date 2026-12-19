@@ -1,15 +1,15 @@
 //! Type-specific schema constraint parsers.
 
-use alloc::string::String;
+use serde_json::{Map, Value};
 
 use super::bounds::{check_bounds, parse_optional_count, parse_optional_number};
 use super::constraints::join_path;
 use super::node::Node;
 use crate::failure::SchemaError;
-use crate::value::{Object, Value, compare_numbers};
+use crate::number;
 
 pub(super) fn parse_object_constraints(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     node: &mut Node,
 ) -> Result<(), SchemaError> {
@@ -31,7 +31,7 @@ pub(super) fn parse_object_constraints(
 }
 
 pub(super) fn parse_array_constraints(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     node: &mut Node,
 ) -> Result<(), SchemaError> {
@@ -49,7 +49,7 @@ pub(super) fn parse_array_constraints(
 }
 
 pub(super) fn parse_string_constraints(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     node: &mut Node,
 ) -> Result<(), SchemaError> {
@@ -87,14 +87,14 @@ pub(super) fn parse_string_constraints(
 }
 
 pub(super) fn parse_number_constraints(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     node: &mut Node,
 ) -> Result<(), SchemaError> {
     node.minimum = parse_optional_number(object, prefix, "minimum")?;
     node.maximum = parse_optional_number(object, prefix, "maximum")?;
-    if let (Some(minimum), Some(maximum)) = (node.minimum, node.maximum) {
-        let ordered = compare_numbers(minimum, maximum)
+    if let (Some(minimum), Some(maximum)) = (node.minimum.as_ref(), node.maximum.as_ref()) {
+        let ordered = number::compare(minimum, maximum)
             .is_some_and(|ordering| ordering != core::cmp::Ordering::Greater);
         if !ordered {
             return Err(SchemaError::new(
@@ -116,7 +116,7 @@ fn parse_required(raw: &Value, prefix: &str, node: &mut Node) -> Result<(), Sche
         ));
     };
     for (index, item) in items.iter().enumerate() {
-        let item_path = alloc::format!("{path}[{index}]");
+        let item_path = format!("{path}[{index}]");
         let Some(name) = item.as_str() else {
             return Err(SchemaError::new(
                 item_path,
@@ -132,7 +132,7 @@ fn parse_required(raw: &Value, prefix: &str, node: &mut Node) -> Result<(), Sche
         if node.required.iter().any(|existing| existing == name) {
             return Err(SchemaError::new(
                 item_path,
-                alloc::format!("duplicate required property `{name}`"),
+                format!("duplicate required property `{name}`"),
             ));
         }
         node.required.push(String::from(name));

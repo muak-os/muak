@@ -1,7 +1,6 @@
 //! Schema document parser.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::{Map, Value};
 
 use super::constraints::{check_keywords, join_path, parse_generic, parse_type};
 use super::node::{Node, SchemaType};
@@ -11,7 +10,6 @@ use super::typed::{
 };
 use super::{Schema, defaults, validate};
 use crate::failure::{SchemaError, ValidationErrors};
-use crate::value::{Object, Value};
 
 #[derive(Clone, Copy)]
 struct Context {
@@ -91,7 +89,7 @@ fn parse_node(
 }
 
 fn parse_children(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     kind: Option<SchemaType>,
     node: &mut Node,
@@ -109,7 +107,7 @@ fn parse_children(
 }
 
 fn parse_items(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     kind: Option<SchemaType>,
     node: &mut Node,
@@ -132,7 +130,7 @@ fn parse_items(
 }
 
 fn parse_properties(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     node: &mut Node,
     nodes: &mut Vec<Node>,
@@ -147,7 +145,7 @@ fn parse_properties(
     for (name, schema_value) in map {
         let child_path = join_path(&path, name);
         let index = parse_node(schema_value, nodes, &child_path, Context::property())?;
-        node.properties.insert(String::from(name), index);
+        node.insert_property(String::from(name), index);
     }
 
     Ok(())
@@ -168,11 +166,11 @@ fn check_defaults(schema: &Schema, node_index: usize, prefix: &str) -> Result<()
         if !errors.is_empty() {
             return Err(SchemaError::new(
                 join_path(prefix, "default"),
-                alloc::format!("invalid default: {errors}"),
+                format!("invalid default: {errors}"),
             ));
         }
     }
-    for (name, child) in &node.properties {
+    for (name, child) in node.properties.iter().map(|entry| (&entry.0, &entry.1)) {
         check_defaults(
             schema,
             *child,

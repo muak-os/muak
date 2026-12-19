@@ -1,18 +1,32 @@
 //! Standard condition schema injection and uniqueness checks.
 
-use alloc::string::String;
-use alloc::vec;
-
-use crate::value::{Object, Value};
+use serde_json::Value;
 
 /// Builds the injected standard conditions array schema.
 pub(crate) fn standard_schema() -> Value {
-    let item = condition_item();
-    let mut object = Object::new();
-    object.insert(String::from("type"), Value::string("array"));
-    object.insert(String::from("items"), item);
-
-    Value::object(object)
+    serde_json::json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "type",
+                "status",
+                "reason",
+                "message",
+                "observed_generation",
+                "last_transition_time"
+            ],
+            "properties": {
+                "type": {"type": "string", "minLength": 1},
+                "status": {"type": "string", "enum": ["True", "False", "Unknown"]},
+                "reason": {"type": "string"},
+                "message": {"type": "string"},
+                "observed_generation": {"type": "integer", "minimum": 0},
+                "last_transition_time": {"type": "integer", "minimum": 0}
+            }
+        }
+    })
 }
 
 /// Returns whether status conditions repeat a condition type.
@@ -42,130 +56,72 @@ pub(crate) fn has_duplicate_type(status: &Value) -> bool {
     false
 }
 
-fn condition_item() -> Value {
-    let mut object = Object::new();
-    object.insert(String::from("type"), Value::string("object"));
-    object.insert(String::from("additionalProperties"), Value::boolean(false));
-    object.insert(
-        String::from("required"),
-        Value::array(vec![
-            Value::string("type"),
-            Value::string("status"),
-            Value::string("reason"),
-            Value::string("message"),
-            Value::string("observed_generation"),
-            Value::string("last_transition_time"),
-        ]),
-    );
-    let mut properties = Object::new();
-    properties.insert(
-        String::from("type"),
-        Value::object({
-            let mut map = Object::new();
-            map.insert(String::from("minLength"), Value::unsigned(1));
-            map.insert(String::from("type"), Value::string("string"));
-
-            map
-        }),
-    );
-    properties.insert(
-        String::from("status"),
-        Value::object({
-            let mut map = Object::new();
-            map.insert(
-                String::from("enum"),
-                Value::array(vec![
-                    Value::string("True"),
-                    Value::string("False"),
-                    Value::string("Unknown"),
-                ]),
-            );
-            map.insert(String::from("type"), Value::string("string"));
-
-            map
-        }),
-    );
-    properties.insert(String::from("reason"), string_schema());
-    properties.insert(String::from("message"), string_schema());
-    properties.insert(
-        String::from("observed_generation"),
-        non_negative_integer_schema(),
-    );
-    properties.insert(
-        String::from("last_transition_time"),
-        non_negative_integer_schema(),
-    );
-    object.insert(String::from("properties"), Value::object(properties));
-
-    Value::object(object)
-}
-
-fn string_schema() -> Value {
-    let mut map = Object::new();
-    map.insert(String::from("type"), Value::string("string"));
-
-    Value::object(map)
-}
-
-fn non_negative_integer_schema() -> Value {
-    let mut map = Object::new();
-    map.insert(String::from("type"), Value::string("integer"));
-    map.insert(String::from("minimum"), Value::signed(0));
-
-    Value::object(map)
-}
-
 fn condition_type(item: &Value) -> Option<&str> {
     item.as_object()?.get("type")?.as_str()
 }
 
 #[cfg(test)]
 mod tests {
-    use alloc::vec::Vec;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::failure::ValidationErrors;
     use crate::schema::Schema;
 
     #[test]
-    fn standard_schema_parses_as_array() {
+    fn standard_schema_parses_as_array_with_sorted_keys() {
         // ARRANGE
         let schema = standard_schema();
 
         // ACT
         let parsed = Schema::parse(&schema).unwrap();
         let mut errors = ValidationErrors::new();
-        parsed.validate(&Value::array(Vec::new()), &mut errors);
+        parsed.validate(&Value::Array(Vec::new()), &mut errors);
+        let root_keys: Vec<&str> = schema
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let item_keys: Vec<&str> = schema
+            .get("items")
+            .and_then(Value::as_object)
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
 
         // ASSERT
         assert!(errors.is_empty());
         assert_eq!(schema.get("type").and_then(Value::as_str), Some("array"));
+        assert_eq!(root_keys, vec!["items", "type"]);
+        assert_eq!(
+            item_keys,
+            vec!["additionalProperties", "properties", "required", "type"]
+        );
     }
 
     #[test]
     fn duplicate_condition_types_are_detected_without_allocating() {
         // ARRANGE
-        let mut first = Object::new();
-        first.insert(String::from("type"), Value::string("Ready"));
-        let mut second = Object::new();
-        second.insert(String::from("type"), Value::string("Ready"));
-        let mut third = Object::new();
-        third.insert(String::from("type"), Value::string("Progressing"));
-        let mut status = Object::new();
-        status.insert(
-            String::from("conditions"),
-            Value::array(vec![
-                Value::object(first),
-                Value::object(third),
-                Value::object(second),
-            ]),
-        );
+        let status = json!({
+            "conditions": [
+                {"type": "Ready"},
+                {"type": "Progressing"},
+                {"type": "Ready"}
+            ]
+        });
+        let unique = json!({
+            "conditions": [{"type": "Ready"}, {"type": "Progressing"}]
+        });
 
         // ACT
-        let duplicate = has_duplicate_type(&Value::object(status));
+        let duplicate = has_duplicate_type(&status);
+        let unique_result = has_duplicate_type(&unique);
 
         // ASSERT
         assert!(duplicate);
+        assert!(!unique_result);
         assert!(!has_duplicate_type(&Value::Null));
     }
 }

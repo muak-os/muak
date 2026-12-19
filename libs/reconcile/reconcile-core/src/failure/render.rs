@@ -1,6 +1,5 @@
 //! Display and conversion implementations for failure types.
 
-use alloc::vec::Vec;
 use core::fmt;
 
 use super::{
