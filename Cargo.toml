@@ -10,6 +10,7 @@ members = [
     "services/apid",
     "services/consoled",
     "services/modd",
+    "services/network-reconcile",
     "services/networkd",
     "services/provisiond",
     "services/reconciled",
