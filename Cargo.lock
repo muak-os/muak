@@ -2159,6 +2159,7 @@ version = "0.0.0"
 name = "reconcile-toml"
 version = "0.0.0"
 dependencies = [
+ "fs-atomic-linux",
  "reconcile-core",
  "serde_json",
  "tempfile",

@@ -167,9 +167,7 @@ mod tests {
         // ARRANGE
         let plain = CodecError::at("", "root failure");
         let field = CodecError::at("spec.mtu", "out of range");
-        let file = field
-            .clone()
-            .in_file(Path::new("/run/state/resources.toml"));
+        let file = field.clone().in_file(Path::new("/run/state/store.toml"));
 
         // ACT
         let plain_rendered = format!("{plain}");
@@ -181,10 +179,10 @@ mod tests {
         assert_eq!(field_rendered, "spec.mtu: out of range");
         assert_eq!(
             file_rendered,
-            "/run/state/resources.toml: spec.mtu: out of range"
+            "/run/state/store.toml: spec.mtu: out of range"
         );
         assert_eq!(file.message, "out of range");
-        assert!(format!("{file:?}").contains("resources.toml"));
+        assert!(format!("{file:?}").contains("store.toml"));
     }
 
     #[test]

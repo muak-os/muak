@@ -37,13 +37,16 @@ pub fn load_snapshot(path: &Path) -> Result<Option<Value>, CodecError> {
     file::load_snapshot(path)
 }
 
-/// Writes an encoded snapshot atomically through a sibling `.tmp` file and rename.
+/// Writes an encoded snapshot atomically through [`fs_atomic_linux::AtomicFile`].
+///
+/// The parent directory is created when missing because the atomic writer requires
+/// it to exist, and the destination is replaced by a single rename.
 ///
 /// # Errors
 ///
 /// Returns [`CodecError`] when the snapshot cannot be encoded in TOML, the path
-/// lacks a file name, creating the parent directory fails, or writing or renaming
-/// the temporary file fails.
+/// lacks a file name, creating the parent directory fails, or the atomic write
+/// fails.
 pub fn write_snapshot_atomic(path: &Path, snapshot: &Value) -> Result<(), CodecError> {
     file::write_snapshot_atomic(path, snapshot)
 }

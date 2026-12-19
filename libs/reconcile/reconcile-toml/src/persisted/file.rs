@@ -1,7 +1,9 @@
 //! Snapshot file loading and atomic writing.
 
-use std::path::{Path, PathBuf};
+use std::io::Write as _;
+use std::path::Path;
 
+use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde_json::Value;
 
 use crate::failure::CodecError;
@@ -33,7 +35,12 @@ pub(super) fn load_snapshot(path: &Path) -> Result<Option<Value>, CodecError> {
 
 pub(super) fn write_snapshot_atomic(path: &Path, snapshot: &Value) -> Result<(), CodecError> {
     let encoded = encode_snapshot_value(snapshot).map_err(|error| error.in_file(path))?;
-    let temp_path = temp_path(path)?;
+    if path.file_name().is_none() {
+        return Err(CodecError::new(
+            path.display().to_string(),
+            "snapshot path must include a file name",
+        ));
+    }
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -44,39 +51,14 @@ pub(super) fn write_snapshot_atomic(path: &Path, snapshot: &Value) -> Result<(),
             )
         })?;
     }
-    if let Err(error) = std::fs::write(&temp_path, encoded.as_bytes()) {
-        let _cleanup = std::fs::remove_file(&temp_path);
-        return Err(CodecError::new(
-            temp_path.display().to_string(),
-            format!("failed to write temporary snapshot: {error}"),
-        ));
-    }
-    if let Err(error) = std::fs::rename(&temp_path, path) {
-        let _cleanup = std::fs::remove_file(&temp_path);
-        return Err(CodecError::new(
-            path.display().to_string(),
-            format!(
-                "failed to replace snapshot `{}` from `{}`: {error}",
-                path.display(),
-                temp_path.display()
-            ),
-        ));
-    }
-
-    Ok(())
-}
-
-fn temp_path(path: &Path) -> Result<PathBuf, CodecError> {
-    let Some(file_name) = path.file_name() else {
-        return Err(CodecError::new(
-            path.display().to_string(),
-            "snapshot path must include a file name",
-        ));
-    };
-    let mut temp_name = file_name.to_os_string();
-    temp_name.push(".tmp");
-
-    Ok(path.with_file_name(temp_name))
+    AtomicFile::new(path, AllowOverwrite)
+        .write(|file| file.write_all(encoded.as_bytes()))
+        .map_err(|error| {
+            CodecError::new(
+                path.display().to_string(),
+                format!("failed to write snapshot: {error}"),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -112,11 +94,21 @@ type = "dummy"
         parse_snapshot_value(SNAPSHOT).unwrap()
     }
 
+    fn dir_entries(dir: &std::path::Path) -> Vec<String> {
+        let mut entries = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<String>>();
+        entries.sort();
+
+        entries
+    }
+
     #[test]
     fn missing_snapshot_file_loads_as_none() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("resources.toml");
+        let path = dir.path().join("store.toml");
 
         // ACT
         let loaded = load_snapshot(&path).unwrap();
@@ -146,10 +138,10 @@ type = "dummy"
     }
 
     #[test]
-    fn writes_atomically_through_sibling_temp_and_replaces_existing() {
+    fn writes_atomically_and_replaces_existing_without_temp_entries() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("resources.toml");
+        let path = dir.path().join("store.toml");
         let first = snapshot_value();
         let mut second_object = first.as_object().unwrap().clone();
         second_object.insert(String::from("resource_version"), Value::from(9_i64));
@@ -158,15 +150,16 @@ type = "dummy"
         // ACT
         write_snapshot_atomic(&path, &first).unwrap();
         let first_disk = std::fs::read_to_string(&path).unwrap();
-        let first_temp = dir.path().join("resources.toml.tmp");
-        let temp_after_first = first_temp.exists();
+        let entries_after_first = dir_entries(dir.path());
         let loaded_first = load_snapshot(&path).unwrap().unwrap();
         write_snapshot_atomic(&path, &second).unwrap();
+        let entries_after_second = dir_entries(dir.path());
         let loaded_second = load_snapshot(&path).unwrap().unwrap();
 
         // ASSERT
         assert_eq!(first_disk, encode_snapshot_value(&first).unwrap());
-        assert!(!temp_after_first);
+        assert_eq!(entries_after_first, vec![String::from("store.toml")]);
+        assert_eq!(entries_after_second, vec![String::from("store.toml")]);
         assert_eq!(loaded_first, first);
         assert_eq!(loaded_second, second);
         assert_eq!(
@@ -175,30 +168,30 @@ type = "dummy"
                 .and_then(Value::as_i64),
             Some(9)
         );
-        assert!(!first_temp.exists());
     }
 
     #[test]
     fn creates_missing_parent_directory() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("state/resources.toml");
+        let path = dir.path().join("state/store.toml");
         let snapshot = snapshot_value();
 
         // ACT
         write_snapshot_atomic(&path, &snapshot).unwrap();
         let loaded = load_snapshot(&path).unwrap().unwrap();
+        let entries = dir_entries(&dir.path().join("state"));
 
         // ASSERT
         assert_eq!(loaded, snapshot);
-        assert!(!dir.path().join("state/resources.toml.tmp").exists());
+        assert_eq!(entries, vec![String::from("store.toml")]);
     }
 
     #[test]
     fn non_representable_snapshot_write_leaves_existing_file_untouched() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("resources.toml");
+        let path = dir.path().join("store.toml");
         let original = snapshot_value();
         write_snapshot_atomic(&path, &original).unwrap();
         let before = std::fs::read_to_string(&path).unwrap();
@@ -206,25 +199,26 @@ type = "dummy"
         // ACT
         let error = write_snapshot_atomic(&path, &Value::Null).unwrap_err();
         let after = std::fs::read_to_string(&path).unwrap();
+        let entries = dir_entries(dir.path());
 
         // ASSERT
-        assert!(error.context.contains("resources.toml"));
+        assert!(error.context.contains("store.toml"));
         assert_eq!(before, after);
-        assert!(!dir.path().join("resources.toml.tmp").exists());
+        assert_eq!(entries, vec![String::from("store.toml")]);
     }
 
     #[test]
     fn empty_snapshot_file_is_rejected() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("resources.toml");
+        let path = dir.path().join("store.toml");
         std::fs::write(&path, "").unwrap();
 
         // ACT
         let error = load_snapshot(&path).unwrap_err();
 
         // ASSERT
-        assert!(error.context.contains("resources.toml"));
+        assert!(error.context.contains("store.toml"));
         assert!(error.message.contains("empty"));
     }
 
@@ -256,42 +250,20 @@ type = "dummy"
     }
 
     #[test]
-    fn write_failure_cleans_temp_and_preserves_existing_snapshot() {
+    fn destination_directory_failure_leaves_no_temp_file() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("resources.toml");
-        let original = snapshot_value();
-        write_snapshot_atomic(&path, &original).unwrap();
-        let before = std::fs::read_to_string(&path).unwrap();
-        let temp_path = dir.path().join("resources.toml.tmp");
-        std::fs::create_dir_all(&temp_path).unwrap();
-
-        // ACT
-        let error = write_snapshot_atomic(&path, &original).unwrap_err();
-        let after = std::fs::read_to_string(&path).unwrap();
-
-        // ASSERT
-        assert!(error.context.contains("resources.toml.tmp"));
-        assert!(error.message.contains("failed to write temporary snapshot"));
-        assert_eq!(before, after);
-        assert!(temp_path.is_dir());
-    }
-
-    #[test]
-    fn rename_failure_removes_temporary_file() {
-        // ARRANGE
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("resources.toml");
+        let path = dir.path().join("store.toml");
         std::fs::create_dir_all(&path).unwrap();
-        let temp_path = dir.path().join("resources.toml.tmp");
 
         // ACT
         let error = write_snapshot_atomic(&path, &snapshot_value()).unwrap_err();
+        let entries = dir_entries(dir.path());
 
         // ASSERT
-        assert!(error.context.contains("resources.toml"));
-        assert!(error.message.contains("failed to replace snapshot"));
-        assert!(!temp_path.exists());
+        assert!(error.context.contains("store.toml"));
+        assert!(error.message.contains("failed to write snapshot"));
         assert!(path.is_dir());
+        assert_eq!(entries, vec![String::from("store.toml")]);
     }
 }
