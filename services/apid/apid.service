@@ -1,6 +1,6 @@
 name       = "apid"
 command    = "/sbin/apid --maintenance $MAINTENANCE"
-depends_on = ["networkd"]
+depends_on = []
 
 [sandbox]
 profile = "strict"

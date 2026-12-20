@@ -11,7 +11,6 @@ members = [
     "services/consoled",
     "services/modd",
     "services/network-reconcile",
-    "services/networkd",
     "services/provisiond",
     "services/reconciled",
     "services/timed",
@@ -39,19 +38,15 @@ members = [
     "libs/network/dhcp-client",
     "libs/network/dhcp-proto",
     "libs/network/icmpv6-linux",
-    "libs/network/iface",
     "libs/network/ip",
     "libs/network/ip-method",
     "libs/network/ip-static",
     "libs/network/mac",
     "libs/network/ndp",
     "libs/network/netlink-linux",
-    "libs/network/net-loop",
     "libs/network/netmodel",
-    "libs/network/net-observe",
     "libs/network/net-runtime",
     "libs/network/net-runtime-tokio",
-    "libs/network/net-supervisor",
     "libs/network/net-sys-linux",
     "libs/network/slaac",
     "libs/network/tap-linux",
@@ -131,24 +126,17 @@ tui = { path = "libs/tui", default-features = false }
 
 ## Network
 afpacket-linux = { path = "libs/network/afpacket-linux" }
-dhcp-client = { path = "libs/network/dhcp-client" }
 dhcp-proto = { path = "libs/network/dhcp-proto" }
 icmpv6-linux = { path = "libs/network/icmpv6-linux" }
-iface = { path = "libs/network/iface", default-features = false }
 ip = { path = "libs/network/ip", default-features = false }
 ip-method = { path = "libs/network/ip-method" }
-ip-static = { path = "libs/network/ip-static" }
 mac = { path = "libs/network/mac" }
 ndp = { path = "libs/network/ndp" }
 netlink-linux = { path = "libs/network/netlink-linux" }
-net-loop = { path = "libs/network/net-loop" }
 netmodel = { path = "libs/network/netmodel" }
-net-observe = { path = "libs/network/net-observe" }
 net-runtime = { path = "libs/network/net-runtime", default-features = false }
 net-runtime-tokio = { path = "libs/network/net-runtime-tokio" }
-net-supervisor = { path = "libs/network/net-supervisor", default-features = false }
 net-sys-linux = { path = "libs/network/net-sys-linux" }
-slaac = { path = "libs/network/slaac" }
 tap-linux = { path = "libs/network/tap-linux" }
 
 ## Storage

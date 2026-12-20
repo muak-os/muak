@@ -7,7 +7,6 @@ ARG TOOLCHAIN
 ARG PKG_GRANOLA
 ARG PKG_PROVISIOND
 ARG PKG_MODD
-ARG PKG_NETWORKD
 ARG PKG_APID
 ARG PKG_WORKLOADD
 ARG PKG_TIMED
@@ -20,7 +19,6 @@ ARG PKG_MILLEFEUILLE
 FROM ${PKG_GRANOLA} AS pkg-granola
 FROM ${PKG_PROVISIOND} AS pkg-provisiond
 FROM ${PKG_MODD} AS pkg-modd
-FROM ${PKG_NETWORKD} AS pkg-networkd
 FROM ${PKG_APID} AS pkg-apid
 FROM ${PKG_WORKLOADD} AS pkg-workloadd
 FROM ${PKG_TIMED} AS pkg-timed
@@ -36,7 +34,6 @@ FROM scratch AS rootfs-base
 COPY --link --from=pkg-granola    /granola                       /rootfs/sbin/init
 COPY --link --from=pkg-provisiond /provisiond                    /rootfs/sbin/provisiond
 COPY --link --from=pkg-modd       /modd                          /rootfs/sbin/modd
-COPY --link --from=pkg-networkd   /networkd                      /rootfs/sbin/networkd
 COPY --link --from=pkg-apid       /apid                          /rootfs/sbin/apid
 COPY --link --from=pkg-workloadd  /workloadd                     /rootfs/sbin/workloadd
 COPY --link --from=pkg-timed      /timed                         /rootfs/sbin/timed

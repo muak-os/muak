@@ -1,6 +1,6 @@
 name       = "timed"
 command    = "/sbin/timed"
-depends_on = ["networkd"]
+depends_on = []
 
 [sandbox]
 profile = "strict"

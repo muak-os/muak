@@ -354,7 +354,7 @@ features *pkgs:
     printf "{{ cyan }}Checking feature matrix{{ reset }}\n"
     just _feature-check "--no-dev-deps" {{ pkgs }}
 
-# Check every feature combination compiles including tests (e.g., just features-test networkd).
+# Check every feature combination compiles including tests (e.g., just features-test net-runtime).
 [group('test')]
 [script]
 features-test *pkgs:

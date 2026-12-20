@@ -292,14 +292,14 @@ mod tests {
         let states = [
             state("apid", "ready"),
             state("timed", "degraded"),
-            state("networkd", "starting"),
+            state("reconciled", "starting"),
         ];
 
         // ACT
         let error = assess(&states).expect_err("mixed states must be rejected");
 
         // ASSERT
-        assert_eq!(error.to_string(), "timed=degraded, networkd=starting");
+        assert_eq!(error.to_string(), "timed=degraded, reconciled=starting");
     }
 
     #[test]
