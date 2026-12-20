@@ -1,8 +1,9 @@
 //! Recursive default materialization.
 
+use serde_json::{Map, Value};
+
 use super::Schema;
 use super::node::SchemaType;
-use crate::value::{Object, Value};
 
 pub(super) fn apply(schema: &Schema, value: &Value) -> Value {
     apply_node(schema, schema.root, value)
@@ -44,15 +45,15 @@ fn apply_object(schema: &Schema, node_index: usize, value: &Value) -> Value {
     let Some(map) = value.as_object() else {
         return value.clone();
     };
-    let mut output = Object::new();
+    let mut output = Map::new();
     for (key, item) in map {
-        let next = match node.properties.get(key) {
-            Some(child_index) => apply_node(schema, *child_index, item),
+        let next = match node.property(key) {
+            Some(child_index) => apply_node(schema, child_index, item),
             None => item.clone(),
         };
         output.insert(key.clone(), next);
     }
-    for (key, child_index) in &node.properties {
+    for (key, child_index) in node.properties.iter().map(|entry| (&entry.0, &entry.1)) {
         if !output.contains_key(key)
             && let Some(default) = schema
                 .node(*child_index)

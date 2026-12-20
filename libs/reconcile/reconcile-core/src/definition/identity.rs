@@ -1,10 +1,8 @@
-//! Definition entry identifier and alias validation.
+//! Definition identifier and alias validation.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::{Map, Value};
 
 use crate::failure::DefinitionError;
-use crate::value::Object;
 
 pub(super) fn validate_api_version(
     value: &str,
@@ -45,7 +43,7 @@ pub(super) fn validate_identifier(
 }
 
 pub(super) fn parse_short_names(
-    object: &Object,
+    object: &Map<String, Value>,
     context: &str,
     plural: &str,
     singular: &str,
@@ -54,7 +52,7 @@ pub(super) fn parse_short_names(
         return Err(DefinitionError::new(
             context,
             "singular",
-            alloc::format!("duplicate alias `{singular}`"),
+            format!("duplicate alias `{singular}`"),
         ));
     }
     let Some(raw) = object.get("short_names") else {
@@ -69,7 +67,7 @@ pub(super) fn parse_short_names(
     };
     let mut names = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let field = alloc::format!("short_names[{index}]");
+        let field = format!("short_names[{index}]");
         let Some(name) = item.as_str() else {
             return Err(DefinitionError::new(context, field, "expected a string"));
         };
@@ -78,7 +76,7 @@ pub(super) fn parse_short_names(
             return Err(DefinitionError::new(
                 context,
                 field,
-                alloc::format!("duplicate alias `{name}`"),
+                format!("duplicate alias `{name}`"),
             ));
         }
         names.push(name);
