@@ -10,7 +10,7 @@ categories = ["network-programming", "asynchronous", "virtualization"]
 
 [features]
 default = ["https"]
-https = ["dep:hyper-rustls"]
+https = ["dep:hyper-rustls", "dep:rustls"]
 
 [dependencies]
 # Asynchronous
@@ -29,6 +29,7 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 http-body-util = { workspace = true }
 hyper-rustls = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 
 # Internal
 oci = { workspace = true }

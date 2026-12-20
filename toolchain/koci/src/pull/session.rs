@@ -94,8 +94,9 @@ impl Session {
 ///
 /// # Errors
 ///
-/// Returns an error when the reference cannot be parsed, the registry
-/// handshake fails, signature verification fails, or a cache-only miss occurs.
+/// Returns an error when the reference cannot be parsed, the HTTP transport
+/// cannot be built, the registry handshake fails, signature verification fails,
+/// or a cache-only miss occurs.
 pub fn open(
     reference: &str,
     arch: &Arch,
@@ -103,7 +104,7 @@ pub fn open(
     strategy: Strategy,
 ) -> Result<Session> {
     runtime::runtime()?.block_on(async {
-        let client = Client::local(reference);
+        let client = Client::local(reference)?;
         let cache = Store::new();
         let content = Content::new();
         let (layers, digest) =

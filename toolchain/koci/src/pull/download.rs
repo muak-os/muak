@@ -327,7 +327,7 @@ mod tests {
         // ARRANGE
         let tmp = TempDir::new().expect("temp dir");
         let content = Content::at(Some(tmp.path().to_path_buf()));
-        let client = Client::local("127.0.0.1:1/repo:tag");
+        let client = Client::local("127.0.0.1:1/repo:tag").expect("client should build");
         let digest = "sha256:0000";
 
         // ACT

@@ -359,7 +359,7 @@ mod tests {
     #[tokio::test]
     async fn get_rejects_invalid_url_before_request() {
         // ARRANGE
-        let client = crate::transport::build_client();
+        let client = crate::transport::build_client().expect("transport should build");
 
         // ACT
         let error = get(&client, "http://127.0.0.1:5000/has space", None, &[])
@@ -373,7 +373,7 @@ mod tests {
     #[tokio::test]
     async fn put_rejects_invalid_url_before_request() {
         // ARRANGE
-        let client = crate::transport::build_client();
+        let client = crate::transport::build_client().expect("transport should build");
 
         // ACT
         let error = put(
@@ -393,7 +393,7 @@ mod tests {
     #[tokio::test]
     async fn head_rejects_invalid_url_before_request() {
         // ARRANGE
-        let client = crate::transport::build_client();
+        let client = crate::transport::build_client().expect("transport should build");
 
         // ACT
         let error = head_any_status(&client, "http://127.0.0.1:5000/has space", None)
@@ -407,7 +407,7 @@ mod tests {
     #[tokio::test]
     async fn post_rejects_invalid_url_before_request() {
         // ARRANGE
-        let client = crate::transport::build_client();
+        let client = crate::transport::build_client().expect("transport should build");
 
         // ACT
         let error = post_any_status(&client, "http://127.0.0.1:5000/has space", None)
@@ -421,7 +421,7 @@ mod tests {
     #[tokio::test]
     async fn get_reports_connection_failures_with_the_url() {
         // ARRANGE
-        let client = crate::transport::build_client();
+        let client = crate::transport::build_client().expect("transport should build");
         let url = "http://127.0.0.1:9/v2/repo/manifests/test";
 
         // ACT

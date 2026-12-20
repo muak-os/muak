@@ -40,6 +40,10 @@ pub enum ClientError {
         /// The requested URL.
         url: String,
     },
+
+    /// TLS configuration for registry connections failed.
+    #[error("TLS setup failed: {0}")]
+    Tls(String),
 }
 
 impl ClientError {

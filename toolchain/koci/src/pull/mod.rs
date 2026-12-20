@@ -51,8 +51,8 @@ pub struct Resolution {
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest cannot be fetched, a cache-only miss
-/// occurs, or signature verification fails.
+/// Returns an error if the HTTP transport cannot be built, the manifest cannot
+/// be fetched, a cache-only miss occurs, or signature verification fails.
 pub fn annotations(
     reference: &str,
     arch: &Arch,
@@ -60,7 +60,7 @@ pub fn annotations(
     strategy: Strategy,
 ) -> Result<BTreeMap<String, String>> {
     runtime::runtime()?.block_on(async {
-        let client = Client::local(reference);
+        let client = Client::local(reference)?;
         let cache = cache::Store::new();
         let content = content::Content::new();
         let json = resolve::platform_manifest_json(

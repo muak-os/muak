@@ -343,7 +343,7 @@ mod tests {
         credentials: Option<Credentials>,
     ) -> Result<Option<String>> {
         let image = server.image();
-        let client = build_client();
+        let client = build_client().expect("transport should build");
 
         authenticate(
             &client,

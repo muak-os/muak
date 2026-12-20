@@ -11,6 +11,12 @@ use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
+#[cfg(feature = "https")]
+use rustls::crypto::{CryptoProvider, ring};
+
+#[cfg(feature = "https")]
+use crate::error::ClientError;
+use crate::error::Result;
 
 /// Deadline for establishing a TCP connection to a registry.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,43 +34,69 @@ type Connector = HttpConnector;
 pub type Transport = Client<Connector, Full<Bytes>>;
 
 /// Build a reusable client supporting both HTTPS and plain HTTP.
+///
+/// # Errors
+///
+/// Returns an error when the TLS connector cannot be built from the bundled Mozilla roots.
 #[cfg(feature = "https")]
-#[must_use = "the client is the only way to issue requests"]
-pub fn build_client() -> Transport {
+pub fn build_client() -> Result<Transport> {
     let mut http_connector = HttpConnector::new();
     http_connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
     http_connector.enforce_http(false);
 
     let connector = HttpsConnectorBuilder::new()
-        .with_webpki_roots()
+        .with_provider_and_webpki_roots(crypto_provider())
+        .map_err(|error| ClientError::Tls(error.to_string()))?
         .https_or_http()
         .enable_http1()
         .enable_http2()
         .wrap_connector(http_connector);
 
-    Client::builder(TokioExecutor::new()).build(connector)
+    Ok(Client::builder(TokioExecutor::new()).build(connector))
 }
 
 /// Build a reusable plain-HTTP client.
+///
+/// # Errors
+///
+/// This build never fails; the result keeps the signature shared with the HTTPS build.
 #[cfg(not(feature = "https"))]
-#[must_use = "the client is the only way to issue requests"]
-pub fn build_client() -> Transport {
+pub fn build_client() -> Result<Transport> {
     let mut http_connector = HttpConnector::new();
     http_connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
 
-    Client::builder(TokioExecutor::new()).build(http_connector)
+    Ok(Client::builder(TokioExecutor::new()).build(http_connector))
 }
 
 /// Return the process-shared transport for a registry host, creating it once.
-#[must_use = "the client is the only way to issue requests"]
-pub fn for_host(host: &str) -> Transport {
+///
+/// # Errors
+///
+/// Returns an error when the transport for the host cannot be built.
+pub fn for_host(host: &str) -> Result<Transport> {
     let transports = TRANSPORTS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut transports = transports.lock().unwrap_or_else(PoisonError::into_inner);
 
-    transports
+    if let Some(transport) = transports.get(host) {
+        return Ok(transport.clone());
+    }
+
+    let transport = build_client()?;
+
+    Ok(transports
         .entry(host.to_owned())
-        .or_insert_with(build_client)
-        .clone()
+        .or_insert(transport)
+        .clone())
+}
+
+// rustls deprecates the ring provider only for lacking post-quantum support, while ring is the provider the whole graph compiles.
+#[cfg(feature = "https")]
+#[expect(
+    deprecated,
+    reason = "ring is the graph-wide provider; rustls only deprecates it for lacking post-quantum support"
+)]
+fn crypto_provider() -> CryptoProvider {
+    ring::default_provider()
 }
 
 #[cfg(test)]
@@ -83,11 +115,11 @@ mod tests {
     #[test]
     fn for_host_reuses_one_transport_per_host() {
         // ARRANGE
-        let first = for_host("127.0.0.1:5001");
-        let second = for_host("127.0.0.1:5001");
+        let first = for_host("127.0.0.1:5001").expect("first transport should build");
+        let second = for_host("127.0.0.1:5001").expect("second transport should build");
 
         // ACT
-        let other = for_host("127.0.0.1:5002");
+        let other = for_host("127.0.0.1:5002").expect("other transport should build");
 
         // ASSERT
         assert_eq!(shared_transport_count(), 2);

@@ -1698,6 +1698,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "oci",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",

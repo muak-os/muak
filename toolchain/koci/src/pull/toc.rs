@@ -27,8 +27,9 @@ pub struct EntryInfo {
 ///
 /// # Errors
 ///
-/// Returns an error if the manifest cannot be resolved, a cache-only miss occurs,
-/// signature verification fails, a footer or TOC is missing, or a fetch fails.
+/// Returns an error if the HTTP transport cannot be built, the manifest cannot be
+/// resolved, a cache-only miss occurs, signature verification fails, a footer or
+/// TOC is missing, or a fetch fails.
 pub fn entries(
     reference: &str,
     arch: &Arch,
@@ -44,7 +45,7 @@ async fn measure_all(
     verification: Option<&Verification<'_>>,
     strategy: Strategy,
 ) -> Result<Vec<EntryInfo>> {
-    let client = Client::local(reference);
+    let client = Client::local(reference)?;
     let cache = cache::Store::new();
     let content = content::Content::new();
     let json = super::resolve::platform_manifest_json(

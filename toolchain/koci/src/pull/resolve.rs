@@ -279,7 +279,7 @@ mod tests {
         // ARRANGE
         let tmp = TempDir::new().expect("temp dir");
         let cache = Store::at(Some(tmp.path().to_path_buf()));
-        let client = Client::local("127.0.0.1:1/repo:tag");
+        let client = Client::local("127.0.0.1:1/repo:tag").expect("client should build");
 
         // ACT
         let error = crate::runtime::runtime()
@@ -301,7 +301,7 @@ mod tests {
         // ARRANGE
         let tmp = TempDir::new().expect("temp dir");
         let cache = Store::at(Some(tmp.path().to_path_buf()));
-        let client = Client::local("127.0.0.1:1/repo:tag");
+        let client = Client::local("127.0.0.1:1/repo:tag").expect("client should build");
         let body = r#"{"schemaVersion":2,"layers":[]}"#;
         cache.put_manifest(client.image(), "tag", body);
 

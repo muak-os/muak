@@ -75,7 +75,10 @@ pub fn is_retryable(error: &ClientError) -> bool {
     match *error {
         ClientError::Network(_) => true,
         ClientError::Status { status, .. } => is_retryable_status(status),
-        ClientError::Auth { .. } | ClientError::Download(_) | ClientError::Push(_) => false,
+        ClientError::Auth { .. }
+        | ClientError::Download(_)
+        | ClientError::Push(_)
+        | ClientError::Tls(_) => false,
     }
 }
 
@@ -139,6 +142,7 @@ mod tests {
             },
             ClientError::Push("rejected".to_owned()),
             ClientError::Download("redirect failed".to_owned()),
+            ClientError::Tls("no usable cipher suite".to_owned()),
         ];
 
         // ACT / ASSERT

@@ -23,28 +23,32 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Returns an error when registry authentication fails.
+    /// Returns an error when the HTTP transport cannot be built or registry
+    /// authentication fails.
     pub async fn new(
         reference: &str,
         access: Access,
         credentials: Option<Credentials>,
     ) -> Result<Self> {
-        Self::local(reference)
+        Self::local(reference)?
             .authenticate_with(access, credentials)
             .await
     }
 
     /// Build a non-authenticating client for cache-only operation.
-    #[must_use = "the client is the only way to reach the registry"]
-    pub fn local(reference: &str) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the HTTP transport for the registry cannot be built.
+    pub fn local(reference: &str) -> Result<Self> {
         let image = Image::parse(reference);
-        let http = for_host(&image.registry);
+        let http = for_host(&image.registry)?;
 
-        Self {
+        Ok(Self {
             http,
             image,
             authorization: None,
-        }
+        })
     }
 
     /// Resolve registry auth from the environment for this client's image.

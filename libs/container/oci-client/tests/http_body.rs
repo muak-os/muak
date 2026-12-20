@@ -12,7 +12,7 @@ mod tests {
     #[tokio::test]
     async fn body_read_failure_names_the_request_url() {
         // ARRANGE
-        let client = build_client();
+        let client = build_client().expect("transport should build");
         let url = common::spawn_truncated_body().expect("spawn truncated body server");
         let response = get_any_status(&client, &url, None, &[], None)
             .await
