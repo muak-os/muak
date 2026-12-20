@@ -28,12 +28,12 @@ pub const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
 /// Default root directory containing flattened resource definition files.
 pub const DEFAULT_DEFINITIONS_DIR: &str = "/run/reconcile/definitions";
 
-/// Default path of the persisted resource snapshot.
-pub const DEFAULT_RESOURCES_PATH: &str = "/run/state/resources.toml";
+/// Default path of the persisted store snapshot.
+pub const DEFAULT_STORE_PATH: &str = "/run/state/store.toml";
 
 const SOCKET_ENV: &str = "MUAK_RECONCILE_SOCKET";
 const DEFINITIONS_ENV: &str = "MUAK_RECONCILE_DEFINITIONS_DIR";
-const RESOURCES_ENV: &str = "MUAK_RECONCILE_RESOURCES";
+const STORE_ENV: &str = "MUAK_RECONCILE_STORE";
 
 /// Paths and clock used by the reconciled daemon.
 #[derive(Clone, Debug)]
@@ -42,8 +42,8 @@ pub struct Config {
     pub socket_path: PathBuf,
     /// Root directory scanned recursively for flattened definition files.
     pub definitions_dir: PathBuf,
-    /// Path of the persisted resource snapshot file.
-    pub resources_path: PathBuf,
+    /// Path of the persisted store snapshot file.
+    pub store_path: PathBuf,
     /// Clock used to stamp resource writes.
     pub clock: fn() -> Timestamp,
 }
@@ -51,7 +51,7 @@ pub struct Config {
 impl Config {
     /// Builds a configuration from explicit paths with the system clock.
     #[must_use = "the configuration must be used to start the daemon"]
-    pub fn new<S, D, R>(socket_path: S, definitions_dir: D, resources_path: R) -> Self
+    pub fn new<S, D, R>(socket_path: S, definitions_dir: D, store_path: R) -> Self
     where
         S: Into<PathBuf>,
         D: Into<PathBuf>,
@@ -60,7 +60,7 @@ impl Config {
         Self {
             socket_path: socket_path.into(),
             definitions_dir: definitions_dir.into(),
-            resources_path: resources_path.into(),
+            store_path: store_path.into(),
             clock: clock::unix_now,
         }
     }
@@ -80,7 +80,7 @@ impl Config {
         Self {
             socket_path: path_or_default(&lookup, SOCKET_ENV, DEFAULT_SOCKET_PATH),
             definitions_dir: path_or_default(&lookup, DEFINITIONS_ENV, DEFAULT_DEFINITIONS_DIR),
-            resources_path: path_or_default(&lookup, RESOURCES_ENV, DEFAULT_RESOURCES_PATH),
+            store_path: path_or_default(&lookup, STORE_ENV, DEFAULT_STORE_PATH),
             clock: clock::unix_now,
         }
     }
@@ -99,7 +99,7 @@ impl Default for Config {
         Self::new(
             DEFAULT_SOCKET_PATH,
             DEFAULT_DEFINITIONS_DIR,
-            DEFAULT_RESOURCES_PATH,
+            DEFAULT_STORE_PATH,
         )
     }
 }
@@ -176,8 +176,8 @@ pub fn load_store(registry: Registry, path: &Path) -> anyhow::Result<Store> {
 /// Returns an error when definition discovery, snapshot loading, or store restoration fails.
 pub fn build_api(config: &Config) -> anyhow::Result<Api> {
     let definitions = discovery::load_definitions(&config.definitions_dir)?;
-    let store = load_store(definitions.registry, &config.resources_path)?;
-    let persistence = Arc::new(TomlPersistence::new(config.resources_path.clone()));
+    let store = load_store(definitions.registry, &config.store_path)?;
+    let persistence = Arc::new(TomlPersistence::new(config.store_path.clone()));
 
     Ok(Api::new(store, persistence).with_clock(config.clock))
 }

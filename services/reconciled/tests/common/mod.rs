@@ -198,7 +198,7 @@ pub fn link_config(directory: &TempDir) -> Config {
     Config::new(
         directory.path().join("run/reconciled.sock"),
         definitions,
-        directory.path().join("state/resources.toml"),
+        directory.path().join("state/store.toml"),
     )
     .with_clock(fixed_clock)
 }

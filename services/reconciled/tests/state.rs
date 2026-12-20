@@ -4,7 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use reconcile_api::errors::ApiError;
     use reconcile_api::types::{ListQuery, Precondition};
@@ -29,7 +29,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(listed, json!({"items": [], "resource_version": 0_u64}));
-        assert!(!config.resources_path.exists());
+        assert!(!config.store_path.exists());
     }
 
     #[test]
@@ -37,8 +37,8 @@ mod tests {
         // ARRANGE
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
-        std::fs::create_dir_all(config.resources_path.parent().unwrap()).unwrap();
-        std::fs::write(&config.resources_path, SNAPSHOT).unwrap();
+        std::fs::create_dir_all(config.store_path.parent().unwrap()).unwrap();
+        std::fs::write(&config.store_path, SNAPSHOT).unwrap();
 
         // ACT
         let api = build_api(&config).unwrap();
@@ -59,14 +59,14 @@ mod tests {
         // ARRANGE
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
-        std::fs::create_dir_all(config.resources_path.parent().unwrap()).unwrap();
-        std::fs::write(&config.resources_path, UNKNOWN_SNAPSHOT).unwrap();
+        std::fs::create_dir_all(config.store_path.parent().unwrap()).unwrap();
+        std::fs::write(&config.store_path, UNKNOWN_SNAPSHOT).unwrap();
         let api = build_api(&config).unwrap();
 
         // ACT
         api.apply(None, &apply_body(&[link_document("link1")]))
             .unwrap();
-        let saved = reconcile_toml::persisted::load_snapshot(&config.resources_path)
+        let saved = reconcile_toml::persisted::load_snapshot(&config.store_path)
             .unwrap()
             .unwrap();
 
@@ -87,8 +87,8 @@ mod tests {
         // ARRANGE
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
-        std::fs::create_dir_all(config.resources_path.parent().unwrap()).unwrap();
-        std::fs::write(&config.resources_path, b"").unwrap();
+        std::fs::create_dir_all(config.store_path.parent().unwrap()).unwrap();
+        std::fs::write(&config.store_path, b"").unwrap();
 
         // ACT
         let error = build_api(&config)
@@ -98,7 +98,7 @@ mod tests {
 
         // ASSERT
         assert!(rendered.contains("failed to load resource snapshot"));
-        assert!(rendered.contains(&config.resources_path.display().to_string()));
+        assert!(rendered.contains(&config.store_path.display().to_string()));
     }
 
     #[test]
@@ -106,13 +106,13 @@ mod tests {
         // ARRANGE
         let malformed = TempDir::new().unwrap();
         let malformed_config = link_config(&malformed);
-        std::fs::create_dir_all(malformed_config.resources_path.parent().unwrap()).unwrap();
-        std::fs::write(&malformed_config.resources_path, "api_version = \n").unwrap();
+        std::fs::create_dir_all(malformed_config.store_path.parent().unwrap()).unwrap();
+        std::fs::write(&malformed_config.store_path, "api_version = \n").unwrap();
         let invalid = TempDir::new().unwrap();
         let invalid_config = link_config(&invalid);
-        std::fs::create_dir_all(invalid_config.resources_path.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(invalid_config.store_path.parent().unwrap()).unwrap();
         let invalid_source = SNAPSHOT.replace("type = \"dummy\"", "type = \"invalid\"");
-        std::fs::write(&invalid_config.resources_path, invalid_source).unwrap();
+        std::fs::write(&invalid_config.store_path, invalid_source).unwrap();
 
         // ACT
         let malformed_error = build_api(&malformed_config)
@@ -125,12 +125,10 @@ mod tests {
         // ASSERT
         let malformed_rendered = format!("{malformed_error:#}");
         assert!(malformed_rendered.contains("failed to load resource snapshot"));
-        assert!(
-            malformed_rendered.contains(&malformed_config.resources_path.display().to_string())
-        );
+        assert!(malformed_rendered.contains(&malformed_config.store_path.display().to_string()));
         let invalid_rendered = format!("{invalid_error:#}");
         assert!(invalid_rendered.contains("failed to restore resource snapshot"));
-        assert!(invalid_rendered.contains(&invalid_config.resources_path.display().to_string()));
+        assert!(invalid_rendered.contains(&invalid_config.store_path.display().to_string()));
     }
 
     #[test]
@@ -144,8 +142,8 @@ mod tests {
         let applied = api
             .apply(None, &apply_body(&[link_document("link0")]))
             .unwrap();
-        let temp_after_apply = PathBuf::from(format!("{}.tmp", config.resources_path.display()));
-        let after_apply = reconcile_toml::persisted::load_snapshot(&config.resources_path)
+        let entries_after_apply = dir_entries(config.store_path.parent().unwrap());
+        let after_apply = reconcile_toml::persisted::load_snapshot(&config.store_path)
             .unwrap()
             .unwrap();
         let status = api
@@ -157,7 +155,7 @@ mod tests {
                 &status_body(1, &json!({"ready": true, "exists": true})),
             )
             .unwrap();
-        let after_status = reconcile_toml::persisted::load_snapshot(&config.resources_path)
+        let after_status = reconcile_toml::persisted::load_snapshot(&config.store_path)
             .unwrap()
             .unwrap();
         let reloaded = build_api(&config).unwrap();
@@ -165,7 +163,7 @@ mod tests {
         reloaded
             .delete(LINK_API, "links", "link0", Precondition::default())
             .unwrap();
-        let after_delete = reconcile_toml::persisted::load_snapshot(&config.resources_path)
+        let after_delete = reconcile_toml::persisted::load_snapshot(&config.store_path)
             .unwrap()
             .unwrap();
         let final_api = build_api(&config).unwrap();
@@ -176,7 +174,7 @@ mod tests {
         // ASSERT
         assert_eq!(applied["created"][0]["name"], json!("link0"));
         assert_eq!(applied["resource_version"], json!(1_u64));
-        assert!(!temp_after_apply.exists());
+        assert_eq!(entries_after_apply, vec![String::from("store.toml")]);
         assert_eq!(after_apply["resource"][0]["spec"]["up"], json!(false));
         assert_eq!(after_apply["resource"][0]["status"], json!({}));
         assert_eq!(after_apply["resource"][0]["created_at"], json!(7_u64));
@@ -219,7 +217,7 @@ mod tests {
                 &finalizers_body(&["muak.dev/link"]),
             )
             .unwrap();
-        let persisted = reconcile_toml::persisted::load_snapshot(&config.resources_path)
+        let persisted = reconcile_toml::persisted::load_snapshot(&config.store_path)
             .unwrap()
             .unwrap();
         let reloaded = build_api(&config).unwrap();
@@ -247,8 +245,8 @@ mod tests {
         let api = build_api(&config).unwrap();
         api.apply(None, &apply_body(&[link_document("link0")]))
             .unwrap();
-        std::fs::remove_file(&config.resources_path).unwrap();
-        std::fs::create_dir_all(&config.resources_path).unwrap();
+        std::fs::remove_file(&config.store_path).unwrap();
+        std::fs::create_dir_all(&config.store_path).unwrap();
 
         // ACT
         let error = api
@@ -278,8 +276,8 @@ mod tests {
         let api = build_api(&config).unwrap();
         api.apply(None, &apply_body(&[link_document("link0")]))
             .unwrap();
-        std::fs::remove_file(&config.resources_path).unwrap();
-        std::fs::create_dir_all(&config.resources_path).unwrap();
+        std::fs::remove_file(&config.store_path).unwrap();
+        std::fs::create_dir_all(&config.store_path).unwrap();
 
         // ACT
         let error = api
@@ -308,8 +306,8 @@ mod tests {
         let api = build_api(&config).unwrap();
         api.apply(None, &apply_body(&[link_document("link0")]))
             .unwrap();
-        std::fs::remove_file(&config.resources_path).unwrap();
-        std::fs::create_dir_all(&config.resources_path).unwrap();
+        std::fs::remove_file(&config.store_path).unwrap();
+        std::fs::create_dir_all(&config.store_path).unwrap();
 
         // ACT
         let error = api
@@ -330,26 +328,26 @@ mod tests {
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
         let api = build_api(&config).unwrap();
-        std::fs::create_dir_all(&config.resources_path).unwrap();
+        std::fs::create_dir_all(&config.store_path).unwrap();
 
         // ACT
         let error = api
             .apply(None, &apply_body(&[link_document("link0")]))
             .unwrap_err();
         let listed = api.list(LINK_API, "links", ListQuery::default()).unwrap();
-        let temp_path = PathBuf::from(format!("{}.tmp", config.resources_path.display()));
+        let entries = dir_entries(config.store_path.parent().unwrap());
 
         // ASSERT
         assert_eq!(error, ApiError::Internal);
         assert_eq!(listed, json!({"items": [], "resource_version": 0_u64}));
-        assert!(config.resources_path.is_dir());
-        assert!(!temp_path.exists());
+        assert!(config.store_path.is_dir());
+        assert_eq!(entries, vec![String::from("store.toml")]);
     }
 
     #[test]
     fn toml_persistence_exposes_target_path() {
         // ARRANGE
-        let path = PathBuf::from("/tmp/state/resources.toml");
+        let path = PathBuf::from("/tmp/state/store.toml");
         let persistence = TomlPersistence::new(&path);
 
         // ACT
@@ -357,5 +355,15 @@ mod tests {
 
         // ASSERT
         assert_eq!(exposed, path);
+    }
+
+    fn dir_entries(directory: &Path) -> Vec<String> {
+        let mut entries = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<String>>();
+        entries.sort();
+
+        entries
     }
 }
