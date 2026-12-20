@@ -1,11 +1,12 @@
 //! Schema validation for arrays and objects.
 
+use serde_json::{Map, Value};
+
 use super::path::{Path, Segment, push_error};
 use super::validate_node;
 use crate::failure::ValidationErrors;
-use crate::schema::Schema;
 use crate::schema::node::Node;
-use crate::value::{Object, Value};
+use crate::schema::{Schema, predicates};
 
 pub(super) fn validate_array(
     schema: &Schema,
@@ -18,10 +19,7 @@ pub(super) fn validate_array(
     let Some(items) = value.as_array() else {
         return;
     };
-    let length = items.len();
-    if node.min_items.is_some_and(|minimum| length < minimum)
-        || node.max_items.is_some_and(|maximum| length > maximum)
-    {
+    if predicates::array_length_out_of_range(node, items.len()) {
         push_error(path, root_field, "out of range", errors);
     }
     if let Some(items_index) = node.items {
@@ -43,16 +41,14 @@ pub(super) fn validate_object(
     let Some(map) = value.as_object() else {
         return;
     };
-    for required in &node.required {
-        if !map.contains_key(required) {
-            let child = path.child(Segment::Key(required));
-            push_error(&child, root_field, "missing field", errors);
-        }
+    for required in predicates::missing_required(node, map) {
+        let child = path.child(Segment::Key(required));
+        push_error(&child, root_field, "missing field", errors);
     }
     if !node.additional_properties {
         validate_unknown(node, map, path, root_field, errors);
     }
-    for (name, child_index) in &node.properties {
+    for (name, child_index) in node.properties.iter().map(|entry| (&entry.0, &entry.1)) {
         if let Some(child_value) = map.get(name) {
             let child = path.child(Segment::Key(name));
             validate_node(
@@ -69,13 +65,13 @@ pub(super) fn validate_object(
 
 fn validate_unknown(
     node: &Node,
-    map: &Object,
+    map: &Map<String, Value>,
     path: &Path<'_>,
     root_field: &'static str,
     errors: &mut ValidationErrors,
 ) {
     for key in map.keys() {
-        if !node.properties.contains_key(key) {
+        if !predicates::allows_property(node, key) {
             let child = path.child(Segment::Key(key));
             push_error(&child, root_field, "unknown field", errors);
         }

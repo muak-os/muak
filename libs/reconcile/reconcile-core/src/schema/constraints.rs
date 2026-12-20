@@ -1,14 +1,12 @@
 //! Schema keyword parsing and generic constraints.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::{Map, Value};
 
 use super::node::{Node, SchemaType};
 use crate::failure::SchemaError;
-use crate::value::{Number, Object, Value};
 
 pub(super) fn parse_type(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     allow_missing: bool,
 ) -> Result<Option<SchemaType>, SchemaError> {
@@ -32,7 +30,7 @@ pub(super) fn parse_type(
         other => {
             return Err(SchemaError::new(
                 path,
-                alloc::format!("unsupported type `{other}`"),
+                format!("unsupported type `{other}`"),
             ));
         }
     };
@@ -41,7 +39,7 @@ pub(super) fn parse_type(
 }
 
 pub(super) fn check_keywords(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     kind: Option<SchemaType>,
     allow_default: bool,
@@ -61,7 +59,7 @@ pub(super) fn check_keywords(
 }
 
 pub(super) fn parse_generic(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     node: &mut Node,
 ) -> Result<(), SchemaError> {
@@ -73,20 +71,12 @@ pub(super) fn parse_generic(
         if items.is_empty() {
             return Err(SchemaError::new(path, "`enum` must not be empty"));
         }
-        let mut values = Vec::new();
-        for (index, item) in items.iter().enumerate() {
-            let item_path = alloc::format!("{path}[{index}]");
-            ensure_finite(item, &item_path)?;
-            values.push(item.clone());
-        }
-        node.enum_values = Some(values);
+        node.enum_values = Some(items.clone());
     }
     if let Some(raw) = object.get("const") {
-        ensure_finite(raw, &join_path(prefix, "const"))?;
         node.const_value = Some(raw.clone());
     }
     if let Some(raw) = object.get("default") {
-        ensure_finite(raw, &join_path(prefix, "default"))?;
         node.default = Some(raw.clone());
     }
 
@@ -97,7 +87,7 @@ pub(super) fn join_path(prefix: &str, segment: &str) -> String {
     if prefix.is_empty() {
         String::from(segment)
     } else {
-        alloc::format!("{prefix}.{segment}")
+        format!("{prefix}.{segment}")
     }
 }
 
@@ -105,7 +95,7 @@ fn unsupported_message(key: &str) -> String {
     if key == "default" {
         String::from("`default` is only allowed on object properties")
     } else {
-        alloc::format!("unsupported schema keyword `{key}`")
+        format!("unsupported schema keyword `{key}`")
     }
 }
 
@@ -125,28 +115,5 @@ fn is_type_specific(key: &str, kind: Option<SchemaType>) -> bool {
         ),
         Some(SchemaType::Integer | SchemaType::Number) => matches!(key, "minimum" | "maximum"),
         Some(SchemaType::Boolean) | None => false,
-    }
-}
-
-fn ensure_finite(value: &Value, path: &str) -> Result<(), SchemaError> {
-    match *value {
-        Value::Number(Number::Float(number)) if !number.is_finite() => {
-            Err(SchemaError::new(path, "number must be finite"))
-        }
-        Value::Array(ref items) => {
-            for (index, item) in items.iter().enumerate() {
-                ensure_finite(item, &alloc::format!("{path}[{index}]"))?;
-            }
-
-            Ok(())
-        }
-        Value::Object(ref map) => {
-            for (key, item) in map {
-                ensure_finite(item, &join_path(path, key))?;
-            }
-
-            Ok(())
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
     }
 }

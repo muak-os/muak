@@ -1,9 +1,9 @@
 //! Borrowed print path evaluation.
 
-use core::cmp::Ordering;
+use serde_json::{Number, Value};
 
 use super::{PrintPath, Selector};
-use crate::value::{Number, Value, compare_numbers};
+use crate::number;
 
 static NULL: Value = Value::Null;
 
@@ -16,7 +16,14 @@ pub(super) fn evaluate<'a>(path: &PrintPath, root: &'a Value) -> &'a Value {
         return &NULL;
     };
 
-    if current.is_scalar() { current } else { &NULL }
+    if is_scalar(current) { current } else { &NULL }
+}
+
+const fn is_scalar(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)
+    )
 }
 
 fn select_step<'a>(current: &'a Value, step: &super::Step) -> Option<&'a Value> {
@@ -49,22 +56,20 @@ fn scalar_matches(actual: &Value, expected: &str) -> bool {
         Value::Null => expected == "null",
         Value::Bool(value) => expected == if value { "true" } else { "false" },
         Value::String(ref value) => value == expected,
-        Value::Number(number) => parse_number(expected)
-            .is_some_and(|parsed| compare_numbers(number, parsed) == Some(Ordering::Equal)),
+        Value::Number(ref number) => {
+            parse_number(expected).is_some_and(|parsed| number::equals(number, &parsed))
+        }
         Value::Array(_) | Value::Object(_) => false,
     }
 }
 
 fn parse_number(text: &str) -> Option<Number> {
     if let Ok(value) = text.parse::<i64>() {
-        return Some(Number::Signed(value));
+        return Some(Number::from(value));
     }
     if let Ok(value) = text.parse::<u64>() {
-        return Some(Number::Unsigned(value));
+        return Some(Number::from(value));
     }
 
-    text.parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
-        .map(Number::Float)
+    text.parse::<f64>().ok().and_then(Number::from_f64)
 }

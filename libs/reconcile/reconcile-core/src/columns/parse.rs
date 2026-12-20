@@ -1,7 +1,5 @@
 //! Print path parser.
 
-use alloc::string::String;
-use alloc::vec::Vec;
 use core::iter::Peekable;
 use core::str::Chars;
 
@@ -29,7 +27,7 @@ pub(super) fn parse(raw: &str) -> Result<PrintPath, PrintPathError> {
             return Err(error(raw, "path ends with a dot"));
         }
         if next != '.' {
-            return Err(error(raw, alloc::format!("unexpected character `{next}`")));
+            return Err(error(raw, format!("unexpected character `{next}`")));
         }
     }
 
@@ -45,7 +43,7 @@ fn parse_key(raw: &str, chars: &mut Peekable<Chars<'_>>) -> Result<String, Print
         if character == ']' || character == '=' || character.is_whitespace() {
             return Err(error(
                 raw,
-                alloc::format!("invalid character `{character}` in key"),
+                format!("invalid character `{character}` in key"),
             ));
         }
         key.push(character);
@@ -102,7 +100,7 @@ fn validate_token(
     allow_dot: bool,
 ) -> Result<(), PrintPathError> {
     if token.is_empty() {
-        return Err(error(raw, alloc::format!("empty {label}")));
+        return Err(error(raw, format!("empty {label}")));
     }
     for character in token.chars() {
         if character.is_whitespace()
@@ -113,7 +111,7 @@ fn validate_token(
         {
             return Err(error(
                 raw,
-                alloc::format!("invalid character `{character}` in {label}"),
+                format!("invalid character `{character}` in {label}"),
             ));
         }
     }

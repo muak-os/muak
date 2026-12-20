@@ -1,10 +1,6 @@
 //! Internal schema node representation.
 
-use alloc::collections::BTreeMap;
-use alloc::string::String;
-use alloc::vec::Vec;
-
-use crate::value::{Number, Value};
+use serde_json::{Number, Value};
 
 /// Supported schema value type names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +48,7 @@ impl SchemaType {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Node {
     pub(super) kind: Option<SchemaType>,
-    pub(super) properties: BTreeMap<String, usize>,
+    pub(super) properties: Vec<(String, usize)>,
     pub(super) required: Vec<String>,
     pub(super) additional_properties: bool,
     pub(super) items: Option<usize>,
@@ -68,4 +64,27 @@ pub(super) struct Node {
     pub(super) not: Option<usize>,
     pub(super) minimum: Option<Number>,
     pub(super) maximum: Option<Number>,
+}
+
+impl Node {
+    pub(super) fn insert_property(&mut self, name: String, index: usize) {
+        if let Some(existing) = self.properties.iter_mut().find(|entry| entry.0 == name) {
+            existing.1 = index;
+            return;
+        }
+        self.properties.push((name, index));
+        self.properties.sort_by(|left, right| left.0.cmp(&right.0));
+    }
+
+    pub(super) fn property(&self, name: &str) -> Option<usize> {
+        let position = self
+            .properties
+            .binary_search_by(|entry| entry.0.as_str().cmp(name))
+            .ok()?;
+        self.properties.get(position).map(|entry| entry.1)
+    }
+
+    pub(super) fn has_property(&self, name: &str) -> bool {
+        self.property(name).is_some()
+    }
 }

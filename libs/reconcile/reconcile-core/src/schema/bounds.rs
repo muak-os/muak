@@ -1,11 +1,12 @@
 //! Shared numeric and count bound parsers for schema keywords.
 
+use serde_json::{Map, Number, Value};
+
 use super::constraints::join_path;
 use crate::failure::SchemaError;
-use crate::value::{Number, Object};
 
 pub(super) fn parse_optional_count(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     keyword: &str,
 ) -> Result<Option<usize>, SchemaError> {
@@ -16,18 +17,20 @@ pub(super) fn parse_optional_count(
     let Some(number) = raw.as_number() else {
         return Err(SchemaError::new(
             path,
-            alloc::format!("`{keyword}` must be a non-negative integer"),
+            format!("`{keyword}` must be a non-negative integer"),
         ));
     };
-    let value = match number {
-        Number::Signed(value) => usize::try_from(value).ok(),
-        Number::Unsigned(value) => usize::try_from(value).ok(),
-        Number::Float(_) => None,
+    let value = if let Some(value) = number.as_i64() {
+        usize::try_from(value).ok()
+    } else if let Some(value) = number.as_u64() {
+        usize::try_from(value).ok()
+    } else {
+        None
     };
     let Some(value) = value else {
         return Err(SchemaError::new(
             path,
-            alloc::format!("`{keyword}` must be a non-negative integer"),
+            format!("`{keyword}` must be a non-negative integer"),
         ));
     };
 
@@ -35,7 +38,7 @@ pub(super) fn parse_optional_count(
 }
 
 pub(super) fn parse_optional_number(
-    object: &Object,
+    object: &Map<String, Value>,
     prefix: &str,
     keyword: &str,
 ) -> Result<Option<Number>, SchemaError> {
@@ -46,14 +49,11 @@ pub(super) fn parse_optional_number(
     let Some(number) = raw.as_number() else {
         return Err(SchemaError::new(
             path,
-            alloc::format!("`{keyword}` must be a number"),
+            format!("`{keyword}` must be a number"),
         ));
     };
-    if !number.is_finite() {
-        return Err(SchemaError::new(path, "number must be finite"));
-    }
 
-    Ok(Some(number))
+    Ok(Some(number.clone()))
 }
 
 pub(super) fn check_bounds(
@@ -68,7 +68,7 @@ pub(super) fn check_bounds(
     {
         return Err(SchemaError::new(
             join_path(prefix, max_keyword),
-            alloc::format!("`{max_keyword}` must be greater than or equal to `{min_keyword}`"),
+            format!("`{max_keyword}` must be greater than or equal to `{min_keyword}`"),
         ));
     }
 

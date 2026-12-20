@@ -35,153 +35,87 @@ mod tests {
     use reconcile_core::definition::Definition;
     use reconcile_core::failure::ValidationErrors;
     use reconcile_core::schema::Schema;
-    use reconcile_core::value::{Object, Value};
+    use serde_json::{Value, json};
 
     use super::*;
 
     static LOCK: Mutex<()> = Mutex::new(());
 
-    fn object(entries: &[(&str, Value)]) -> Value {
-        let mut map = Object::new();
-        for entry in entries {
-            map.insert(String::from(entry.0), entry.1.clone());
-        }
-
-        Value::object(map)
-    }
-
-    fn string(value: &str) -> Value {
-        Value::string(value)
-    }
-
     fn name_schema_value() -> Value {
-        object(&[
-            ("type", string("string")),
-            ("minLength", Value::unsigned(1)),
-            ("maxLength", Value::unsigned(15)),
-            ("forbiddenCharacters", string("/:")),
-            ("forbidWhitespace", Value::boolean(true)),
-            (
-                "not",
-                object(&[("enum", Value::Array(vec![string("."), string("..")]))]),
-            ),
-        ])
+        json!({
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 15,
+            "forbiddenCharacters": "/:",
+            "forbidWhitespace": true,
+            "not": {"enum": [".", ".."]}
+        })
     }
 
     fn valid_schema() -> Value {
-        let condition = object(&[
-            ("type", string("string")),
-            ("minLength", Value::unsigned(1)),
-        ]);
-        let condition_schema = object(&[
-            ("type", string("object")),
-            (
-                "properties",
-                object(&[
-                    ("type", condition),
-                    ("status", object(&[("type", string("string"))])),
-                ]),
-            ),
-        ]);
-        object(&[
-            ("type", string("object")),
-            ("additionalProperties", Value::boolean(false)),
-            (
-                "required",
-                Value::Array(vec![string("type"), string("value")]),
-            ),
-            (
-                "properties",
-                object(&[
-                    (
-                        "type",
-                        object(&[
-                            ("type", string("string")),
-                            ("enum", Value::Array(vec![string("dummy")])),
-                        ]),
-                    ),
-                    ("value", name_schema_value()),
-                    (
-                        "entries",
-                        object(&[
-                            ("type", string("array")),
-                            (
-                                "items",
-                                object(&[
-                                    ("type", string("object")),
-                                    ("additionalProperties", Value::boolean(false)),
-                                    ("required", Value::Array(vec![string("name")])),
-                                    (
-                                        "properties",
-                                        object(&[
-                                            ("name", object(&[("type", string("string"))])),
-                                            ("enabled", object(&[("type", string("boolean"))])),
-                                            ("count", object(&[("type", string("integer"))])),
-                                            ("ratio", object(&[("type", string("number"))])),
-                                        ]),
-                                    ),
-                                ]),
-                            ),
-                        ]),
-                    ),
-                    (
-                        "mtu",
-                        object(&[
-                            ("type", string("integer")),
-                            ("minimum", Value::signed(576)),
-                            ("maximum", Value::signed(0xFFFF)),
-                        ]),
-                    ),
-                    (
-                        "ratio",
-                        object(&[
-                            ("type", string("number")),
-                            ("minimum", Value::signed(0)),
-                            ("maximum", Value::float(2.5)),
-                        ]),
-                    ),
-                    ("enabled", object(&[("type", string("boolean"))])),
-                    (
-                        "conditions",
-                        object(&[("type", string("array")), ("items", condition_schema)]),
-                    ),
-                ]),
-            ),
-        ])
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "value"],
+            "properties": {
+                "type": {"type": "string", "enum": ["dummy"]},
+                "value": name_schema_value(),
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name"],
+                        "properties": {
+                            "name": {"type": "string"},
+                            "enabled": {"type": "boolean"},
+                            "count": {"type": "integer"},
+                            "ratio": {"type": "number"}
+                        }
+                    }
+                },
+                "mtu": {"type": "integer", "minimum": 576, "maximum": 0xFFFF},
+                "ratio": {"type": "number", "minimum": 0, "maximum": 2.5},
+                "mode": {"type": "number", "enum": [1.0], "const": 1},
+                "enabled": {"type": "boolean"},
+                "conditions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "type": {"type": "string", "minLength": 1},
+                            "status": {"type": "string"}
+                        }
+                    }
+                }
+            }
+        })
     }
 
     fn valid_value() -> Value {
-        object(&[
-            ("type", string("dummy")),
-            ("value", string("link0")),
-            ("mtu", Value::signed(1500)),
-            ("ratio", Value::float(1.5)),
-            ("enabled", Value::boolean(true)),
-            (
-                "entries",
-                Value::Array(vec![
-                    object(&[
-                        ("name", string("first")),
-                        ("enabled", Value::boolean(true)),
-                        ("count", Value::signed(2)),
-                        ("ratio", Value::float(1.5)),
-                    ]),
-                    object(&[
-                        ("name", string("second")),
-                        ("enabled", Value::boolean(false)),
-                        ("count", Value::unsigned(3)),
-                        ("ratio", Value::float(2.5)),
-                    ]),
-                ]),
-            ),
-            (
-                "conditions",
-                Value::Array(vec![object(&[
-                    ("type", string("Ready")),
-                    ("status", string("True")),
-                ])]),
-            ),
-        ])
+        json!({
+            "type": "dummy",
+            "value": "link0",
+            "mtu": 1500,
+            "ratio": 1.5,
+            "mode": 1.0,
+            "enabled": true,
+            "entries": [
+                {
+                    "name": "first",
+                    "enabled": true,
+                    "count": 2,
+                    "ratio": 1.5
+                },
+                {
+                    "name": "second",
+                    "enabled": false,
+                    "count": 3,
+                    "ratio": 2.5
+                }
+            ],
+            "conditions": [{"type": "Ready", "status": "True"}]
+        })
     }
 
     #[test]
@@ -200,10 +134,11 @@ mod tests {
         let cross_integer_selector = PrintPath::parse("entries[count=2.0].name").unwrap();
         let unsigned_selector = PrintPath::parse("entries[count=3].name").unwrap();
         let float_selector = PrintPath::parse("entries[ratio=1.5].name").unwrap();
-        let expected_dotted = string("link0");
-        let expected_selector = string("True");
-        let expected_first = string("first");
-        let expected_second = string("second");
+        let missing_path = PrintPath::parse("status.missing").unwrap();
+        let expected_dotted = json!("link0");
+        let expected_selector = json!("True");
+        let expected_first = json!("first");
+        let expected_second = json!("second");
         let mut errors = ValidationErrors::new();
         let probe = vec![0_u8; 1];
         drop(probe);
@@ -220,6 +155,7 @@ mod tests {
         let cross_integer_value = cross_integer_selector.evaluate(&value);
         let unsigned_value = unsigned_selector.evaluate(&value);
         let float_value = float_selector.evaluate(&value);
+        let missing_value = missing_path.evaluate(&value);
 
         // ASSERT
         assert!(errors.is_empty());
@@ -231,24 +167,21 @@ mod tests {
         assert_eq!(cross_integer_value, &expected_first);
         assert_eq!(unsigned_value, &expected_second);
         assert_eq!(float_value, &expected_first);
+        assert!(missing_value.is_null());
         assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), 0);
     }
 
     fn valid_definition() -> Definition {
-        let entry = object(&[
-            ("api_version", string("network.muak.dev/v1alpha1")),
-            ("kind", string("Link")),
-            ("plural", string("links")),
-            ("singular", string("link")),
-            ("name_schema", name_schema_value()),
-            ("spec_schema", object(&[("type", string("object"))])),
-        ]);
-        let document = object(&[
-            ("api_version", string("muak.dev/v1")),
-            ("definition", Value::Array(vec![entry])),
-        ]);
+        let value = json!({
+            "api_version": "network.reconcile.dev/v1alpha1",
+            "kind": "Link",
+            "plural": "links",
+            "singular": "link",
+            "name_schema": name_schema_value(),
+            "spec_schema": {"type": "object"}
+        });
 
-        Definition::parse_document(&document).unwrap().remove(0)
+        Definition::parse(&value).unwrap()
     }
 
     #[test]

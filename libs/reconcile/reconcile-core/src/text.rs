@@ -1,26 +1,24 @@
 //! Owned or static text used for validation field paths and reasons.
 
-use alloc::borrow::Cow;
-use alloc::string::String;
 use core::fmt;
 
 macro_rules! text_newtype {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]
         #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $name(Cow<'static, str>);
+        pub struct $name(String);
 
         impl $name {
-            /// Wraps a static string without allocating.
+            /// Wraps a static string.
             #[must_use = "the text must be stored or used"]
-            pub const fn new(value: &'static str) -> Self {
-                Self(Cow::Borrowed(value))
+            pub fn new(value: &'static str) -> Self {
+                Self(String::from(value))
             }
 
             /// Wraps a runtime string as owned text.
             #[must_use = "the text must be stored or used"]
             pub fn owned<S: Into<String>>(value: S) -> Self {
-                Self(Cow::Owned(value.into()))
+                Self(value.into())
             }
 
             /// Returns the text as a string slice.
@@ -44,8 +42,6 @@ text_newtype!(Reason, "Short deterministic validation reason.");
 
 #[cfg(test)]
 mod tests {
-    use alloc::format;
-
     use super::*;
 
     #[test]

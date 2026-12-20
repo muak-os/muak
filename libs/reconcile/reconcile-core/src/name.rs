@@ -1,6 +1,5 @@
 //! Validated resource names.
 
-use alloc::string::String;
 use core::fmt;
 use core::str::FromStr;
 

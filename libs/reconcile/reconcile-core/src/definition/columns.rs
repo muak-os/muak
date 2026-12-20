@@ -1,16 +1,14 @@
 //! Print column list parsing.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use serde_json::{Map, Value};
 
 use crate::columns::{PrintColumn, PrintPath};
 use crate::failure::DefinitionError;
-use crate::value::{Object, Value};
 
 const COLUMN_KEYS: &[&str] = &["name", "path"];
 
 pub(super) fn parse_columns(
-    object: &Object,
+    object: &Map<String, Value>,
     context: &str,
 ) -> Result<Vec<PrintColumn>, DefinitionError> {
     let Some(raw) = object.get("print_columns") else {
@@ -25,7 +23,7 @@ pub(super) fn parse_columns(
     };
     let mut columns = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let base = alloc::format!("print_columns[{index}]");
+        let base = format!("print_columns[{index}]");
         let column = parse_column(item, context, &base)?;
         if columns
             .iter()
@@ -33,8 +31,8 @@ pub(super) fn parse_columns(
         {
             return Err(DefinitionError::new(
                 context,
-                alloc::format!("{base}.name"),
-                alloc::format!("duplicate column name `{}`", column.name),
+                format!("{base}.name"),
+                format!("duplicate column name `{}`", column.name),
             ));
         }
         columns.push(column);
@@ -51,7 +49,7 @@ fn parse_column(item: &Value, context: &str, base: &str) -> Result<PrintColumn, 
         if !COLUMN_KEYS.contains(&key.as_str()) {
             return Err(DefinitionError::new(
                 context,
-                alloc::format!("{base}.{key}"),
+                format!("{base}.{key}"),
                 "unknown field",
             ));
         }
@@ -60,7 +58,7 @@ fn parse_column(item: &Value, context: &str, base: &str) -> Result<PrintColumn, 
     if name.is_empty() {
         return Err(DefinitionError::new(
             context,
-            alloc::format!("{base}.name"),
+            format!("{base}.name"),
             "column name must not be empty",
         ));
     }
@@ -68,8 +66,8 @@ fn parse_column(item: &Value, context: &str, base: &str) -> Result<PrintColumn, 
     let path = PrintPath::parse(path_text).map_err(|error| {
         DefinitionError::new(
             context,
-            alloc::format!("{base}.path"),
-            alloc::format!("invalid path: {}", error.message),
+            format!("{base}.path"),
+            format!("invalid path: {}", error.message),
         )
     })?;
 
@@ -77,12 +75,12 @@ fn parse_column(item: &Value, context: &str, base: &str) -> Result<PrintColumn, 
 }
 
 fn required<'a>(
-    fields: &'a Object,
+    fields: &'a Map<String, Value>,
     context: &str,
     base: &str,
     field: &str,
 ) -> Result<&'a str, DefinitionError> {
-    let path = alloc::format!("{base}.{field}");
+    let path = format!("{base}.{field}");
     let Some(raw) = fields.get(field) else {
         return Err(DefinitionError::new(context, path, "missing field"));
     };
