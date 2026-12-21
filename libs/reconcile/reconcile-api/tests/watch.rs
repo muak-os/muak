@@ -4,7 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use reconcile_api::errors::ApiError;
+    use reconcile_api::error::ApiError;
     use reconcile_api::events::WatchPoll;
     use reconcile_core::meta::ResourceVersion;
     use serde_json::{Value, json};

@@ -12,7 +12,7 @@ use reconcile_api_unix::client::{Client, LineStream};
 use serde_json::Value;
 
 use crate::catalog::{Catalog, ResolvedKind};
-use crate::failure::{ClientError, ResolveError};
+use crate::error::{ClientError, ResolveError};
 use crate::path;
 use crate::wire::events;
 use crate::wire::identity::{Precondition, ResourceKey};

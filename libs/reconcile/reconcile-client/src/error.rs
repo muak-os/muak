@@ -1,14 +1,22 @@
 //! Client error types and API error envelope formatting.
 
-use core::error::Error as CoreError;
 use core::fmt;
 
 use serde_json::Value;
+use thiserror::Error;
 
 use crate::envelope;
 
 /// Error returned by an API call carrying its HTTP status and error envelope fields.
-#[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "The public error type lives in the error module"
+)]
+#[derive(Clone, Debug, PartialEq, Error)]
+#[error(
+    "{}",
+    ApiCallText::new(*status, reason.as_deref(), message.as_deref())
+)]
 pub struct ApiCallError {
     /// HTTP status code of the failed response.
     pub status: u16,
@@ -21,11 +29,17 @@ pub struct ApiCallError {
 }
 
 /// Error resolving a kind from the catalog.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "The public error type lives in the error module"
+)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ResolveError {
     /// The catalog has no resource definition for the API version.
+    #[error("unknown api_version `{0}`")]
     UnknownApiVersion(String),
     /// The API version exists but has no definition for the kind.
+    #[error("unknown kind `{kind}` for api_version `{api_version}`")]
     UnknownKind {
         /// Requested API version.
         api_version: String,
@@ -33,25 +47,37 @@ pub enum ResolveError {
         kind: String,
     },
     /// The catalog has no collection matching the alias.
+    #[error("unknown resource '{0}'")]
     UnknownAlias(String),
     /// The catalog payload did not match the wire shape.
+    #[error("malformed catalog: {0}")]
     MalformedCatalog(String),
 }
 
 /// Error returned by reconcile API client operations.
-#[derive(Debug)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "The public error type lives in the error module"
+)]
+#[derive(Debug, Error)]
 pub enum ClientError {
     /// API call failed with a non-success response or watch error envelope.
-    Api(ApiCallError),
+    #[error(transparent)]
+    Api(#[from] ApiCallError),
     /// Catalog kind resolution failed.
-    Resolve(ResolveError),
+    #[error(transparent)]
+    Resolve(#[from] ResolveError),
     /// Transport or socket I/O failed.
-    Io(std::io::Error),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
     /// JSON serialization or deserialization failed.
-    Json(serde_json::Error),
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
     /// Wire payload did not match the expected shape.
+    #[error("decode error: {0}")]
     Decode(String),
     /// Invalid input or another client failure.
+    #[error("{0}")]
     Other(String),
 }
 
@@ -93,36 +119,6 @@ impl ApiCallError {
     }
 }
 
-impl fmt::Display for ApiCallError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "API error status {}", self.status)?;
-        if let Some(reason) = self.reason.as_deref() {
-            write!(f, " ({reason})")?;
-        }
-        if let Some(message) = self.message.as_deref() {
-            write!(f, ": {message}")?;
-        }
-
-        Ok(())
-    }
-}
-
-impl fmt::Display for ResolveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::UnknownApiVersion(ref api_version) => {
-                write!(f, "unknown api_version `{api_version}`")
-            }
-            Self::UnknownKind {
-                ref api_version,
-                ref kind,
-            } => write!(f, "unknown kind `{kind}` for api_version `{api_version}`"),
-            Self::UnknownAlias(ref alias) => write!(f, "unknown resource '{alias}'"),
-            Self::MalformedCatalog(ref message) => write!(f, "malformed catalog: {message}"),
-        }
-    }
-}
-
 impl ClientError {
     /// Returns whether the failure represents an optimistic concurrency conflict.
     #[must_use = "the conflict classification must be checked"]
@@ -158,55 +154,40 @@ impl ClientError {
     }
 }
 
-impl fmt::Display for ClientError {
+struct ApiCallText<'a> {
+    status: u16,
+    reason: Option<&'a str>,
+    message: Option<&'a str>,
+}
+
+impl<'a> ApiCallText<'a> {
+    const fn new(status: u16, reason: Option<&'a str>, message: Option<&'a str>) -> Self {
+        Self {
+            status,
+            reason,
+            message,
+        }
+    }
+}
+
+impl fmt::Display for ApiCallText<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::Api(ref error) => error.fmt(f),
-            Self::Resolve(ref error) => error.fmt(f),
-            Self::Io(ref error) => write!(f, "I/O error: {error}"),
-            Self::Json(ref error) => write!(f, "JSON error: {error}"),
-            Self::Decode(ref message) => write!(f, "decode error: {message}"),
-            Self::Other(ref message) => f.write_str(message),
+        write!(f, "API error status {}", self.status)?;
+        if let Some(reason) = self.reason {
+            write!(f, " ({reason})")?;
         }
-    }
-}
-
-impl CoreError for ClientError {
-    fn source(&self) -> Option<&(dyn CoreError + 'static)> {
-        match *self {
-            Self::Io(ref error) => Some(error),
-            Self::Json(ref error) => Some(error),
-            Self::Api(_) | Self::Resolve(_) | Self::Decode(_) | Self::Other(_) => None,
+        if let Some(message) = self.message {
+            write!(f, ": {message}")?;
         }
-    }
-}
 
-impl From<ApiCallError> for ClientError {
-    fn from(error: ApiCallError) -> Self {
-        Self::Api(error)
-    }
-}
-
-impl From<ResolveError> for ClientError {
-    fn from(error: ResolveError) -> Self {
-        Self::Resolve(error)
-    }
-}
-
-impl From<std::io::Error> for ClientError {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-impl From<serde_json::Error> for ClientError {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Json(error)
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use core::error::Error as _;
+
     use serde_json::json;
 
     use super::{ApiCallError, ClientError, ResolveError};
@@ -269,6 +250,26 @@ mod tests {
         );
         assert_eq!(resolve.to_string(), "unknown api_version `v1`");
         assert_eq!(decode.to_string(), "decode error: bad shape");
+    }
+
+    #[test]
+    fn source_reports_only_io_and_json() {
+        // ARRANGE
+        let io = ClientError::from(std::io::Error::other("io"));
+        let json = ClientError::from(serde_json::from_str::<u8>("{").unwrap_err());
+        let api = ClientError::from(api_error(500, None));
+        let resolve = ClientError::from(ResolveError::UnknownApiVersion(String::from("v1")));
+
+        // ACT
+        let sources = (
+            io.source().is_some(),
+            json.source().is_some(),
+            api.source().is_none(),
+            resolve.source().is_none(),
+        );
+
+        // ASSERT
+        assert_eq!(sources, (true, true, true, true));
     }
 
     #[test]

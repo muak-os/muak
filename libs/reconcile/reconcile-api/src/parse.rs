@@ -5,7 +5,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use crate::errors::ApiError;
+use crate::error::ApiError;
 
 /// Parsed status update body.
 #[derive(Deserialize)]

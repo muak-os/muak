@@ -1,7 +1,7 @@
 //! Path and query construction for the generic reconcile API.
 
 use crate::catalog::ResolvedKind;
-use crate::failure::ClientError;
+use crate::error::ClientError;
 use crate::wire::identity::Precondition;
 
 /// Default page size used when listing all resources across pages.

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::catalog::ResolvedKind;
-use crate::failure::ClientError;
+use crate::error::ClientError;
 use crate::path;
 use crate::transport::{ApiClient, ApplyResult, raw, response};
 use crate::wire::identity::{Precondition, ResourceKey};

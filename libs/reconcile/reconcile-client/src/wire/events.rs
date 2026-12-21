@@ -3,7 +3,7 @@
 use reconcile_api_unix::client::LineStream;
 use serde_json::Value;
 
-use crate::failure::ClientError;
+use crate::error::ClientError;
 use crate::wire::object::Resource;
 
 /// One typed event from a watch stream.
@@ -29,8 +29,7 @@ impl WatchEvent {
     ///
     /// # Errors
     ///
-    /// Returns [`ClientError::Decode`] when the event type, event field, or resource payload is
-    /// malformed.
+    /// Returns [`ClientError::Decode`] when the event type, event field, or resource payload is malformed.
     pub fn parse(value: Value) -> Result<Self, ClientError> {
         let Value::Object(mut object) = value else {
             return Err(ClientError::decode("watch event must be a JSON object"));
@@ -111,7 +110,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::WatchEvent;
-    use crate::failure::ClientError;
+    use crate::error::ClientError;
     use crate::wire::object::Resource;
 
     fn resource(name: &str) -> Value {

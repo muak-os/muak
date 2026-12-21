@@ -2124,6 +2124,7 @@ dependencies = [
  "reconcile-toml",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -2146,6 +2147,7 @@ dependencies = [
  "reconcile-api-unix",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

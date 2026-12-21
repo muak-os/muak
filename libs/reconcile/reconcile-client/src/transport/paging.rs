@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{ApiClient, ListPage, ListSnapshot, raw, response};
 use crate::catalog::ResolvedKind;
-use crate::failure::ClientError;
+use crate::error::ClientError;
 use crate::path;
 use crate::wire::object::Resource;
 

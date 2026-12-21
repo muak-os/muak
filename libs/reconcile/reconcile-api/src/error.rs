@@ -1,7 +1,5 @@
 //! Structured API errors and their JSON envelope.
 
-mod details;
-
 use core::fmt;
 
 use reconcile_core::failure::{ValidationError, ValidationErrors};
@@ -10,16 +8,25 @@ use reconcile_core::text::{FieldPath, Reason};
 use reconcile_store::failure::StoreError;
 use reconcile_store::types::ApplyError;
 use serde_json::{Map, Value};
+use thiserror::Error;
+
+use crate::error_details;
 
 /// Failure returned by a resource API method.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "The public error type lives in the error module"
+)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ApiError {
     /// Malformed request syntax, envelope shape, content type, query, or limit.
+    #[error("{message}")]
     BadRequest {
         /// Human readable description of the rejected request.
         message: String,
     },
     /// Validation or semantic rejection of a resource document or write.
+    #[error("{}", InvalidText::new(document.as_deref(), errors))]
     Invalid {
         /// Identity of the document the failures belong to, when known.
         document: Option<String>,
@@ -27,8 +34,14 @@ pub enum ApiError {
         errors: ValidationErrors,
     },
     /// Resource missing or API version and collection pair unknown.
+    #[error("resource not found")]
     NotFound,
     /// Write precondition conflicts with the stored resource.
+    #[error(
+        "conflict with stored resource {} at version {}",
+        uid.get(),
+        resource_version.get()
+    )]
     Conflict {
         /// Identifier of the stored resource.
         uid: Uid,
@@ -36,12 +49,16 @@ pub enum ApiError {
         resource_version: ResourceVersion,
     },
     /// Reserved for future identity and access control checks, never produced yet.
+    #[error("forbidden")]
     Forbidden,
     /// Watch `from` is older than retained history or ahead of the store.
+    #[error("watch history is no longer available")]
     Gone,
     /// Body size limit exceeded; checked by the transport and the service.
+    #[error("request body too large")]
     RequestTooLarge,
     /// Lock poisoning or persistence failure.
+    #[error("internal error")]
     Internal,
 }
 
@@ -92,11 +109,11 @@ impl ApiError {
             Self::Invalid {
                 ref document,
                 ref errors,
-            } => Some(details::invalid(document.as_deref(), errors)),
+            } => Some(error_details::invalid(document.as_deref(), errors)),
             Self::Conflict {
                 uid,
                 resource_version,
-            } => Some(details::conflict(uid, resource_version)),
+            } => Some(error_details::conflict(uid, resource_version)),
             Self::BadRequest { .. }
             | Self::NotFound
             | Self::Forbidden
@@ -106,37 +123,6 @@ impl ApiError {
         }
     }
 }
-
-impl fmt::Display for ApiError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::BadRequest { ref message } => f.write_str(message),
-            Self::Invalid {
-                ref document,
-                ref errors,
-            } => match document.as_deref() {
-                Some(document) => write!(f, "{document}: {errors}"),
-                None => write!(f, "{errors}"),
-            },
-            Self::NotFound => f.write_str("resource not found"),
-            Self::Conflict {
-                uid,
-                resource_version,
-            } => write!(
-                f,
-                "conflict with stored resource {} at version {}",
-                uid.get(),
-                resource_version.get()
-            ),
-            Self::Forbidden => f.write_str("forbidden"),
-            Self::Gone => f.write_str("watch history is no longer available"),
-            Self::RequestTooLarge => f.write_str("request body too large"),
-            Self::Internal => f.write_str("internal error"),
-        }
-    }
-}
-
-impl core::error::Error for ApiError {}
 
 impl From<StoreError> for ApiError {
     fn from(error: StoreError) -> Self {
@@ -221,7 +207,88 @@ impl From<ValidationError> for ApiError {
     }
 }
 
+struct InvalidText<'a> {
+    document: Option<&'a str>,
+    errors: &'a ValidationErrors,
+}
+
+impl<'a> InvalidText<'a> {
+    const fn new(document: Option<&'a str>, errors: &'a ValidationErrors) -> Self {
+        Self { document, errors }
+    }
+}
+
+impl fmt::Display for InvalidText<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.document {
+            Some(document) => write!(f, "{document}: {}", self.errors),
+            None => write!(f, "{}", self.errors),
+        }
+    }
+}
+
 /// Builds a validation failure from a static field path and reason.
 pub(crate) fn field_error(field: &'static str, reason: &'static str) -> ValidationError {
     ValidationError::new(FieldPath::new(field), Reason::new(reason))
+}
+
+#[cfg(test)]
+mod tests {
+    use reconcile_core::failure::{ValidationError, ValidationErrors};
+    use reconcile_core::meta::{ResourceVersion, Uid};
+    use reconcile_core::text::{FieldPath, Reason};
+
+    use super::ApiError;
+
+    fn validation() -> ValidationError {
+        ValidationError::new(FieldPath::new("value"), Reason::new("Zero"))
+    }
+
+    #[test]
+    fn display_matches_the_wire_contract() {
+        // ARRANGE
+        let errors = ValidationErrors::from(validation());
+        let cases = [
+            (
+                ApiError::BadRequest {
+                    message: String::from("bad input"),
+                },
+                "bad input",
+            ),
+            (
+                ApiError::Invalid {
+                    document: Some(String::from("Pair pair")),
+                    errors: errors.clone(),
+                },
+                "Pair pair: value: Zero",
+            ),
+            (
+                ApiError::Invalid {
+                    document: None,
+                    errors,
+                },
+                "value: Zero",
+            ),
+            (ApiError::NotFound, "resource not found"),
+            (
+                ApiError::Conflict {
+                    uid: Uid::new(7),
+                    resource_version: ResourceVersion::new(3),
+                },
+                "conflict with stored resource 7 at version 3",
+            ),
+            (ApiError::Forbidden, "forbidden"),
+            (ApiError::Gone, "watch history is no longer available"),
+            (ApiError::RequestTooLarge, "request body too large"),
+            (ApiError::Internal, "internal error"),
+        ];
+
+        for (error, expected) in cases {
+            // ACT
+            let text = error.to_string();
+
+            // ASSERT
+            assert_eq!(text, expected);
+        }
+    }
 }

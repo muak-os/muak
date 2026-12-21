@@ -7,10 +7,10 @@ extern crate alloc;
 
 pub mod catalog;
 mod envelope;
-pub mod failure;
+pub mod error;
 mod path;
 pub mod transport;
 pub mod wire;
 
 /// Public alias for the client error type.
-pub type ClientError = failure::ClientError;
+pub type ClientError = error::ClientError;

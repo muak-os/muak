@@ -4,7 +4,8 @@ use reconcile_core::failure::{ValidationError, ValidationErrors};
 use reconcile_core::meta::{ResourceVersion, Uid};
 use serde_json::{Map, Value};
 
-pub(super) fn invalid(document: Option<&str>, errors: &ValidationErrors) -> Value {
+/// Builds the `details` object of an invalid document envelope.
+pub(crate) fn invalid(document: Option<&str>, errors: &ValidationErrors) -> Value {
     let mut details = Map::new();
     if let Some(document) = document {
         details.insert(
@@ -18,7 +19,8 @@ pub(super) fn invalid(document: Option<&str>, errors: &ValidationErrors) -> Valu
     Value::Object(details)
 }
 
-pub(super) fn conflict(uid: Uid, resource_version: ResourceVersion) -> Value {
+/// Builds the `details` object of a write conflict envelope.
+pub(crate) fn conflict(uid: Uid, resource_version: ResourceVersion) -> Value {
     let mut details = Map::new();
     details.insert(String::from("uid"), Value::from(uid.get()));
     details.insert(

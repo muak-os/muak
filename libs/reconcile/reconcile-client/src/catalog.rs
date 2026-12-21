@@ -3,7 +3,7 @@
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
-use crate::failure::{ClientError, ResolveError};
+use crate::error::{ClientError, ResolveError};
 
 /// Resource cardinality declared by a kind definition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -228,7 +228,7 @@ mod tests {
     use serde_json::json;
 
     use super::{Cardinality, Catalog, ResolvedKind};
-    use crate::failure::{ClientError, ResolveError};
+    use crate::error::{ClientError, ResolveError};
 
     fn catalog() -> Catalog {
         Catalog::parse(&json!({

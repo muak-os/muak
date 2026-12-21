@@ -1,7 +1,7 @@
 //! Catalog and single resource GET helpers.
 
 use crate::catalog::{Catalog, ResolvedKind};
-use crate::failure::ClientError;
+use crate::error::ClientError;
 use crate::path;
 use crate::transport::{ApiClient, raw, response};
 use crate::wire::object::Resource;

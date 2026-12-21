@@ -3,7 +3,7 @@
 use reconcile_api_unix::client::{LineStream, Response};
 use serde_json::Value;
 
-use crate::failure::{ApiCallError, ClientError};
+use crate::error::{ApiCallError, ClientError};
 
 #[derive(serde::Deserialize)]
 struct ErrorEnvelope {

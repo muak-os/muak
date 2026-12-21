@@ -7,7 +7,8 @@ extern crate alloc;
 
 pub mod api;
 mod apply;
-pub mod errors;
+pub mod error;
+mod error_details;
 pub mod events;
 mod parse;
 mod read;

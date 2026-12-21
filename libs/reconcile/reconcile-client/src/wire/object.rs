@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::failure::ClientError;
+use crate::error::ClientError;
 use crate::wire::identity::{Precondition, ResourceKey};
 
 /// Parsed wire resource wrapping the raw JSON object.
@@ -246,7 +246,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::Resource;
-    use crate::failure::ClientError;
+    use crate::error::ClientError;
 
     fn resource_value() -> Value {
         json!({

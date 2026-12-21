@@ -14,6 +14,9 @@ categories.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+# Error handling
+thiserror = { workspace = true }
+
 # Internal
 reconcile-api-unix = { workspace = true }
 
