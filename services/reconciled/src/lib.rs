@@ -25,6 +25,9 @@ use serde_json::Value;
 /// Default Unix socket path serving the resource API.
 pub const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
 
+/// Default Unix socket path serving the gRPC reconcile service.
+pub const DEFAULT_GRPC_SOCKET_PATH: &str = "/run/reconcile/reconciled-grpc.sock";
+
 /// Default root directory containing flattened resource definition files.
 pub const DEFAULT_DEFINITIONS_DIR: &str = "/run/reconcile/definitions";
 
@@ -32,6 +35,7 @@ pub const DEFAULT_DEFINITIONS_DIR: &str = "/run/reconcile/definitions";
 pub const DEFAULT_STORE_PATH: &str = "/run/state/store.toml";
 
 const SOCKET_ENV: &str = "MUAK_RECONCILE_SOCKET";
+const GRPC_SOCKET_ENV: &str = "MUAK_RECONCILE_GRPC_SOCKET";
 const DEFINITIONS_ENV: &str = "MUAK_RECONCILE_DEFINITIONS_DIR";
 const STORE_ENV: &str = "MUAK_RECONCILE_STORE";
 
@@ -40,6 +44,8 @@ const STORE_ENV: &str = "MUAK_RECONCILE_STORE";
 pub struct Config {
     /// Unix socket path serving the resource API.
     pub socket_path: PathBuf,
+    /// Unix socket path serving the gRPC reconcile service.
+    pub grpc_socket_path: PathBuf,
     /// Root directory scanned recursively for flattened definition files.
     pub definitions_dir: PathBuf,
     /// Path of the persisted store snapshot file.
@@ -51,14 +57,21 @@ pub struct Config {
 impl Config {
     /// Builds a configuration from explicit paths with the system clock.
     #[must_use = "the configuration must be used to start the daemon"]
-    pub fn new<S, D, R>(socket_path: S, definitions_dir: D, store_path: R) -> Self
+    pub fn new<S, G, D, R>(
+        socket_path: S,
+        grpc_socket_path: G,
+        definitions_dir: D,
+        store_path: R,
+    ) -> Self
     where
         S: Into<PathBuf>,
+        G: Into<PathBuf>,
         D: Into<PathBuf>,
         R: Into<PathBuf>,
     {
         Self {
             socket_path: socket_path.into(),
+            grpc_socket_path: grpc_socket_path.into(),
             definitions_dir: definitions_dir.into(),
             store_path: store_path.into(),
             clock: clock::unix_now,
@@ -79,6 +92,7 @@ impl Config {
     {
         Self {
             socket_path: path_or_default(&lookup, SOCKET_ENV, DEFAULT_SOCKET_PATH),
+            grpc_socket_path: path_or_default(&lookup, GRPC_SOCKET_ENV, DEFAULT_GRPC_SOCKET_PATH),
             definitions_dir: path_or_default(&lookup, DEFINITIONS_ENV, DEFAULT_DEFINITIONS_DIR),
             store_path: path_or_default(&lookup, STORE_ENV, DEFAULT_STORE_PATH),
             clock: clock::unix_now,
@@ -98,6 +112,7 @@ impl Default for Config {
     fn default() -> Self {
         Self::new(
             DEFAULT_SOCKET_PATH,
+            DEFAULT_GRPC_SOCKET_PATH,
             DEFAULT_DEFINITIONS_DIR,
             DEFAULT_STORE_PATH,
         )

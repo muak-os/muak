@@ -201,6 +201,7 @@ pub fn link_config(directory: &TempDir) -> Config {
 
     Config::new(
         directory.path().join("run/reconciled.sock"),
+        directory.path().join("run/reconciled-grpc.sock"),
         definitions,
         directory.path().join("state/store.toml"),
     )

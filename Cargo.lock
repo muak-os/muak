@@ -2236,6 +2236,7 @@ dependencies = [
  "anyhow",
  "granola",
  "reconcile-api",
+ "reconcile-api-grpc",
  "reconcile-api-unix",
  "reconcile-core",
  "reconcile-store",
