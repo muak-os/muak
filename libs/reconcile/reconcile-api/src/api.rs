@@ -21,7 +21,7 @@ use crate::{read, wire, write};
 /// Synchronous resource API service bound to the registry owned by its shared store.
 pub struct Api {
     registry: Arc<Registry>,
-    store: Arc<Mutex<Store>>,
+    store: Mutex<Store>,
     persistence: Arc<dyn Persistence>,
     clock: fn() -> Timestamp,
     policy: WatchPolicy,
@@ -36,7 +36,7 @@ impl Api {
 
         Self {
             registry,
-            store: Arc::new(Mutex::new(store)),
+            store: Mutex::new(store),
             persistence,
             clock: clock::unix_now,
             policy: WatchPolicy::default(),
