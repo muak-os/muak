@@ -7,7 +7,7 @@ use reconcile_store::types::{Precondition, ResourceTarget};
 use serde_json::Value;
 
 use crate::api::{Api, resource_name};
-use crate::errors::ApiError;
+use crate::error::ApiError;
 use crate::{parse, wire};
 
 /// Applies one TOML apply request.

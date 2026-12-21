@@ -9,7 +9,7 @@ mod tests {
     use alloc::sync::Arc;
 
     use reconcile_api::api::Api;
-    use reconcile_api::errors::ApiError;
+    use reconcile_api::error::ApiError;
     use reconcile_api::types::{ListQuery, Persistence};
     use reconcile_store::failure::PersistError;
     use serde_json::{Value, json};

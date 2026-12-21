@@ -1,0 +1,21 @@
+[package]
+name = "reconcile-client"
+description = "Wire vocabulary and catalog types for the reconcile API"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

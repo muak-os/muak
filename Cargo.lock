@@ -2124,6 +2124,7 @@ dependencies = [
  "reconcile-toml",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -2137,6 +2138,26 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-stream",
+]
+
+[[package]]
+name = "reconcile-client"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "reconcile-client-unix"
+version = "0.0.0"
+dependencies = [
+ "reconcile-api-unix",
+ "reconcile-client",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

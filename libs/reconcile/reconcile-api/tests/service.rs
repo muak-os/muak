@@ -6,7 +6,7 @@ pub mod common;
 mod tests {
     use core::time::Duration;
 
-    use reconcile_api::errors::ApiError;
+    use reconcile_api::error::ApiError;
     use reconcile_api::types::{Limits, ListQuery, WatchPolicy};
     use serde_json::json;
 

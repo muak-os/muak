@@ -82,6 +82,8 @@ members = [
 
     "libs/reconcile/reconcile-api",
     "libs/reconcile/reconcile-api-unix",
+    "libs/reconcile/reconcile-client",
+    "libs/reconcile/reconcile-client-unix",
     "libs/reconcile/reconcile-codegen",
     "libs/reconcile/reconcile-core",
     "libs/reconcile/reconcile-queue",
@@ -182,6 +184,8 @@ kmsg = { path = "libs/kernel/kmsg" }
 ## Reconcile
 reconcile-api = { path = "libs/reconcile/reconcile-api" }
 reconcile-api-unix = { path = "libs/reconcile/reconcile-api-unix" }
+reconcile-client = { path = "libs/reconcile/reconcile-client" }
+reconcile-client-unix = { path = "libs/reconcile/reconcile-client-unix" }
 reconcile-codegen = { path = "libs/reconcile/reconcile-codegen" }
 reconcile-core = { path = "libs/reconcile/reconcile-core", default-features = false }
 reconcile-queue = { path = "libs/reconcile/reconcile-queue", default-features = false }
