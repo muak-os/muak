@@ -9,8 +9,8 @@ mod tests {
     use alloc::sync::Arc;
     use core::time::Duration;
 
-    use reconcile_api_unix::client::Client;
     use reconcile_api_unix::server::Server;
+    use reconcile_client_unix::raw::Client;
     use reconciled::{build_api, prepare_socket};
     use serde_json::json;
     use tempfile::TempDir;

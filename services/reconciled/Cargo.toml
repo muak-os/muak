@@ -29,6 +29,7 @@ reconcile-store = { workspace = true }
 reconcile-toml = { workspace = true }
 
 [dev-dependencies]
+reconcile-client-unix = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 
