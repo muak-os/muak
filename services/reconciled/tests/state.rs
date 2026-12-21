@@ -6,7 +6,7 @@ pub mod common;
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use reconcile_api::errors::ApiError;
+    use reconcile_api::error::ApiError;
     use reconcile_api::types::{ListQuery, Precondition};
     use reconciled::{TomlPersistence, build_api};
     use serde_json::{Value, json};
