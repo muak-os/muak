@@ -11,6 +11,3 @@ pub mod error;
 mod path;
 pub mod transport;
 pub mod wire;
-
-/// Public alias for the client error type.
-pub type ClientError = error::ClientError;
