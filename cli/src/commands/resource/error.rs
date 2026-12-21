@@ -15,7 +15,7 @@ pub(crate) fn convert(error: ClientError) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use reconcile_client::ClientError;
-    use reconcile_client::failure::{ApiCallError, ResolveError};
+    use reconcile_client::error::{ApiCallError, ResolveError};
 
     use super::convert;
 
