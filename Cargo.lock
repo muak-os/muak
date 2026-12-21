@@ -2210,6 +2210,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "reconcile-client",
+ "reconcile-client-unix",
  "reconcile-queue",
  "serde_json",
  "tempfile",

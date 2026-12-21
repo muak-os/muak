@@ -1,7 +1,7 @@
 //! Typed watch event consumption, cache updates, and downstream event forwarding.
 
-use reconcile_client::transport::WatchStream;
 use reconcile_client::wire::events::WatchEvent;
+use reconcile_client_unix::events::WatchStream;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::Event;

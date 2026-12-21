@@ -18,6 +18,7 @@ serde_json = { workspace = true }
 
 # Internal
 reconcile-client = { workspace = true }
+reconcile-client-unix = { workspace = true }
 reconcile-queue = { workspace = true }
 
 [dev-dependencies]
