@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use tokio::task::JoinHandle;
 
+use crate::Config;
 use crate::clock::Timer;
-use crate::controller::Config;
 use crate::discovery::ResolvedKind;
 use crate::failure::RuntimeError;
 use crate::transport::ApiClient;

@@ -4,8 +4,8 @@ use core::future::Future;
 use std::path::Path;
 
 use super::Handler;
-use crate::controller::engine::{Step, Worker};
 use crate::discovery::ResolvedKind;
+use crate::engine::{Step, Worker};
 use crate::failure::RuntimeError;
 use crate::feed::connected;
 use crate::transport::ApiClient;

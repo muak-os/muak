@@ -3,7 +3,8 @@ mod tests {
     use alloc::collections::VecDeque;
     use core::time::Duration;
 
-    use reconcile_runtime::controller::{Config, Context, Handler, Outcome};
+    use reconcile_runtime::Config;
+    use reconcile_runtime::controller::{Context, Handler, Outcome};
     use reconcile_runtime::failure::RuntimeError;
     use reconcile_runtime::feed::Config as WatchConfig;
     use reconcile_runtime::wire::object::Resource;

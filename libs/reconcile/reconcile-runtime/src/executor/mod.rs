@@ -9,16 +9,10 @@ use adapter::Adapter;
 use serde_json::Value;
 
 use crate::clock::Timer;
-use crate::controller::engine;
 use crate::discovery::ResolvedKind;
 use crate::failure::RuntimeError;
 use crate::wire::object::Resource;
-
-/// Executor loop configuration shared with controller loops.
-pub type Config = crate::controller::Config;
-
-/// Running executor loop handle that aborts its task when dropped.
-pub type Handle = crate::controller::Handle;
+use crate::{Config, Handle, engine};
 
 /// Full status update returned by an executor callback.
 #[derive(Clone, Debug, PartialEq)]

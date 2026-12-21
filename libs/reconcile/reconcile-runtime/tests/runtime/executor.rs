@@ -3,7 +3,8 @@ mod tests {
     use alloc::collections::VecDeque;
     use core::future::Future;
 
-    use reconcile_runtime::executor::{Config, Handler, StatusUpdate};
+    use reconcile_runtime::Config;
+    use reconcile_runtime::executor::{Handler, StatusUpdate};
     use reconcile_runtime::failure::{ApiCallError, RuntimeError};
     use reconcile_runtime::feed::Config as WatchConfig;
     use reconcile_runtime::wire::object::Resource;
