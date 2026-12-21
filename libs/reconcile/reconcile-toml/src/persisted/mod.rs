@@ -39,9 +39,6 @@ pub fn load_snapshot(path: &Path) -> Result<Option<Value>, CodecError> {
 
 /// Writes an encoded snapshot atomically through [`fs_atomic_linux::AtomicFile`].
 ///
-/// The parent directory is created when missing because the atomic writer requires
-/// it to exist, and the destination is replaced by a single rename.
-///
 /// # Errors
 ///
 /// Returns [`CodecError`] when the snapshot cannot be encoded in TOML, the path

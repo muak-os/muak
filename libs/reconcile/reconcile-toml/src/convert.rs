@@ -17,8 +17,7 @@ pub fn to_value(value: toml::Value) -> Result<Value, CodecError> {
 ///
 /// # Errors
 ///
-/// Returns [`CodecError`] for null values, non-finite floats, or unsigned integers
-/// above [`i64::MAX`].
+/// Returns [`CodecError`] for null values, non-finite floats, or unsigned integers above [`i64::MAX`].
 pub fn from_value(value: &Value) -> Result<toml::Value, CodecError> {
     to_toml(value, "")
 }
