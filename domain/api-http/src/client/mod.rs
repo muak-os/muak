@@ -4,6 +4,7 @@ pub mod auth;
 pub mod disks;
 pub mod logs;
 pub mod provision;
+pub mod reconcile;
 mod request;
 pub mod system;
 pub mod vm;

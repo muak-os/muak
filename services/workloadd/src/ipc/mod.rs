@@ -84,7 +84,14 @@ pub(crate) async fn handle_with_limit(
         | Endpoint::RollbackHistory
         | Endpoint::Reset
         | Endpoint::PowerReboot
-        | Endpoint::PowerShutdown => Err(ApiError::not_found("route not found")),
+        | Endpoint::PowerShutdown
+        | Endpoint::ReconcileCatalog
+        | Endpoint::ReconcileApply
+        | Endpoint::ReconcileList
+        | Endpoint::ReconcileGet
+        | Endpoint::ReconcileDelete
+        | Endpoint::ReconcileStatus
+        | Endpoint::ReconcileFinalizers => Err(ApiError::not_found("route not found")),
     }
 }
 

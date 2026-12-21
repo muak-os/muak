@@ -46,7 +46,46 @@ impl JsonLines {
     /// Returns an internal error when a line is not valid JSON for `T`, or an
     /// invalid request error when the response body cannot be read.
     pub async fn next<T: DeserializeOwned>(&mut self) -> Result<Option<T>, ApiError> {
-        next_line(self).await
+        next_decoded::<JsonValue<T>>(self).await
+    }
+
+    /// Returns the next raw line without its trailing newline, or `None` at end
+    /// of stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error when a line is not valid UTF-8, or an invalid
+    /// request error when the response body cannot be read.
+    pub async fn next_raw(&mut self) -> Result<Option<String>, ApiError> {
+        next_decoded::<RawLine>(self).await
+    }
+}
+
+trait LineDecoder {
+    type Output;
+
+    fn decode(line: u64, bytes: &[u8]) -> Result<Self::Output, ApiError>;
+}
+
+struct JsonValue<T>(core::marker::PhantomData<T>);
+
+impl<T: DeserializeOwned> LineDecoder for JsonValue<T> {
+    type Output = T;
+
+    fn decode(line: u64, bytes: &[u8]) -> Result<Self::Output, ApiError> {
+        serde_json::from_slice(bytes)
+            .map_err(|error| ApiError::internal(format!("invalid NDJSON line {line}: {error}")))
+    }
+}
+
+struct RawLine;
+
+impl LineDecoder for RawLine {
+    type Output = String;
+
+    fn decode(line: u64, bytes: &[u8]) -> Result<Self::Output, ApiError> {
+        String::from_utf8(bytes.to_vec())
+            .map_err(|_error| ApiError::internal(format!("invalid UTF-8 in NDJSON line {line}")))
     }
 }
 
@@ -93,19 +132,21 @@ pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError>
     }
 }
 
-async fn next_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, ApiError> {
+async fn next_decoded<D: LineDecoder>(
+    lines: &mut JsonLines,
+) -> Result<Option<D::Output>, ApiError> {
     loop {
-        match take_line::<T>(lines) {
+        match take_line::<D>(lines) {
             LineOutcome::Value(value) => return Ok(Some(value)),
             LineOutcome::Error(error) => return Err(error),
             LineOutcome::Skip => {}
-            LineOutcome::NeedMore if lines.eof => return finish_line(lines),
+            LineOutcome::NeedMore if lines.eof => return finish_line::<D>(lines),
             LineOutcome::NeedMore => fill_line(lines).await?,
         }
     }
 }
 
-fn take_line<T: DeserializeOwned>(lines: &mut JsonLines) -> LineOutcome<T> {
+fn take_line<D: LineDecoder>(lines: &mut JsonLines) -> LineOutcome<D::Output> {
     let Some(index) = newline_offset(&lines.buffer, lines.start) else {
         return LineOutcome::NeedMore;
     };
@@ -115,7 +156,7 @@ fn take_line<T: DeserializeOwned>(lines: &mut JsonLines) -> LineOutcome<T> {
     let result = if line.is_empty() {
         None
     } else {
-        Some(decode_line(lines.line, line))
+        Some(D::decode(lines.line, line))
     };
     lines.start = end.saturating_add(1);
     compact(lines);
@@ -130,13 +171,13 @@ fn newline_offset(buffer: &[u8], start: usize) -> Option<usize> {
     buffer.get(start..)?.iter().position(|byte| *byte == b'\n')
 }
 
-fn finish_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, ApiError> {
+fn finish_line<D: LineDecoder>(lines: &mut JsonLines) -> Result<Option<D::Output>, ApiError> {
     let pending = lines.buffer.get(lines.start..).unwrap_or_default();
     if pending.is_empty() {
         return Ok(None);
     }
     let line_number = lines.line.saturating_add(1);
-    let result = decode_line(line_number, pending);
+    let result = D::decode(line_number, pending);
     lines.line = line_number;
     lines.start = lines.buffer.len();
     compact(lines);
@@ -168,11 +209,6 @@ fn compact(lines: &mut JsonLines) {
     let start = lines.start;
     lines.buffer.drain(..start);
     lines.start = 0;
-}
-
-fn decode_line<T: DeserializeOwned>(line: u64, bytes: &[u8]) -> Result<T, ApiError> {
-    serde_json::from_slice(bytes)
-        .map_err(|error| ApiError::internal(format!("invalid NDJSON line {line}: {error}")))
 }
 
 fn is_ndjson_content_type(response: &Response<Incoming>) -> bool {

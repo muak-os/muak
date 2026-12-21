@@ -1,9 +1,11 @@
 //! Static route table, access metadata, and transport-neutral path matcher.
 
 use Access::{MaintenanceOr, Permission, Public};
-use Service::{Auth, Log, Provision, Security, ServiceState, Version, Vm};
+use Service::{Auth, Log, Provision, Reconcile, Security, ServiceState, Version, Vm};
 
 use crate::endpoint::Endpoint;
+
+const MAX_PARAMS: usize = 4;
 
 /// Complete static route table for API version `/v1`.
 #[rustfmt::skip]
@@ -44,6 +46,13 @@ pub const ALL: &[Route] = &[
     route(Endpoint::VmList, Vm, Permission("vm:read")),
     route(Endpoint::VmUpload, Vm, Permission("vm:upload")),
     route(Endpoint::VmSerialLog, Vm, Permission("vm:read")),
+    route(Endpoint::ReconcileCatalog, Reconcile, Permission("system:read")),
+    route(Endpoint::ReconcileApply, Reconcile, Permission("system:update")),
+    route(Endpoint::ReconcileList, Reconcile, Permission("system:read")),
+    route(Endpoint::ReconcileGet, Reconcile, Permission("system:read")),
+    route(Endpoint::ReconcileDelete, Reconcile, Permission("system:update")),
+    route(Endpoint::ReconcileStatus, Reconcile, Permission("system:update")),
+    route(Endpoint::ReconcileFinalizers, Reconcile, Permission("system:update")),
 ];
 
 /// HTTP method accepted by an API route.
@@ -90,6 +99,8 @@ pub enum Service {
     Version,
     /// Virtual machine service handled by workloadd.
     Vm,
+    /// Reconcile resource service handled by reconciled.
+    Reconcile,
 }
 
 /// Access requirement of an API route.
@@ -135,18 +146,37 @@ pub enum Lookup<'a> {
     NotFound,
 }
 
-/// Raw percent-encoded path parameters borrowed from the request path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Params<'a> {
-    name: Option<&'static str>,
+struct Param<'a> {
+    name: &'static str,
     value: &'a str,
 }
 
+/// Raw percent-encoded path parameters borrowed from the request path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Params<'a> {
+    entries: [Param<'a>; MAX_PARAMS],
+    len: usize,
+}
+
 impl<'a> Params<'a> {
+    const fn empty() -> Self {
+        Self {
+            entries: [Param {
+                name: "",
+                value: "",
+            }; MAX_PARAMS],
+            len: 0,
+        }
+    }
+
     /// Returns the raw path segment for the named placeholder.
     #[must_use = "callers must handle whether the named parameter exists"]
     pub fn get(&self, name: &str) -> Option<&'a str> {
-        (self.name == Some(name)).then_some(self.value)
+        self.entries
+            .iter()
+            .take(self.len)
+            .find_map(|entry| (entry.name == name).then_some(entry.value))
     }
 }
 
@@ -160,11 +190,7 @@ pub fn resolve(method: Method, path: &str) -> Lookup<'_> {
             return Lookup::Found { route, params };
         }
     }
-    if path_exists(path) {
-        Lookup::MethodNotAllowed
-    } else {
-        Lookup::NotFound
-    }
+    unmatched(path)
 }
 
 /// Resolves a raw method name and path, preserving `NotFound` and
@@ -174,11 +200,7 @@ pub fn resolve_request<'a>(method_text: &str, path: &'a str) -> Lookup<'a> {
     if let Some(method) = Method::parse(method_text) {
         return resolve(method, path);
     }
-    if path_exists(path) {
-        Lookup::MethodNotAllowed
-    } else {
-        Lookup::NotFound
-    }
+    unmatched(path)
 }
 
 /// Returns the placeholder name when a path segment is a `{name}` token.
@@ -198,18 +220,22 @@ const fn route(endpoint: Endpoint, service: Service, access: Access) -> Route {
     }
 }
 
-fn path_exists(path: &str) -> bool {
-    ALL.iter()
-        .any(|route| match_pattern(route.pattern, path).is_some())
+fn unmatched(path: &str) -> Lookup<'_> {
+    let exists = ALL
+        .iter()
+        .any(|route| match_pattern(route.pattern, path).is_some());
+
+    if exists {
+        Lookup::MethodNotAllowed
+    } else {
+        Lookup::NotFound
+    }
 }
 
 fn match_pattern<'a>(pattern: &'static str, path: &'a str) -> Option<Params<'a>> {
     let mut pattern_segments = pattern.split('/');
     let mut path_segments = path.split('/');
-    let mut params = Params {
-        name: None,
-        value: "",
-    };
+    let mut params = Params::empty();
     loop {
         let (pattern_segment, path_segment) = match (pattern_segments.next(), path_segments.next())
         {
@@ -218,10 +244,10 @@ fn match_pattern<'a>(pattern: &'static str, path: &'a str) -> Option<Params<'a>>
             _ => return None,
         };
         if let Some(name) = placeholder(pattern_segment) {
-            params = Params {
-                name: Some(name),
-                value: non_empty(path_segment)?,
-            };
+            let value = non_empty(path_segment)?;
+            let entry = params.entries.get_mut(params.len)?;
+            *entry = Param { name, value };
+            params.len = params.len.checked_add(1)?;
             continue;
         }
         if pattern_segment != path_segment {
@@ -285,13 +311,14 @@ mod tests {
             AuthCsrApprove, AuthCsrList, AuthCsrStatus, AuthCsrSubmit, AuthEnrollmentAck,
             AuthUserList, AuthUserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
             Disks, DiskWipe, DiskWipePreview, Install, InstallPlan, Logs, LogsFollow, PowerReboot,
-            PowerShutdown, Reset, RollbackHistory, Security, Services, UpdateApply, UpdatePrepare,
-            UpdateStatus, Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop,
-            VmUpload,
+            PowerShutdown, ReconcileApply, ReconcileCatalog, ReconcileDelete, ReconcileFinalizers,
+            ReconcileGet, ReconcileList, ReconcileStatus, Reset, RollbackHistory, Security,
+            Services, UpdateApply, UpdatePrepare, UpdateStatus, Version, VmCreate, VmDelete, VmGet,
+            VmList, VmSerialLog, VmStart, VmStop, VmUpload,
         };
         use Method::{Delete, Get, Post, Put};
         use Service::{
-            Auth, Log, Provision, Security as SecurityService, ServiceState,
+            Auth, Log, Provision, Reconcile, Security as SecurityService, ServiceState,
             Version as VersionService, Vm,
         };
 
@@ -332,6 +359,13 @@ mod tests {
             route_entry(VmList, Get, "/v1/vms", Vm, Access::Permission("vm:read")),
             route_entry(VmUpload, Put, "/v1/vms/{vm_id}/files", Vm, Access::Permission("vm:upload")),
             route_entry(VmSerialLog, Get, "/v1/vms/{vm_id}/serial-log", Vm, Access::Permission("vm:read")),
+            route_entry(ReconcileCatalog, Get, "/apis", Reconcile, Access::Permission("system:read")),
+            route_entry(ReconcileApply, Post, "/apply", Reconcile, Access::Permission("system:update")),
+            route_entry(ReconcileList, Get, "/apis/{group}/{version}/{collection}", Reconcile, Access::Permission("system:read")),
+            route_entry(ReconcileGet, Get, "/apis/{group}/{version}/{collection}/{name}", Reconcile, Access::Permission("system:read")),
+            route_entry(ReconcileDelete, Delete, "/apis/{group}/{version}/{collection}/{name}", Reconcile, Access::Permission("system:update")),
+            route_entry(ReconcileStatus, Put, "/apis/{group}/{version}/{collection}/{name}/status", Reconcile, Access::Permission("system:update")),
+            route_entry(ReconcileFinalizers, Put, "/apis/{group}/{version}/{collection}/{name}/finalizers", Reconcile, Access::Permission("system:update")),
         ]
     }
 
@@ -375,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn route_table_has_exact_36_entries() {
+    fn route_table_has_exact_43_entries() {
         // ARRANGE
         let expected = expected_routes();
 
@@ -384,8 +418,8 @@ mod tests {
         let actual: Vec<Route> = ALL.to_vec();
 
         // ASSERT
-        assert_eq!(actual_len, 36);
-        assert_eq!(expected.len(), 36);
+        assert_eq!(actual_len, 43);
+        assert_eq!(expected.len(), 43);
         assert_eq!(actual, expected);
     }
 
@@ -544,6 +578,13 @@ mod tests {
             (Method::Post, "/v1/power/shutdown", Service::Provision),
             (Method::Post, "/v1/vms", Service::Vm),
             (Method::Get, "/v1/vms", Service::Vm),
+            (Method::Get, "/apis", Service::Reconcile),
+            (Method::Post, "/apply", Service::Reconcile),
+            (
+                Method::Get,
+                "/apis/network.muak.dev/v1alpha1/links",
+                Service::Reconcile,
+            ),
         ];
 
         // ACT
@@ -664,6 +705,30 @@ mod tests {
         }
         match serial {
             Lookup::Found { params, .. } => assert_eq!(params.get("vm_id"), Some("vm-1")),
+            other @ (Lookup::MethodNotAllowed | Lookup::NotFound) => {
+                panic!("expected Found, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn matcher_extracts_multiple_placeholders_for_reconcile_routes() {
+        // ARRANGE
+        let path = "/apis/network.muak.dev/v1alpha1/links/link0";
+
+        // ACT
+        let lookup = super::resolve(Method::Get, path);
+
+        // ASSERT
+        match lookup {
+            Lookup::Found { route, params } => {
+                assert_eq!(route.endpoint, Endpoint::ReconcileGet);
+                assert_eq!(params.get("group"), Some("network.muak.dev"));
+                assert_eq!(params.get("version"), Some("v1alpha1"));
+                assert_eq!(params.get("collection"), Some("links"));
+                assert_eq!(params.get("name"), Some("link0"));
+                assert_eq!(params.get("unknown"), None);
+            }
             other @ (Lookup::MethodNotAllowed | Lookup::NotFound) => {
                 panic!("expected Found, got {other:?}")
             }

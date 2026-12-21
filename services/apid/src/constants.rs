@@ -17,6 +17,8 @@ pub const WORKLOADD_SOCKET: &str = "/run/services/workloadd.sock";
 pub const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
 /// Path to the provisiond service UNIX socket.
 pub const PROVISIOND_SOCKET: &str = "/run/services/provisiond.sock";
+/// Path to the reconciled service UNIX socket.
+pub const RECONCILED_SOCKET: &str = "/run/reconcile/reconciled.sock";
 
 /// Typed backend slot behind the gateway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,14 +29,21 @@ pub enum Backend {
     Provisiond,
     /// Virtual machine backend.
     Workloadd,
+    /// Reconcile resource backend.
+    Reconciled,
 }
 
 impl Backend {
     /// Number of backend slots tracked by the pool.
-    pub const COUNT: usize = 3;
+    pub const COUNT: usize = 4;
 
     /// All backend slots in index order.
-    pub const ALL: [Self; Self::COUNT] = [Self::Granola, Self::Provisiond, Self::Workloadd];
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Granola,
+        Self::Provisiond,
+        Self::Workloadd,
+        Self::Reconciled,
+    ];
 
     /// Maps an API route service to its backend slot.
     #[must_use = "callers need the backend slot for the matched service"]
@@ -45,6 +54,7 @@ impl Backend {
             }
             Service::Log | Service::ServiceState => Self::Granola,
             Service::Vm => Self::Workloadd,
+            Service::Reconcile => Self::Reconciled,
         }
     }
 
@@ -55,6 +65,7 @@ impl Backend {
             Self::Granola => GRANOLA_SOCKET,
             Self::Provisiond => PROVISIOND_SOCKET,
             Self::Workloadd => WORKLOADD_SOCKET,
+            Self::Reconciled => RECONCILED_SOCKET,
         }
     }
 
@@ -65,6 +76,7 @@ impl Backend {
             Self::Granola => 0,
             Self::Provisiond => 1,
             Self::Workloadd => 2,
+            Self::Reconciled => 3,
         }
     }
 }
@@ -75,6 +87,7 @@ pub struct SocketPaths {
     granola: Cow<'static, str>,
     provisiond: Cow<'static, str>,
     workloadd: Cow<'static, str>,
+    reconciled: Cow<'static, str>,
 }
 
 impl Default for SocketPaths {
@@ -83,6 +96,7 @@ impl Default for SocketPaths {
             granola: Cow::Borrowed(GRANOLA_SOCKET),
             provisiond: Cow::Borrowed(PROVISIOND_SOCKET),
             workloadd: Cow::Borrowed(WORKLOADD_SOCKET),
+            reconciled: Cow::Borrowed(RECONCILED_SOCKET),
         }
     }
 }
@@ -102,6 +116,7 @@ impl SocketPaths {
             Backend::Granola => self.granola = path,
             Backend::Provisiond => self.provisiond = path,
             Backend::Workloadd => self.workloadd = path,
+            Backend::Reconciled => self.reconciled = path,
         }
 
         self
@@ -114,6 +129,7 @@ impl SocketPaths {
             Backend::Granola => &self.granola,
             Backend::Provisiond => &self.provisiond,
             Backend::Workloadd => &self.workloadd,
+            Backend::Reconciled => &self.reconciled,
         }
     }
 }
@@ -124,7 +140,7 @@ mod tests {
 
     use super::*;
 
-    const SERVICES: [Service; 7] = [
+    const SERVICES: [Service; 8] = [
         Service::Auth,
         Service::Provision,
         Service::Security,
@@ -132,6 +148,7 @@ mod tests {
         Service::Log,
         Service::ServiceState,
         Service::Vm,
+        Service::Reconcile,
     ];
 
     #[test]
@@ -145,6 +162,7 @@ mod tests {
             (Service::Log, Backend::Granola),
             (Service::ServiceState, Backend::Granola),
             (Service::Vm, Backend::Workloadd),
+            (Service::Reconcile, Backend::Reconciled),
         ];
 
         // ACT & ASSERT
@@ -172,6 +190,7 @@ mod tests {
         assert_eq!(paths.socket(Backend::Granola), GRANOLA_SOCKET);
         assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
         assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(paths.socket(Backend::Reconciled), RECONCILED_SOCKET);
         assert_eq!(paths, SocketPaths::default());
     }
 
@@ -187,6 +206,7 @@ mod tests {
         assert_eq!(paths.socket(Backend::Granola), overridden);
         assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
         assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(paths.socket(Backend::Reconciled), RECONCILED_SOCKET);
     }
 
     #[test]
@@ -206,6 +226,7 @@ mod tests {
             (Backend::Granola, GRANOLA_SOCKET),
             (Backend::Provisiond, PROVISIOND_SOCKET),
             (Backend::Workloadd, WORKLOADD_SOCKET),
+            (Backend::Reconciled, RECONCILED_SOCKET),
         ];
 
         // ACT & ASSERT

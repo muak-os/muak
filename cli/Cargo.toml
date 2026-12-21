@@ -16,6 +16,9 @@ tokio = { workspace = true, features = ["macros", "io-util", "fs", "net", "time"
 # CLI
 clap = { workspace = true, features = ["env"] }
 
+# Encoding
+serde_json = { workspace = true }
+
 # Error handling
 anyhow = { workspace = true }
 
@@ -26,6 +29,7 @@ pki = { workspace = true }
 config = { workspace = true }
 tls-client = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
+reconcile-client = { workspace = true }
 
 [dev-dependencies]
 hyper = { workspace = true }

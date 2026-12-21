@@ -186,7 +186,9 @@ mod tests {
     use api::route::Service;
 
     use super::*;
-    use crate::constants::{GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
+    use crate::constants::{
+        GRANOLA_SOCKET, PROVISIOND_SOCKET, RECONCILED_SOCKET, WORKLOADD_SOCKET,
+    };
 
     #[test]
     fn pool_has_a_slot_for_every_backend() {
@@ -234,6 +236,10 @@ mod tests {
             pool.socket(Backend::for_service(Service::Vm)),
             WORKLOADD_SOCKET
         );
+        assert_eq!(
+            pool.socket(Backend::for_service(Service::Reconcile)),
+            RECONCILED_SOCKET
+        );
     }
 
     #[test]
@@ -248,6 +254,7 @@ mod tests {
         assert_eq!(pool.socket(Backend::Provisiond), overridden);
         assert_eq!(pool.socket(Backend::Granola), GRANOLA_SOCKET);
         assert_eq!(pool.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(pool.socket(Backend::Reconciled), RECONCILED_SOCKET);
     }
 
     #[test]

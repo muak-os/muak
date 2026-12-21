@@ -68,6 +68,11 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
         | Commands::Dmesg { .. }
         | Commands::Logs { .. }
         | Commands::Reset { .. }
+        | Commands::Apply { .. }
+        | Commands::Get { .. }
+        | Commands::Watch { .. }
+        | Commands::Describe { .. }
+        | Commands::Delete { .. }
         | Commands::Reboot
         | Commands::Shutdown { .. }
         | Commands::Version => Ok(false),

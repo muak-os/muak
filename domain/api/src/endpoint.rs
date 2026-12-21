@@ -77,6 +77,20 @@ pub enum Endpoint {
     VmUpload,
     /// Virtual machine serial log query.
     VmSerialLog,
+    /// Reconcile resource catalog.
+    ReconcileCatalog,
+    /// Reconcile TOML apply.
+    ReconcileApply,
+    /// Reconcile collection listing and watch.
+    ReconcileList,
+    /// Reconcile single resource query.
+    ReconcileGet,
+    /// Reconcile resource deletion.
+    ReconcileDelete,
+    /// Reconcile status update.
+    ReconcileStatus,
+    /// Reconcile finalizers update.
+    ReconcileFinalizers,
 }
 
 impl Endpoint {
@@ -103,9 +117,10 @@ impl Endpoint {
             AuthCsrApprove, AuthCsrList, AuthCsrStatus, AuthCsrSubmit, AuthEnrollmentAck,
             AuthUserList, AuthUserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
             DiskWipe, DiskWipePreview, Disks, Install, InstallPlan, Logs, LogsFollow, PowerReboot,
-            PowerShutdown, Reset, RollbackHistory, Security, Services, UpdateApply, UpdatePrepare,
-            UpdateStatus, Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop,
-            VmUpload,
+            PowerShutdown, ReconcileApply, ReconcileCatalog, ReconcileDelete, ReconcileFinalizers,
+            ReconcileGet, ReconcileList, ReconcileStatus, Reset, RollbackHistory, Security,
+            Services, UpdateApply, UpdatePrepare, UpdateStatus, Version, VmCreate, VmDelete, VmGet,
+            VmList, VmSerialLog, VmStart, VmStop, VmUpload,
         };
         use Method::{Delete, Get, Post, Put};
 
@@ -146,6 +161,33 @@ impl Endpoint {
             VmList => Metadata::new(Get, "/v1/vms", &[]),
             VmUpload => Metadata::new(Put, "/v1/vms/{vm_id}/files", &["filename"]),
             VmSerialLog => Metadata::new(Get, "/v1/vms/{vm_id}/serial-log", &["tail_lines"]),
+            ReconcileCatalog => Metadata::new(Get, "/apis", &[]),
+            ReconcileApply => Metadata::new(Post, "/apply", &[]),
+            ReconcileList => Metadata::new(
+                Get,
+                "/apis/{group}/{version}/{collection}",
+                &["limit", "continue", "columns", "watch", "from"],
+            ),
+            ReconcileGet => Metadata::new(
+                Get,
+                "/apis/{group}/{version}/{collection}/{name}",
+                &["columns"],
+            ),
+            ReconcileDelete => Metadata::new(
+                Delete,
+                "/apis/{group}/{version}/{collection}/{name}",
+                &["uid", "resource_version"],
+            ),
+            ReconcileStatus => Metadata::new(
+                Put,
+                "/apis/{group}/{version}/{collection}/{name}/status",
+                &["uid", "resource_version"],
+            ),
+            ReconcileFinalizers => Metadata::new(
+                Put,
+                "/apis/{group}/{version}/{collection}/{name}/finalizers",
+                &["uid", "resource_version"],
+            ),
         }
     }
 }
@@ -216,6 +258,38 @@ mod tests {
                 &["tail_lines"][..],
             ),
             (Endpoint::Version, Method::Get, "/v1/version", &[][..]),
+            (Endpoint::ReconcileCatalog, Method::Get, "/apis", &[][..]),
+            (Endpoint::ReconcileApply, Method::Post, "/apply", &[][..]),
+            (
+                Endpoint::ReconcileList,
+                Method::Get,
+                "/apis/{group}/{version}/{collection}",
+                &["limit", "continue", "columns", "watch", "from"][..],
+            ),
+            (
+                Endpoint::ReconcileGet,
+                Method::Get,
+                "/apis/{group}/{version}/{collection}/{name}",
+                &["columns"][..],
+            ),
+            (
+                Endpoint::ReconcileDelete,
+                Method::Delete,
+                "/apis/{group}/{version}/{collection}/{name}",
+                &["uid", "resource_version"][..],
+            ),
+            (
+                Endpoint::ReconcileStatus,
+                Method::Put,
+                "/apis/{group}/{version}/{collection}/{name}/status",
+                &["uid", "resource_version"][..],
+            ),
+            (
+                Endpoint::ReconcileFinalizers,
+                Method::Put,
+                "/apis/{group}/{version}/{collection}/{name}/finalizers",
+                &["uid", "resource_version"][..],
+            ),
         ];
 
         let expected: Vec<(Endpoint, Method, &str, &[&str])> = cases.to_vec();
@@ -248,8 +322,8 @@ mod tests {
         }
 
         // ASSERT
-        assert_eq!(ALL.len(), 36);
-        assert_eq!(endpoints.len(), 36, "one endpoint per route");
+        assert_eq!(ALL.len(), 43);
+        assert_eq!(endpoints.len(), 43, "one endpoint per route");
         for route in ALL {
             assert_eq!(route.method, route.endpoint.method());
             assert_eq!(route.pattern, route.endpoint.pattern());

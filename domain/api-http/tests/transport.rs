@@ -306,6 +306,28 @@ mod tests {
         Ok(ndjson::response(rx))
     }
 
+    async fn ndjson_raw_lines(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        let (tx, rx) = mpsc::channel(3);
+        tokio::spawn(async move {
+            let _sent = tx
+                .send(Bytes::from_static(
+                    b"{\"message\":\"first\"}\r\n\n{\"message\":\"second\"}",
+                ))
+                .await;
+        });
+
+        Ok(ndjson::response(rx))
+    }
+
+    async fn ndjson_invalid_utf8(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        let (tx, rx) = mpsc::channel(1);
+        tokio::spawn(async move {
+            let _sent = tx.send(Bytes::from_static(b"\xff\n")).await;
+        });
+
+        Ok(ndjson::response(rx))
+    }
+
     async fn ndjson_wrong_type(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         json::response(
             StatusCode::OK,
@@ -942,6 +964,47 @@ mod tests {
         assert_eq!(second.message, "second");
         assert_eq!(error.code(), Code::Internal);
         assert!(error.message().contains("line 4"));
+        drop(client);
+        server.abort().await;
+    }
+
+    #[tokio::test]
+    async fn json_lines_raw_preserves_crlf_and_eof_lines_without_parsing() {
+        // ARRANGE
+        let server = TestServer::start(ndjson_raw_lines).await;
+        let mut client = common::connect(server.path()).await;
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
+
+        // ACT
+        let response = client.send(request).await.unwrap();
+        let mut lines = ndjson::expect(response).await.unwrap();
+        let first = lines.next_raw().await.unwrap();
+        let second = lines.next_raw().await.unwrap();
+        let end = lines.next_raw().await.unwrap();
+
+        // ASSERT
+        assert_eq!(first.as_deref(), Some("{\"message\":\"first\"}\r"));
+        assert_eq!(second.as_deref(), Some("{\"message\":\"second\"}"));
+        assert!(end.is_none());
+        drop(client);
+        server.abort().await;
+    }
+
+    #[tokio::test]
+    async fn json_lines_raw_rejects_invalid_utf8() {
+        // ARRANGE
+        let server = TestServer::start(ndjson_invalid_utf8).await;
+        let mut client = common::connect(server.path()).await;
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
+
+        // ACT
+        let response = client.send(request).await.unwrap();
+        let mut lines = ndjson::expect(response).await.unwrap();
+        let error = lines.next_raw().await.expect_err("invalid UTF-8 must fail");
+
+        // ASSERT
+        assert_eq!(error.code(), Code::Internal);
+        assert!(error.message().contains("invalid UTF-8"), "{error}");
         drop(client);
         server.abort().await;
     }

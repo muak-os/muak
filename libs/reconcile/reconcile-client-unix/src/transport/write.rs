@@ -1,6 +1,5 @@
 //! Status, finalizer, delete, and apply write helpers.
 
-use reconcile_client::catalog::ResolvedKind;
 use reconcile_client::wire::identity::{Precondition, ResourceKey};
 use serde_json::{Value, json};
 
@@ -10,7 +9,8 @@ use crate::transport::{ApiClient, ApplyResult, raw, response};
 
 pub(super) async fn update_status(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     name: &str,
     precondition: Precondition,
     observed_generation: u64,
@@ -21,7 +21,7 @@ pub(super) async fn update_status(
         "status": status
     });
     let bytes = serde_json::to_vec(&body)?;
-    let target = path::pins(&path::status(kind, name)?, precondition);
+    let target = path::pins(&path::status(api_version, plural, name)?, precondition);
     let response = raw(client).request("PUT", &target, Some(&bytes)).await?;
     let response = response::ensure_success(response)?;
 
@@ -30,14 +30,15 @@ pub(super) async fn update_status(
 
 pub(super) async fn update_finalizers(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     name: &str,
     precondition: Precondition,
     finalizers: &[String],
 ) -> Result<u64, ClientError> {
     let body = json!({"finalizers": finalizers});
     let bytes = serde_json::to_vec(&body)?;
-    let target = path::pins(&path::finalizers(kind, name)?, precondition);
+    let target = path::pins(&path::finalizers(api_version, plural, name)?, precondition);
     let response = raw(client).request("PUT", &target, Some(&bytes)).await?;
     let response = response::ensure_success(response)?;
 
@@ -46,11 +47,12 @@ pub(super) async fn update_finalizers(
 
 pub(super) async fn delete_resource(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     name: &str,
     precondition: Precondition,
 ) -> Result<(), ClientError> {
-    let target = path::pins(&path::resource(kind, name)?, precondition);
+    let target = path::pins(&path::resource(api_version, plural, name)?, precondition);
     let response = raw(client).request("DELETE", &target, None).await?;
     let _response = response::ensure_success(response)?;
 
@@ -59,10 +61,11 @@ pub(super) async fn delete_resource(
 
 pub(super) async fn delete_resource_unpinned(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     name: &str,
 ) -> Result<ResourceKey, ClientError> {
-    let target = path::resource(kind, name)?;
+    let target = path::resource(api_version, plural, name)?;
     let response = raw(client).request("DELETE", &target, None).await?;
     let response = response::ensure_success(response)?;
     let value = response::parse_json(&response)?;
@@ -70,13 +73,9 @@ pub(super) async fn delete_resource_unpinned(
     parse_key(&value, "invalid delete response")
 }
 
-pub(super) async fn apply(
-    client: &mut ApiClient,
-    content_type: &str,
-    body: &[u8],
-) -> Result<ApplyResult, ClientError> {
+pub(super) async fn apply(client: &mut ApiClient, body: &[u8]) -> Result<ApplyResult, ClientError> {
     let response = raw(client)
-        .request_with_content_type("POST", "/apply", Some(content_type), Some(body))
+        .request_with_content_type("POST", "/apply", Some("application/toml"), Some(body))
         .await?;
     let response = response::ensure_success(response)?;
     let value = response::parse_json(&response)?;

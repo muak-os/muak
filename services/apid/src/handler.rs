@@ -150,6 +150,8 @@ mod tests {
 
         // ACT
         let supported = resolve_route("GET", known_path);
+        let reconcile_catalog = resolve_route("GET", "/apis");
+        let reconcile_apply = resolve_route("POST", "/apply");
         let unsupported_known = resolve_route("PATCH", known_path);
         let unsupported_unknown = resolve_route("PATCH", unknown_path);
 
@@ -157,6 +159,14 @@ mod tests {
         assert_eq!(
             supported.map(|route| route.endpoint),
             Ok(api::endpoint::Endpoint::Logs)
+        );
+        assert_eq!(
+            reconcile_catalog.map(|route| route.endpoint),
+            Ok(api::endpoint::Endpoint::ReconcileCatalog)
+        );
+        assert_eq!(
+            reconcile_apply.map(|route| route.endpoint),
+            Ok(api::endpoint::Endpoint::ReconcileApply)
         );
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),

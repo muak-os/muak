@@ -10,6 +10,7 @@ pub mod logs;
 mod offline;
 pub mod power;
 pub mod reset;
+mod resource;
 pub mod rollback;
 pub mod security;
 pub mod service;
@@ -20,7 +21,7 @@ pub mod vm;
 use std::path::PathBuf;
 
 use ::config::user::ClientConfig;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 pub(crate) use failure::Failure;
 use tui::console::Console;
 
@@ -30,6 +31,7 @@ use crate::{Cli, Commands};
 
 /// Routes CLI commands to their handlers.
 pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
+    let apply_body = read_apply_file(&cli.command)?;
     if offline::handle(&cli, console).await? {
         return Ok(());
     }
@@ -37,7 +39,43 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     let skip_preflight = cli.skip_version_check || matches!(cli.command, Commands::Version);
     let resolved = connection::resolve_http(&cli, skip_preflight, console).await?;
 
+    if resource::owns(&cli.command) {
+        let mut resolved = resolved;
+        return resource::dispatch(cli.command, apply_body, &mut resolved.connection, console)
+            .await;
+    }
     handle_http_cmd(cli, resolved, console).await
+}
+
+fn read_apply_file(command: &Commands) -> Result<Option<Vec<u8>>> {
+    match *command {
+        Commands::Apply { ref file } => {
+            let bytes = std::fs::read(file)
+                .with_context(|| format!("failed to read {}", file.display()))?;
+
+            Ok(Some(bytes))
+        }
+        Commands::Auth { .. }
+        | Commands::Security { .. }
+        | Commands::Service { .. }
+        | Commands::Vm { .. }
+        | Commands::Config { .. }
+        | Commands::Rollback { .. }
+        | Commands::Context { .. }
+        | Commands::Install { .. }
+        | Commands::Update { .. }
+        | Commands::Reset { .. }
+        | Commands::Reboot
+        | Commands::Shutdown { .. }
+        | Commands::Disks { .. }
+        | Commands::Dmesg { .. }
+        | Commands::Logs { .. }
+        | Commands::Get { .. }
+        | Commands::Watch { .. }
+        | Commands::Describe { .. }
+        | Commands::Delete { .. }
+        | Commands::Version => Ok(None),
+    }
 }
 
 async fn handle_http_cmd(cli: Cli, mut resolved: ResolvedHttp, console: &Console) -> Result<()> {
@@ -121,7 +159,12 @@ async fn handle_http_cmd(cli: Cli, mut resolved: ResolvedHttp, console: &Console
         Commands::Shutdown { yes } => power::shutdown(&mut resolved.connection, console, yes).await,
         Commands::Version => version::handle(&mut resolved.connection, console).await,
         Commands::Vm { action } => vm::handle(&mut resolved.connection, action, console).await,
-        Commands::Context { .. } => anyhow::bail!("Command not handled"),
+        Commands::Apply { .. }
+        | Commands::Get { .. }
+        | Commands::Watch { .. }
+        | Commands::Describe { .. }
+        | Commands::Delete { .. }
+        | Commands::Context { .. } => anyhow::bail!("Command not handled"),
     }
 }
 
@@ -168,4 +211,40 @@ async fn handle_update(
         console,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_apply_file;
+    use crate::Commands;
+
+    #[test]
+    fn read_apply_file_reads_bytes_before_connecting() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("resources.toml");
+        std::fs::write(&path, b"api_version = \"v1\"\n").expect("write file");
+        let command = Commands::Apply { file: path };
+
+        // ACT
+        let body = read_apply_file(&command).unwrap().expect("apply body");
+
+        // ASSERT
+        assert_eq!(body, b"api_version = \"v1\"\n");
+    }
+
+    #[test]
+    fn read_apply_file_reports_missing_file_context() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("missing.toml");
+        let expected = format!("failed to read {}", path.display());
+        let command = Commands::Apply { file: path };
+
+        // ACT
+        let error = read_apply_file(&command).unwrap_err();
+
+        // ASSERT
+        assert!(error.to_string().contains(&expected), "{error}");
+    }
 }

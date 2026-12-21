@@ -103,7 +103,14 @@ pub(crate) async fn handle_with_installed(
         | Endpoint::VmGet
         | Endpoint::VmList
         | Endpoint::VmUpload
-        | Endpoint::VmSerialLog => Err(ApiError::not_found("route not found")),
+        | Endpoint::VmSerialLog
+        | Endpoint::ReconcileCatalog
+        | Endpoint::ReconcileApply
+        | Endpoint::ReconcileList
+        | Endpoint::ReconcileGet
+        | Endpoint::ReconcileDelete
+        | Endpoint::ReconcileStatus
+        | Endpoint::ReconcileFinalizers => Err(ApiError::not_found("route not found")),
     }
 }
 

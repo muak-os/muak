@@ -108,7 +108,9 @@ mod tests {
     use config::auth::User;
 
     use super::*;
-    use crate::constants::{Backend, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
+    use crate::constants::{
+        Backend, GRANOLA_SOCKET, PROVISIOND_SOCKET, RECONCILED_SOCKET, WORKLOADD_SOCKET,
+    };
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
         "admin",
@@ -281,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn route_table_has_36_unique_routes_and_every_route_matches() {
+    fn route_table_has_43_unique_routes_and_every_route_matches() {
         // ARRANGE
         let mut seen: Vec<(Method, &str)> = Vec::new();
         let mut failures: Vec<String> = Vec::new();
@@ -292,8 +294,8 @@ mod tests {
         }
 
         // ASSERT
-        assert_eq!(ALL.len(), 36);
-        assert_eq!(seen.len(), 36);
+        assert_eq!(ALL.len(), 43);
+        assert_eq!(seen.len(), 43);
         assert!(failures.is_empty(), "route matcher failures: {failures:?}");
     }
 
@@ -319,6 +321,7 @@ mod tests {
             }
             Service::Log | Service::ServiceState => GRANOLA_SOCKET,
             Service::Vm => WORKLOADD_SOCKET,
+            Service::Reconcile => RECONCILED_SOCKET,
         }
     }
 
@@ -338,6 +341,71 @@ mod tests {
 
         // ASSERT
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn reconcile_routes_require_system_read_and_update() {
+        // ARRANGE
+        let reads = [
+            (Method::Get, "/apis"),
+            (Method::Get, "/apis/network.muak.dev/v1alpha1/links"),
+            (Method::Get, "/apis/network.muak.dev/v1alpha1/links/link0"),
+        ];
+        let writes = [
+            (Method::Post, "/apply"),
+            (
+                Method::Delete,
+                "/apis/network.muak.dev/v1alpha1/links/link0",
+            ),
+            (
+                Method::Put,
+                "/apis/network.muak.dev/v1alpha1/links/link0/status",
+            ),
+            (
+                Method::Put,
+                "/apis/network.muak.dev/v1alpha1/links/link0/finalizers",
+            ),
+        ];
+
+        // ACT
+        let read_results: Vec<Requirement> = reads
+            .iter()
+            .map(|&(method, path)| match route::resolve(method, path) {
+                Lookup::Found { route, .. } => {
+                    assert_eq!(route.service, Service::Reconcile);
+
+                    requirement(route.access).unwrap()
+                }
+                other @ (Lookup::MethodNotAllowed | Lookup::NotFound) => {
+                    panic!("expected reconcile route for {path}, got {other:?}")
+                }
+            })
+            .collect();
+        let write_results: Vec<Requirement> = writes
+            .iter()
+            .map(|&(method, path)| match route::resolve(method, path) {
+                Lookup::Found { route, .. } => {
+                    assert_eq!(route.service, Service::Reconcile);
+
+                    requirement(route.access).unwrap()
+                }
+                other @ (Lookup::MethodNotAllowed | Lookup::NotFound) => {
+                    panic!("expected reconcile route for {path}, got {other:?}")
+                }
+            })
+            .collect();
+
+        // ASSERT
+        assert!(
+            read_results
+                .iter()
+                .all(|req| *req == Requirement::Permission(Permission::SystemRead))
+        );
+        assert!(
+            write_results
+                .iter()
+                .all(|req| *req == Requirement::Permission(Permission::SystemUpdate))
+        );
     }
 
     #[test]
