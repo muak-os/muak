@@ -119,14 +119,10 @@ mod tests {
         let definitions = vec![Definition::parse(&definition).unwrap()];
         let registry = Registry::from_definitions(definitions).unwrap();
         let api = Api::new(Store::new(registry), Arc::new(NoPersistence)).with_clock(fixed_clock);
-        let body = serde_json::to_vec(&json!([{
-            "api_version": "example.reconcile.dev/v1",
-            "kind": "Item",
-            "name": "one",
-            "spec": {}
-        }]))
-        .unwrap();
-        let applied: Value = api.apply(None, &body).unwrap();
+        let body = "api_version = \"example.reconcile.dev/v1\"\n\n[[items]]\nname = \"one\"\n";
+        let applied: Value = api
+            .apply(Some("application/toml"), body.as_bytes())
+            .unwrap();
         assert_eq!(applied["resource_version"], json!(1_u64));
         let feed = api
             .watch("example.reconcile.dev/v1", "items", ResourceVersion::new(1))

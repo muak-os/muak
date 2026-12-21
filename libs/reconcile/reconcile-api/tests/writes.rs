@@ -10,19 +10,22 @@ mod tests {
     use serde_json::json;
 
     use crate::common::{
-        LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, api, apply_body, bad_message, condition,
+        LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, api, apply_toml_body, bad_message, condition,
         expected, finalizers_body, invalid_parts, link_document, precondition, status_body,
     };
 
     fn apply_link(api: &Api, name: &str) {
-        api.apply(None, &apply_body(&[link_document(name, json!({}))]))
-            .unwrap();
+        api.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document(name, json!({}))]),
+        )
+        .unwrap();
     }
 
     fn apply_plain(api: &Api, name: &str) {
         api.apply(
-            None,
-            &apply_body(&[crate::common::document(
+            Some("application/toml"),
+            &apply_toml_body(&[crate::common::document(
                 PLAIN_API,
                 PLAIN_KIND,
                 name,

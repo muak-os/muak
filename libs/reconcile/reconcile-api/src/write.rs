@@ -10,7 +10,7 @@ use crate::api::{Api, resource_name};
 use crate::errors::ApiError;
 use crate::{parse, wire};
 
-/// Dispatches one apply request by content type.
+/// Applies one TOML apply request.
 pub(crate) fn apply(api: &Api, content_type: Option<&str>, body: &[u8]) -> Result<Value, ApiError> {
     crate::apply::run(api, content_type, body)
 }

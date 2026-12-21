@@ -139,12 +139,16 @@ impl Api {
         read::list(self, api_version, collection, query)
     }
 
-    /// Applies JSON or TOML documents atomically across kinds and returns the changed keys.
+    /// Applies one TOML resource file atomically across kinds and returns the changed keys.
+    ///
+    /// The body must be a TOML resource file and the media type must be `application/toml`;
+    /// media type parameters such as `charset` are ignored.
     ///
     /// # Errors
     ///
     /// Returns [`ApiError::RequestTooLarge`] when the body exceeds the body limit,
-    /// [`ApiError::BadRequest`] when the content type or document envelope is malformed,
+    /// [`ApiError::BadRequest`] when the content type is missing or unsupported or the TOML file
+    /// is malformed,
     /// [`ApiError::Invalid`] when a kind, version, name, duplicate, or spec is rejected,
     /// [`ApiError::Conflict`] when a terminating resource changes spec, and
     /// [`ApiError::Internal`] when the lock is poisoned or persistence fails.

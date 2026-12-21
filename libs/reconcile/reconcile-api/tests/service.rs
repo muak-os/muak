@@ -1,4 +1,4 @@
-//! Service tests for catalog, resolution, reads, JSON apply, limits, and configuration.
+//! Service tests for catalog, resolution, reads, TOML apply, limits, and configuration.
 
 pub mod common;
 
@@ -11,7 +11,7 @@ mod tests {
     use serde_json::json;
 
     use crate::common::{
-        DEVICE_KIND, LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, api, apply_body, bad_message,
+        DEVICE_KIND, LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, api, apply_toml_body, bad_message,
         condition, document, expected, finalizers_body, invalid_parts, item_names, later_api,
         link_document, precondition, status_body,
     };
@@ -93,25 +93,34 @@ mod tests {
     }
 
     #[test]
-    fn apply_json_creates_and_get_returns_wire_shape() {
+    fn apply_toml_creates_and_get_returns_wire_shape() {
         // ARRANGE
         let api = api();
-        let body = apply_body(&[
-            link_document("link0", json!({"mtu": 1500_u64})),
-            document(PLAIN_API, PLAIN_KIND, "plain0", json!({})),
-        ]);
+        let link_body = apply_toml_body(&[link_document("link0", json!({"mtu": 1500_u64}))]);
+        let plain_body = apply_toml_body(&[document(PLAIN_API, PLAIN_KIND, "plain0", json!({}))]);
 
         // ACT
-        let result = api.apply(None, &body).unwrap();
+        let link_result = api.apply(Some("application/toml"), &link_body).unwrap();
+        let plain_result = api.apply(Some("application/toml"), &plain_body).unwrap();
         let link = api.get(LINK_API, "links", "link0", false).unwrap();
         let plain = api.get(PLAIN_API, "plains", "plain0", false).unwrap();
 
         // ASSERT
         assert_eq!(
-            result,
+            link_result,
             json!({
                 "created": [
                     {"api_version": LINK_API, "kind": LINK_KIND, "name": "link0"},
+                ],
+                "updated": [],
+                "deleted": [],
+                "resource_version": 1_u64,
+            })
+        );
+        assert_eq!(
+            plain_result,
+            json!({
+                "created": [
                     {"api_version": PLAIN_API, "kind": PLAIN_KIND, "name": "plain0"},
                 ],
                 "updated": [],
@@ -160,13 +169,13 @@ mod tests {
     fn apply_repeat_is_noop_and_spec_change_updates() {
         // ARRANGE
         let api = api();
-        let created = apply_body(&[link_document("link0", json!({}))]);
-        let changed = apply_body(&[link_document("link0", json!({"mtu": 1500_u64}))]);
-        api.apply(None, &created).unwrap();
+        let created = apply_toml_body(&[link_document("link0", json!({}))]);
+        let changed = apply_toml_body(&[link_document("link0", json!({"mtu": 1500_u64}))]);
+        api.apply(Some("application/toml"), &created).unwrap();
 
         // ACT
-        let repeated = api.apply(None, &created).unwrap();
-        let updated = api.apply(None, &changed).unwrap();
+        let repeated = api.apply(Some("application/toml"), &created).unwrap();
+        let updated = api.apply(Some("application/toml"), &changed).unwrap();
         let resource = api.get(LINK_API, "links", "link0", false).unwrap();
 
         // ASSERT
@@ -202,114 +211,60 @@ mod tests {
     }
 
     #[test]
-    fn apply_rejects_malformed_and_mistyped_json_envelopes() {
+    fn apply_rejects_unknown_kind_version_and_invalid_documents() {
         // ARRANGE
         let api = api();
-        let cases: Vec<(Vec<u8>, &str)> = vec![
-            (
-                br#"{"api_version":"reconcile.dev/v1"}"#.to_vec(),
-                "body must be an array of documents",
-            ),
-            (
-                apply_body(&[json!({
-                    "api_version": LINK_API,
-                    "kind": LINK_KIND,
-                    "name": "first",
-                })]),
-                "documents[0]: missing field spec",
-            ),
-            (
-                apply_body(&[json!({
-                    "api_version": LINK_API,
-                    "kind": LINK_KIND,
-                    "name": "first",
-                    "spec": {"type": "dummy"},
-                    "extra": 1_u64,
-                })]),
-                "documents[0]: unknown field extra",
-            ),
-            (
-                apply_body(&[json!({
-                    "api_version": 7_u64,
-                    "kind": LINK_KIND,
-                    "name": "first",
-                    "spec": {"type": "dummy"},
-                })]),
-                "documents[0].api_version must be a string",
-            ),
-            (
-                apply_body(&[json!({
-                    "api_version": LINK_API,
-                    "kind": LINK_KIND,
-                    "name": 7_u64,
-                    "spec": {"type": "dummy"},
-                })]),
-                "documents[0].name must be a string",
-            ),
-            (
-                apply_body(&[json!(7_u64)]),
-                "documents[0] must be an object",
-            ),
-        ];
-
-        // ACT
-        let malformed = bad_message(api.apply(None, b"not json").unwrap_err());
-
-        // ASSERT
-        assert!(malformed.starts_with("malformed JSON: "));
-        for (body, expected_message) in cases {
-            // ACT
-            let message = bad_message(api.apply(None, &body).unwrap_err());
-
-            // ASSERT
-            assert_eq!(message, expected_message);
-        }
-    }
-
-    #[test]
-    fn apply_rejects_unknown_kind_version_duplicate_and_invalid_documents() {
-        // ARRANGE
-        let api = api();
-        let unknown_kind = apply_body(&[document(
+        let unknown_kind = apply_toml_body(&[document(
             LINK_API,
             "Ghost",
             "ghost",
             json!({"type": "dummy"}),
         )]);
-        let wrong_version = apply_body(&[document(
+        let wrong_version = apply_toml_body(&[document(
             "network.reconcile.dev/v2",
             LINK_KIND,
             "first",
             json!({"type": "dummy"}),
         )]);
-        let bad_name = apply_body(&[link_document("bad/name", json!({}))]);
-        let long_name = apply_body(&[link_document("abcdefghijklmnop", json!({}))]);
-        let extra_field = apply_body(&[link_document("link0", json!({"extra": true}))]);
-        let root_wrong = apply_body(&[document(LINK_API, LINK_KIND, "link0", json!(7_u64))]);
-        let duplicate = apply_body(&[
-            link_document("first", json!({})),
-            link_document("first", json!({"mtu": 1500_u64})),
-        ]);
-        let atomic = apply_body(&[
-            link_document("first", json!({})),
-            document(LINK_API, LINK_KIND, "second", json!({"type": "wrong"})),
-        ]);
+        let bad_name = apply_toml_body(&[link_document("bad/name", json!({}))]);
+        let long_name = apply_toml_body(&[link_document("abcdefghijklmnop", json!({}))]);
+        let extra_field = apply_toml_body(&[link_document("link0", json!({"extra": true}))]);
+        let mistyped_spec = apply_toml_body(&[document(
+            LINK_API,
+            LINK_KIND,
+            "link0",
+            json!({"type": 7_u64}),
+        )]);
         let missing_field = {
             let mut spec = json!({});
             spec.as_object_mut().unwrap().remove("type");
-            apply_body(&[document(LINK_API, LINK_KIND, "empty", spec)])
+            apply_toml_body(&[document(LINK_API, LINK_KIND, "empty", spec)])
         };
 
         // ACT
-        let kind_error = invalid_parts(api.apply(None, &unknown_kind).unwrap_err());
-        let version_error = invalid_parts(api.apply(None, &wrong_version).unwrap_err());
-        let name_error = invalid_parts(api.apply(None, &bad_name).unwrap_err());
-        let too_long_error = invalid_parts(api.apply(None, &long_name).unwrap_err());
-        let missing_error = invalid_parts(api.apply(None, &missing_field).unwrap_err());
-        let extra_error = invalid_parts(api.apply(None, &extra_field).unwrap_err());
-        let root_error = invalid_parts(api.apply(None, &root_wrong).unwrap_err());
-        let duplicate_error = invalid_parts(api.apply(None, &duplicate).unwrap_err());
-        let atomic_error = invalid_parts(api.apply(None, &atomic).unwrap_err());
+        let kind_error = invalid_parts(
+            api.apply(Some("application/toml"), &unknown_kind)
+                .unwrap_err(),
+        );
+        let version_error = invalid_parts(
+            api.apply(Some("application/toml"), &wrong_version)
+                .unwrap_err(),
+        );
+        let name_error = invalid_parts(api.apply(Some("application/toml"), &bad_name).unwrap_err());
+        let too_long_error =
+            invalid_parts(api.apply(Some("application/toml"), &long_name).unwrap_err());
+        let missing_error = invalid_parts(
+            api.apply(Some("application/toml"), &missing_field)
+                .unwrap_err(),
+        );
+        let extra_error = invalid_parts(
+            api.apply(Some("application/toml"), &extra_field)
+                .unwrap_err(),
+        );
+        let spec_error = invalid_parts(
+            api.apply(Some("application/toml"), &mistyped_spec)
+                .unwrap_err(),
+        );
         let listed = api.list(LINK_API, "links", ListQuery::default()).unwrap();
 
         // ASSERT
@@ -347,12 +302,35 @@ mod tests {
             )
         );
         assert_eq!(
-            root_error,
+            spec_error,
             (
                 Some(String::from("Link link0")),
-                expected(&[("spec", "expected an object")])
+                expected(&[("type", "expected a string")])
             )
         );
+        assert_eq!(item_names(&listed), Vec::<String>::new());
+    }
+
+    #[test]
+    fn apply_rejects_duplicates_and_partial_batches_atomically() {
+        // ARRANGE
+        let api = api();
+        let duplicate = apply_toml_body(&[
+            link_document("first", json!({})),
+            link_document("first", json!({"mtu": 1500_u64})),
+        ]);
+        let atomic = apply_toml_body(&[
+            link_document("first", json!({})),
+            document(LINK_API, LINK_KIND, "second", json!({"type": "wrong"})),
+        ]);
+
+        // ACT
+        let duplicate_error =
+            invalid_parts(api.apply(Some("application/toml"), &duplicate).unwrap_err());
+        let atomic_error = invalid_parts(api.apply(Some("application/toml"), &atomic).unwrap_err());
+        let listed = api.list(LINK_API, "links", ListQuery::default()).unwrap();
+
+        // ASSERT
         assert_eq!(
             duplicate_error,
             (
@@ -374,12 +352,12 @@ mod tests {
     fn apply_rejects_invalid_base_names_with_document_context() {
         // ARRANGE
         let api = api();
-        let empty = apply_body(&[link_document("", json!({}))]);
-        let long = apply_body(&[link_document(&"x".repeat(64), json!({}))]);
+        let empty = apply_toml_body(&[link_document("", json!({}))]);
+        let long = apply_toml_body(&[link_document(&"x".repeat(64), json!({}))]);
 
         // ACT
-        let empty_error = invalid_parts(api.apply(None, &empty).unwrap_err());
-        let long_error = invalid_parts(api.apply(None, &long).unwrap_err());
+        let empty_error = invalid_parts(api.apply(Some("application/toml"), &empty).unwrap_err());
+        let long_error = invalid_parts(api.apply(Some("application/toml"), &long).unwrap_err());
 
         // ASSERT
         assert_eq!(
@@ -403,8 +381,8 @@ mod tests {
         // ARRANGE
         let api = api();
         let raw_name = "x".repeat(64);
-        let unknown_kind = apply_body(&[document(LINK_API, "Ghost", &raw_name, json!({}))]);
-        let unknown_version = apply_body(&[document(
+        let unknown_kind = apply_toml_body(&[document(LINK_API, "Ghost", &raw_name, json!({}))]);
+        let unknown_version = apply_toml_body(&[document(
             "network.reconcile.dev/v2",
             LINK_KIND,
             &raw_name,
@@ -412,8 +390,14 @@ mod tests {
         )]);
 
         // ACT
-        let kind_error = invalid_parts(api.apply(None, &unknown_kind).unwrap_err());
-        let version_error = invalid_parts(api.apply(None, &unknown_version).unwrap_err());
+        let kind_error = invalid_parts(
+            api.apply(Some("application/toml"), &unknown_kind)
+                .unwrap_err(),
+        );
+        let version_error = invalid_parts(
+            api.apply(Some("application/toml"), &unknown_version)
+                .unwrap_err(),
+        );
 
         // ASSERT
         assert_eq!(kind_error, (None, expected(&[("kind", "UnknownKind")])));
@@ -427,7 +411,7 @@ mod tests {
     fn apply_reports_unknown_kind_when_version_exists_without_kind() {
         // ARRANGE
         let api = api();
-        let body = apply_body(&[document(
+        let body = apply_toml_body(&[document(
             PLAIN_API,
             LINK_KIND,
             "link0",
@@ -435,7 +419,7 @@ mod tests {
         )]);
 
         // ACT
-        let error = invalid_parts(api.apply(None, &body).unwrap_err());
+        let error = invalid_parts(api.apply(Some("application/toml"), &body).unwrap_err());
         let listed = api.list(PLAIN_API, "plains", ListQuery::default()).unwrap();
 
         // ASSERT
@@ -447,8 +431,8 @@ mod tests {
     fn apply_terminating_spec_change_maps_conflict_envelope() {
         // ARRANGE
         let api = api();
-        let created = apply_body(&[link_document("link0", json!({}))]);
-        api.apply(None, &created).unwrap();
+        let created = apply_toml_body(&[link_document("link0", json!({}))]);
+        api.apply(Some("application/toml"), &created).unwrap();
         api.update_finalizers(
             LINK_API,
             "links",
@@ -459,10 +443,10 @@ mod tests {
         .unwrap();
         api.delete(LINK_API, "links", "link0", precondition(None, None))
             .unwrap();
-        let changed = apply_body(&[link_document("link0", json!({"mtu": 1500_u64}))]);
+        let changed = apply_toml_body(&[link_document("link0", json!({"mtu": 1500_u64}))]);
 
         // ACT
-        let error = api.apply(None, &changed).unwrap_err();
+        let error = api.apply(Some("application/toml"), &changed).unwrap_err();
         let envelope = error.to_json();
 
         // ASSERT
@@ -488,8 +472,11 @@ mod tests {
     fn get_columns_render_scalar_and_null_values() {
         // ARRANGE
         let api = api();
-        api.apply(None, &apply_body(&[link_document("link0", json!({}))]))
-            .unwrap();
+        api.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("link0", json!({}))]),
+        )
+        .unwrap();
         api.update_status(
             LINK_API,
             "links",
@@ -530,8 +517,11 @@ mod tests {
     fn get_reports_unknown_paths_and_invalid_names_as_not_found() {
         // ARRANGE
         let api = api();
-        api.apply(None, &apply_body(&[link_document("link0", json!({}))]))
-            .unwrap();
+        api.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("link0", json!({}))]),
+        )
+        .unwrap();
         let long_name = "x".repeat(64);
 
         // ACT
@@ -554,8 +544,8 @@ mod tests {
         // ARRANGE
         let api = api();
         api.apply(
-            None,
-            &apply_body(&[
+            Some("application/toml"),
+            &apply_toml_body(&[
                 link_document("b", json!({"mtu": 1500_u64})),
                 link_document("a", json!({})),
                 link_document("c", json!({})),
@@ -658,8 +648,8 @@ mod tests {
         // ARRANGE
         let api = api();
         api.apply(
-            None,
-            &apply_body(&[document(PLAIN_API, PLAIN_KIND, "plain0", json!({}))]),
+            Some("application/toml"),
+            &apply_toml_body(&[document(PLAIN_API, PLAIN_KIND, "plain0", json!({}))]),
         )
         .unwrap();
 
@@ -765,7 +755,10 @@ mod tests {
 
         // ACT
         let too_large = api
-            .apply(None, &apply_body(&[link_document("link0", json!({}))]))
+            .apply(
+                Some("application/toml"),
+                &apply_toml_body(&[link_document("link0", json!({}))]),
+            )
             .unwrap_err();
         let listed = api
             .list(
@@ -779,7 +772,10 @@ mod tests {
             )
             .unwrap_err();
         let later_applied = later
-            .apply(None, &apply_body(&[link_document("late", json!({}))]))
+            .apply(
+                Some("application/toml"),
+                &apply_toml_body(&[link_document("late", json!({}))]),
+            )
             .unwrap();
         let late_resource = later.get(LINK_API, "links", "late", false).unwrap();
 
@@ -818,8 +814,11 @@ mod tests {
             max_body_bytes: 0x0010_0000,
             max_list_limit: 0,
         });
-        zero.apply(None, &apply_body(&[link_document("link0", json!({}))]))
-            .unwrap();
+        zero.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("link0", json!({}))]),
+        )
+        .unwrap();
 
         // ACT
         let high_limits = high.limits();

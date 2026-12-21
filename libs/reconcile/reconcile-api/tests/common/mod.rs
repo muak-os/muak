@@ -253,14 +253,68 @@ pub fn link_document(name: &str, extra: Value) -> Value {
     document(LINK_API, LINK_KIND, name, spec)
 }
 
-/// Builds a JSON apply body from document objects.
+/// Builds a TOML apply body from document objects that share one API version.
+///
+/// Every test kind is encoded under its plural alias, which is the lowercase kind with an
+/// `s` suffix, so `Link` becomes `[[links]]` and unknown kinds stay expressible. Only
+/// many-cardinality kinds are supported; the single-cardinality `Device` kind is rejected.
 ///
 /// # Panics
 ///
-/// Panics when the documents cannot be serialized.
+/// Panics when the documents mix API versions, when an entry is malformed, when a document
+/// uses the single-cardinality `Device` kind, or when the resulting file cannot be encoded
+/// as TOML.
 #[must_use = "test fixture must be used"]
-pub fn apply_body(documents: &[Value]) -> Vec<u8> {
-    serde_json::to_vec(documents).unwrap()
+pub fn apply_toml_body(documents: &[Value]) -> Vec<u8> {
+    let first = documents
+        .first()
+        .expect("an apply body needs at least one document");
+    let version = first["api_version"]
+        .as_str()
+        .expect("api_version must be a string");
+    let mut root = Map::new();
+    root.insert(
+        String::from("api_version"),
+        Value::String(String::from(version)),
+    );
+    for document in documents {
+        assert_eq!(
+            document["api_version"].as_str(),
+            Some(version),
+            "TOML resource files carry exactly one api_version"
+        );
+        insert_entry(&mut root, document);
+    }
+    let source = reconcile_toml::convert::encode_value(&Value::Object(root))
+        .unwrap_or_else(|error| panic!("apply body must encode as TOML: {error}"));
+
+    source.into_bytes()
+}
+
+fn insert_entry(root: &mut Map<String, Value>, document: &Value) {
+    let kind = document["kind"]
+        .as_str()
+        .expect("document kind must be a string");
+    let name = document["name"]
+        .as_str()
+        .expect("document name must be a string");
+    let spec = document["spec"]
+        .as_object()
+        .expect("document spec must be an object");
+    let mut entry = spec.clone();
+    entry.insert(String::from("name"), Value::String(String::from(name)));
+    assert_ne!(
+        kind, DEVICE_KIND,
+        "apply_toml_body supports many-cardinality kinds only, not the single-cardinality {DEVICE_KIND}"
+    );
+    let alias = format!("{}s", kind.to_lowercase());
+    let entries = root
+        .entry(alias)
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Some(items) = entries.as_array_mut() else {
+        panic!("collection alias must hold an array of tables");
+    };
+    items.push(Value::Object(entry));
 }
 
 /// Builds a status update body.

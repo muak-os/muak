@@ -10,7 +10,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::common::{
-        LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, api, apply_body, document, link_document,
+        LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, api, apply_toml_body, document, link_document,
         precondition, status_body,
     };
 
@@ -41,7 +41,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
 
-        apply_body(&documents)
+        apply_toml_body(&documents)
     }
 
     #[test]
@@ -49,8 +49,8 @@ mod tests {
         // ARRANGE
         let api = api();
         api.apply(
-            None,
-            &apply_body(&[link_document("a", json!({})), link_document("b", json!({}))]),
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("a", json!({})), link_document("b", json!({}))]),
         )
         .unwrap();
 
@@ -62,8 +62,11 @@ mod tests {
         let second = event(feed.poll());
         let bookmark = event(feed.poll());
         let idle = feed.poll();
-        api.apply(None, &apply_body(&[link_document("c", json!({}))]))
-            .unwrap();
+        api.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("c", json!({}))]),
+        )
+        .unwrap();
         let added = event(feed.poll());
         api.update_status(
             LINK_API,
@@ -113,8 +116,8 @@ mod tests {
         // ARRANGE
         let api = api();
         api.apply(
-            None,
-            &apply_body(&[
+            Some("application/toml"),
+            &apply_toml_body(&[
                 link_document("a", json!({})),
                 link_document("b", json!({})),
                 link_document("c", json!({})),
@@ -158,8 +161,11 @@ mod tests {
     fn watch_rejects_unknown_paths_and_unavailable_versions() {
         // ARRANGE
         let api = api();
-        api.apply(None, &apply_body(&[link_document("a", json!({}))]))
-            .unwrap();
+        api.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("a", json!({}))]),
+        )
+        .unwrap();
 
         // ACT
         let future = watch_error(api.watch(LINK_API, "links", ResourceVersion::new(5)));
@@ -180,7 +186,8 @@ mod tests {
     fn watch_from_evicted_history_is_gone() {
         // ARRANGE
         let api = api();
-        api.apply(None, &plain_batch("p", 1030)).unwrap();
+        api.apply(Some("application/toml"), &plain_batch("p", 1030))
+            .unwrap();
 
         // ACT
         let evicted = watch_error(api.watch(PLAIN_API, "plains", ResourceVersion::new(1)));
@@ -201,8 +208,8 @@ mod tests {
         // ARRANGE
         let api = api();
         api.apply(
-            None,
-            &apply_body(&[document(PLAIN_API, PLAIN_KIND, "seed", json!({}))]),
+            Some("application/toml"),
+            &apply_toml_body(&[document(PLAIN_API, PLAIN_KIND, "seed", json!({}))]),
         )
         .unwrap();
         let mut feed = api
@@ -211,7 +218,8 @@ mod tests {
         let bookmark = event(feed.poll());
 
         // ACT
-        api.apply(None, &plain_batch("q", 70)).unwrap();
+        api.apply(Some("application/toml"), &plain_batch("q", 70))
+            .unwrap();
         let resync = event(feed.poll());
         let first_end = feed.poll();
         let second_end = feed.poll();
@@ -231,8 +239,11 @@ mod tests {
     fn dropped_feed_does_not_block_later_writes_or_reopen() {
         // ARRANGE
         let api = api();
-        api.apply(None, &apply_body(&[link_document("seed", json!({}))]))
-            .unwrap();
+        api.apply(
+            Some("application/toml"),
+            &apply_toml_body(&[link_document("seed", json!({}))]),
+        )
+        .unwrap();
         let mut feed = api
             .watch(LINK_API, "links", ResourceVersion::new(1))
             .unwrap();
@@ -241,7 +252,10 @@ mod tests {
         // ACT
         drop(feed);
         let applied = api
-            .apply(None, &apply_body(&[link_document("next", json!({}))]))
+            .apply(
+                Some("application/toml"),
+                &apply_toml_body(&[link_document("next", json!({}))]),
+            )
             .unwrap();
         let mut reopened = api
             .watch(LINK_API, "links", ResourceVersion::default())

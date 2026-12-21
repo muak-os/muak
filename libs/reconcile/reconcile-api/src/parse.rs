@@ -1,4 +1,4 @@
-//! Strict JSON request body parsing for apply, status, and finalizer writes.
+//! Strict JSON request body parsing for status and finalizer writes.
 
 use reconcile_core::meta::Generation;
 use serde::de::Error as _;
@@ -27,43 +27,6 @@ pub(crate) struct FinalizerBody {
     pub(crate) finalizers: Vec<String>,
 }
 
-/// Parsed JSON apply document before definition resolution and name validation.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ApplyDocument {
-    /// Requested API version.
-    #[serde(deserialize_with = "deserialize_api_version")]
-    pub(crate) api_version: String,
-    /// Requested kind.
-    #[serde(deserialize_with = "deserialize_kind")]
-    pub(crate) kind: String,
-    /// Raw resource name before base validation.
-    #[serde(deserialize_with = "deserialize_name")]
-    pub(crate) name: String,
-    /// Raw spec value before schema validation.
-    pub(crate) spec: Value,
-}
-
-/// Parses a JSON apply array into raw documents before resolution and validation.
-pub(crate) fn apply_json(body: &[u8]) -> Result<Vec<ApplyDocument>, ApiError> {
-    let value = parse_json(body)?;
-    let Value::Array(entries) = value else {
-        return Err(bad(String::from("body must be an array of documents")));
-    };
-    let mut documents = Vec::with_capacity(entries.len());
-    for (index, entry) in entries.into_iter().enumerate() {
-        let context = format!("documents[{index}]");
-        if !entry.is_object() {
-            return Err(bad(format!("{context} must be an object")));
-        }
-        let document =
-            serde_json::from_value(entry).map_err(|error| document_error(&error, &context))?;
-        documents.push(document);
-    }
-
-    Ok(documents)
-}
-
 /// Parses a status update body with exact keys and an unsigned observed generation.
 pub(crate) fn status(body: &[u8]) -> Result<StatusBody, ApiError> {
     let value = parse_json(body)?;
@@ -84,18 +47,6 @@ pub(crate) fn finalizers(body: &[u8]) -> Result<FinalizerBody, ApiError> {
 
 fn parse_json(body: &[u8]) -> Result<Value, ApiError> {
     serde_json::from_slice(body).map_err(|error| bad(format!("malformed JSON: {error}")))
-}
-
-fn document_error(error: &serde_json::Error, context: &str) -> ApiError {
-    let message = error.to_string();
-    if let Some(field) = unknown_field(&message) {
-        return bad(format!("{context}: unknown field {field}"));
-    }
-    if let Some(field) = missing_field(&message) {
-        return bad(format!("{context}: missing field {field}"));
-    }
-
-    bad(format!("{context}.{message}"))
 }
 
 fn status_error(error: &serde_json::Error) -> ApiError {
@@ -134,39 +85,6 @@ fn quoted_after<'a>(message: &'a str, prefix: &str) -> Option<&'a str> {
     let rest = message.strip_prefix(prefix)?;
 
     rest.split('`').next()
-}
-
-fn deserialize_api_version<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    string_field(deserializer, "api_version")
-}
-
-fn deserialize_kind<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    string_field(deserializer, "kind")
-}
-
-fn deserialize_name<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    string_field(deserializer, "name")
-}
-
-fn string_field<'de, D>(deserializer: D, field: &str) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let value = Value::deserialize(deserializer)?;
-    let Value::String(text) = value else {
-        return Err(D::Error::custom(format!("{field} must be a string")));
-    };
-
-    Ok(text)
 }
 
 fn deserialize_generation<'de, D>(deserializer: D) -> Result<Generation, D::Error>

@@ -9,42 +9,54 @@ mod tests {
     use serde_json::json;
 
     use crate::common::{
-        DEVICE_KIND, LINK_API, LINK_KIND, api, apply_body, bad_message, expected, invalid_parts,
-        link_document,
+        DEVICE_KIND, LINK_API, LINK_KIND, api, bad_message, expected, invalid_parts,
     };
 
     #[test]
-    fn apply_dispatches_json_content_types_and_rejects_others() {
+    fn apply_accepts_only_toml_content_types() {
         // ARRANGE
         let api = api();
-        let body = apply_body(&[link_document("link0", json!({}))]);
+        let source = "api_version = \"network.reconcile.dev/v1alpha1\"\n\n[[links]]\nname = \"link0\"\ntype = \"dummy\"\n";
 
         // ACT
-        let absent = api.apply(None, &body).unwrap();
-        let explicit = api.apply(Some("application/json"), &body).unwrap();
-        let parameters = api
-            .apply(Some("application/json; charset=utf-8"), &body)
+        let accepted = api
+            .apply(Some("application/toml"), source.as_bytes())
             .unwrap();
-        let mixed_case = api.apply(Some("Application/JSON"), &body).unwrap();
-        let text = bad_message(api.apply(Some("text/plain"), &body).unwrap_err());
-        let empty = bad_message(api.apply(Some(""), &body).unwrap_err());
+        let parameters = api
+            .apply(Some("Application/TOML; charset=utf-8"), source.as_bytes())
+            .unwrap();
+        let compact = api
+            .apply(Some("application/toml;charset=utf-8"), source.as_bytes())
+            .unwrap();
+        let missing = bad_message(api.apply(None, source.as_bytes()).unwrap_err());
+        let json_type = bad_message(
+            api.apply(Some("application/json"), source.as_bytes())
+                .unwrap_err(),
+        );
+        let text = bad_message(
+            api.apply(Some("text/plain"), source.as_bytes())
+                .unwrap_err(),
+        );
+        let empty = bad_message(api.apply(Some(""), source.as_bytes()).unwrap_err());
 
         // ASSERT
         assert_eq!(
-            absent["created"],
+            accepted["created"],
             json!([
                 {"api_version": LINK_API, "kind": LINK_KIND, "name": "link0"}
             ])
         );
-        assert_eq!(absent["resource_version"], json!(1_u64));
+        assert_eq!(accepted["resource_version"], json!(1_u64));
         assert_eq!(
-            explicit["updated"],
+            parameters["updated"],
             json!([
                 {"api_version": LINK_API, "kind": LINK_KIND, "name": "link0"}
             ])
         );
         assert_eq!(parameters["resource_version"], json!(1_u64));
-        assert_eq!(mixed_case["resource_version"], json!(1_u64));
+        assert_eq!(compact["resource_version"], json!(1_u64));
+        assert_eq!(missing, "missing content type: expected application/toml");
+        assert_eq!(json_type, "unsupported content type: application/json");
         assert_eq!(text, "unsupported content type: text/plain");
         assert_eq!(empty, "unsupported content type: ");
     }
