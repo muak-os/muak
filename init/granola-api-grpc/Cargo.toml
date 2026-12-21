@@ -1,0 +1,36 @@
+[package]
+name = "granola-api-grpc"
+description = "gRPC transport exposing the granola API over a Unix socket"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["fs", "net", "sync"] }
+tokio-stream = { workspace = true }
+
+# Encoding
+prost = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+# gRPC
+tonic = { workspace = true }
+tonic-prost = { workspace = true }
+
+# Internal
+granola-api = { workspace = true }
+kmsg = { workspace = true }
+
+[build-dependencies]
+tonic-prost-build = { workspace = true }
+protox = { workspace = true }
+
+[lints]
+workspace = true

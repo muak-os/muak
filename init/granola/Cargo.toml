@@ -12,22 +12,17 @@ categories.workspace = true
 [dependencies]
 # Asynchronous
 tokio = { workspace = true, features = ["signal", "fs", "io-util", "net", "sync"] }
-tokio-stream = { workspace = true }
 
 # Encoding
-prost = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
 
 # Error handling
 anyhow = { workspace = true }
 
-# gRPC
-tonic = { workspace = true }
-tonic-prost = { workspace = true }
-
 # Internal
 granola-api = { workspace = true }
+granola-api-grpc = { workspace = true }
 granola-macros = { workspace = true }
 kmsg = { workspace = true }
 sandbox = { workspace = true, features = [
@@ -40,10 +35,6 @@ sandbox = { workspace = true, features = [
 
 # System/platform APIs
 rustix = { workspace = true, features = ["fs", "mount", "net", "process"] }
-
-[build-dependencies]
-tonic-prost-build = { workspace = true }
-protox = { workspace = true }
 
 [lints]
 workspace = true

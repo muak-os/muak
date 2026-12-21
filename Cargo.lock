@@ -827,20 +827,15 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "granola-api",
+ "granola-api-grpc",
  "granola-macros",
  "kmsg",
- "prost",
- "protox",
  "rustix",
  "sandbox",
  "serde",
  "tempfile",
  "tokio",
- "tokio-stream",
  "toml",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
 ]
 
 [[package]]
@@ -848,6 +843,22 @@ name = "granola-api"
 version = "0.0.0"
 dependencies = [
  "tokio",
+]
+
+[[package]]
+name = "granola-api-grpc"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "granola-api",
+ "kmsg",
+ "prost",
+ "protox",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]

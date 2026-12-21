@@ -2,19 +2,19 @@ use granola_api::service::{Snapshot, State};
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
-use super::proto::service::service_state_service_server::{
+use crate::proto::service::service_state_service_server::{
     ServiceStateService, ServiceStateServiceServer,
 };
-use super::proto::service::{
+use crate::proto::service::{
     ListServiceStatesRequest, ListServiceStatesResponse, ServiceState as ProtoState,
 };
 
-pub(crate) struct ServiceImpl {
+pub(crate) struct Adapter {
     rx: watch::Receiver<Snapshot>,
 }
 
 #[tonic::async_trait]
-impl ServiceStateService for ServiceImpl {
+impl ServiceStateService for Adapter {
     async fn list_service_states(
         &self,
         _request: Request<ListServiceStatesRequest>,
@@ -26,8 +26,8 @@ impl ServiceStateService for ServiceImpl {
     }
 }
 
-pub(crate) fn service(rx: watch::Receiver<Snapshot>) -> ServiceStateServiceServer<ServiceImpl> {
-    ServiceStateServiceServer::new(ServiceImpl { rx })
+pub(crate) fn service(rx: watch::Receiver<Snapshot>) -> ServiceStateServiceServer<Adapter> {
+    ServiceStateServiceServer::new(Adapter { rx })
 }
 
 fn to_proto_state(state: State) -> ProtoState {
@@ -50,13 +50,11 @@ mod tests {
     use tonic::Request;
 
     use super::*;
-    use crate::supervisor::status;
 
     #[tokio::test]
     async fn list_service_states_reports_snapshot() {
         // ARRANGE
-        let (tx, rx) = status::channel();
-        tx.send_replace(vec![
+        let (_tx, rx) = watch::channel(vec![
             State {
                 name: "alpha".to_owned(),
                 status: Status::Ready,
@@ -74,10 +72,10 @@ mod tests {
                 last_message: None,
             },
         ]);
-        let service = ServiceImpl { rx };
+        let adapter = Adapter { rx };
 
         // ACT
-        let response = service
+        let response = adapter
             .list_service_states(Request::new(ListServiceStatesRequest {}))
             .await
             .expect("list_service_states failed");
@@ -120,11 +118,11 @@ mod tests {
     #[tokio::test]
     async fn list_service_states_returns_empty_for_empty_snapshot() {
         // ARRANGE
-        let (_tx, rx) = status::channel();
-        let service = ServiceImpl { rx };
+        let (_tx, rx) = watch::channel(Snapshot::new());
+        let adapter = Adapter { rx };
 
         // ACT
-        let response = service
+        let response = adapter
             .list_service_states(Request::new(ListServiceStatesRequest {}))
             .await
             .expect("list_service_states failed");
