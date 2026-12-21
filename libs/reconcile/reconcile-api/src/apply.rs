@@ -5,7 +5,7 @@ use reconcile_toml::failure::ResourceFileError;
 use serde_json::Value;
 
 use crate::api::Api;
-use crate::errors::ApiError;
+use crate::error::ApiError;
 use crate::wire;
 
 const TOML_MEDIA_TYPE: &str = "application/toml";

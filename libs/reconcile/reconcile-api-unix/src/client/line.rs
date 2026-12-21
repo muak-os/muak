@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn extract_handles_split_multibyte_utf8_across_buffer_additions() {
         // ARRANGE
-        let mut buffer = b"muak".to_vec();
+        let mut buffer = b"text".to_vec();
         buffer.push(0xC3);
 
         // ACT
@@ -68,7 +68,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(first, None);
-        assert_eq!(second.as_deref(), Some("muaké"));
+        assert_eq!(second.as_deref(), Some("texté"));
         assert_eq!(buffer.len(), 0);
     }
 

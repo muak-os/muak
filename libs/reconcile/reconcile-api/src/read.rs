@@ -4,7 +4,7 @@ use reconcile_core::name::Name;
 use serde_json::{Map, Value};
 
 use crate::api::{Api, resource_name};
-use crate::errors::ApiError;
+use crate::error::ApiError;
 use crate::types::ListQuery;
 use crate::wire;
 

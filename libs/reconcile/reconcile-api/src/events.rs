@@ -6,7 +6,7 @@ use reconcile_store::events::{WatchEvent, WatchFeed as StoreFeed};
 use serde_json::Value;
 
 use crate::api::Api;
-use crate::errors::ApiError;
+use crate::error::ApiError;
 use crate::wire;
 
 /// One non-blocking poll result from a [`WatchFeed`].

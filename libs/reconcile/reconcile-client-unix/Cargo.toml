@@ -1,0 +1,25 @@
+[package]
+name = "reconcile-client-unix"
+description = "Typed Unix-socket client for the reconcile API"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Internal
+reconcile-api-unix = { workspace = true }
+reconcile-client = { workspace = true }
+
+[lints]
+workspace = true

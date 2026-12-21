@@ -200,6 +200,8 @@ mod tests {
         match path {
             "/empty" => empty_post_response(method, content_type, body),
             "/apply" => apply_post_response(method, content_type, body),
+            "/apply-toml" => apply_toml_response(method, content_type, body),
+            "/headerless" => headerless_post_response(method, content_type, body),
             "/missing" => json_response(
                 StatusCode::NOT_FOUND,
                 &json!({ "reason": "NotFound", "message": "missing" }),
@@ -252,11 +254,44 @@ mod tests {
         }
     }
 
+    fn apply_toml_response(
+        method: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Response<TestBody> {
+        let valid = method == "POST"
+            && content_type == Some("application/toml")
+            && body == b"api_version = \"reconcile.dev/v1\"\n";
+
+        if valid {
+            json_response(
+                StatusCode::OK,
+                &json!({ "created": [], "updated": [], "deleted": [] }),
+            )
+        } else {
+            json_response(StatusCode::BAD_REQUEST, &json!({ "reason": "Invalid" }))
+        }
+    }
+
+    fn headerless_post_response(
+        method: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Response<TestBody> {
+        let valid = method == "POST" && content_type.is_none() && body.is_empty();
+
+        if valid {
+            json_response(StatusCode::OK, &json!({ "accepted": true }))
+        } else {
+            json_response(StatusCode::BAD_REQUEST, &json!({ "reason": "Invalid" }))
+        }
+    }
+
     fn watch_chunks() -> Vec<Vec<u8>> {
         vec![
             b"{\"name\":\"a\"}\n".to_vec(),
             b"{\"name\":\"b\"}\r\n".to_vec(),
-            b"{\"name\":\"muak".to_vec(),
+            b"{\"name\":\"text".to_vec(),
             vec![0xC3],
             vec![0xA9, b'"', b'}', b'\n'],
             b"{\"name\":\"tail\"}".to_vec(),
@@ -426,6 +461,16 @@ mod tests {
         let empty_method = client.request("", "/apis", None).await.err().unwrap();
         let relative = client.request("GET", "apis", None).await.err().unwrap();
         let empty = client.request("GET", "", None).await.err().unwrap();
+        let typed_relative = client
+            .request_with_content_type("POST", "apply", Some("application/toml"), Some(b"x"))
+            .await
+            .err()
+            .unwrap();
+        let typed_empty = client
+            .request_with_content_type("POST", "", Some("application/toml"), Some(b"x"))
+            .await
+            .err()
+            .unwrap();
         let stream_relative = client.stream("apis").await.err().unwrap();
         let stream_empty = client.stream("").await.err().unwrap();
 
@@ -434,6 +479,8 @@ mod tests {
         assert_eq!(empty_method.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(relative.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(empty.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(typed_relative.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(typed_empty.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(stream_relative.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(stream_empty.kind(), std::io::ErrorKind::InvalidInput);
     }
@@ -516,6 +563,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn request_with_content_type_sends_custom_header_and_bytes() {
+        tokio::time::timeout(TEST_TIMEOUT, custom_content_type_case())
+            .await
+            .unwrap();
+    }
+
+    async fn custom_content_type_case() {
+        // ARRANGE
+        let server = TestServer::start(post_handler);
+        let mut client = Client::connect(server.path()).await.unwrap();
+        let body = b"api_version = \"reconcile.dev/v1\"\n";
+
+        // ACT
+        let response = client
+            .request_with_content_type("POST", "/apply-toml", Some("application/toml"), Some(body))
+            .await
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(response.status, 200);
+        assert!(response.is_success());
+        assert_eq!(
+            response.json().unwrap(),
+            json!({ "created": [], "updated": [], "deleted": [] })
+        );
+    }
+
+    #[tokio::test]
+    async fn request_with_content_type_omits_header_without_body() {
+        tokio::time::timeout(TEST_TIMEOUT, headerless_case())
+            .await
+            .unwrap();
+    }
+
+    async fn headerless_case() {
+        // ARRANGE
+        let server = TestServer::start(post_handler);
+        let mut client = Client::connect(server.path()).await.unwrap();
+
+        // ACT
+        let response = client
+            .request_with_content_type("POST", "/headerless", Some("application/toml"), None)
+            .await
+            .unwrap();
+        let invalid = client
+            .request_with_content_type("POST", "/headerless", Some("application/toml\n"), None)
+            .await
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(response.status, 200);
+        assert_eq!(response.json().unwrap(), json!({ "accepted": true }));
+        assert_eq!(invalid.status, 200);
+        assert_eq!(invalid.json().unwrap(), json!({ "accepted": true }));
+    }
+
+    #[tokio::test]
+    async fn request_with_content_type_rejects_invalid_header_value() {
+        tokio::time::timeout(TEST_TIMEOUT, invalid_header_case())
+            .await
+            .unwrap();
+    }
+
+    async fn invalid_header_case() {
+        // ARRANGE
+        let server = TestServer::start(unexpected_handler);
+        let mut client = Client::connect(server.path()).await.unwrap();
+
+        // ACT
+        let error = client
+            .request_with_content_type("POST", "/apply", Some("application/toml\n"), Some(b"x"))
+            .await
+            .err()
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
     async fn stream_reads_ndjson_lines_across_chunks_and_crlf() {
         tokio::time::timeout(TEST_TIMEOUT, ndjson_stream_case())
             .await
@@ -538,7 +665,7 @@ mod tests {
             vec![
                 "{\"name\":\"a\"}",
                 "{\"name\":\"b\"}",
-                "{\"name\":\"muaké\"}",
+                "{\"name\":\"texté\"}",
                 "{\"name\":\"tail\"}",
             ]
         );

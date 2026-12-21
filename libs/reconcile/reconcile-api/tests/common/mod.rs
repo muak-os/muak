@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use reconcile_api::api::Api;
-use reconcile_api::errors::ApiError;
+use reconcile_api::error::ApiError;
 use reconcile_api::types::{NoPersistence, Persistence, Precondition};
 use reconcile_core::definition::Definition;
 use reconcile_core::meta::{ResourceVersion, Timestamp, Uid};

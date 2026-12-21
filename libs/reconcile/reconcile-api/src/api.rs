@@ -13,7 +13,7 @@ use reconcile_store::store::Store;
 use reconcile_store::types::MAX_LIST_LIMIT;
 use serde_json::Value;
 
-use crate::errors::ApiError;
+use crate::error::ApiError;
 use crate::events::{self, WatchFeed};
 use crate::types::{Limits, ListQuery, Persistence, Precondition, WatchPolicy};
 use crate::{read, wire, write};

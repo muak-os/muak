@@ -4,7 +4,7 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use reconcile_api::errors::ApiError;
+    use reconcile_api::error::ApiError;
     use reconcile_core::failure::{ValidationError, ValidationErrors};
     use reconcile_core::meta::{Generation, ResourceKey, ResourceVersion, Uid};
     use reconcile_core::name::Name;
