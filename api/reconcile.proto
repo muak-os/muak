@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package muak.reconcile.v1;
+
+service ReconcileService {
+  // @rbac: system:read
+  rpc GetCatalog(GetCatalogRequest) returns (GetCatalogResponse);
+  // @rbac: system:read
+  rpc GetResource(GetResourceRequest) returns (GetResourceResponse);
+  // @rbac: system:read
+  rpc ListResources(ListResourcesRequest) returns (stream ListResourcesResponse);
+  // @rbac: system:read
+  rpc WatchResources(WatchResourcesRequest) returns (stream WatchResourcesResponse);
+  // @rbac: system:update
+  rpc ApplyResources(ApplyResourcesRequest) returns (ApplyResourcesResponse);
+  // @rbac: system:update
+  rpc DeleteResource(DeleteResourceRequest) returns (DeleteResourceResponse);
+}
+
+message GetCatalogRequest {}
+
+message GetCatalogResponse {
+  string catalog_json = 1;
+}
+
+message GetResourceRequest {
+  string api_version = 1;
+  string collection = 2;
+  string name = 3;
+  bool columns = 4;
+}
+
+message GetResourceResponse {
+  string resource_json = 1;
+}
+
+message ListResourcesRequest {
+  string api_version = 1;
+  string collection = 2;
+}
+
+message ListResourcesResponse {
+  repeated string resources_json = 1;
+  uint64 resource_version = 2;
+}
+
+message WatchResourcesRequest {
+  string api_version = 1;
+  string collection = 2;
+  uint64 from = 3;
+}
+
+message WatchResourcesResponse {
+  string line_json = 1;
+}
+
+message ApplyResourcesRequest {
+  bytes body = 1;
+}
+
+message ApplyResourcesResponse {
+  repeated ResourceKey created = 1;
+  repeated ResourceKey updated = 2;
+  repeated ResourceKey deleted = 3;
+  uint64 resource_version = 4;
+}
+
+message ResourceKey {
+  string api_version = 1;
+  string kind = 2;
+  string name = 3;
+}
+
+message DeleteResourceRequest {
+  string api_version = 1;
+  string collection = 2;
+  string name = 3;
+}
+
+message DeleteResourceResponse {
+  ResourceKey key = 1;
+}

@@ -87,6 +87,8 @@ pub async fn route_request(path: &str) -> Option<&'static str> {
         || path.starts_with(constants::VERSION_SERVICE_PREFIX)
     {
         Some(constants::PROVISIOND_SOCKET)
+    } else if path.starts_with(constants::RECONCILE_SERVICE_PREFIX) {
+        Some(constants::RECONCILED_GRPC_SOCKET)
     } else {
         None
     }
@@ -214,6 +216,18 @@ mod tests {
 
         // ASSERT
         assert_eq!(socket, Some(constants::PROVISIOND_SOCKET));
+    }
+
+    #[tokio::test]
+    async fn route_request_reconcile_service() {
+        // ARRANGE
+        let path = "/muak.reconcile.v1.ReconcileService/GetCatalog";
+
+        // ACT
+        let socket = route_request(path).await;
+
+        // ASSERT
+        assert_eq!(socket, Some(constants::RECONCILED_GRPC_SOCKET));
     }
 
     #[tokio::test]
@@ -386,6 +400,7 @@ mod tests {
         assert!(constants::LOG_SERVICE_PREFIX.ends_with('/'));
         assert!(constants::VERSION_SERVICE_PREFIX.ends_with('/'));
         assert!(constants::SERVICE_STATE_SERVICE_PREFIX.ends_with('/'));
+        assert!(constants::RECONCILE_SERVICE_PREFIX.ends_with('/'));
     }
 
     #[test]
@@ -399,5 +414,6 @@ mod tests {
         assert!(constants::LOG_SERVICE_PREFIX.starts_with('/'));
         assert!(constants::VERSION_SERVICE_PREFIX.starts_with('/'));
         assert!(constants::SERVICE_STATE_SERVICE_PREFIX.starts_with('/'));
+        assert!(constants::RECONCILE_SERVICE_PREFIX.starts_with('/'));
     }
 }

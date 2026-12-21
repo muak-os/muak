@@ -2,7 +2,6 @@
 
 use alloc::collections::BTreeMap;
 
-use reconcile_client::catalog::ResolvedKind;
 use reconcile_client::wire::object::Resource;
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
@@ -19,12 +18,13 @@ struct PageBody {
 
 pub(super) async fn list_page(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     limit: usize,
     continue_token: Option<&str>,
     columns: bool,
 ) -> Result<ListPage, ClientError> {
-    let target = path::list(kind, limit, continue_token, columns)?;
+    let target = path::list(api_version, plural, limit, continue_token, columns)?;
     let response = raw(client).request("GET", &target, None).await?;
     let response = response::ensure_success(response)?;
     let value = response::parse_json(&response)?;
@@ -34,7 +34,8 @@ pub(super) async fn list_page(
 
 pub(super) async fn list_all(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     columns: bool,
 ) -> Result<ListSnapshot, ClientError> {
     let mut items = BTreeMap::new();
@@ -42,7 +43,15 @@ pub(super) async fn list_all(
     let mut snapshot_version: Option<u64> = None;
 
     loop {
-        let page = list_page(client, kind, path::LIST_LIMIT, token.as_deref(), columns).await?;
+        let page = list_page(
+            client,
+            api_version,
+            plural,
+            path::LIST_LIMIT,
+            token.as_deref(),
+            columns,
+        )
+        .await?;
         snapshot_version = Some(match snapshot_version {
             Some(current) => current.min(page.resource_version),
             None => page.resource_version,

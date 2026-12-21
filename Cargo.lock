@@ -1453,7 +1453,9 @@ dependencies = [
  "pki",
  "prost",
  "protox",
+ "reconcile-client",
  "rustls",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -2125,6 +2127,26 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "reconcile-api-grpc"
+version = "0.0.0"
+dependencies = [
+ "hyper",
+ "hyper-util",
+ "prost",
+ "protox",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]

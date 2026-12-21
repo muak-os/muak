@@ -1,27 +1,31 @@
 //! Path and query construction for the generic reconcile API.
 
-use reconcile_client::catalog::ResolvedKind;
 use reconcile_client::error::WireError;
 use reconcile_client::wire::identity::Precondition;
 
 /// Default page size used when listing all resources across pages.
 pub(crate) const LIST_LIMIT: usize = 100;
 
-/// Builds the collection path for a kind.
-pub(crate) fn collection(kind: &ResolvedKind) -> String {
-    format!("/apis/{}/{}", kind.api_version, kind.plural)
+/// Builds the collection path for an API version and collection name.
+pub(crate) fn collection(api_version: &str, plural: &str) -> String {
+    format!("/apis/{api_version}/{plural}")
 }
 
 /// Builds the resource path for a validated name.
-pub(crate) fn resource(kind: &ResolvedKind, name: &str) -> Result<String, WireError> {
+pub(crate) fn resource(api_version: &str, plural: &str, name: &str) -> Result<String, WireError> {
     validate_name(name)?;
 
-    Ok(format!("{}/{name}", collection(kind)))
+    Ok(format!("{}/{name}", collection(api_version, plural)))
 }
 
 /// Builds the single resource GET path with optional computed columns.
-pub(crate) fn get(kind: &ResolvedKind, name: &str, columns: bool) -> Result<String, WireError> {
-    let target = resource(kind, name)?;
+pub(crate) fn get(
+    api_version: &str,
+    plural: &str,
+    name: &str,
+    columns: bool,
+) -> Result<String, WireError> {
+    let target = resource(api_version, plural, name)?;
 
     Ok(if columns {
         format!("{target}?columns=1")
@@ -31,13 +35,16 @@ pub(crate) fn get(kind: &ResolvedKind, name: &str, columns: bool) -> Result<Stri
 }
 
 /// Builds the status update path for a resource.
-pub(crate) fn status(kind: &ResolvedKind, name: &str) -> Result<String, WireError> {
-    Ok(format!("{}/status", resource(kind, name)?))
+pub(crate) fn status(api_version: &str, plural: &str, name: &str) -> Result<String, WireError> {
+    Ok(format!("{}/status", resource(api_version, plural, name)?))
 }
 
 /// Builds the finalizers update path for a resource.
-pub(crate) fn finalizers(kind: &ResolvedKind, name: &str) -> Result<String, WireError> {
-    Ok(format!("{}/finalizers", resource(kind, name)?))
+pub(crate) fn finalizers(api_version: &str, plural: &str, name: &str) -> Result<String, WireError> {
+    Ok(format!(
+        "{}/finalizers",
+        resource(api_version, plural, name)?
+    ))
 }
 
 /// Appends UID and resource version precondition query parameters.
@@ -50,12 +57,13 @@ pub(crate) fn pins(target: &str, precondition: Precondition) -> String {
 
 /// Builds the paged list path with optional columns and continue token.
 pub(crate) fn list(
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     limit: usize,
     continue_token: Option<&str>,
     columns: bool,
 ) -> Result<String, WireError> {
-    let mut target = format!("{}?limit={limit}", collection(kind));
+    let mut target = format!("{}?limit={limit}", collection(api_version, plural));
     if columns {
         target.push_str("&columns=1");
     }
@@ -69,8 +77,8 @@ pub(crate) fn list(
 }
 
 /// Builds the watch stream path from a resource version cursor.
-pub(crate) fn watch(kind: &ResolvedKind, from: u64) -> String {
-    format!("{}?watch=1&from={from}", collection(kind))
+pub(crate) fn watch(api_version: &str, plural: &str, from: u64) -> String {
+    format!("{}?watch=1&from={from}", collection(api_version, plural))
 }
 
 fn validate_name(name: &str) -> Result<(), WireError> {
@@ -97,35 +105,24 @@ fn is_safe_byte(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use reconcile_client::catalog::{Cardinality, ResolvedKind};
     use reconcile_client::wire::identity::Precondition;
 
     use super::{collection, finalizers, get, list, pins, resource, status, watch};
 
-    fn kind() -> ResolvedKind {
-        ResolvedKind {
-            api_version: "example.test/v1".to_owned(),
-            kind: "Widget".to_owned(),
-            plural: "widgets".to_owned(),
-            singular: "widget".to_owned(),
-            short_names: vec!["wd".to_owned()],
-            status: true,
-            conditions: true,
-            cardinality: Cardinality::Many,
-            print_columns: Vec::new(),
-        }
-    }
+    const API_VERSION: &str = "example.test/v1";
+    const PLURAL: &str = "widgets";
 
     #[test]
     fn builds_collection_and_resource_paths_with_slash_version() {
         // ARRANGE
-        let kind = kind();
+        let api_version = API_VERSION;
+        let plural = PLURAL;
 
         // ACT
-        let collection = collection(&kind);
-        let resource = resource(&kind, "one").unwrap();
-        let status = status(&kind, "one").unwrap();
-        let finalizers = finalizers(&kind, "one").unwrap();
+        let collection = collection(api_version, plural);
+        let resource = resource(api_version, plural, "one").unwrap();
+        let status = status(api_version, plural, "one").unwrap();
+        let finalizers = finalizers(api_version, plural, "one").unwrap();
 
         // ASSERT
         assert_eq!(collection, "/apis/example.test/v1/widgets");
@@ -137,18 +134,18 @@ mod tests {
     #[test]
     fn builds_pins_list_and_watch_queries() {
         // ARRANGE
-        let kind = kind();
         let precondition = Precondition {
             uid: 3,
             resource_version: 7,
         };
+        let target = resource(API_VERSION, PLURAL, "one").unwrap();
 
         // ACT
-        let pinned = pins(&resource(&kind, "one").unwrap(), precondition);
-        let first = list(&kind, 100, None, false).unwrap();
-        let next = list(&kind, 100, Some("one"), false).unwrap();
-        let with_columns = list(&kind, 100, Some("one"), true).unwrap();
-        let watch = watch(&kind, 5);
+        let pinned = pins(&target, precondition);
+        let first = list(API_VERSION, PLURAL, 100, None, false).unwrap();
+        let next = list(API_VERSION, PLURAL, 100, Some("one"), false).unwrap();
+        let with_columns = list(API_VERSION, PLURAL, 100, Some("one"), true).unwrap();
+        let watch = watch(API_VERSION, PLURAL, 5);
 
         // ASSERT
         assert_eq!(
@@ -167,11 +164,11 @@ mod tests {
     #[test]
     fn builds_get_paths_with_optional_columns() {
         // ARRANGE
-        let kind = kind();
+        let plain_target = (API_VERSION, PLURAL, "one");
 
         // ACT
-        let plain = get(&kind, "one", false).unwrap();
-        let columns = get(&kind, "one", true).unwrap();
+        let plain = get(plain_target.0, plain_target.1, plain_target.2, false).unwrap();
+        let columns = get(plain_target.0, plain_target.1, plain_target.2, true).unwrap();
 
         // ASSERT
         assert_eq!(plain, "/apis/example.test/v1/widgets/one");
@@ -181,12 +178,11 @@ mod tests {
     #[test]
     fn accepts_normal_resource_names_and_continue_tokens() {
         // ARRANGE
-        let kind = kind();
         let name = "a-b_c.d~e@f+g,h:i!j$k'l(m)n*o;p";
 
         // ACT
-        let path = resource(&kind, name).unwrap();
-        let query = list(&kind, 100, Some(name), false).unwrap();
+        let path = resource(API_VERSION, PLURAL, name).unwrap();
+        let query = list(API_VERSION, PLURAL, 100, Some(name), false).unwrap();
 
         // ASSERT
         assert_eq!(path, format!("/apis/example.test/v1/widgets/{name}"));
@@ -199,7 +195,6 @@ mod tests {
     #[test]
     fn rejects_unsafe_resource_names() {
         // ARRANGE
-        let kind = kind();
         let unsafe_names = [
             "", "a?b", "a&b", "a/b", "a#b", "a%b", "a=b", "a b", "a\u{e9}b",
         ];
@@ -207,7 +202,7 @@ mod tests {
         // ACT
         let errors = unsafe_names
             .iter()
-            .map(|name| resource(&kind, name).unwrap_err())
+            .map(|name| resource(API_VERSION, PLURAL, name).unwrap_err())
             .collect::<Vec<_>>();
 
         // ASSERT
@@ -221,13 +216,12 @@ mod tests {
     #[test]
     fn rejects_unsafe_continue_tokens() {
         // ARRANGE
-        let kind = kind();
         let unsafe_tokens = ["", "a&limit=1", "a?b", "a b", "a\u{e9}b"];
 
         // ACT
         let errors = unsafe_tokens
             .iter()
-            .map(|token| list(&kind, 100, Some(token), false).unwrap_err())
+            .map(|token| list(API_VERSION, PLURAL, 100, Some(token), false).unwrap_err())
             .collect::<Vec<_>>();
 
         // ASSERT

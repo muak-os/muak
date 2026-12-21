@@ -69,6 +69,11 @@ struct ProtoParser<'a> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    generate_rbac()
+}
+
+/// Generates the RBAC rule table from proto `@rbac:` annotations.
+fn generate_rbac() -> Result<(), Box<dyn Error>> {
     let manifest_dir = env::var("CARGO_MANIFEST_DIR")?;
     let out_dir = env::var("OUT_DIR")?;
 
@@ -82,6 +87,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "log.proto",
         "version.proto",
         "service.proto",
+        "reconcile.proto",
     ];
 
     let mut all_methods = Vec::new();

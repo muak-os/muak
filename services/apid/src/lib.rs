@@ -3,7 +3,7 @@
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
-    reason = "service output is captured per service by PID 1; the logging facade is pending"
+    reason = "service output is captured per service by PID 1; the logging layer is pending"
 )]
 
 extern crate alloc;

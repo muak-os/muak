@@ -23,6 +23,7 @@ rustls = { workspace = true }
 
 # Encoding
 prost = { workspace = true }
+serde_json = { workspace = true }
 
 # Error handling
 anyhow = { workspace = true }
@@ -39,6 +40,7 @@ hyper-util = { workspace = true }
 pki = { workspace = true }
 config = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
+reconcile-client = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

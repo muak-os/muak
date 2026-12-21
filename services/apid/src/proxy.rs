@@ -40,6 +40,10 @@ impl BackendPool {
         senders.insert(constants::WORKLOADD_SOCKET.to_owned(), Mutex::new(None));
         senders.insert(constants::GRANOLA_SOCKET.to_owned(), Mutex::new(None));
         senders.insert(constants::PROVISIOND_SOCKET.to_owned(), Mutex::new(None));
+        senders.insert(
+            constants::RECONCILED_GRPC_SOCKET.to_owned(),
+            Mutex::new(None),
+        );
         Self { senders }
     }
 
@@ -138,6 +142,8 @@ mod tests {
 
     #[test]
     fn pool_has_all_backends() {
+        // ARRANGE
+
         // ACT
         let pool = BackendPool::new();
 
@@ -145,10 +151,13 @@ mod tests {
         assert!(pool.senders.contains_key(constants::WORKLOADD_SOCKET));
         assert!(pool.senders.contains_key(constants::GRANOLA_SOCKET));
         assert!(pool.senders.contains_key(constants::PROVISIOND_SOCKET));
+        assert!(pool.senders.contains_key(constants::RECONCILED_GRPC_SOCKET));
     }
 
     #[test]
     fn pool_from_socket() {
+        // ARRANGE
+
         // ACT
         let pool = BackendPool::from_socket("/tmp/test.sock");
 
@@ -159,8 +168,13 @@ mod tests {
 
     #[tokio::test]
     async fn acquire_unknown_socket_errors() {
+        // ARRANGE
         let pool = BackendPool::new();
+
+        // ACT
         let result = pool.acquire("/nonexistent.sock").await;
+
+        // ASSERT
         result.unwrap_err();
     }
 }

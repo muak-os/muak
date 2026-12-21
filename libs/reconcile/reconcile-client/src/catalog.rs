@@ -1,12 +1,12 @@
 //! Catalog kinds parsing and resolution for the reconcile API.
 
-use serde::Deserialize as _;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::{ResolveError, WireError};
 
 /// Resource cardinality declared by a kind definition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Cardinality {
     /// Multiple resources per kind.
@@ -16,7 +16,7 @@ pub enum Cardinality {
 }
 
 /// Resolved kind metadata returned by `GET /apis`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ResolvedKind {
     /// API version containing the kind.
     pub api_version: String,
@@ -74,12 +74,12 @@ impl ResolvedKind {
 }
 
 /// Catalog of kinds returned by the API.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Catalog {
     kinds: Vec<ResolvedKind>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct CatalogBody {
     kinds: Vec<Value>,
 }
@@ -350,6 +350,21 @@ mod tests {
         assert!(missing_error.to_string().contains("kinds[0]"));
         assert!(invalid_error.to_string().contains("several"));
         assert!(invalid_error.to_string().contains("kinds[0]"));
+    }
+
+    #[test]
+    fn serializes_catalog_in_parser_shape() {
+        // ARRANGE
+        let catalog = catalog();
+
+        // ACT
+        let value = serde_json::to_value(&catalog).unwrap();
+        let round_trip = Catalog::parse(&value).unwrap();
+
+        // ASSERT
+        assert_eq!(value["kinds"].as_array().map(Vec::len), Some(2));
+        assert_eq!(value["kinds"][1]["cardinality"], json!("single"));
+        assert_eq!(round_trip, catalog);
     }
 
     #[test]
