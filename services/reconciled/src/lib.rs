@@ -11,7 +11,7 @@ use alloc::sync::Arc;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::Context as _;
+use anyhow::{Context as _, Result};
 use reconcile_api::api::Api;
 use reconcile_api::types::Persistence;
 use reconcile_core::clock;
@@ -172,7 +172,7 @@ pub fn prepare_socket(path: &Path) -> std::io::Result<()> {
 /// # Errors
 ///
 /// Returns an error when the snapshot file cannot be read or restored against the registry.
-pub fn load_store(registry: Registry, path: &Path) -> anyhow::Result<Store> {
+pub fn load_store(registry: Registry, path: &Path) -> Result<Store> {
     let Some(snapshot) = load_snapshot(path)
         .with_context(|| format!("failed to load resource snapshot {}", path.display()))?
     else {
@@ -189,7 +189,7 @@ pub fn load_store(registry: Registry, path: &Path) -> anyhow::Result<Store> {
 /// # Errors
 ///
 /// Returns an error when definition discovery, snapshot loading, or store restoration fails.
-pub fn build_api(config: &Config) -> anyhow::Result<Api> {
+pub fn build_api(config: &Config) -> Result<Api> {
     let definitions = discovery::load_definitions(&config.definitions_dir)?;
     let store = load_store(definitions.registry, &config.store_path)?;
     let persistence = Arc::new(TomlPersistence::new(config.store_path.clone()));

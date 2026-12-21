@@ -4,7 +4,7 @@ use std::fs::FileType;
 use std::os::unix::fs::FileTypeExt as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::Context as _;
+use anyhow::{Context as _, Result};
 use reconcile_core::failure::RegistryError;
 use reconcile_core::registry::Registry;
 use reconcile_toml::definition::parse_definition_file;
@@ -22,7 +22,7 @@ pub struct DefinitionSet {
 ///
 /// Returns an error when the root is missing or unreadable, a definition file cannot be read or
 /// parsed, or the combined definitions contain duplicate kinds or alias conflicts.
-pub fn load_definitions(root: &Path) -> anyhow::Result<DefinitionSet> {
+pub fn load_definitions(root: &Path) -> Result<DefinitionSet> {
     let mut files = Vec::new();
     collect_definition_files(root, Path::new(""), &mut files)?;
     files.sort_by(|left, right| left.0.cmp(&right.0));
@@ -51,7 +51,7 @@ fn collect_definition_files(
     directory: &Path,
     relative: &Path,
     files: &mut Vec<(PathBuf, PathBuf)>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     let entries = std::fs::read_dir(directory).with_context(|| {
         format!(
             "failed to read definitions directory {}",
