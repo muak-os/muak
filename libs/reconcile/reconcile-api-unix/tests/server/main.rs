@@ -1,9 +1,7 @@
 extern crate alloc;
 
-#[path = "../common/mod.rs"]
-mod common;
-
 mod cleanup;
+mod common;
 mod query;
 mod raw;
 mod routes;
