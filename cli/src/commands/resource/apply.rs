@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use reconcile_client::transport::{ApiClient, ApplyResult};
+use reconcile_client_unix::transport::{ApiClient, ApplyResult};
 use tui::console::Console;
 
 use super::error;

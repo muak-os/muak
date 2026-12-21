@@ -41,6 +41,7 @@ pki = { workspace = true }
 config = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
 reconcile-client = { workspace = true }
+reconcile-client-unix = { workspace = true }
 reconcile-view = { workspace = true }
 
 [dev-dependencies]

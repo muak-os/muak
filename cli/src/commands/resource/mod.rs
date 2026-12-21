@@ -11,7 +11,7 @@ mod watch;
 use std::path::Path;
 
 use anyhow::Result;
-use reconcile_client::transport::ApiClient;
+use reconcile_client_unix::transport::ApiClient;
 use tui::console::Console;
 
 use crate::{Cli, Commands, DEFAULT_SOCKET_PATH};

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use reconcile_client::transport::ApiClient;
+use reconcile_client_unix::transport::ApiClient;
 use tui::console::Console;
 
 use super::error;

@@ -1455,6 +1455,7 @@ dependencies = [
  "prost",
  "protox",
  "reconcile-client",
+ "reconcile-client-unix",
  "reconcile-view",
  "rustls",
  "serde_json",

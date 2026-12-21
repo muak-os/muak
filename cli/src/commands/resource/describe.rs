@@ -1,7 +1,7 @@
 use anyhow::Result;
 use reconcile_client::catalog::ResolvedKind;
-use reconcile_client::transport::ApiClient;
 use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::transport::ApiClient;
 use serde_json::Value;
 use tui::console::Console;
 use tui::style::Role;
