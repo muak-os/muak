@@ -2157,6 +2157,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "reconcile-api",
+ "reconcile-client-unix",
  "reconcile-core",
  "reconcile-store",
  "serde_json",
@@ -2178,11 +2179,16 @@ dependencies = [
 name = "reconcile-client-unix"
 version = "0.0.0"
 dependencies = [
- "reconcile-api-unix",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "reconcile-client",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]

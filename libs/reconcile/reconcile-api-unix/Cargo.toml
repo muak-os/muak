@@ -1,6 +1,6 @@
 [package]
 name = "reconcile-api-unix"
-description = "HTTP/2 Unix socket server and client for the reconcile API"
+description = "HTTP/2 Unix socket server for the reconcile API"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -26,6 +26,7 @@ hyper-util = { workspace = true }
 reconcile-api = { workspace = true }
 
 [dev-dependencies]
+reconcile-client-unix = { workspace = true }
 reconcile-core = { workspace = true }
 reconcile-store = { workspace = true }
 tempfile = { workspace = true }

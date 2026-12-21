@@ -1,10 +1,10 @@
 //! Typed watch event streaming over an open line stream.
 
-use reconcile_api_unix::client::LineStream;
 use reconcile_client::wire::events::WatchEvent;
 use serde_json::Value;
 
 use crate::error::ClientError;
+use crate::raw::LineStream;
 
 /// Typed NDJSON watch stream over an open line stream.
 pub struct WatchStream {

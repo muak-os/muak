@@ -104,10 +104,10 @@ mod tests {
     }
 
     async fn get_query(
-        client: &mut reconcile_api_unix::client::Client,
+        client: &mut reconcile_client_unix::raw::Client,
         path: &str,
         query: &str,
-    ) -> reconcile_api_unix::client::Response {
+    ) -> reconcile_client_unix::raw::Response {
         client
             .request("GET", &format!("{path}?{query}"), None)
             .await

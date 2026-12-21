@@ -3,7 +3,7 @@ mod tests {
     use core::time::Duration;
 
     use reconcile_api::types::{Limits, WatchPolicy};
-    use reconcile_api_unix::client::LineStream;
+    use reconcile_client_unix::raw::LineStream;
     use serde_json::{Value, json};
 
     use crate::common::{

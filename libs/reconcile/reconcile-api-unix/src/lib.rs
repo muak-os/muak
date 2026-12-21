@@ -1,4 +1,4 @@
-//! HTTP/2 Unix socket server and client for the reconcile API.
+//! HTTP/2 Unix socket server for the reconcile API.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -6,7 +6,6 @@
 extern crate alloc;
 
 mod body;
-pub mod client;
 mod handler;
 mod query;
 mod response;
