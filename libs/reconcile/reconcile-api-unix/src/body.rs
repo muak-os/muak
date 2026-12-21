@@ -3,7 +3,7 @@
 use http_body_util::BodyExt as _;
 use hyper::body::Incoming;
 use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap};
-use reconcile_api::errors::ApiError;
+use reconcile_api::error::ApiError;
 
 use crate::query;
 

@@ -1,6 +1,6 @@
 //! Strict query string parsing for list, get, and write requests.
 
-use reconcile_api::errors::ApiError;
+use reconcile_api::error::ApiError;
 use reconcile_api::types::{ListQuery, Precondition};
 
 /// Parsed collection query result.

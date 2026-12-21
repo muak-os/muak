@@ -2,7 +2,7 @@
 
 use hyper::Method;
 use reconcile_api::api::Api;
-use reconcile_api::errors::ApiError;
+use reconcile_api::error::ApiError;
 
 use crate::response::Rejection;
 
