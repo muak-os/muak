@@ -1929,6 +1929,20 @@ dependencies = [
 [[package]]
 name = "reconciled"
 version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "granola-service",
+ "kmsg",
+ "reconcile-api",
+ "reconcile-api-unix",
+ "reconcile-client-unix",
+ "reconcile-core",
+ "reconcile-store",
+ "reconcile-toml",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "rfc6979"
