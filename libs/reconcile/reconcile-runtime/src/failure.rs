@@ -7,4 +7,4 @@ pub type ApiCallError = reconcile_client::error::ApiCallError;
 pub type ResolveError = reconcile_client::error::ResolveError;
 
 /// Error returned by runtime watcher, controller, executor, and API helper operations.
-pub type RuntimeError = reconcile_client::ClientError;
+pub type RuntimeError = reconcile_client::error::ClientError;
