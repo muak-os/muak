@@ -15,7 +15,9 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
 
-    use crate::common::{apply_body, finalizers_body, link_config, link_document, status_body};
+    use crate::common::{
+        TOML_CONTENT_TYPE, apply_body, finalizers_body, link_config, link_document, status_body,
+    };
 
     #[tokio::test]
     async fn server_serves_catalog_and_resource_lifecycle_over_prepared_socket() {
@@ -43,7 +45,7 @@ mod tests {
         // ACT
         let catalog = client.request("GET", "/apis", None).await.unwrap();
         let applied = client
-            .request("POST", "/apply", Some(&apply))
+            .request_with_content_type("POST", "/apply", Some(TOML_CONTENT_TYPE), Some(&apply))
             .await
             .unwrap();
         let finalized = client

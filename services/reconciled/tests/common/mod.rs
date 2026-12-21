@@ -13,6 +13,8 @@ use tempfile::TempDir;
 pub const LINK_API: &str = "network.muak.dev/v1alpha1";
 /// Link kind name.
 pub const LINK_KIND: &str = "Link";
+/// Media type accepted by the TOML apply route.
+pub const TOML_CONTENT_TYPE: &str = "application/toml";
 /// Fabric API version used by the Device fixture.
 pub const DEVICE_API: &str = "fabric.muak.dev/v1alpha1";
 /// Device kind name.
@@ -168,6 +170,8 @@ updated_at = 20
 size = 4
 "#;
 
+const LINK_COLLECTION: &str = "links";
+
 /// Fixed clock stamping every test write with 7.
 #[must_use = "the fixture clock must be used"]
 pub const fn fixed_clock() -> Timestamp {
@@ -214,14 +218,30 @@ pub fn link_document(name: &str) -> Value {
     })
 }
 
-/// Serializes JSON apply documents into a request body.
+/// Serializes Link apply documents into a TOML resource-file request body.
 ///
 /// # Panics
 ///
-/// Panics when the documents cannot be serialized.
+/// Panics when a document has a missing or non-string `api_version`, when the documents do not all
+/// share the file-level `api_version`, when a document kind is not `Link`, when a document `spec`
+/// is not an object, or when the body cannot be encoded.
 #[must_use = "the request body must be sent"]
 pub fn apply_body(documents: &[Value]) -> Vec<u8> {
-    serde_json::to_vec(documents).unwrap()
+    let file_api_version = documents.first().map_or(LINK_API, document_api_version);
+    let entries = documents
+        .iter()
+        .map(|document| link_entry(document, file_api_version))
+        .collect();
+    let mut file = serde_json::Map::new();
+    file.insert(
+        String::from("api_version"),
+        Value::String(String::from(file_api_version)),
+    );
+    file.insert(String::from(LINK_COLLECTION), Value::Array(entries));
+
+    reconcile_toml::convert::encode_value(&Value::Object(file))
+        .unwrap()
+        .into_bytes()
 }
 
 /// Serializes a status update body.
@@ -246,4 +266,25 @@ pub fn status_body(observed_generation: u64, status: &Value) -> Vec<u8> {
 #[must_use = "the request body must be sent"]
 pub fn finalizers_body(finalizers: &[&str]) -> Vec<u8> {
     serde_json::to_vec(&json!({ "finalizers": finalizers })).unwrap()
+}
+
+fn link_entry(document: &Value, file_api_version: &str) -> Value {
+    assert_eq!(
+        document_api_version(document),
+        file_api_version,
+        "every apply document must share the file-level api_version"
+    );
+    assert_eq!(
+        document["kind"],
+        json!(LINK_KIND),
+        "apply fixtures only build Link documents"
+    );
+    let mut entry = document["spec"].as_object().unwrap().clone();
+    entry.insert(String::from("name"), document["name"].clone());
+
+    Value::Object(entry)
+}
+
+fn document_api_version(document: &Value) -> &str {
+    document["api_version"].as_str().unwrap()
 }

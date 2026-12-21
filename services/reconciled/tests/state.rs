@@ -13,8 +13,8 @@ mod tests {
     use tempfile::TempDir;
 
     use crate::common::{
-        LINK_API, SNAPSHOT, UNKNOWN_SNAPSHOT, apply_body, finalizers_body, link_config,
-        link_document, status_body,
+        LINK_API, SNAPSHOT, TOML_CONTENT_TYPE, UNKNOWN_SNAPSHOT, apply_body, finalizers_body,
+        link_config, link_document, status_body,
     };
 
     #[test]
@@ -64,8 +64,11 @@ mod tests {
         let api = build_api(&config).unwrap();
 
         // ACT
-        api.apply(None, &apply_body(&[link_document("link1")]))
-            .unwrap();
+        api.apply(
+            Some(TOML_CONTENT_TYPE),
+            &apply_body(&[link_document("link1")]),
+        )
+        .unwrap();
         let saved = reconcile_toml::persisted::load_snapshot(&config.store_path)
             .unwrap()
             .unwrap();
@@ -140,7 +143,10 @@ mod tests {
 
         // ACT
         let applied = api
-            .apply(None, &apply_body(&[link_document("link0")]))
+            .apply(
+                Some(TOML_CONTENT_TYPE),
+                &apply_body(&[link_document("link0")]),
+            )
             .unwrap();
         let entries_after_apply = dir_entries(config.store_path.parent().unwrap());
         let after_apply = reconcile_toml::persisted::load_snapshot(&config.store_path)
@@ -204,8 +210,11 @@ mod tests {
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
         let api = build_api(&config).unwrap();
-        api.apply(None, &apply_body(&[link_document("link0")]))
-            .unwrap();
+        api.apply(
+            Some(TOML_CONTENT_TYPE),
+            &apply_body(&[link_document("link0")]),
+        )
+        .unwrap();
 
         // ACT
         let updated = api
@@ -243,8 +252,11 @@ mod tests {
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
         let api = build_api(&config).unwrap();
-        api.apply(None, &apply_body(&[link_document("link0")]))
-            .unwrap();
+        api.apply(
+            Some(TOML_CONTENT_TYPE),
+            &apply_body(&[link_document("link0")]),
+        )
+        .unwrap();
         std::fs::remove_file(&config.store_path).unwrap();
         std::fs::create_dir_all(&config.store_path).unwrap();
 
@@ -274,8 +286,11 @@ mod tests {
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
         let api = build_api(&config).unwrap();
-        api.apply(None, &apply_body(&[link_document("link0")]))
-            .unwrap();
+        api.apply(
+            Some(TOML_CONTENT_TYPE),
+            &apply_body(&[link_document("link0")]),
+        )
+        .unwrap();
         std::fs::remove_file(&config.store_path).unwrap();
         std::fs::create_dir_all(&config.store_path).unwrap();
 
@@ -304,8 +319,11 @@ mod tests {
         let directory = TempDir::new().unwrap();
         let config = link_config(&directory);
         let api = build_api(&config).unwrap();
-        api.apply(None, &apply_body(&[link_document("link0")]))
-            .unwrap();
+        api.apply(
+            Some(TOML_CONTENT_TYPE),
+            &apply_body(&[link_document("link0")]),
+        )
+        .unwrap();
         std::fs::remove_file(&config.store_path).unwrap();
         std::fs::create_dir_all(&config.store_path).unwrap();
 
@@ -332,7 +350,10 @@ mod tests {
 
         // ACT
         let error = api
-            .apply(None, &apply_body(&[link_document("link0")]))
+            .apply(
+                Some(TOML_CONTENT_TYPE),
+                &apply_body(&[link_document("link0")]),
+            )
             .unwrap_err();
         let listed = api.list(LINK_API, "links", ListQuery::default()).unwrap();
         let entries = dir_entries(config.store_path.parent().unwrap());
