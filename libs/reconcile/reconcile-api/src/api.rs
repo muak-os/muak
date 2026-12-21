@@ -141,9 +141,6 @@ impl Api {
 
     /// Applies one TOML resource file atomically across kinds and returns the changed keys.
     ///
-    /// The body must be a TOML resource file and the media type must be `application/toml`;
-    /// media type parameters such as `charset` are ignored.
-    ///
     /// # Errors
     ///
     /// Returns [`ApiError::RequestTooLarge`] when the body exceeds the body limit,

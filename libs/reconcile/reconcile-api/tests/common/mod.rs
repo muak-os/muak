@@ -255,10 +255,6 @@ pub fn link_document(name: &str, extra: Value) -> Value {
 
 /// Builds a TOML apply body from document objects that share one API version.
 ///
-/// Every test kind is encoded under its plural alias, which is the lowercase kind with an
-/// `s` suffix, so `Link` becomes `[[links]]` and unknown kinds stay expressible. Only
-/// many-cardinality kinds are supported; the single-cardinality `Device` kind is rejected.
-///
 /// # Panics
 ///
 /// Panics when the documents mix API versions, when an entry is malformed, when a document
