@@ -1,12 +1,12 @@
 //! Status, finalizer, delete, and apply write helpers.
 
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::identity::{Precondition, ResourceKey};
 use serde_json::{Value, json};
 
-use crate::catalog::ResolvedKind;
 use crate::error::ClientError;
 use crate::path;
 use crate::transport::{ApiClient, ApplyResult, raw, response};
-use crate::wire::identity::{Precondition, ResourceKey};
 
 pub(super) async fn update_status(
     client: &mut ApiClient,
@@ -146,11 +146,11 @@ fn key_field(
 
 #[cfg(test)]
 mod tests {
+    use reconcile_client::wire::identity::ResourceKey;
     use serde_json::json;
 
     use super::{parse_apply_result, parse_key};
     use crate::transport::ApplyResult;
-    use crate::wire::identity::ResourceKey;
 
     fn key(kind: &str, name: &str) -> ResourceKey {
         ResourceKey {

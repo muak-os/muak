@@ -2,14 +2,14 @@
 
 use alloc::collections::BTreeMap;
 
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::object::Resource;
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
 use super::{ApiClient, ListPage, ListSnapshot, raw, response};
-use crate::catalog::ResolvedKind;
 use crate::error::ClientError;
 use crate::path;
-use crate::wire::object::Resource;
 
 #[derive(serde::Deserialize)]
 struct PageBody {

@@ -3,7 +3,7 @@
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
-use crate::error::{ClientError, ResolveError};
+use crate::error::{ResolveError, WireError};
 
 /// Resource cardinality declared by a kind definition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -43,8 +43,8 @@ impl ResolvedKind {
     ///
     /// # Errors
     ///
-    /// Returns [`ClientError::Decode`] when a field is missing or has the wrong type.
-    pub fn parse(value: &Value) -> Result<Self, ClientError> {
+    /// Returns [`WireError::Decode`] when a field is missing or has the wrong type.
+    pub fn parse(value: &Value) -> Result<Self, WireError> {
         let object = as_object(value, "kind entry")?;
 
         Ok(Self {
@@ -89,12 +89,12 @@ impl Catalog {
     ///
     /// # Errors
     ///
-    /// Returns [`ClientError::Decode`] when the payload is not a JSON object, and
-    /// [`ClientError::Resolve`] with [`ResolveError::MalformedCatalog`] when the catalog kind list
+    /// Returns [`WireError::Decode`] when the payload is not a JSON object, and
+    /// [`WireError::Resolve`] with [`ResolveError::MalformedCatalog`] when the catalog kind list
     /// or an entry is malformed.
-    pub fn parse(value: &Value) -> Result<Self, ClientError> {
+    pub fn parse(value: &Value) -> Result<Self, WireError> {
         if value.as_object().is_none() {
-            return Err(ClientError::decode("catalog must be a JSON object"));
+            return Err(WireError::decode("catalog must be a JSON object"));
         }
         let body = CatalogBody::deserialize(value)
             .map_err(|error| malformed(&format!("invalid catalog: {error}")))?;
@@ -112,7 +112,7 @@ impl Catalog {
     ///
     /// Returns [`ResolveError::UnknownApiVersion`] when no entry matches the API version and
     /// [`ResolveError::UnknownKind`] when the version exists without the requested kind.
-    pub fn resolve(&self, api_version: &str, kind: &str) -> Result<&ResolvedKind, ClientError> {
+    pub fn resolve(&self, api_version: &str, kind: &str) -> Result<&ResolvedKind, WireError> {
         let version_exists = self
             .kinds
             .iter()
@@ -143,15 +143,15 @@ impl Catalog {
     }
 }
 
-fn parse_entry(entry: &Value, index: usize) -> Result<ResolvedKind, ClientError> {
+fn parse_entry(entry: &Value, index: usize) -> Result<ResolvedKind, WireError> {
     ResolvedKind::parse(entry).map_err(|error| malformed(&format!("kinds[{index}]: {error}")))
 }
 
-fn malformed(message: &str) -> ClientError {
-    ClientError::from(ResolveError::MalformedCatalog(message.to_owned()))
+fn malformed(message: &str) -> WireError {
+    WireError::from(ResolveError::MalformedCatalog(message.to_owned()))
 }
 
-fn unknown_kind(api_version: &str, kind: &str) -> ClientError {
+fn unknown_kind(api_version: &str, kind: &str) -> WireError {
     ResolveError::UnknownKind {
         api_version: api_version.to_owned(),
         kind: kind.to_owned(),
@@ -159,48 +159,44 @@ fn unknown_kind(api_version: &str, kind: &str) -> ClientError {
     .into()
 }
 
-fn as_object<'a>(value: &'a Value, context: &str) -> Result<&'a Map<String, Value>, ClientError> {
+fn as_object<'a>(value: &'a Value, context: &str) -> Result<&'a Map<String, Value>, WireError> {
     value
         .as_object()
-        .ok_or_else(|| ClientError::decode(format!("{context} must be a JSON object")))
+        .ok_or_else(|| WireError::decode(format!("{context} must be a JSON object")))
 }
 
 fn string_field(
     object: &Map<String, Value>,
     field: &str,
     context: &str,
-) -> Result<String, ClientError> {
+) -> Result<String, WireError> {
     object
         .get(field)
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| ClientError::decode(format!("{context} missing string field `{field}`")))
+        .ok_or_else(|| WireError::decode(format!("{context} missing string field `{field}`")))
 }
 
-fn bool_field(
-    object: &Map<String, Value>,
-    field: &str,
-    context: &str,
-) -> Result<bool, ClientError> {
+fn bool_field(object: &Map<String, Value>, field: &str, context: &str) -> Result<bool, WireError> {
     object
         .get(field)
         .and_then(Value::as_bool)
-        .ok_or_else(|| ClientError::decode(format!("{context} missing bool field `{field}`")))
+        .ok_or_else(|| WireError::decode(format!("{context} missing bool field `{field}`")))
 }
 
 fn string_array_field(
     object: &Map<String, Value>,
     field: &str,
     context: &str,
-) -> Result<Vec<String>, ClientError> {
+) -> Result<Vec<String>, WireError> {
     let array = object
         .get(field)
         .and_then(Value::as_array)
-        .ok_or_else(|| ClientError::decode(format!("{context} missing array field `{field}`")))?;
+        .ok_or_else(|| WireError::decode(format!("{context} missing array field `{field}`")))?;
     let mut values = Vec::with_capacity(array.len());
     for (index, value) in array.iter().enumerate() {
         let text = value.as_str().ok_or_else(|| {
-            ClientError::decode(format!("{context} `{field}[{index}]` must be a string"))
+            WireError::decode(format!("{context} `{field}[{index}]` must be a string"))
         })?;
         values.push(text.to_owned());
     }
@@ -212,12 +208,12 @@ fn cardinality_field(
     object: &Map<String, Value>,
     field: &str,
     context: &str,
-) -> Result<Cardinality, ClientError> {
+) -> Result<Cardinality, WireError> {
     let value = object
         .get(field)
-        .ok_or_else(|| ClientError::decode(format!("{context} missing string field `{field}`")))?;
+        .ok_or_else(|| WireError::decode(format!("{context} missing string field `{field}`")))?;
     Cardinality::deserialize(value).map_err(|error| {
-        ClientError::decode(format!(
+        WireError::decode(format!(
             "{context} `{field}` must be `many` or `single`: {error}"
         ))
     })
@@ -228,7 +224,7 @@ mod tests {
     use serde_json::json;
 
     use super::{Cardinality, Catalog, ResolvedKind};
-    use crate::error::{ClientError, ResolveError};
+    use crate::error::{ResolveError, WireError};
 
     fn catalog() -> Catalog {
         Catalog::parse(&json!({
@@ -399,11 +395,11 @@ mod tests {
         // ASSERT
         assert!(matches!(
             version_error,
-            ClientError::Resolve(ResolveError::UnknownApiVersion(_))
+            WireError::Resolve(ResolveError::UnknownApiVersion(_))
         ));
         assert!(matches!(
             kind_error,
-            ClientError::Resolve(ResolveError::UnknownKind { .. })
+            WireError::Resolve(ResolveError::UnknownKind { .. })
         ));
     }
 
@@ -436,15 +432,15 @@ mod tests {
         // ASSERT
         assert!(matches!(
             non_object,
-            ClientError::Decode(ref message) if message == "catalog must be a JSON object"
+            WireError::Decode(ref message) if message == "catalog must be a JSON object"
         ));
         assert!(matches!(
             missing,
-            ClientError::Resolve(ResolveError::MalformedCatalog(_))
+            WireError::Resolve(ResolveError::MalformedCatalog(_))
         ));
         assert!(matches!(
             entry,
-            ClientError::Resolve(ResolveError::MalformedCatalog(_))
+            WireError::Resolve(ResolveError::MalformedCatalog(_))
         ));
         assert!(entry.to_string().contains("kinds[0]"));
         assert!(field.to_string().contains("status"));

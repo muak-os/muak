@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::error::ClientError;
+use crate::error::WireError;
 use crate::wire::identity::{Precondition, ResourceKey};
 
 /// Parsed wire resource wrapping the raw JSON object.
@@ -16,10 +16,10 @@ impl Resource {
     ///
     /// # Errors
     ///
-    /// Returns [`ClientError::Decode`] when required metadata fields are missing or malformed.
-    pub fn parse(value: Value) -> Result<Self, ClientError> {
+    /// Returns [`WireError::Decode`] when required metadata fields are missing or malformed.
+    pub fn parse(value: Value) -> Result<Self, WireError> {
         let Some(object) = value.as_object() else {
-            return Err(ClientError::decode("resource must be a JSON object"));
+            return Err(WireError::decode("resource must be a JSON object"));
         };
         required_str(object, "api_version")?;
         required_str(object, "kind")?;
@@ -32,9 +32,7 @@ impl Resource {
         validate_finalizers(object)?;
         let spec_valid = object.get("spec").is_some_and(Value::is_object);
         if !spec_valid {
-            return Err(ClientError::decode(
-                "resource field `spec` must be an object",
-            ));
+            return Err(WireError::decode("resource field `spec` must be an object"));
         }
         validate_status(object)?;
         optional_u64(object, "created_at")?;
@@ -172,27 +170,27 @@ impl Resource {
     }
 }
 
-fn required_str(object: &Map<String, Value>, field: &str) -> Result<(), ClientError> {
+fn required_str(object: &Map<String, Value>, field: &str) -> Result<(), WireError> {
     if object.get(field).and_then(Value::as_str).is_some() {
         return Ok(());
     }
 
-    Err(ClientError::decode(format!(
+    Err(WireError::decode(format!(
         "resource missing string field `{field}`"
     )))
 }
 
-fn required_u64(object: &Map<String, Value>, field: &str) -> Result<(), ClientError> {
+fn required_u64(object: &Map<String, Value>, field: &str) -> Result<(), WireError> {
     if object.get(field).and_then(Value::as_u64).is_some() {
         return Ok(());
     }
 
-    Err(ClientError::decode(format!(
+    Err(WireError::decode(format!(
         "resource missing integer field `{field}`"
     )))
 }
 
-fn optional_u64(object: &Map<String, Value>, field: &str) -> Result<(), ClientError> {
+fn optional_u64(object: &Map<String, Value>, field: &str) -> Result<(), WireError> {
     let Some(value) = object.get(field) else {
         return Ok(());
     };
@@ -200,19 +198,19 @@ fn optional_u64(object: &Map<String, Value>, field: &str) -> Result<(), ClientEr
         return Ok(());
     }
 
-    Err(ClientError::decode(format!(
+    Err(WireError::decode(format!(
         "resource field `{field}` must be an integer or null"
     )))
 }
 
-fn validate_finalizers(object: &Map<String, Value>) -> Result<(), ClientError> {
+fn validate_finalizers(object: &Map<String, Value>) -> Result<(), WireError> {
     let Some(array) = object.get("finalizers").and_then(Value::as_array) else {
-        return Err(ClientError::decode(
+        return Err(WireError::decode(
             "resource missing array field `finalizers`",
         ));
     };
     if array.iter().any(|value| value.as_str().is_none()) {
-        return Err(ClientError::decode(
+        return Err(WireError::decode(
             "resource field `finalizers` must contain only strings",
         ));
     }
@@ -220,7 +218,7 @@ fn validate_finalizers(object: &Map<String, Value>) -> Result<(), ClientError> {
     Ok(())
 }
 
-fn validate_status(object: &Map<String, Value>) -> Result<(), ClientError> {
+fn validate_status(object: &Map<String, Value>) -> Result<(), WireError> {
     let Some(status) = object.get("status") else {
         return Ok(());
     };
@@ -228,7 +226,7 @@ fn validate_status(object: &Map<String, Value>) -> Result<(), ClientError> {
         return Ok(());
     }
 
-    Err(ClientError::decode(
+    Err(WireError::decode(
         "resource field `status` must be an object",
     ))
 }
@@ -246,7 +244,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::Resource;
-    use crate::error::ClientError;
+    use crate::error::WireError;
 
     fn resource_value() -> Value {
         json!({
@@ -344,16 +342,14 @@ mod tests {
         let object_error = Resource::parse(not_object).unwrap_err();
 
         // ASSERT
-        assert!(matches!(&missing_error, ClientError::Decode(message) if message.contains("uid")));
+        assert!(matches!(&missing_error, WireError::Decode(message) if message.contains("uid")));
         assert!(
-            matches!(&finalizer_error, ClientError::Decode(message) if message.contains("finalizers"))
+            matches!(&finalizer_error, WireError::Decode(message) if message.contains("finalizers"))
         );
         assert!(
-            matches!(&deletion_error, ClientError::Decode(message) if message.contains("deletion_timestamp"))
+            matches!(&deletion_error, WireError::Decode(message) if message.contains("deletion_timestamp"))
         );
-        assert!(
-            matches!(&status_error, ClientError::Decode(message) if message.contains("status"))
-        );
+        assert!(matches!(&status_error, WireError::Decode(message) if message.contains("status")));
         assert!(object_error.to_string().contains("JSON object"));
     }
 }

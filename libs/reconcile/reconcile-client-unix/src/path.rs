@@ -1,8 +1,8 @@
 //! Path and query construction for the generic reconcile API.
 
-use crate::catalog::ResolvedKind;
-use crate::error::ClientError;
-use crate::wire::identity::Precondition;
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::error::WireError;
+use reconcile_client::wire::identity::Precondition;
 
 /// Default page size used when listing all resources across pages.
 pub(crate) const LIST_LIMIT: usize = 100;
@@ -13,14 +13,14 @@ pub(crate) fn collection(kind: &ResolvedKind) -> String {
 }
 
 /// Builds the resource path for a validated name.
-pub(crate) fn resource(kind: &ResolvedKind, name: &str) -> Result<String, ClientError> {
+pub(crate) fn resource(kind: &ResolvedKind, name: &str) -> Result<String, WireError> {
     validate_name(name)?;
 
     Ok(format!("{}/{name}", collection(kind)))
 }
 
 /// Builds the single resource GET path with optional computed columns.
-pub(crate) fn get(kind: &ResolvedKind, name: &str, columns: bool) -> Result<String, ClientError> {
+pub(crate) fn get(kind: &ResolvedKind, name: &str, columns: bool) -> Result<String, WireError> {
     let target = resource(kind, name)?;
 
     Ok(if columns {
@@ -31,12 +31,12 @@ pub(crate) fn get(kind: &ResolvedKind, name: &str, columns: bool) -> Result<Stri
 }
 
 /// Builds the status update path for a resource.
-pub(crate) fn status(kind: &ResolvedKind, name: &str) -> Result<String, ClientError> {
+pub(crate) fn status(kind: &ResolvedKind, name: &str) -> Result<String, WireError> {
     Ok(format!("{}/status", resource(kind, name)?))
 }
 
 /// Builds the finalizers update path for a resource.
-pub(crate) fn finalizers(kind: &ResolvedKind, name: &str) -> Result<String, ClientError> {
+pub(crate) fn finalizers(kind: &ResolvedKind, name: &str) -> Result<String, WireError> {
     Ok(format!("{}/finalizers", resource(kind, name)?))
 }
 
@@ -54,7 +54,7 @@ pub(crate) fn list(
     limit: usize,
     continue_token: Option<&str>,
     columns: bool,
-) -> Result<String, ClientError> {
+) -> Result<String, WireError> {
     let mut target = format!("{}?limit={limit}", collection(kind));
     if columns {
         target.push_str("&columns=1");
@@ -73,20 +73,20 @@ pub(crate) fn watch(kind: &ResolvedKind, from: u64) -> String {
     format!("{}?watch=1&from={from}", collection(kind))
 }
 
-fn validate_name(name: &str) -> Result<(), ClientError> {
+fn validate_name(name: &str) -> Result<(), WireError> {
     validate_literal("resource name", name)
 }
 
-fn validate_continue_token(token: &str) -> Result<(), ClientError> {
+fn validate_continue_token(token: &str) -> Result<(), WireError> {
     validate_literal("continue token", token)
 }
 
-fn validate_literal(target: &str, value: &str) -> Result<(), ClientError> {
+fn validate_literal(target: &str, value: &str) -> Result<(), WireError> {
     if !value.is_empty() && value.bytes().all(is_safe_byte) {
         return Ok(());
     }
 
-    Err(ClientError::Other(format!(
+    Err(WireError::Other(format!(
         "invalid {target} '{value}': must be non-empty and use only literal URI-safe ASCII characters"
     )))
 }
@@ -97,9 +97,10 @@ fn is_safe_byte(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use reconcile_client::catalog::{Cardinality, ResolvedKind};
+    use reconcile_client::wire::identity::Precondition;
+
     use super::{collection, finalizers, get, list, pins, resource, status, watch};
-    use crate::catalog::{Cardinality, ResolvedKind};
-    use crate::wire::identity::Precondition;
 
     fn kind() -> ResolvedKind {
         ResolvedKind {

@@ -9,17 +9,15 @@ use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use reconcile_api_unix::client::{Client, LineStream};
+use reconcile_client::catalog::{Catalog, ResolvedKind};
+use reconcile_client::error::ResolveError;
+use reconcile_client::wire::identity::{Precondition, ResourceKey};
+use reconcile_client::wire::object::Resource;
 use serde_json::Value;
 
-use crate::catalog::{Catalog, ResolvedKind};
-use crate::error::{ClientError, ResolveError};
+use crate::error::ClientError;
+use crate::events::WatchStream;
 use crate::path;
-use crate::wire::events;
-use crate::wire::identity::{Precondition, ResourceKey};
-use crate::wire::object::Resource;
-
-/// Public alias for the typed watch event stream.
-pub type WatchStream = events::WatchStream;
 
 /// One parsed list page.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,8 +104,9 @@ impl ApiClient {
         kind: &str,
     ) -> Result<ResolvedKind, ClientError> {
         let catalog = self.catalog().await?;
+        let kind = catalog.resolve(api_version, kind)?;
 
-        catalog.resolve(api_version, kind).cloned()
+        Ok(kind.clone())
     }
 
     /// Resolves the first catalog entry matching a plural, singular, or short collection alias
@@ -325,11 +324,11 @@ pub(super) const fn raw(client: &mut ApiClient) -> &mut Client {
 mod tests {
     use alloc::collections::BTreeMap;
 
+    use reconcile_client::wire::identity::ResourceKey;
+    use reconcile_client::wire::object::Resource;
     use serde_json::json;
 
     use super::ListSnapshot;
-    use crate::wire::identity::ResourceKey;
-    use crate::wire::object::Resource;
 
     fn resource(name: &str) -> Resource {
         Resource::parse(json!({

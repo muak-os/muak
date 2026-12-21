@@ -1,9 +1,8 @@
-//! Typed NDJSON watch event parsing and streaming.
+//! Typed NDJSON watch event parsing.
 
-use reconcile_api_unix::client::LineStream;
 use serde_json::Value;
 
-use crate::error::ClientError;
+use crate::error::WireError;
 use crate::wire::object::Resource;
 
 /// One typed event from a watch stream.
@@ -29,16 +28,16 @@ impl WatchEvent {
     ///
     /// # Errors
     ///
-    /// Returns [`ClientError::Decode`] when the event type, event field, or resource payload is malformed.
-    pub fn parse(value: Value) -> Result<Self, ClientError> {
+    /// Returns [`WireError::Decode`] when the event type, event field, or resource payload is malformed.
+    pub fn parse(value: Value) -> Result<Self, WireError> {
         let Value::Object(mut object) = value else {
-            return Err(ClientError::decode("watch event must be a JSON object"));
+            return Err(WireError::decode("watch event must be a JSON object"));
         };
         let event_type = object
             .get("type")
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .ok_or_else(|| ClientError::decode("watch event missing string field `type`"))?;
+            .ok_or_else(|| WireError::decode("watch event missing string field `type`"))?;
 
         match event_type.as_str() {
             "added" => Ok(Self::Added(resource_event(object.remove("resource"))?)),
@@ -48,61 +47,24 @@ impl WatchEvent {
                 resource_version: bookmark_version(object.remove("resource_version"))?,
             }),
             "resync" => Ok(Self::Resync),
-            other => Err(ClientError::decode(format!(
+            other => Err(WireError::decode(format!(
                 "unknown watch event type `{other}`"
             ))),
         }
     }
 }
 
-/// Typed NDJSON watch stream over an open line stream.
-pub struct WatchStream {
-    lines: LineStream,
-}
-
-impl WatchStream {
-    /// Reads and parses the next non-empty watch event, returning `None` at end of stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ClientError::Io`] on stream transport failures, [`ClientError::Json`] when a
-    /// line is not valid JSON, and [`ClientError::Decode`] when the event shape is invalid.
-    pub async fn next_event(&mut self) -> Result<Option<WatchEvent>, ClientError> {
-        let Some(line) = self.next_non_empty_line().await? else {
-            return Ok(None);
-        };
-        let value = serde_json::from_str::<Value>(&line)?;
-
-        WatchEvent::parse(value).map(Some)
-    }
-
-    /// Wraps an open line stream with typed watch event parsing.
-    #[must_use = "creates a typed watch stream"]
-    pub(crate) const fn new(lines: LineStream) -> Self {
-        Self { lines }
-    }
-
-    async fn next_non_empty_line(&mut self) -> Result<Option<String>, ClientError> {
-        let mut line = self.lines.next_line().await?;
-        while line.as_deref().is_some_and(|text| text.trim().is_empty()) {
-            line = self.lines.next_line().await?;
-        }
-
-        Ok(line)
-    }
-}
-
-fn resource_event(value: Option<Value>) -> Result<Resource, ClientError> {
+fn resource_event(value: Option<Value>) -> Result<Resource, WireError> {
     let value =
-        value.ok_or_else(|| ClientError::decode("resource event missing `resource` field"))?;
+        value.ok_or_else(|| WireError::decode("resource event missing `resource` field"))?;
 
     Resource::parse(value)
 }
 
-fn bookmark_version(value: Option<Value>) -> Result<u64, ClientError> {
+fn bookmark_version(value: Option<Value>) -> Result<u64, WireError> {
     value
         .and_then(|value| value.as_u64())
-        .ok_or_else(|| ClientError::decode("bookmark event missing integer `resource_version`"))
+        .ok_or_else(|| WireError::decode("bookmark event missing integer `resource_version`"))
 }
 
 #[cfg(test)]
@@ -110,7 +72,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::WatchEvent;
-    use crate::error::ClientError;
+    use crate::error::WireError;
     use crate::wire::object::Resource;
 
     fn resource(name: &str) -> Value {
@@ -177,22 +139,22 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(unknown_error, ClientError::Decode(ref message) if message.contains("gone"))
+            matches!(unknown_error, WireError::Decode(ref message) if message.contains("gone"))
         );
         assert!(
-            matches!(type_error, ClientError::Decode(ref message) if message.contains("string field `type`"))
+            matches!(type_error, WireError::Decode(ref message) if message.contains("string field `type`"))
         );
         assert!(
-            matches!(resource_error, ClientError::Decode(ref message) if message.contains("resource"))
+            matches!(resource_error, WireError::Decode(ref message) if message.contains("resource"))
         );
         assert!(
-            matches!(version_error, ClientError::Decode(ref message) if message.contains("resource_version"))
+            matches!(version_error, WireError::Decode(ref message) if message.contains("resource_version"))
         );
         assert!(
-            matches!(payload_error, ClientError::Decode(ref message) if message.contains("api_version"))
+            matches!(payload_error, WireError::Decode(ref message) if message.contains("api_version"))
         );
         assert!(
-            matches!(object_error, ClientError::Decode(ref message) if message.contains("JSON object"))
+            matches!(object_error, WireError::Decode(ref message) if message.contains("JSON object"))
         );
     }
 }
