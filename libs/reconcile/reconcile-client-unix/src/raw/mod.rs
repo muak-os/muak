@@ -1,4 +1,4 @@
-//! HTTP/2 prior-knowledge client over a Unix socket.
+//! Low-level HTTP/2 prior-knowledge Unix socket client.
 
 mod line;
 mod request;

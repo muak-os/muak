@@ -9,7 +9,6 @@ mod write;
 use alloc::collections::BTreeMap;
 use std::path::Path;
 
-use reconcile_api_unix::client::{Client, LineStream};
 use reconcile_client::catalog::{Catalog, ResolvedKind};
 use reconcile_client::wire::identity::{Precondition, ResourceKey};
 use reconcile_client::wire::object::Resource;
@@ -17,6 +16,7 @@ use serde_json::Value;
 
 use crate::error::ClientError;
 use crate::events::WatchStream;
+use crate::raw::{Client, LineStream};
 
 /// Parsed response of one apply call.
 #[derive(Clone, Debug, PartialEq)]
