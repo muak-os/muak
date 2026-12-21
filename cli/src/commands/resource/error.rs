@@ -1,4 +1,4 @@
-use reconcile_client::ClientError;
+use reconcile_client::error::ClientError;
 
 /// Converts a client error into a user-facing CLI error.
 pub(crate) fn convert(error: ClientError) -> anyhow::Error {
@@ -14,8 +14,7 @@ pub(crate) fn convert(error: ClientError) -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
-    use reconcile_client::ClientError;
-    use reconcile_client::error::{ApiCallError, ResolveError};
+    use reconcile_client::error::{ApiCallError, ClientError, ResolveError};
 
     use super::convert;
 
