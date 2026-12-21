@@ -16,7 +16,7 @@ use reconciled::Config;
 async fn main(notifier: NotifyClient) -> Result<()> {
     notifier.status("Loading resources", Health::Healthy)?;
 
-    let config = Config::from_env();
+    let config = Config::default();
     let api = Arc::new(reconciled::build_api(&config).context("failed to build resource API")?);
     reconciled::prepare_socket(&config.socket_path)
         .with_context(|| format!("failed to prepare socket {}", config.socket_path.display()))?;

@@ -34,11 +34,6 @@ pub const DEFAULT_DEFINITIONS_DIR: &str = "/run/reconcile/definitions";
 /// Default path of the persisted store snapshot.
 pub const DEFAULT_STORE_PATH: &str = "/run/state/store.toml";
 
-const SOCKET_ENV: &str = "MUAK_RECONCILE_SOCKET";
-const GRPC_SOCKET_ENV: &str = "MUAK_RECONCILE_GRPC_SOCKET";
-const DEFINITIONS_ENV: &str = "MUAK_RECONCILE_DEFINITIONS_DIR";
-const STORE_ENV: &str = "MUAK_RECONCILE_STORE";
-
 /// Paths and clock used by the reconciled daemon.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -74,27 +69,6 @@ impl Config {
             grpc_socket_path: grpc_socket_path.into(),
             definitions_dir: definitions_dir.into(),
             store_path: store_path.into(),
-            clock: clock::unix_now,
-        }
-    }
-
-    /// Reads configuration paths from the environment, treating empty or whitespace-only values as defaults.
-    #[must_use = "the configuration must be used to start the daemon"]
-    pub fn from_env() -> Self {
-        Self::from_lookup(|name| std::env::var(name).ok())
-    }
-
-    /// Reads configuration paths from a lookup function, defaulting empty or whitespace-only values.
-    #[must_use = "the configuration must be used to start the daemon"]
-    pub fn from_lookup<F>(lookup: F) -> Self
-    where
-        F: Fn(&str) -> Option<String>,
-    {
-        Self {
-            socket_path: path_or_default(&lookup, SOCKET_ENV, DEFAULT_SOCKET_PATH),
-            grpc_socket_path: path_or_default(&lookup, GRPC_SOCKET_ENV, DEFAULT_GRPC_SOCKET_PATH),
-            definitions_dir: path_or_default(&lookup, DEFINITIONS_ENV, DEFAULT_DEFINITIONS_DIR),
-            store_path: path_or_default(&lookup, STORE_ENV, DEFAULT_STORE_PATH),
             clock: clock::unix_now,
         }
     }
@@ -195,16 +169,6 @@ pub fn build_api(config: &Config) -> Result<Api> {
     let persistence = Arc::new(TomlPersistence::new(config.store_path.clone()));
 
     Ok(Api::new(store, persistence).with_clock(config.clock))
-}
-
-fn path_or_default<F>(lookup: &F, name: &str, default: &str) -> PathBuf
-where
-    F: Fn(&str) -> Option<String>,
-{
-    match lookup(name) {
-        Some(value) if !value.trim().is_empty() => PathBuf::from(value),
-        _ => PathBuf::from(default),
-    }
 }
 
 fn warn_unregistered(registry: &Registry, snapshot: &Value) {
