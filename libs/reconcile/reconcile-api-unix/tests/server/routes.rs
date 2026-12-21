@@ -3,8 +3,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::common::{
-        LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, TestServer, api, apply, apply_body, delete,
-        envelope, finalizers_body, get, link_document, plain_document, put, status_body, timed,
+        LINK_API, LINK_KIND, PLAIN_API, PLAIN_KIND, TestServer, api, apply, delete, envelope,
+        finalizers_body, get, link_document, link_header, plain_document, put, status_body, timed,
     };
 
     #[tokio::test]
@@ -55,52 +55,66 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn apply_json_creates_resources_and_maps_invalid_documents() {
-        timed(apply_json_body()).await;
+    async fn apply_toml_creates_resources_and_validates_documents() {
+        timed(apply_creation_body()).await;
     }
 
-    async fn apply_json_body() {
+    async fn apply_creation_body() {
         // ARRANGE
         let server = TestServer::start(api());
         let mut client = server.client().await;
+        let invalid_spec = format!("{}\n[[link]]\nname = \"bad\"\n", link_header());
 
         // ACT
-        let applied = apply(
+        let link_applied = apply(
             &mut client,
-            &[
-                link_document("alpha", json!({"mtu": 1500_u64})),
-                plain_document("plain0"),
-            ],
+            &[link_document("alpha", json!({"mtu": 1500_u64}))],
         )
         .await;
+        let plain_applied = apply(&mut client, &[plain_document("plain0")]).await;
         let link = get(
             &mut client,
             &format!("/apis/{LINK_API}/links/alpha?columns=1"),
         )
         .await;
         let plain = get(&mut client, &format!("/apis/{PLAIN_API}/plains/plain0")).await;
-        let unknown = apply(
-            &mut client,
-            &[json!({
-                "api_version": LINK_API,
-                "kind": "Ghost",
-                "name": "ghost0",
-                "spec": {}
-            })],
-        )
-        .await;
+        let invalid = client
+            .request_with_content_type(
+                "POST",
+                "/apply",
+                Some("application/toml"),
+                Some(invalid_spec.as_bytes()),
+            )
+            .await
+            .unwrap();
         let malformed = client
-            .request("POST", "/apply", Some(b"not-json"))
+            .request_with_content_type(
+                "POST",
+                "/apply",
+                Some("application/toml"),
+                Some(b"not-toml"),
+            )
             .await
             .unwrap();
 
         // ASSERT
-        assert_eq!(applied.status, 200);
+        assert_eq!(link_applied.status, 200);
         assert_eq!(
-            applied.json().unwrap(),
+            link_applied.json().unwrap(),
             json!({
                 "created": [
-                    {"api_version": LINK_API, "kind": LINK_KIND, "name": "alpha"},
+                    {"api_version": LINK_API, "kind": LINK_KIND, "name": "alpha"}
+                ],
+                "updated": [],
+                "deleted": [],
+                "resource_version": 1_u64
+            })
+        );
+        assert_eq!(plain_applied.status, 200);
+        assert_eq!(
+            plain_applied.json().unwrap(),
+            json!({
+                "created": [
                     {"api_version": PLAIN_API, "kind": PLAIN_KIND, "name": "plain0"}
                 ],
                 "updated": [],
@@ -138,31 +152,32 @@ mod tests {
         assert_eq!(plain_body["name"], json!("plain0"));
         assert_eq!(plain_body["spec"], json!({"value": "unset"}));
         assert!(plain_body.get("status").is_none());
-        assert_eq!(unknown.status, 422);
+        assert_eq!(invalid.status, 422);
+        let invalid_body = envelope(&invalid);
+        assert_eq!(invalid_body["reason"], json!("Invalid"));
+        assert_eq!(invalid_body["details"]["document"], json!("Link bad"));
         assert_eq!(
-            envelope(&unknown),
-            json!({
-                "reason": "Invalid",
-                "message": "kind: UnknownKind",
-                "details": {"errors": [{"field": "kind", "reason": "UnknownKind"}]}
-            })
+            invalid_body["details"]["errors"],
+            json!([{"field": "type", "reason": "missing field"}])
         );
         assert_eq!(malformed.status, 400);
         assert_eq!(envelope(&malformed)["reason"], json!("BadRequest"));
     }
 
     #[tokio::test]
-    async fn apply_toml_dispatches_by_content_type_and_maps_errors() {
-        timed(apply_toml_body()).await;
+    async fn apply_toml_dispatches_by_content_type() {
+        timed(apply_dispatch_body()).await;
     }
 
-    async fn apply_toml_body() {
+    async fn apply_dispatch_body() {
         // ARRANGE
         let server = TestServer::start(api());
         let mut client = server.client().await;
-        let valid = "api_version = \"network.reconcile.dev/v1alpha1\"\n\n[[link]]\nname = \"toml-a\"\ntype = \"dummy\"\nup = true\nmtu = 1500\n";
-        let invalid_spec =
-            "api_version = \"network.reconcile.dev/v1alpha1\"\n\n[[link]]\nname = \"bad\"\n";
+        let header = link_header();
+        let valid = format!(
+            "{header}\n[[link]]\nname = \"toml-a\"\ntype = \"dummy\"\nup = true\nmtu = 1500\n"
+        );
+        let parameterized = format!("{header}\n[[link]]\nname = \"toml-b\"\ntype = \"dummy\"\n");
 
         // ACT
         let created = client
@@ -175,34 +190,12 @@ mod tests {
             .await
             .unwrap();
         let fetched = get(&mut client, &format!("/apis/{LINK_API}/links/toml-a")).await;
-        let malformed = client
+        let dispatched = client
             .request_with_content_type(
                 "POST",
                 "/apply",
-                Some("application/toml"),
-                Some(b"api_version = "),
-            )
-            .await
-            .unwrap();
-        let invalid = client
-            .request_with_content_type(
-                "POST",
-                "/apply",
-                Some("application/toml"),
-                Some(invalid_spec.as_bytes()),
-            )
-            .await
-            .unwrap();
-        let unsupported = client
-            .request_with_content_type("POST", "/apply", Some("text/plain"), Some(b"data"))
-            .await
-            .unwrap();
-        let absent = client
-            .request_with_content_type(
-                "POST",
-                "/apply",
-                None,
-                Some(&apply_body(&[link_document("absent-a", json!({}))])),
+                Some("Application/TOML; charset=utf-8"),
+                Some(parameterized.as_bytes()),
             )
             .await
             .unwrap();
@@ -225,22 +218,125 @@ mod tests {
             fetched.json().unwrap()["spec"],
             json!({"type": "dummy", "up": true, "mtu": 1500_u64})
         );
+        assert_eq!(dispatched.status, 200);
+        assert_eq!(
+            dispatched.json().unwrap(),
+            json!({
+                "created": [
+                    {"api_version": LINK_API, "kind": LINK_KIND, "name": "toml-b"}
+                ],
+                "updated": [],
+                "deleted": [],
+                "resource_version": 2_u64
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_toml_rejects_unsupported_media_types() {
+        timed(apply_rejection_body()).await;
+    }
+
+    async fn apply_rejection_body() {
+        // ARRANGE
+        let server = TestServer::start(api());
+        let mut client = server.client().await;
+        let header = link_header();
+        let plain_toml = format!("{header}\n[[link]]\nname = \"toml-c\"\ntype = \"dummy\"\n");
+
+        // ACT
+        let unsupported = client
+            .request_with_content_type(
+                "POST",
+                "/apply",
+                Some("text/plain"),
+                Some(plain_toml.as_bytes()),
+            )
+            .await
+            .unwrap();
+        let absent = client
+            .request_with_content_type("POST", "/apply", None, Some(header.as_bytes()))
+            .await
+            .unwrap();
+        let json_body = client
+            .request_with_content_type(
+                "POST",
+                "/apply",
+                Some("application/json"),
+                Some(plain_toml.as_bytes()),
+            )
+            .await
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(unsupported.status, 400);
+        assert_eq!(
+            envelope(&unsupported),
+            json!({
+                "reason": "BadRequest",
+                "message": "unsupported content type: text/plain"
+            })
+        );
+        assert_eq!(absent.status, 400);
+        assert_eq!(
+            envelope(&absent),
+            json!({
+                "reason": "BadRequest",
+                "message": "missing content type: expected application/toml"
+            })
+        );
+        assert_eq!(json_body.status, 400);
+        assert_eq!(
+            envelope(&json_body),
+            json!({
+                "reason": "BadRequest",
+                "message": "unsupported content type: application/json"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_toml_maps_malformed_and_unknown_documents() {
+        timed(apply_errors_body()).await;
+    }
+
+    async fn apply_errors_body() {
+        // ARRANGE
+        let server = TestServer::start(api());
+        let mut client = server.client().await;
+        let unknown_table = format!("{}\n[[ghosts]]\nname = \"ghost0\"\n", link_header());
+
+        // ACT
+        let malformed = client
+            .request_with_content_type(
+                "POST",
+                "/apply",
+                Some("application/toml"),
+                Some(b"api_version = "),
+            )
+            .await
+            .unwrap();
+        let unknown = client
+            .request_with_content_type(
+                "POST",
+                "/apply",
+                Some("application/toml"),
+                Some(unknown_table.as_bytes()),
+            )
+            .await
+            .unwrap();
+
+        // ASSERT
         assert_eq!(malformed.status, 400);
         assert_eq!(envelope(&malformed)["reason"], json!("BadRequest"));
-        assert_eq!(invalid.status, 422);
-        let invalid_body = envelope(&invalid);
-        assert_eq!(invalid_body["reason"], json!("Invalid"));
-        assert_eq!(invalid_body["details"]["document"], json!("Link bad"));
+        assert_eq!(unknown.status, 422);
         assert_eq!(
-            invalid_body["details"]["errors"],
-            json!([{"field": "type", "reason": "missing field"}])
-        );
-        assert_eq!(unsupported.status, 400);
-        assert_eq!(envelope(&unsupported)["reason"], json!("BadRequest"));
-        assert_eq!(absent.status, 200);
-        assert_eq!(
-            absent.json().unwrap()["created"][0]["name"],
-            json!("absent-a")
+            envelope(&unknown),
+            json!({
+                "reason": "Invalid",
+                "message": "kind: UnknownKind",
+                "details": {"errors": [{"field": "kind", "reason": "UnknownKind"}]}
+            })
         );
     }
 
@@ -471,12 +567,10 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(api());
         let mut client = server.client().await;
-        let applied = apply(
-            &mut client,
-            &[link_document("alpha", json!({})), plain_document("plain0")],
-        )
-        .await;
+        let applied = apply(&mut client, &[link_document("alpha", json!({}))]).await;
         assert_eq!(applied.status, 200);
+        let plain = apply(&mut client, &[plain_document("plain0")]).await;
+        assert_eq!(plain.status, 200);
 
         // ACT
         let conflict = delete(

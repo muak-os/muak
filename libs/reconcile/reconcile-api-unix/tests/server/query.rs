@@ -3,7 +3,8 @@ mod tests {
     use serde_json::json;
 
     use crate::common::{
-        LINK_API, TestServer, api, apply, delete, envelope, link_document, put, status_body, timed,
+        LINK_API, TestServer, api, apply, apply_body, delete, envelope, link_document, put,
+        status_body, timed,
     };
 
     #[tokio::test]
@@ -85,7 +86,12 @@ mod tests {
             delete(&mut client, &format!("{resource_path}?columns=1")).await,
             client.request("GET", "/apis?x=1", None).await.unwrap(),
             client
-                .request("POST", "/apply?x=1", Some(b"[]"))
+                .request_with_content_type(
+                    "POST",
+                    "/apply?x=1",
+                    Some("application/toml"),
+                    Some(&apply_body(&[link_document("alpha", json!({}))])),
+                )
                 .await
                 .unwrap(),
         ];

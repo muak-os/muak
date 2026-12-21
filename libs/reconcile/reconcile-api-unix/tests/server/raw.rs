@@ -28,7 +28,10 @@ mod tests {
         let mut client = server.client().await;
 
         // ACT
-        let response = client.request("POST", "/apply", Some(&body)).await.unwrap();
+        let response = client
+            .request_with_content_type("POST", "/apply", Some("application/toml"), Some(&body))
+            .await
+            .unwrap();
         let missing = get(&mut client, &format!("/apis/{LINK_API}/links/oversize")).await;
 
         // ASSERT
@@ -69,7 +72,7 @@ mod tests {
             server.path(),
             "POST",
             "/apply",
-            vec![("content-type", HeaderValue::from_static("application/json"))],
+            vec![("content-type", HeaderValue::from_static("application/toml"))],
             chunks,
         )
         .await;
@@ -148,7 +151,7 @@ mod tests {
                 CONTENT_TYPE.as_str(),
                 HeaderValue::from_bytes(b"application/\xff").unwrap(),
             )],
-            vec![b"[]".to_vec()],
+            vec![b"api_version = \"network.reconcile.dev/v1alpha1\"\n".to_vec()],
         )
         .await;
 
