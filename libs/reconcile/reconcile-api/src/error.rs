@@ -10,8 +10,6 @@ use reconcile_store::types::ApplyError;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
-use crate::error_details;
-
 /// Failure returned by a resource API method.
 #[expect(
     clippy::module_name_repetitions,
@@ -84,7 +82,7 @@ impl ApiError {
         let mut object = Map::new();
         object.insert(String::from("reason"), Value::String(self.reason().into()));
         object.insert(String::from("message"), Value::String(self.to_string()));
-        if let Some(details) = self.details() {
+        if let Some(details) = crate::wire::error_details(self) {
             object.insert(String::from("details"), details);
         }
 
@@ -101,25 +99,6 @@ impl ApiError {
             Self::Gone => "Gone",
             Self::RequestTooLarge => "RequestTooLarge",
             Self::Internal => "Internal",
-        }
-    }
-
-    fn details(&self) -> Option<Value> {
-        match *self {
-            Self::Invalid {
-                ref document,
-                ref errors,
-            } => Some(error_details::invalid(document.as_deref(), errors)),
-            Self::Conflict {
-                uid,
-                resource_version,
-            } => Some(error_details::conflict(uid, resource_version)),
-            Self::BadRequest { .. }
-            | Self::NotFound
-            | Self::Forbidden
-            | Self::Gone
-            | Self::RequestTooLarge
-            | Self::Internal => None,
         }
     }
 }

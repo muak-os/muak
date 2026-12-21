@@ -1,11 +1,14 @@
-//! Direct JSON wire shapes for catalog, resources, keys, results, and watch events.
+//! Direct JSON wire shapes for catalog, resources, keys, results, error envelopes, and watch events.
 
 use reconcile_core::definition::Definition;
-use reconcile_core::meta::{Resource, ResourceKey, ResourceVersion};
+use reconcile_core::failure::{ValidationError, ValidationErrors};
+use reconcile_core::meta::{Resource, ResourceKey, ResourceVersion, Uid};
 use reconcile_core::registry::Registry;
 use reconcile_store::events::WatchEvent;
 use reconcile_store::types::{ApplyResult, FinalizerResult};
 use serde_json::{Map, Value, json};
+
+use crate::error::ApiError;
 
 /// Builds the `GET /apis` catalog object listing every registered kind in registry order.
 pub(crate) fn catalog(registry: &Registry) -> Value {
@@ -103,6 +106,26 @@ pub(crate) fn watch_event(definition: &Definition, event: &WatchEvent) -> Value 
     }
 }
 
+/// Builds the optional `details` object of an error envelope.
+pub(crate) fn error_details(error: &ApiError) -> Option<Value> {
+    match *error {
+        ApiError::Invalid {
+            ref document,
+            ref errors,
+        } => Some(invalid_details(document.as_deref(), errors)),
+        ApiError::Conflict {
+            uid,
+            resource_version,
+        } => Some(conflict_details(uid, resource_version)),
+        ApiError::BadRequest { .. }
+        | ApiError::NotFound
+        | ApiError::Forbidden
+        | ApiError::Gone
+        | ApiError::RequestTooLarge
+        | ApiError::Internal => None,
+    }
+}
+
 fn definition_json(definition: &Definition) -> Value {
     let short_names = definition
         .short_names
@@ -159,4 +182,43 @@ fn resource_event(
         "type": event_type,
         "resource": resource(definition, key, stored, false),
     })
+}
+
+fn invalid_details(document: Option<&str>, errors: &ValidationErrors) -> Value {
+    let mut details = Map::new();
+    if let Some(document) = document {
+        details.insert(
+            String::from("document"),
+            Value::String(String::from(document)),
+        );
+    }
+    let list = errors.iter().map(error_entry).collect();
+    details.insert(String::from("errors"), Value::Array(list));
+
+    Value::Object(details)
+}
+
+fn conflict_details(uid: Uid, resource_version: ResourceVersion) -> Value {
+    let mut details = Map::new();
+    details.insert(String::from("uid"), Value::from(uid.get()));
+    details.insert(
+        String::from("resource_version"),
+        Value::from(resource_version.get()),
+    );
+
+    Value::Object(details)
+}
+
+fn error_entry(error: &ValidationError) -> Value {
+    let mut entry = Map::new();
+    entry.insert(
+        String::from("field"),
+        Value::String(String::from(error.field.as_str())),
+    );
+    entry.insert(
+        String::from("reason"),
+        Value::String(String::from(error.reason.as_str())),
+    );
+
+    Value::Object(entry)
 }
