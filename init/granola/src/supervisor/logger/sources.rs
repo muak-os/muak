@@ -2,28 +2,19 @@
 
 use std::os::fd::OwnedFd;
 
+use granola_api::log::{Level, Stream};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
-use super::{LogLevel, LogStream, LogWriter};
+use super::LogWriter;
 
 /// Captures logs from the given stdout and stderr file descriptors, forwards them to the logger.
 pub(crate) fn capture(name: &str, stdout_fd: OwnedFd, stderr_fd: OwnedFd, logger: &LogWriter) {
-    spawn_reader(
-        name.to_owned(),
-        stdout_fd,
-        LogStream::Stdout,
-        logger.clone(),
-    );
-    spawn_reader(
-        name.to_owned(),
-        stderr_fd,
-        LogStream::Stderr,
-        logger.clone(),
-    );
+    spawn_reader(name.to_owned(), stdout_fd, Stream::Stdout, logger.clone());
+    spawn_reader(name.to_owned(), stderr_fd, Stream::Stderr, logger.clone());
 }
 
 /// Extracts a kernel-style syslog priority prefix from a log line.
-fn parse_level_prefix(line: &str, default: LogLevel) -> (LogLevel, &str) {
+fn parse_level_prefix(line: &str, default: Level) -> (Level, &str) {
     let Some(rest) = line.strip_prefix('<') else {
         return (default, line);
     };
@@ -33,15 +24,15 @@ fn parse_level_prefix(line: &str, default: LogLevel) -> (LogLevel, &str) {
     let Ok(number) = number.parse::<u8>() else {
         return (default, line);
     };
-    let level = LogLevel::try_from(number).unwrap_or(default);
+    let level = Level::try_from(number).unwrap_or(default);
 
     (level, message)
 }
 
-fn spawn_reader(name: String, fd: OwnedFd, stream: LogStream, logger: LogWriter) {
+fn spawn_reader(name: String, fd: OwnedFd, stream: Stream, logger: LogWriter) {
     let default_level = match stream {
-        LogStream::Stdout => LogLevel::Info,
-        LogStream::Stderr => LogLevel::Error,
+        Stream::Stdout => Level::Info,
+        Stream::Stderr => Level::Error,
     };
     tokio::spawn(async move {
         let async_fd = tokio::fs::File::from_std(std::fs::File::from(fd));
@@ -79,12 +70,7 @@ pub(crate) fn kmsg(logger: &LogWriter) {
                 Some((_, message)) => message,
                 None => line.as_str(),
             };
-            logger.append(
-                "kernel",
-                LogStream::Stdout,
-                LogLevel::Info,
-                message.to_owned(),
-            );
+            logger.append("kernel", Stream::Stdout, Level::Info, message.to_owned());
         }
     });
 }
@@ -99,10 +85,10 @@ mod tests {
         let line = "<7>some debug info";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Info);
+        let (level, message) = parse_level_prefix(line, Level::Info);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Debug);
+        assert_eq!(level, Level::Debug);
         assert_eq!(message, "some debug info");
     }
 
@@ -112,10 +98,10 @@ mod tests {
         let line = "<4>something concerning";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Info);
+        let (level, message) = parse_level_prefix(line, Level::Info);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Warn);
+        assert_eq!(level, Level::Warn);
         assert_eq!(message, "something concerning");
     }
 
@@ -125,10 +111,10 @@ mod tests {
         let line = "<3>bad thing happened";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Info);
+        let (level, message) = parse_level_prefix(line, Level::Info);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Error);
+        assert_eq!(level, Level::Error);
         assert_eq!(message, "bad thing happened");
     }
 
@@ -139,14 +125,10 @@ mod tests {
             let line = format!("<{number}>critical message");
 
             // ACT
-            let (level, message) = parse_level_prefix(&line, LogLevel::Info);
+            let (level, message) = parse_level_prefix(&line, Level::Info);
 
             // ASSERT
-            assert_eq!(
-                level,
-                LogLevel::Error,
-                "level <{number}> should map to Error"
-            );
+            assert_eq!(level, Level::Error, "level <{number}> should map to Error");
             assert_eq!(message, "critical message");
         }
     }
@@ -157,10 +139,10 @@ mod tests {
         let line = "<5>normal but significant";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Error);
+        let (level, message) = parse_level_prefix(line, Level::Error);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Info);
+        assert_eq!(level, Level::Info);
         assert_eq!(message, "normal but significant");
     }
 
@@ -170,10 +152,10 @@ mod tests {
         let line = "just a normal message";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Info);
+        let (level, message) = parse_level_prefix(line, Level::Info);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Info);
+        assert_eq!(level, Level::Info);
         assert_eq!(message, "just a normal message");
     }
 
@@ -183,10 +165,10 @@ mod tests {
         let line = "some stderr output";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Error);
+        let (level, message) = parse_level_prefix(line, Level::Error);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Error);
+        assert_eq!(level, Level::Error);
         assert_eq!(message, "some stderr output");
     }
 
@@ -196,10 +178,10 @@ mod tests {
         let line = "<99>some message";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Info);
+        let (level, message) = parse_level_prefix(line, Level::Info);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Info);
+        assert_eq!(level, Level::Info);
         assert_eq!(message, "some message");
     }
 
@@ -209,10 +191,10 @@ mod tests {
         let line = "<7 missing close bracket";
 
         // ACT
-        let (level, message) = parse_level_prefix(line, LogLevel::Info);
+        let (level, message) = parse_level_prefix(line, Level::Info);
 
         // ASSERT
-        assert_eq!(level, LogLevel::Info);
+        assert_eq!(level, Level::Info);
         assert_eq!(message, "<7 missing close bracket");
     }
 }

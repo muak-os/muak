@@ -1,3 +1,4 @@
+use granola_api::log::{Entry, Level, Source as _, Stream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -5,9 +6,10 @@ use tonic::{Request, Response, Status};
 
 use super::proto::log::log_service_server::{LogService, LogServiceServer};
 use super::proto::log::{
-    FollowLogsRequest, GetLogsRequest, GetLogsResponse, Level, LogEntry as ProtoLogEntry, Stream,
+    FollowLogsRequest, GetLogsRequest, GetLogsResponse, Level as ProtoLevel,
+    LogEntry as ProtoLogEntry, Stream as ProtoStream,
 };
-use crate::supervisor::logger::{LogEntry, LogLevel, LogReader, LogStream};
+use crate::supervisor::logger::LogReader;
 
 pub(crate) struct ServiceImpl {
     reader: LogReader,
@@ -91,19 +93,19 @@ pub(crate) fn service(reader: LogReader) -> LogServiceServer<ServiceImpl> {
     LogServiceServer::new(ServiceImpl { reader })
 }
 
-fn to_proto_entry(entry: LogEntry) -> ProtoLogEntry {
+fn to_proto_entry(entry: Entry) -> ProtoLogEntry {
     ProtoLogEntry {
         timestamp: entry.timestamp_nanos,
         service: entry.service,
         stream: match entry.stream {
-            LogStream::Stdout => Stream::Stdout.into(),
-            LogStream::Stderr => Stream::Stderr.into(),
+            Stream::Stdout => ProtoStream::Stdout.into(),
+            Stream::Stderr => ProtoStream::Stderr.into(),
         },
         level: match entry.level {
-            LogLevel::Error => Level::Error.into(),
-            LogLevel::Warn => Level::Warn.into(),
-            LogLevel::Info => Level::Info.into(),
-            LogLevel::Debug => Level::Debug.into(),
+            Level::Error => ProtoLevel::Error.into(),
+            Level::Warn => ProtoLevel::Warn.into(),
+            Level::Info => ProtoLevel::Info.into(),
+            Level::Debug => ProtoLevel::Debug.into(),
         },
         message: entry.message,
     }
@@ -115,19 +117,19 @@ mod tests {
     use tonic::Request;
 
     use super::*;
-    use crate::supervisor::logger::{self, LogEntry, LogLevel, LogStream};
+    use crate::supervisor::logger;
 
     /// Appends a stdout info message for the `svc` test service.
     fn append_message(writer: &logger::LogWriter, message: String) {
-        writer.append("svc", LogStream::Stdout, LogLevel::Info, message);
+        writer.append("svc", Stream::Stdout, Level::Info, message);
     }
 
-    fn make_entry(service: &str, stream: LogStream, message: &str, ts: u64) -> LogEntry {
-        LogEntry {
+    fn make_entry(service: &str, stream: Stream, message: &str, ts: u64) -> Entry {
+        Entry {
             timestamp_nanos: ts,
             service: service.to_owned(),
             stream,
-            level: LogLevel::Info,
+            level: Level::Info,
             message: message.to_owned(),
         }
     }
@@ -135,7 +137,7 @@ mod tests {
     #[test]
     fn to_proto_entry_stdout() {
         // ARRANGE
-        let entry = make_entry("svc", LogStream::Stdout, "hello", 12345);
+        let entry = make_entry("svc", Stream::Stdout, "hello", 12345);
 
         // ACT
         let proto = to_proto_entry(entry);
@@ -144,38 +146,38 @@ mod tests {
         assert_eq!(proto.timestamp, 12345);
         assert_eq!(proto.service, "svc");
         assert_eq!(proto.message, "hello");
-        assert_eq!(proto.stream, i32::from(Stream::Stdout));
-        assert_eq!(proto.level, i32::from(Level::Info));
+        assert_eq!(proto.stream, i32::from(ProtoStream::Stdout));
+        assert_eq!(proto.level, i32::from(ProtoLevel::Info));
     }
 
     #[test]
     fn to_proto_entry_stderr() {
         // ARRANGE
-        let entry = make_entry("svc", LogStream::Stderr, "err-line", 99);
+        let entry = make_entry("svc", Stream::Stderr, "err-line", 99);
 
         // ACT
         let proto = to_proto_entry(entry);
 
         // ASSERT
-        assert_eq!(proto.stream, i32::from(Stream::Stderr));
+        assert_eq!(proto.stream, i32::from(ProtoStream::Stderr));
     }
 
     #[test]
     fn to_proto_entry_maps_all_levels() {
         // ARRANGE
         let levels = [
-            (LogLevel::Error, Level::Error),
-            (LogLevel::Warn, Level::Warn),
-            (LogLevel::Info, Level::Info),
-            (LogLevel::Debug, Level::Debug),
+            (Level::Error, ProtoLevel::Error),
+            (Level::Warn, ProtoLevel::Warn),
+            (Level::Info, ProtoLevel::Info),
+            (Level::Debug, ProtoLevel::Debug),
         ];
 
         for (internal, expected_proto) in levels {
             // ACT
-            let entry = LogEntry {
+            let entry = Entry {
                 timestamp_nanos: 0,
                 service: "svc".to_owned(),
-                stream: LogStream::Stdout,
+                stream: Stream::Stdout,
                 level: internal,
                 message: String::new(),
             };
@@ -191,18 +193,8 @@ mod tests {
         // ARRANGE
         let (writer, reader, actor) = logger::create();
         tokio::spawn(actor.run());
-        writer.append(
-            "svc-a",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "msg-a".to_owned(),
-        );
-        writer.append(
-            "svc-b",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "msg-b".to_owned(),
-        );
+        writer.append("svc-a", Stream::Stdout, Level::Info, "msg-a".to_owned());
+        writer.append("svc-b", Stream::Stdout, Level::Info, "msg-b".to_owned());
         tokio::task::yield_now().await;
 
         let svc = ServiceImpl { reader };
@@ -224,18 +216,8 @@ mod tests {
         // ARRANGE
         let (writer, reader, actor) = logger::create();
         tokio::spawn(actor.run());
-        writer.append(
-            "svc-a",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "from-a".to_owned(),
-        );
-        writer.append(
-            "svc-b",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "from-b".to_owned(),
-        );
+        writer.append("svc-a", Stream::Stdout, Level::Info, "from-a".to_owned());
+        writer.append("svc-b", Stream::Stdout, Level::Info, "from-b".to_owned());
         tokio::task::yield_now().await;
 
         let svc = ServiceImpl { reader };
@@ -305,12 +287,7 @@ mod tests {
         let response = svc.follow_logs(request).await.expect("follow_logs failed");
         let mut stream = response.into_inner();
 
-        writer.append(
-            "svc",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "live-entry".to_owned(),
-        );
+        writer.append("svc", Stream::Stdout, Level::Info, "live-entry".to_owned());
 
         // ASSERT
         let item = tokio::time::timeout(core::time::Duration::from_secs(1), stream.next())
@@ -336,18 +313,8 @@ mod tests {
         let response = svc.follow_logs(request).await.expect("follow_logs failed");
         let mut stream = response.into_inner();
 
-        writer.append(
-            "other",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "ignored".to_owned(),
-        );
-        writer.append(
-            "wanted",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "expected".to_owned(),
-        );
+        writer.append("other", Stream::Stdout, Level::Info, "ignored".to_owned());
+        writer.append("wanted", Stream::Stdout, Level::Info, "expected".to_owned());
 
         // ASSERT
         let item = tokio::time::timeout(core::time::Duration::from_secs(1), stream.next())

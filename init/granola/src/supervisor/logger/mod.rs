@@ -4,6 +4,7 @@ use alloc::collections::VecDeque;
 use std::collections::HashMap;
 use std::time::Instant;
 
+use granola_api::log::{Entry, Level, Source, Stream};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 /// Maximum log entries kept per service.
@@ -12,57 +13,16 @@ const MAX_ENTRIES_PER_SERVICE: usize = 2000;
 /// Size of the broadcast channel for live followers.
 const BROADCAST_CAPACITY: usize = 256;
 
-/// Severity level for a log entry, using syslog priority values as discriminants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[repr(u8)]
-pub(crate) enum LogLevel {
-    Error = 3,
-    Warn = 4,
-    Info = 6,
-    Debug = 7,
-}
-
-impl TryFrom<u8> for LogLevel {
-    type Error = ();
-
-    fn try_from(number: u8) -> Result<Self, ()> {
-        match number {
-            0..=3 => Ok(Self::Error),
-            4 => Ok(Self::Warn),
-            5 | 6 => Ok(Self::Info),
-            7 => Ok(Self::Debug),
-            _ => Err(()),
-        }
-    }
-}
-
-/// Which output stream a log line came from.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum LogStream {
-    Stdout,
-    Stderr,
-}
-
-/// A single captured log line.
-#[derive(Debug, Clone)]
-pub(crate) struct LogEntry {
-    pub timestamp_nanos: u64,
-    pub service: String,
-    pub stream: LogStream,
-    pub level: LogLevel,
-    pub message: String,
-}
-
 /// Commands sent to the log actor.
 enum LogCommand {
-    Append(LogEntry),
+    Append(Entry),
     Query {
         service: Option<String>,
         tail: usize,
-        reply: oneshot::Sender<Vec<LogEntry>>,
+        reply: oneshot::Sender<Vec<Entry>>,
     },
     Subscribe {
-        reply: oneshot::Sender<broadcast::Receiver<LogEntry>>,
+        reply: oneshot::Sender<broadcast::Receiver<Entry>>,
     },
 }
 
@@ -75,14 +35,8 @@ pub(crate) struct LogWriter {
 
 impl LogWriter {
     /// Sends a log entry to the actor.
-    pub(crate) fn append(
-        &self,
-        service: &str,
-        stream: LogStream,
-        level: LogLevel,
-        message: String,
-    ) {
-        let entry = LogEntry {
+    pub(crate) fn append(&self, service: &str, stream: Stream, level: Level, message: String) {
+        let entry = Entry {
             timestamp_nanos: u64::try_from(self.epoch.elapsed().as_nanos()).unwrap_or(u64::MAX),
             service: service.to_owned(),
             stream,
@@ -99,9 +53,8 @@ pub(crate) struct LogReader {
     tx: mpsc::UnboundedSender<LogCommand>,
 }
 
-impl LogReader {
-    /// Query stored logs.
-    pub(crate) async fn query(&self, service: Option<String>, tail: usize) -> Vec<LogEntry> {
+impl Source for LogReader {
+    async fn query(&self, service: Option<String>, tail: usize) -> Vec<Entry> {
         let (reply_tx, reply_rx) = oneshot::channel();
         drop(self.tx.send(LogCommand::Query {
             service,
@@ -112,8 +65,7 @@ impl LogReader {
         reply_rx.await.unwrap_or_default()
     }
 
-    /// Subscribes to live log entries.
-    pub(crate) async fn subscribe(&self) -> Option<broadcast::Receiver<LogEntry>> {
+    async fn subscribe(&self) -> Option<broadcast::Receiver<Entry>> {
         let (reply_tx, reply_rx) = oneshot::channel();
         drop(self.tx.send(LogCommand::Subscribe { reply: reply_tx }));
 
@@ -124,8 +76,8 @@ impl LogReader {
 /// The log storage actor. Owns all log data, no shared mutable state.
 pub(crate) struct LogActor {
     rx: mpsc::UnboundedReceiver<LogCommand>,
-    entries: HashMap<String, VecDeque<LogEntry>>,
-    broadcast_tx: broadcast::Sender<LogEntry>,
+    entries: HashMap<String, VecDeque<Entry>>,
+    broadcast_tx: broadcast::Sender<Entry>,
 }
 
 impl LogActor {
@@ -152,7 +104,7 @@ impl LogActor {
         }
     }
 
-    fn handle_append(&mut self, entry: LogEntry) {
+    fn handle_append(&mut self, entry: Entry) {
         drop(self.broadcast_tx.send(entry.clone()));
 
         let ring = self
@@ -166,14 +118,14 @@ impl LogActor {
         ring.push_back(entry);
     }
 
-    fn query(&self, service: Option<&str>, tail: usize) -> Vec<LogEntry> {
+    fn query(&self, service: Option<&str>, tail: usize) -> Vec<Entry> {
         match service {
             Some(name) if !name.is_empty() => self.query_service(name, tail),
             _ => self.query_all(tail),
         }
     }
 
-    fn query_service(&self, name: &str, tail: usize) -> Vec<LogEntry> {
+    fn query_service(&self, name: &str, tail: usize) -> Vec<Entry> {
         let Some(ring) = self.entries.get(name) else {
             return Vec::new();
         };
@@ -184,8 +136,8 @@ impl LogActor {
         ring.iter().rev().take(tail).rev().cloned().collect()
     }
 
-    fn query_all(&self, tail: usize) -> Vec<LogEntry> {
-        let mut all: Vec<LogEntry> = self
+    fn query_all(&self, tail: usize) -> Vec<Entry> {
+        let mut all: Vec<Entry> = self
             .entries
             .values()
             .flat_map(|ring| ring.iter().cloned())
@@ -231,32 +183,27 @@ mod tests {
 
     /// Appends a stdout info message for the `svc` test service.
     fn append_message(writer: &LogWriter, message: String) {
-        writer.append("svc", LogStream::Stdout, LogLevel::Info, message);
+        writer.append("svc", Stream::Stdout, Level::Info, message);
     }
 
     /// Appends a stdout info message for an arbitrary test service.
     fn append_entry(writer: &LogWriter, service: &str, message: String) {
-        writer.append(service, LogStream::Stdout, LogLevel::Info, message);
+        writer.append(service, Stream::Stdout, Level::Info, message);
     }
 
     /// Fills the ring buffer of service `svc` with `count + 1` messages.
     fn fill_ring(writer: &LogWriter, count: usize) {
         for number in 0..=count {
-            writer.append(
-                "svc",
-                LogStream::Stdout,
-                LogLevel::Info,
-                format!("msg{number}"),
-            );
+            writer.append("svc", Stream::Stdout, Level::Info, format!("msg{number}"));
         }
     }
 
-    fn make_entry(service: &str, stream: LogStream, message: &str, ts: u64) -> LogEntry {
-        LogEntry {
+    fn make_entry(service: &str, stream: Stream, message: &str, ts: u64) -> Entry {
+        Entry {
             timestamp_nanos: ts,
             service: service.to_owned(),
             stream,
-            level: LogLevel::Info,
+            level: Level::Info,
             message: message.to_owned(),
         }
     }
@@ -268,8 +215,8 @@ mod tests {
         tokio::spawn(actor.run());
 
         // ACT
-        writer.append("svc", LogStream::Stdout, LogLevel::Info, "hello".to_owned());
-        writer.append("svc", LogStream::Stdout, LogLevel::Info, "world".to_owned());
+        writer.append("svc", Stream::Stdout, Level::Info, "hello".to_owned());
+        writer.append("svc", Stream::Stdout, Level::Info, "world".to_owned());
 
         // ASSERT
         let entries = reader.query(Some("svc".to_owned()), 0).await;
@@ -329,18 +276,8 @@ mod tests {
         let (writer, reader, actor) = create();
         let handle = tokio::spawn(actor.run());
 
-        writer.append(
-            "svc-b",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "from-b".to_owned(),
-        );
-        writer.append(
-            "svc-a",
-            LogStream::Stdout,
-            LogLevel::Info,
-            "from-a".to_owned(),
-        );
+        writer.append("svc-b", Stream::Stdout, Level::Info, "from-b".to_owned());
+        writer.append("svc-a", Stream::Stdout, Level::Info, "from-a".to_owned());
 
         tokio::task::yield_now().await;
 
@@ -377,7 +314,7 @@ mod tests {
         // ARRANGE
         let (writer, reader, actor) = create();
         tokio::spawn(actor.run());
-        writer.append("svc", LogStream::Stdout, LogLevel::Info, "msg".to_owned());
+        writer.append("svc", Stream::Stdout, Level::Info, "msg".to_owned());
         tokio::task::yield_now().await;
 
         // ACT
@@ -436,12 +373,7 @@ mod tests {
 
         // ACT
         let mut rx = reader.subscribe().await.expect("subscribe failed");
-        writer.append(
-            "svc",
-            LogStream::Stderr,
-            LogLevel::Error,
-            "live-msg".to_owned(),
-        );
+        writer.append("svc", Stream::Stderr, Level::Error, "live-msg".to_owned());
 
         // ASSERT
         let entry = tokio::time::timeout(core::time::Duration::from_secs(1), rx.recv())
@@ -449,7 +381,7 @@ mod tests {
             .expect("timed out waiting for broadcast entry")
             .expect("broadcast channel closed");
         assert_eq!(entry.message, "live-msg");
-        assert_eq!(entry.stream, LogStream::Stderr);
+        assert_eq!(entry.stream, Stream::Stderr);
     }
 
     #[tokio::test]
@@ -459,8 +391,8 @@ mod tests {
         tokio::spawn(actor.run());
 
         // ACT
-        writer.append("svc", LogStream::Stdout, LogLevel::Info, "out".to_owned());
-        writer.append("svc", LogStream::Stderr, LogLevel::Error, "err".to_owned());
+        writer.append("svc", Stream::Stdout, Level::Info, "out".to_owned());
+        writer.append("svc", Stream::Stderr, Level::Error, "err".to_owned());
 
         let entries = reader.query(Some("svc".to_owned()), 0).await;
 
@@ -468,11 +400,11 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(
             entries.first().map(|entry| entry.stream),
-            Some(LogStream::Stdout)
+            Some(Stream::Stdout)
         );
         assert_eq!(
             entries.get(1).map(|entry| entry.stream),
-            Some(LogStream::Stderr)
+            Some(Stream::Stderr)
         );
     }
 
@@ -484,8 +416,8 @@ mod tests {
             entries: HashMap::new(),
             broadcast_tx: broadcast::channel(BROADCAST_CAPACITY).0,
         };
-        actor.handle_append(make_entry("svc", LogStream::Stdout, "a", 1));
-        actor.handle_append(make_entry("svc", LogStream::Stdout, "b", 2));
+        actor.handle_append(make_entry("svc", Stream::Stdout, "a", 1));
+        actor.handle_append(make_entry("svc", Stream::Stdout, "b", 2));
 
         // ACT
         let result = actor.query(None, 100);
@@ -502,8 +434,8 @@ mod tests {
             entries: HashMap::new(),
             broadcast_tx: broadcast::channel(BROADCAST_CAPACITY).0,
         };
-        actor.handle_append(make_entry("svc", LogStream::Stdout, "a", 1));
-        actor.handle_append(make_entry("svc", LogStream::Stdout, "b", 2));
+        actor.handle_append(make_entry("svc", Stream::Stdout, "a", 1));
+        actor.handle_append(make_entry("svc", Stream::Stdout, "b", 2));
 
         // ACT
         let result = actor.query(Some("svc"), 50);
@@ -520,37 +452,20 @@ mod tests {
         mpsc::unbounded_channel()
     }
 
-    #[test]
-    fn log_level_ordering() {
-        // ARRANGE & ACT & ASSERT
-        assert!(LogLevel::Error < LogLevel::Warn);
-        assert!(LogLevel::Warn < LogLevel::Info);
-        assert!(LogLevel::Info < LogLevel::Debug);
-    }
-
     #[tokio::test]
     async fn append_preserves_log_level() {
         // ARRANGE
         let (writer, reader, actor) = create();
         tokio::spawn(actor.run());
         // ACT
-        writer.append("svc", LogStream::Stdout, LogLevel::Debug, "dbg".to_owned());
-        writer.append("svc", LogStream::Stdout, LogLevel::Warn, "wrn".to_owned());
-        writer.append("svc", LogStream::Stderr, LogLevel::Error, "err".to_owned());
+        writer.append("svc", Stream::Stdout, Level::Debug, "dbg".to_owned());
+        writer.append("svc", Stream::Stdout, Level::Warn, "wrn".to_owned());
+        writer.append("svc", Stream::Stderr, Level::Error, "err".to_owned());
         let entries = reader.query(Some("svc".to_owned()), 0).await;
         // ASSERT
         assert_eq!(entries.len(), 3);
-        assert_eq!(
-            entries.first().map(|entry| entry.level),
-            Some(LogLevel::Debug)
-        );
-        assert_eq!(
-            entries.get(1).map(|entry| entry.level),
-            Some(LogLevel::Warn)
-        );
-        assert_eq!(
-            entries.get(2).map(|entry| entry.level),
-            Some(LogLevel::Error)
-        );
+        assert_eq!(entries.first().map(|entry| entry.level), Some(Level::Debug));
+        assert_eq!(entries.get(1).map(|entry| entry.level), Some(Level::Warn));
+        assert_eq!(entries.get(2).map(|entry| entry.level), Some(Level::Error));
     }
 }

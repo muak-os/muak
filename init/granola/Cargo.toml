@@ -27,6 +27,7 @@ tonic = { workspace = true }
 tonic-prost = { workspace = true }
 
 # Internal
+granola-api = { workspace = true }
 granola-macros = { workspace = true }
 kmsg = { workspace = true }
 sandbox = { workspace = true, features = [

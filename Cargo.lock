@@ -826,6 +826,7 @@ name = "granola"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "granola-api",
  "granola-macros",
  "kmsg",
  "prost",
@@ -840,6 +841,13 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+]
+
+[[package]]
+name = "granola-api"
+version = "0.0.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]

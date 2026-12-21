@@ -1,3 +1,4 @@
+use granola_api::service::{Snapshot, State};
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
@@ -7,7 +8,6 @@ use super::proto::service::service_state_service_server::{
 use super::proto::service::{
     ListServiceStatesRequest, ListServiceStatesResponse, ServiceState as ProtoState,
 };
-use crate::supervisor::status::{Snapshot, View};
 
 pub(crate) struct ServiceImpl {
     rx: watch::Receiver<Snapshot>,
@@ -30,26 +30,26 @@ pub(crate) fn service(rx: watch::Receiver<Snapshot>) -> ServiceStateServiceServe
     ServiceStateServiceServer::new(ServiceImpl { rx })
 }
 
-fn to_proto_state(view: View) -> ProtoState {
+fn to_proto_state(state: State) -> ProtoState {
     ProtoState {
-        name: view.name,
-        status: view.status.to_string(),
-        restarts: view.restarts,
-        pid: view.pid,
-        health: view
+        name: state.name,
+        status: state.status.to_string(),
+        restarts: state.restarts,
+        pid: state.pid,
+        health: state
             .health
             .map_or_else(String::new, |health| health.as_str().to_owned()),
-        last_message: view.last_message.unwrap_or_default(),
+        last_message: state.last_message.unwrap_or_default(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use granola::runtime::notify::Health;
+    use granola_api::Health;
+    use granola_api::service::Status;
     use tonic::Request;
 
     use super::*;
-    use crate::supervisor::service::ServiceStatus;
     use crate::supervisor::status;
 
     #[tokio::test]
@@ -57,17 +57,17 @@ mod tests {
         // ARRANGE
         let (tx, rx) = status::channel();
         tx.send_replace(vec![
-            View {
+            State {
                 name: "alpha".to_owned(),
-                status: ServiceStatus::Ready,
+                status: Status::Ready,
                 restarts: 2,
                 pid: Some(42_i32),
                 health: Some(Health::Healthy),
                 last_message: Some("ready to serve".to_owned()),
             },
-            View {
+            State {
                 name: "beta".to_owned(),
-                status: ServiceStatus::Failed,
+                status: Status::Failed,
                 restarts: 0,
                 pid: None,
                 health: None,

@@ -1,23 +1,9 @@
 use std::collections::HashMap;
 
-use granola::runtime::notify::Health;
+use granola_api::service::{Snapshot, State};
 use tokio::sync::watch;
 
-use super::service::{ServiceState, ServiceStatus};
-
-/// Live report of a single supervised service.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct View {
-    pub name: String,
-    pub status: ServiceStatus,
-    pub restarts: u32,
-    pub pid: Option<i32>,
-    pub health: Option<Health>,
-    pub last_message: Option<String>,
-}
-
-/// Ordered report of every supervised service.
-pub(crate) type Snapshot = Vec<View>;
+use super::service::ServiceState;
 
 /// Creates the watch channel that carries the live snapshot.
 pub(crate) fn channel() -> (watch::Sender<Snapshot>, watch::Receiver<Snapshot>) {
@@ -28,13 +14,13 @@ pub(crate) fn channel() -> (watch::Sender<Snapshot>, watch::Receiver<Snapshot>) 
 pub(crate) fn publish(services: &HashMap<String, ServiceState>, tx: &watch::Sender<Snapshot>) {
     let mut snapshot: Snapshot = services
         .iter()
-        .map(|(name, state)| View {
+        .map(|(name, service)| State {
             name: name.clone(),
-            status: state.status.clone(),
-            restarts: state.restart_count,
-            pid: state.pid,
-            health: state.last_status.as_ref().map(|status| status.1),
-            last_message: state.last_status.as_ref().map(|status| status.0.clone()),
+            status: service.status.clone(),
+            restarts: service.restart_count,
+            pid: service.pid,
+            health: service.last_status.as_ref().map(|status| status.1),
+            last_message: service.last_status.as_ref().map(|status| status.0.clone()),
         })
         .collect();
     snapshot.sort_by(|left, right| left.name.cmp(&right.name));
@@ -49,6 +35,9 @@ pub(crate) fn publish(services: &HashMap<String, ServiceState>, tx: &watch::Send
 
 #[cfg(test)]
 mod tests {
+    use granola_api::Health;
+    use granola_api::service::Status;
+
     use super::super::service::Service;
     use super::*;
 
@@ -63,13 +52,13 @@ mod tests {
 
     fn make_services() -> HashMap<String, ServiceState> {
         let mut beta = ServiceState::new(make_service("beta"));
-        beta.status = ServiceStatus::Ready;
+        beta.status = Status::Ready;
         beta.restart_count = 2;
         beta.pid = Some(42_i32);
         beta.last_status = Some(("ready to serve".to_owned(), Health::Healthy));
 
         let mut alpha = ServiceState::new(make_service("alpha"));
-        alpha.status = ServiceStatus::Failed;
+        alpha.status = Status::Failed;
 
         let mut services = HashMap::new();
         services.insert("beta".to_owned(), beta);
@@ -90,17 +79,17 @@ mod tests {
         assert_eq!(
             *rx.borrow(),
             vec![
-                View {
+                State {
                     name: "alpha".to_owned(),
-                    status: ServiceStatus::Failed,
+                    status: Status::Failed,
                     restarts: 0,
                     pid: None,
                     health: None,
                     last_message: None,
                 },
-                View {
+                State {
                     name: "beta".to_owned(),
-                    status: ServiceStatus::Ready,
+                    status: Status::Ready,
                     restarts: 2,
                     pid: Some(42_i32),
                     health: Some(Health::Healthy),
@@ -142,34 +131,14 @@ mod tests {
         assert!(rx.has_changed().expect("sender alive"));
         assert_eq!(
             rx.borrow_and_update()[1],
-            View {
+            State {
                 name: "beta".to_owned(),
-                status: ServiceStatus::Ready,
+                status: Status::Ready,
                 restarts: 2,
                 pid: Some(42_i32),
                 health: Some(Health::Degraded),
                 last_message: Some("syncing".to_owned()),
             }
         );
-    }
-
-    #[test]
-    fn display_maps_every_variant() {
-        // ARRANGE
-        let cases = [
-            (ServiceStatus::Pending, "pending"),
-            (ServiceStatus::Starting, "starting"),
-            (ServiceStatus::Ready, "ready"),
-            (ServiceStatus::Degraded, "degraded"),
-            (ServiceStatus::Stopping, "stopping"),
-            (ServiceStatus::Failed, "failed"),
-        ];
-
-        // ACT
-        let rendered: Vec<String> = cases.iter().map(|pair| pair.0.to_string()).collect();
-
-        // ASSERT
-        let expected: Vec<String> = cases.iter().map(|pair| pair.1.to_owned()).collect();
-        assert_eq!(rendered, expected);
     }
 }

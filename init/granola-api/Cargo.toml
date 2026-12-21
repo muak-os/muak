@@ -1,0 +1,17 @@
+[package]
+name = "granola-api"
+description = "Transport-neutral API model and ports shared by granola and its clients"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["sync"] }
+
+[lints]
+workspace = true

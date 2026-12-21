@@ -1,43 +1,12 @@
 //! Notify client for sending notifications to the supervisor.
 
-use core::str::FromStr;
 use std::io;
 use std::os::unix::net::UnixDatagram;
 
 const DEFAULT_NOTIFY_SOCKET: &str = "/run/services/granola-notify.sock";
 
 /// Health status for a service status notification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Health {
-    Healthy,
-    Degraded,
-    Unhealthy,
-}
-
-impl Health {
-    /// Returns the wire representation of this health value.
-    #[must_use = "callers need the wire string to report health"]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Healthy => "healthy",
-            Self::Degraded => "degraded",
-            Self::Unhealthy => "unhealthy",
-        }
-    }
-}
-
-impl FromStr for Health {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "healthy" => Ok(Self::Healthy),
-            "degraded" => Ok(Self::Degraded),
-            "unhealthy" => Ok(Self::Unhealthy),
-            _ => Err(()),
-        }
-    }
-}
+pub type Health = granola_api::Health;
 
 /// Client for sending notifications to the supervisor.
 pub struct Notifier {
