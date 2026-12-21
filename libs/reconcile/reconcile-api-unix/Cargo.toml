@@ -1,6 +1,6 @@
 [package]
 name = "reconcile-api-unix"
-description = "HTTP/2 Unix socket server and client for the reconcile API"
+description = "HTTP/2 Unix socket server for the reconcile API"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,7 +11,8 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["net", "rt"] }
+tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
+tokio-stream = { workspace = true }
 
 # Encoding
 serde_json = { workspace = true }
@@ -21,10 +22,14 @@ http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 
+# Internal
+reconcile-api = { workspace = true }
+
 [dev-dependencies]
+reconcile-client-unix = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["sync", "time"] }
-tokio-stream = { workspace = true }
 
 [lints]
 workspace = true

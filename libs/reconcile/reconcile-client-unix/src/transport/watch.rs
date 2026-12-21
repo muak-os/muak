@@ -1,10 +1,9 @@
 //! Watch stream opening over the raw client.
 
-use reconcile_api_unix::client::LineStream;
-
 use super::{ApiClient, raw, response};
 use crate::error::ClientError;
 use crate::path;
+use crate::raw::LineStream;
 
 pub(super) async fn watch(
     client: &mut ApiClient,

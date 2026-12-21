@@ -11,7 +11,7 @@ mod tests {
     use hyper::service::service_fn;
     use hyper::{Method, Request, Response, StatusCode};
     use hyper_util::rt::{TokioExecutor, TokioIo};
-    use reconcile_api_unix::client::Client;
+    use reconcile_client_unix::raw::Client;
     use serde_json::{Value, json};
     use tempfile::TempDir;
     use tokio::net::{UnixListener, UnixStream};

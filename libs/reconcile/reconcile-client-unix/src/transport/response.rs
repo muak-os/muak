@@ -1,9 +1,9 @@
 //! Response success checks, JSON parsing, and API error envelope decoding.
 
-use reconcile_api_unix::client::{LineStream, Response};
 use serde_json::Value;
 
 use crate::error::{ApiCallError, ClientError};
+use crate::raw::{LineStream, Response};
 
 #[derive(serde::Deserialize)]
 struct ErrorEnvelope {
