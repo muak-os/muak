@@ -22,18 +22,6 @@ use reconcile_store::store::Store;
 use reconcile_toml::persisted::{load_snapshot, write_snapshot_atomic};
 use serde_json::Value;
 
-/// Default Unix socket path serving the resource API.
-pub const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
-
-/// Default Unix socket path serving the gRPC reconcile service.
-pub const DEFAULT_GRPC_SOCKET_PATH: &str = "/run/reconcile/reconciled-grpc.sock";
-
-/// Default root directory containing flattened resource definition files.
-pub const DEFAULT_DEFINITIONS_DIR: &str = "/run/reconcile/definitions";
-
-/// Default path of the persisted store snapshot.
-pub const DEFAULT_STORE_PATH: &str = "/run/state/store.toml";
-
 /// Paths and clock used by the reconciled daemon.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -85,10 +73,10 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         Self::new(
-            DEFAULT_SOCKET_PATH,
-            DEFAULT_GRPC_SOCKET_PATH,
-            DEFAULT_DEFINITIONS_DIR,
-            DEFAULT_STORE_PATH,
+            "/run/reconcile/reconciled.sock",
+            "/run/reconcile/reconciled-grpc.sock",
+            "/run/reconcile/definitions",
+            "/run/state/store.toml",
         )
     }
 }
