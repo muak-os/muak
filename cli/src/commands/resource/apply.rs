@@ -1,36 +1,38 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use reconcile_client_unix::transport::{ApiClient, ApplyResult};
+use tonic::transport::Channel;
 use tui::console::Console;
 
-use super::error;
+use crate::client::reconcile_service::reconcile_service_client::ReconcileServiceClient;
+use crate::client::reconcile_service::{ApplyResourcesRequest, ResourceKey};
 
 /// Sends a resources TOML file to the daemon and prints one line per change.
 ///
 /// # Errors
 ///
-/// Returns file, transport, API or response parsing errors.
-pub(crate) async fn handle(client: &mut ApiClient, file: &Path, console: &Console) -> Result<()> {
-    let bytes =
-        std::fs::read(file).with_context(|| format!("failed to read {}", file.display()))?;
-    let result = client
-        .apply("application/toml", &bytes)
-        .await
-        .map_err(error::convert)?;
+/// Returns file, transport or response formatting errors.
+pub(crate) async fn handle(
+    client: &mut ReconcileServiceClient<Channel>,
+    file: &Path,
+    console: &Console,
+) -> Result<()> {
+    let body = std::fs::read(file).with_context(|| format!("failed to read {}", file.display()))?;
+    let response = client
+        .apply_resources(ApplyResourcesRequest { body })
+        .await?
+        .into_inner();
 
-    print_changes(&result, console)
+    print_changes("created", &response.created, console)?;
+    print_changes("updated", &response.updated, console)?;
+    print_changes("deleted", &response.deleted, console)?;
+
+    Ok(())
 }
 
-fn print_changes(result: &ApplyResult, console: &Console) -> Result<()> {
-    for (verb, keys) in [
-        ("created", &result.created),
-        ("updated", &result.updated),
-        ("deleted", &result.deleted),
-    ] {
-        for key in keys {
-            console.success(&format!("{verb} {}/{}", key.kind, key.name))?;
-        }
+fn print_changes(verb: &str, keys: &[ResourceKey], console: &Console) -> Result<()> {
+    for key in keys {
+        console.success(&format!("{verb} {}/{}", key.kind, key.name))?;
     }
 
     Ok(())

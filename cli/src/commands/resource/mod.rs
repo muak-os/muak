@@ -1,93 +1,50 @@
-//! Resource commands talking directly to the `reconciled` Unix socket.
+//! Resource commands routed through `apid` to the reconciled gRPC service.
 
-mod apply;
-mod delete;
-mod describe;
-mod error;
-mod get;
+pub(crate) mod apply;
+pub(crate) mod delete;
+pub(crate) mod describe;
+pub(crate) mod get;
 mod render;
-mod watch;
+mod view;
+pub(crate) mod watch;
 
-use std::path::Path;
+use anyhow::{Context as _, Result};
+use reconcile_client::catalog::{Catalog, ResolvedKind};
+use reconcile_client::error::ResolveError;
+use serde_json::Value;
+use tonic::transport::Channel;
 
-use anyhow::Result;
-use reconcile_client_unix::transport::ApiClient;
-use tui::console::Console;
+use crate::client::reconcile_service::GetCatalogRequest;
+use crate::client::reconcile_service::reconcile_service_client::ReconcileServiceClient;
 
-use crate::{Cli, Commands, DEFAULT_SOCKET_PATH};
-
-/// Runs a resource command against the daemon socket, returning false for other commands.
+/// Resolves a collection alias to a kind through the server catalog.
 ///
 /// # Errors
 ///
-/// Returns any connection, request, parsing or API error reported by the resource command.
-pub(crate) async fn try_run(cli: &Cli, console: &Console) -> Result<bool> {
-    if !matches!(
-        &cli.command,
-        Commands::Apply { .. }
-            | Commands::Get { .. }
-            | Commands::Watch { .. }
-            | Commands::Describe { .. }
-            | Commands::Delete { .. }
-    ) {
-        return Ok(false);
-    }
-
-    let mut client = ApiClient::connect(socket_path(cli))
-        .await
-        .map_err(error::convert)?;
-    let command = &cli.command;
-    match *command {
-        Commands::Apply { ref file } => apply::handle(&mut client, file, console).await?,
-        Commands::Get {
-            ref resource,
-            ref name,
-        } => get::handle(&mut client, resource, name.as_deref(), console).await?,
-        Commands::Watch { ref resource } => {
-            watch::handle(&mut client, resource, console).await?;
-        }
-        Commands::Describe {
-            ref resource,
-            ref name,
-        } => describe::handle(&mut client, resource, name, console).await?,
-        Commands::Delete {
-            ref resource,
-            ref name,
-        } => delete::handle(&mut client, resource, name, console).await?,
-        Commands::Auth { .. }
-        | Commands::Process { .. }
-        | Commands::Security { .. }
-        | Commands::Service { .. }
-        | Commands::Vm { .. }
-        | Commands::Config { .. }
-        | Commands::Rollback { .. }
-        | Commands::Context { .. }
-        | Commands::Install { .. }
-        | Commands::Update { .. }
-        | Commands::Reset { .. }
-        | Commands::Reboot
-        | Commands::Shutdown { .. }
-        | Commands::Disks { .. }
-        | Commands::Dmesg { .. }
-        | Commands::Logs { .. }
-        | Commands::Version => return Ok(false),
-    }
-
-    Ok(true)
+/// Returns transport, catalog decoding or unknown resource errors.
+pub(crate) async fn resolve(
+    client: &mut ReconcileServiceClient<Channel>,
+    alias: &str,
+) -> Result<ResolvedKind> {
+    let response = client.get_catalog(GetCatalogRequest {}).await?;
+    resolve_from_catalog(&response.into_inner().catalog_json, alias)
 }
 
-fn socket_path(cli: &Cli) -> &Path {
-    cli.socket
-        .as_deref()
-        .unwrap_or(Path::new(DEFAULT_SOCKET_PATH))
+fn resolve_from_catalog(catalog_json: &str, alias: &str) -> Result<ResolvedKind> {
+    let value: Value = serde_json::from_str(catalog_json).context("invalid catalog JSON")?;
+    let catalog = Catalog::parse(&value)?;
+    let kind = catalog
+        .resolve_alias(alias)
+        .ok_or_else(|| ResolveError::UnknownAlias(alias.to_owned()))?;
+
+    Ok(kind.clone())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use serde_json::json;
 
-    use super::socket_path;
-    use crate::{Cli, Commands, OutputFlags};
+    use super::resolve_from_catalog;
 
     const FORBIDDEN_KINDS: [&str; 3] = ["network", "net-controller", "net-resource"];
 
@@ -159,20 +116,21 @@ mod tests {
         kinds.contains(&package)
     }
 
-    fn cli(socket: Option<&str>) -> Cli {
-        Cli {
-            endpoint: None,
-            context: None,
-            socket: socket.map(PathBuf::from),
-            insecure: false,
-            skip_version_check: false,
-            output: OutputFlags {
-                quiet: false,
-                no_color: false,
-                verbose: false,
-            },
-            command: Commands::Version,
-        }
+    fn catalog_json() -> String {
+        json!({
+            "kinds": [{
+                "api_version": "network.muak.dev/v1alpha1",
+                "kind": "Link",
+                "plural": "links",
+                "singular": "link",
+                "short_names": ["ln"],
+                "status": true,
+                "conditions": true,
+                "cardinality": "many",
+                "print_columns": ["Ready", "Admin"],
+            }],
+        })
+        .to_string()
     }
 
     #[test]
@@ -241,29 +199,44 @@ mod tests {
     }
 
     #[test]
-    fn default_socket_path_matches_the_daemon_contract() {
+    fn resolves_plural_singular_and_short_aliases() {
         // ARRANGE
-        let expected = "/run/reconcile/reconciled.sock";
+        let catalog = catalog_json();
 
         // ACT
-        let path = crate::DEFAULT_SOCKET_PATH;
+        let plural = resolve_from_catalog(&catalog, "links").unwrap();
+        let singular = resolve_from_catalog(&catalog, "link").unwrap();
+        let short = resolve_from_catalog(&catalog, "ln").unwrap();
 
         // ASSERT
-        assert_eq!(path, expected);
+        assert_eq!(plural.kind, "Link");
+        assert_eq!(plural.plural, "links");
+        assert_eq!(plural.api_version, "network.muak.dev/v1alpha1");
+        assert_eq!(singular.kind, plural.kind);
+        assert_eq!(short.kind, plural.kind);
     }
 
     #[test]
-    fn socket_path_uses_override_or_default() {
+    fn unknown_alias_reports_the_wire_error_message() {
         // ARRANGE
-        let custom = cli(Some("/tmp/custom.sock"));
-        let default = cli(None);
+        let catalog = catalog_json();
 
         // ACT
-        let custom_path = socket_path(&custom);
-        let default_path = socket_path(&default);
+        let error = resolve_from_catalog(&catalog, "widgets").unwrap_err();
 
         // ASSERT
-        assert_eq!(custom_path, Path::new("/tmp/custom.sock"));
-        assert_eq!(default_path, Path::new("/run/reconcile/reconciled.sock"));
+        assert_eq!(error.to_string(), "unknown resource 'widgets'");
+    }
+
+    #[test]
+    fn malformed_catalog_reports_a_decode_error() {
+        // ARRANGE
+        let catalog = "{\"kinds\":[{\"api_version\":\"v1\"}]}";
+
+        // ACT
+        let error = resolve_from_catalog(catalog, "links").unwrap_err();
+
+        // ASSERT
+        assert!(error.to_string().contains("malformed catalog"), "{error}");
     }
 }

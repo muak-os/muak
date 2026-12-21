@@ -1,26 +1,30 @@
 use anyhow::Result;
-use reconcile_client_unix::transport::ApiClient;
+use tonic::transport::Channel;
 use tui::console::Console;
 
-use super::error;
+use super::resolve;
+use crate::client::reconcile_service::WatchResourcesRequest;
+use crate::client::reconcile_service::reconcile_service_client::ReconcileServiceClient;
 
 /// Streams raw NDJSON watch events for one kind until the stream ends.
 ///
 /// # Errors
 ///
-/// Returns catalog resolution, transport, stream or API envelope errors.
+/// Returns catalog resolution, transport, stream or formatting errors.
 pub(crate) async fn handle(
-    client: &mut ApiClient,
+    client: &mut ReconcileServiceClient<Channel>,
     resource: &str,
     console: &Console,
 ) -> Result<()> {
-    let kind = client
-        .resolve_alias(resource)
-        .await
-        .map_err(error::convert)?;
-    let mut lines = client.watch(&kind, 0).await.map_err(error::convert)?;
-    while let Some(line) = lines.next_line().await? {
-        console.write(&format!("{line}\n"))?;
+    let kind = resolve(client, resource).await?;
+    let request = WatchResourcesRequest {
+        api_version: kind.api_version.clone(),
+        collection: kind.plural.clone(),
+        from: 0,
+    };
+    let mut stream = client.watch_resources(request).await?.into_inner();
+    while let Some(message) = stream.message().await? {
+        console.write(&format!("{}\n", message.line_json))?;
     }
 
     Ok(())

@@ -1,6 +1,6 @@
 //! Catalog and single resource GET helpers.
 
-use reconcile_client::catalog::{Catalog, ResolvedKind};
+use reconcile_client::catalog::Catalog;
 use reconcile_client::wire::object::Resource;
 
 use crate::error::ClientError;
@@ -17,11 +17,12 @@ pub(super) async fn catalog(client: &mut ApiClient) -> Result<Catalog, ClientErr
 
 pub(super) async fn get_resource(
     client: &mut ApiClient,
-    kind: &ResolvedKind,
+    api_version: &str,
+    plural: &str,
     name: &str,
     columns: bool,
 ) -> Result<Resource, ClientError> {
-    let target = path::get(kind, name, columns)?;
+    let target = path::get(api_version, plural, name, columns)?;
     let response = raw(client).request("GET", &target, None).await?;
     let response = response::ensure_success(response)?;
     let value = response::parse_json(&response)?;

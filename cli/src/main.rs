@@ -20,12 +20,6 @@ use commands::vm::Action as VmAction;
 use tui::console::Console;
 use tui::output::Flags;
 
-/// Environment variable overriding the reconciled Unix socket path.
-pub(crate) const SOCKET_ENV: &str = "MUAK_RECONCILE_SOCKET";
-
-/// Default reconciled Unix socket path.
-pub(crate) const DEFAULT_SOCKET_PATH: &str = "/run/reconcile/reconciled.sock";
-
 #[derive(Parser)]
 #[command(name = "muak")]
 #[command(about = env!("CARGO_PKG_DESCRIPTION"), long_about = None)]
@@ -35,9 +29,6 @@ pub struct Cli {
 
     #[arg(long, short = 'c', global = true, env = "MUAK_CONTEXT")]
     pub context: Option<String>,
-
-    #[arg(long, global = true, env = SOCKET_ENV)]
-    pub socket: Option<PathBuf>,
 
     #[arg(long, global = true)]
     pub insecure: bool,
@@ -695,23 +686,5 @@ mod tests {
         assert_eq!(describe_name, "muak-dummy0");
         assert_eq!(delete_resource, "link");
         assert_eq!(delete_name, "muak-dummy0");
-    }
-
-    #[test]
-    fn global_socket_parses_before_and_after_the_subcommand() {
-        // ARRANGE
-        let before =
-            Cli::try_parse_from(["muakctl", "--socket", "/tmp/before.sock", "get", "links"])
-                .expect("parse socket before subcommand");
-        let after = Cli::try_parse_from(["muakctl", "get", "links", "--socket", "/tmp/after.sock"])
-            .expect("parse socket after subcommand");
-
-        // ACT
-        let before_socket = before.socket;
-        let after_socket = after.socket;
-
-        // ASSERT
-        assert_eq!(before_socket, Some(PathBuf::from("/tmp/before.sock")));
-        assert_eq!(after_socket, Some(PathBuf::from("/tmp/after.sock")));
     }
 }

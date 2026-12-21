@@ -2,8 +2,10 @@
 
 use tui::table::Table;
 
+use super::view;
+
 /// Converts a resource view table into a terminal table.
-pub(crate) fn tui_table(table: &reconcile_view::Table) -> Table {
+pub(crate) fn tui_table(table: &view::Table) -> Table {
     let headers = table.headers.iter().map(String::as_str).collect::<Vec<_>>();
     let mut rendered = Table::new().header(&headers);
     for row in &table.rows {
@@ -20,9 +22,9 @@ mod tests {
     use tui::size::Size;
     use tui::style::Theme;
 
-    use super::tui_table;
+    use super::{tui_table, view};
 
-    fn rendered(table: &reconcile_view::Table) -> String {
+    fn rendered(table: &view::Table) -> String {
         let mut screen = Ansi::new(Vec::new(), Size::default());
         tui_table(table)
             .render(&mut screen, Theme::plain())
@@ -34,7 +36,7 @@ mod tests {
     #[test]
     fn converts_headers_and_rows() {
         // ARRANGE
-        let table = reconcile_view::Table {
+        let table = view::Table {
             headers: vec![String::from("FIELD"), String::from("VALUE")],
             rows: vec![vec![String::from("NAME"), String::from("link0")]],
         };

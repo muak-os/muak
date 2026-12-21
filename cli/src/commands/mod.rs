@@ -18,6 +18,8 @@ pub mod update;
 pub mod version;
 pub mod vm;
 
+use std::path::PathBuf;
+
 use ::config::user::ClientConfig;
 use anyhow::{Result, bail};
 pub(crate) use failure::Failure;
@@ -28,6 +30,7 @@ use tui::style::Role;
 use crate::client::log_service::log_service_client::LogServiceClient;
 use crate::client::process_service::process_service_client::ProcessServiceClient;
 use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
+use crate::client::reconcile_service::reconcile_service_client::ReconcileServiceClient;
 use crate::client::security_service::security_service_client::SecurityServiceClient;
 use crate::client::service_service::service_state_service_client::ServiceStateServiceClient;
 use crate::client::version_service::GetVersionRequest;
@@ -111,9 +114,6 @@ async fn run_version_preflight(channel: Channel, console: &Console) {
 
 /// Routes CLI commands to their handlers.
 pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
-    if resource::try_run(&cli, console).await? {
-        return Ok(());
-    }
     if handle_offline_cmd(&cli, console).await? {
         return Ok(());
     }
@@ -132,7 +132,9 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
         3600
     } else if matches!(
         &cli.command,
-        Commands::Logs { follow: true, .. } | Commands::Dmesg { follow: true }
+        Commands::Logs { follow: true, .. }
+            | Commands::Dmesg { follow: true }
+            | Commands::Watch { .. }
     ) {
         86400
     } else {
@@ -270,23 +272,10 @@ async fn handle_cmd(
         }
         Commands::Update {
             version,
-            config: config_path,
+            config,
             force,
             offline,
-        } => {
-            let ctx_name = context.as_ref().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "'update' requires an installed system and cannot be used in maintenance mode!"
-                )
-            })?;
-            let config = ClientConfig::load()?;
-            let mut ctx = config
-                .get_context(ctx_name)
-                .ok_or_else(|| anyhow::anyhow!("Context '{ctx_name}' not found."))?
-                .clone();
-            ctx.endpoint = endpoint;
-            update::handle(&ctx, version, config_path, force, offline, console).await
-        }
+        } => handle_update(endpoint, context, version, config, force, offline, console).await,
         Commands::Service { action, name } => {
             let mut client = ServiceStateServiceClient::new(channel);
             service::handle(&mut client, service::action(action, name), console).await
@@ -321,11 +310,50 @@ async fn handle_cmd(
             power::shutdown(&mut client, console, yes).await
         }
         Commands::Version => version::handle(channel, console).await,
-        Commands::Context { .. }
-        | Commands::Apply { .. }
-        | Commands::Get { .. }
-        | Commands::Watch { .. }
-        | Commands::Describe { .. }
-        | Commands::Delete { .. } => bail!("Command not handled"),
+        Commands::Apply { file } => {
+            let mut client = ReconcileServiceClient::new(channel);
+            resource::apply::handle(&mut client, &file, console).await
+        }
+        Commands::Get { resource, name } => {
+            let mut client = ReconcileServiceClient::new(channel);
+            resource::get::handle(&mut client, &resource, name.as_deref(), console).await
+        }
+        Commands::Watch { resource } => {
+            let mut client = ReconcileServiceClient::new(channel);
+            resource::watch::handle(&mut client, &resource, console).await
+        }
+        Commands::Describe { resource, name } => {
+            let mut client = ReconcileServiceClient::new(channel);
+            resource::describe::handle(&mut client, &resource, &name, console).await
+        }
+        Commands::Delete { resource, name } => {
+            let mut client = ReconcileServiceClient::new(channel);
+            resource::delete::handle(&mut client, &resource, &name, console).await
+        }
+        Commands::Context { .. } => bail!("Command not handled"),
     }
+}
+
+async fn handle_update(
+    endpoint: String,
+    context: Option<String>,
+    version: Option<String>,
+    config_path: Option<PathBuf>,
+    force: bool,
+    offline: bool,
+    console: &Console,
+) -> Result<()> {
+    let ctx_name = context.as_ref().ok_or_else(|| {
+        anyhow::anyhow!(
+            "'update' requires an installed system and cannot be used in maintenance mode!"
+        )
+    })?;
+    let config = ClientConfig::load()?;
+    let mut ctx = config
+        .get_context(ctx_name)
+        .ok_or_else(|| anyhow::anyhow!("Context '{ctx_name}' not found."))?
+        .clone();
+    ctx.endpoint = endpoint;
+
+    update::handle(&ctx, version, config_path, force, offline, console).await
 }

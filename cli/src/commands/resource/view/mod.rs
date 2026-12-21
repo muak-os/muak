@@ -1,15 +1,11 @@
-//! Display-neutral resource tables and details for the reconcile API.
-
-#![forbid(unsafe_code)]
-#![warn(missing_docs)]
+//! Resource tables and details rendered by the resource commands.
 
 mod format;
 
+use format::{column_value, field_text};
 use reconcile_client::catalog::ResolvedKind;
 use reconcile_client::wire::object::Resource;
 use serde_json::Value;
-
-use crate::format::{column_value, field_text};
 
 const CONDITION_FIELDS: [&str; 6] = [
     "type",
@@ -29,17 +25,14 @@ const CONDITION_COLUMNS: [&str; 6] = [
 ];
 
 /// Display-neutral table with header and row cells.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Table {
-    /// Column headers in display order.
-    pub headers: Vec<String>,
-    /// Row cells in display order.
-    pub rows: Vec<Vec<String>>,
+pub(crate) struct Table {
+    pub(crate) headers: Vec<String>,
+    pub(crate) rows: Vec<Vec<String>>,
 }
 
 /// Builds the resource table with `NAME` plus catalog print column headers and values.
 #[must_use = "returns the rendered resource table"]
-pub fn resources(kind: &ResolvedKind, resources: &[Resource]) -> Table {
+pub(crate) fn resources(kind: &ResolvedKind, resources: &[Resource]) -> Table {
     let headers = resource_headers(kind);
     let rows = resources
         .iter()
@@ -51,7 +44,7 @@ pub fn resources(kind: &ResolvedKind, resources: &[Resource]) -> Table {
 
 /// Builds a two-column `FIELD`/`VALUE` table from metadata rows.
 #[must_use = "returns the rendered field table"]
-pub fn fields(rows: &[(String, String)]) -> Table {
+pub(crate) fn fields(rows: &[(String, String)]) -> Table {
     let headers = vec![String::from("FIELD"), String::from("VALUE")];
     let rows = rows
         .iter()
@@ -63,7 +56,7 @@ pub fn fields(rows: &[(String, String)]) -> Table {
 
 /// Builds the conditions table in the fixed condition column order.
 #[must_use = "returns the rendered conditions table"]
-pub fn conditions(conditions: &[Value]) -> Table {
+pub(crate) fn conditions(conditions: &[Value]) -> Table {
     let headers = CONDITION_COLUMNS
         .iter()
         .map(|column| (*column).to_owned())
@@ -83,7 +76,7 @@ pub fn conditions(conditions: &[Value]) -> Table {
 
 /// Returns the resource metadata rows in describe order.
 #[must_use = "returns the rendered metadata rows"]
-pub fn metadata(resource: &Resource) -> Vec<(String, String)> {
+pub(crate) fn metadata(resource: &Resource) -> Vec<(String, String)> {
     let value = resource.value();
     let mut rows = vec![
         (String::from("NAME"), field_text(value, "name")),
@@ -121,7 +114,10 @@ pub fn metadata(resource: &Resource) -> Vec<(String, String)> {
 
 /// Returns the status conditions slice when the kind supports conditions.
 #[must_use = "returns the condition slice when available"]
-pub fn condition_list<'a>(kind: &ResolvedKind, resource: &'a Resource) -> Option<&'a [Value]> {
+pub(crate) fn condition_list<'a>(
+    kind: &ResolvedKind,
+    resource: &'a Resource,
+) -> Option<&'a [Value]> {
     if !kind.conditions {
         return None;
     }

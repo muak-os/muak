@@ -125,6 +125,68 @@ mod tests {
     }
 
     #[test]
+    fn reconcile_read_methods_require_system_read() {
+        // ARRANGE
+        let paths = [
+            "/muak.reconcile.v1.ReconcileService/GetCatalog",
+            "/muak.reconcile.v1.ReconcileService/GetResource",
+            "/muak.reconcile.v1.ReconcileService/ListResources",
+            "/muak.reconcile.v1.ReconcileService/WatchResources",
+        ];
+
+        // ACT
+        let requirements = paths
+            .iter()
+            .map(|path| method_permission(path))
+            .collect::<Vec<_>>();
+
+        // ASSERT
+        for requirement in requirements {
+            assert_eq!(
+                requirement,
+                MethodRequirement::RequiresPermission(Permission::SystemRead)
+            );
+        }
+    }
+
+    #[test]
+    fn reconcile_write_methods_require_system_update() {
+        // ARRANGE
+        let paths = [
+            "/muak.reconcile.v1.ReconcileService/ApplyResources",
+            "/muak.reconcile.v1.ReconcileService/DeleteResource",
+        ];
+
+        // ACT
+        let requirements = paths
+            .iter()
+            .map(|path| method_permission(path))
+            .collect::<Vec<_>>();
+
+        // ASSERT
+        for requirement in requirements {
+            assert_eq!(
+                requirement,
+                MethodRequirement::RequiresPermission(Permission::SystemUpdate)
+            );
+        }
+    }
+
+    #[test]
+    fn reconcile_methods_deny_missing_identity() {
+        // ARRANGE
+        let path = "/muak.reconcile.v1.ReconcileService/GetCatalog";
+
+        // ACT
+        let read_result = check_access(path, None);
+        let write_result = check_access("/muak.reconcile.v1.ReconcileService/ApplyResources", None);
+
+        // ASSERT
+        assert!(matches!(read_result, Err(RbacError::Unauthenticated)));
+        assert!(matches!(write_result, Err(RbacError::Unauthenticated)));
+    }
+
+    #[test]
     fn unknown_method_denied() {
         // ARRANGE
         let path = "/muak.vm.v1.VmService/UnknownMethod";

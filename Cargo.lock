@@ -1448,15 +1448,12 @@ dependencies = [
  "anyhow",
  "clap",
  "config",
- "http-body-util",
  "hyper",
  "hyper-util",
  "pki",
  "prost",
  "protox",
  "reconcile-client",
- "reconcile-client-unix",
- "reconcile-view",
  "rustls",
  "serde_json",
  "tempfile",
@@ -2133,6 +2130,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "reconcile-api-grpc"
+version = "0.0.0"
+dependencies = [
+ "hyper",
+ "hyper-util",
+ "prost",
+ "protox",
+ "reconcile-api",
+ "reconcile-core",
+ "reconcile-store",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
 name = "reconcile-api-unix"
 version = "0.0.0"
 dependencies = [
@@ -2201,14 +2218,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
-]
-
-[[package]]
-name = "reconcile-view"
-version = "0.0.0"
-dependencies = [
- "reconcile-client",
- "serde_json",
 ]
 
 [[package]]
