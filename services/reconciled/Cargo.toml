@@ -9,5 +9,29 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net"] }
+
+# Encoding
+serde_json = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+# Internal
+granola = { workspace = true }
+reconcile-api = { workspace = true }
+reconcile-api-grpc = { workspace = true }
+reconcile-api-unix = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-store = { workspace = true }
+reconcile-toml = { workspace = true }
+
+[dev-dependencies]
+reconcile-client-unix = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+
 [lints]
 workspace = true
