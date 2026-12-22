@@ -1,0 +1,33 @@
+[package]
+name = "network-reconcile"
+description = "Network reconciliation definitions, Link policy, controller, and executor"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["time"] }
+
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+# Internal
+granola = { workspace = true }
+net-runtime = { workspace = true, default-features = false }
+net-runtime-tokio = { workspace = true }
+netmodel = { workspace = true }
+reconcile-client-unix = { workspace = true }
+reconcile-core = { workspace = true }
+reconcile-runtime = { workspace = true }
+
+[lints]
+workspace = true
