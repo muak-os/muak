@@ -1,8 +1,10 @@
 //! Shared GPT planning.
 
 use super::error::{GptError, PlacementError, Result};
-use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest};
-use super::table::geometry::primary_gpt_region_size;
+use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Start};
+use super::table::geometry::{
+    entries_sector_count, first_usable_lba_for, primary_gpt_region_size, validate_sector_size,
+};
 use super::table::{ENTRIES_BYTES, Table};
 
 /// The standard 512-byte sector size used across disk images.
@@ -25,6 +27,127 @@ pub fn primary_gpt_size(sector_size: u64) -> u64 {
 /// Returns an error when table creation fails, placement fails for a reason
 /// other than "does not fit", or the sector count overflows while growing.
 pub fn smallest_disk(
+    base_sectors: u64,
+    sector_size: u64,
+    step_sectors: u64,
+    disk_guid: [u8; 16],
+    request: &PlacementRequest<'_>,
+) -> Result<u64> {
+    let candidate = match closed_form(base_sectors, sector_size, step_sectors, request) {
+        Ok(Some(candidate)) => candidate,
+        Ok(None) => {
+            return grow_in_steps(base_sectors, sector_size, step_sectors, disk_guid, request);
+        }
+        Err(overflow) => {
+            return Err(base_error_or(
+                overflow,
+                base_sectors,
+                sector_size,
+                disk_guid,
+                request,
+            ));
+        }
+    };
+
+    if place_at(candidate, sector_size, disk_guid, request).is_ok() {
+        return Ok(candidate);
+    }
+
+    grow_in_steps(base_sectors, sector_size, step_sectors, disk_guid, request)
+}
+
+fn base_error_or(
+    overflow: GptError,
+    base_sectors: u64,
+    sector_size: u64,
+    disk_guid: [u8; 16],
+    request: &PlacementRequest<'_>,
+) -> GptError {
+    match place_at(base_sectors, sector_size, disk_guid, request) {
+        Err(err) if !matches!(err, GptError::Placement(_)) => err,
+        _ => overflow,
+    }
+}
+
+fn closed_form(
+    base_sectors: u64,
+    sector_size: u64,
+    step_sectors: u64,
+    request: &PlacementRequest<'_>,
+) -> Result<Option<u64>> {
+    let Some(required) = required_sector_count(base_sectors, sector_size, request) else {
+        return Ok(None);
+    };
+    let gap = required.saturating_sub(base_sectors);
+    if gap == 0 {
+        return Ok(Some(base_sectors));
+    }
+    if step_sectors == 0 {
+        return Ok(None);
+    }
+    let steps = gap.div_ceil(step_sectors);
+    let grown = steps
+        .checked_mul(step_sectors)
+        .and_then(|delta| base_sectors.checked_add(delta))
+        .ok_or_else(growth_overflow_error)?;
+
+    Ok(Some(grown))
+}
+
+fn required_sector_count(
+    base_sectors: u64,
+    sector_size: u64,
+    request: &PlacementRequest<'_>,
+) -> Option<u64> {
+    validate_sector_size(sector_size).ok()?;
+    let first_usable = first_usable_lba_for(sector_size);
+    if base_sectors < first_usable {
+        return None;
+    }
+    let start = start_lba(request.start, first_usable, request.alignment_lba)?;
+    if start < first_usable {
+        return None;
+    }
+    let end = match request.size {
+        Size::FillToLastUsable => start,
+        Size::Bytes(bytes) => end_lba(start, bytes.div_ceil(sector_size))?,
+        Size::Lbas(lbas) => end_lba(start, lbas)?,
+    };
+
+    end.checked_add(entries_sector_count(sector_size))?
+        .checked_add(2)
+}
+
+const fn start_lba(anchor: Start, first_usable: u64, alignment: u64) -> Option<u64> {
+    let lba = match anchor {
+        Start::FirstUsable | Start::AfterLastUsed => first_usable,
+        Start::AtOrAfter(lba) => lba,
+        Start::AfterPartition(_) => return None,
+    };
+
+    lba.checked_next_multiple_of(alignment)
+}
+
+const fn end_lba(start: u64, lbas: u64) -> Option<u64> {
+    if lbas == 0 {
+        return None;
+    }
+
+    start.checked_add(lbas.saturating_sub(1))
+}
+
+fn place_at(
+    sector_count: u64,
+    sector_size: u64,
+    disk_guid: [u8; 16],
+    request: &PlacementRequest<'_>,
+) -> Result<()> {
+    let mut entries = [0_u8; ENTRIES_BYTES];
+    let mut table = Table::create(&mut entries, sector_count, sector_size, disk_guid)?;
+    request.place(&mut table, sector_size).map(|_| ())
+}
+
+fn grow_in_steps(
     base_sectors: u64,
     sector_size: u64,
     step_sectors: u64,
@@ -55,7 +178,7 @@ const fn growth_overflow_error() -> GptError {
 mod tests {
     use esp::EFI_GUID;
 
-    use super::super::layout::Size;
+    use super::super::layout::{Size, Slot};
     use super::super::partition::LINUX_FS_GUID;
     use super::*;
 
@@ -161,6 +284,140 @@ mod tests {
     }
 
     #[test]
+    fn smallest_disk_returns_the_exact_required_sector_count() {
+        // ARRANGE
+        let base_sectors = ALIGN_1_MIB_SECTORS;
+        let request = PlacementRequest::new(LINUX_FS_GUID, [0xaa; 16], "BULK", Size::Lbas(1));
+
+        // ACT
+        let disk_sectors = smallest_disk(base_sectors, SECTOR_SIZE, 1, DISK_GUID, &request)
+            .expect("smallest_disk must succeed");
+
+        // ASSERT
+        assert_eq!(disk_sectors, ALIGN_1_MIB_SECTORS + 34);
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut too_small = Table::create(&mut entries, disk_sectors - 1, SECTOR_SIZE, DISK_GUID)
+            .expect("table must be created");
+        assert!(
+            request.place(&mut too_small, SECTOR_SIZE).is_err(),
+            "one sector less must not hold the partition"
+        );
+    }
+
+    #[test]
+    fn smallest_disk_fits_fill_to_last_usable_in_one_step() {
+        // ARRANGE
+        let base_sectors = ALIGN_1_MIB_SECTORS;
+        let request =
+            PlacementRequest::new(LINUX_FS_GUID, [0xaa; 16], "BULK", Size::FillToLastUsable);
+
+        // ACT
+        let disk_sectors = smallest_disk(
+            base_sectors,
+            SECTOR_SIZE,
+            ALIGN_1_MIB_SECTORS,
+            DISK_GUID,
+            &request,
+        )
+        .expect("smallest_disk must succeed");
+
+        // ASSERT
+        assert_eq!(disk_sectors, ALIGN_1_MIB_SECTORS * 2);
+    }
+
+    #[test]
+    fn smallest_disk_accounts_for_4k_entry_sectors() {
+        // ARRANGE
+        let base_sectors = 8;
+        let mut request =
+            PlacementRequest::new(LINUX_FS_GUID, [0xaa; 16], "BULK", Size::Bytes(4096));
+        request.alignment_lba = 1;
+
+        // ACT
+        let disk_sectors = smallest_disk(base_sectors, 4096, 1, DISK_GUID, &request)
+            .expect("smallest_disk must succeed");
+
+        // ASSERT
+        assert_eq!(disk_sectors, 12);
+    }
+
+    #[test]
+    fn smallest_disk_matches_the_step_growth_reference() {
+        // ARRANGE
+        let base_sectors = ALIGN_1_MIB_SECTORS * 2;
+        let cases = [
+            (Size::Lbas(1), Start::FirstUsable),
+            (Size::Bytes(3 * 1024 * 1024), Start::FirstUsable),
+            (Size::FillToLastUsable, Start::FirstUsable),
+            (Size::Lbas(700), Start::AtOrAfter(ALIGN_1_MIB_SECTORS * 3)),
+            (Size::Bytes(1536), Start::AfterLastUsed),
+        ]
+        .into_iter()
+        .flat_map(|(size, start)| [1, ALIGN_1_MIB_SECTORS].map(|step| (size, start, step)));
+
+        for (size, start, step_sectors) in cases {
+            let request =
+                PlacementRequest::new(LINUX_FS_GUID, [0xaa; 16], "BULK", size).start(start);
+
+            // ACT
+            let planned =
+                smallest_disk(base_sectors, SECTOR_SIZE, step_sectors, DISK_GUID, &request)
+                    .expect("closed form must succeed");
+            let reference =
+                grow_in_steps(base_sectors, SECTOR_SIZE, step_sectors, DISK_GUID, &request)
+                    .expect("step growth must succeed");
+
+            // ASSERT
+            assert_eq!(
+                planned, reference,
+                "size {size:?} start {start:?} step {step_sectors}"
+            );
+        }
+    }
+
+    #[test]
+    fn smallest_disk_keeps_base_errors_over_growth_overflow() {
+        // ARRANGE
+        let base_sectors = ALIGN_1_MIB_SECTORS;
+        let request = PlacementRequest::new(
+            LINUX_FS_GUID,
+            [0xaa; 16],
+            "0123456789012345678901234567890123456",
+            Size::Lbas(10),
+        );
+
+        // ACT
+        let result = smallest_disk(base_sectors, SECTOR_SIZE, u64::MAX, DISK_GUID, &request);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::NameTooLong { units: 37 })));
+    }
+
+    #[test]
+    fn smallest_disk_falls_back_when_the_candidate_is_rejected() {
+        // ARRANGE
+        let base_sectors = ALIGN_1_MIB_SECTORS;
+        let request = PlacementRequest::new(LINUX_FS_GUID, [0xaa; 16], "BULK", Size::Lbas(10))
+            .slot(Slot::Exact(0));
+
+        // ACT
+        let candidate = required_sector_count(base_sectors, SECTOR_SIZE, &request)
+            .expect("geometry must derive a candidate");
+        let result = smallest_disk(base_sectors, SECTOR_SIZE, 1, DISK_GUID, &request);
+
+        // ASSERT
+        assert!(
+            candidate > base_sectors,
+            "the probe must differ from the base"
+        );
+        assert!(place_at(candidate, SECTOR_SIZE, DISK_GUID, &request).is_err());
+        assert!(matches!(
+            result,
+            Err(GptError::PartitionNumberOutOfRange(0))
+        ));
+    }
+
+    #[test]
     fn smallest_disk_propagates_table_creation_errors() {
         // ARRANGE
         let base_sectors = 10;
@@ -186,7 +443,7 @@ mod tests {
         let mut request =
             PlacementRequest::new(LINUX_FS_GUID, [0xaa; 16], "BULK", Size::Bytes(1024 * 1024));
         request.alignment_lba = 1;
-        request.start = super::super::layout::Start::AtOrAfter(u64::MAX - 100);
+        request.start = Start::AtOrAfter(u64::MAX - 100);
 
         // ACT
         let result = smallest_disk(
