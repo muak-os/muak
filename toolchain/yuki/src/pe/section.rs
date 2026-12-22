@@ -197,6 +197,8 @@ pub(crate) fn build_table(
     validate_header_capacity(metadata, count)?;
 
     let mut table = Table::new(metadata);
+    table.sections.reserve_exact(count);
+    table.headers.reserve_exact(count);
     let Ok(stub_file_off) = u32::try_from(stub_len) else {
         return Err(YukiError::InvalidPeStructure(
             "stub file offset overflow".to_owned(),
