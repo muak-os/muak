@@ -14,7 +14,7 @@ use signature::{DigestSigner as _, SignatureEncoding as _};
 use spki::AlgorithmIdentifierOwned;
 use zeroize::Zeroizing;
 
-use crate::error::{Result, SboltError};
+use crate::error::Result;
 
 /// RSA key size in bits required for UEFI Secure Boot.
 const KEY_SIZE_BITS: usize = 2048;
@@ -31,8 +31,7 @@ impl Signer {
     ///
     /// Returns an error if RSA key generation fails.
     pub fn generate() -> Result<Self> {
-        let signing_key = SigningKey::<Sha256>::random(&mut UnwrapErr(SysRng), KEY_SIZE_BITS)
-            .map_err(|e| SboltError::KeyGeneration(format!("RSA key generation failed: {e}")))?;
+        let signing_key = SigningKey::<Sha256>::random(&mut UnwrapErr(SysRng), KEY_SIZE_BITS)?;
 
         Ok(Self { signing_key })
     }
@@ -43,8 +42,7 @@ impl Signer {
     ///
     /// Returns an error if the PKCS#8 document cannot be decoded as an RSA key.
     pub fn from_pkcs8_der(pkcs8_der: &[u8]) -> Result<Self> {
-        let key = PrivateKey::from_pkcs8_der(pkcs8_der)
-            .map_err(|e| SboltError::KeyGeneration(format!("failed to load RSA key: {e}")))?;
+        let key = PrivateKey::from_pkcs8_der(pkcs8_der)?;
         let signing_key = SigningKey::new(key);
 
         Ok(Self { signing_key })
@@ -56,11 +54,9 @@ impl Signer {
     ///
     /// Returns an error if PKCS#8 encoding fails.
     pub fn to_pkcs8_der(&self) -> Result<Zeroizing<Vec<u8>>> {
-        self.signing_key
-            .as_ref()
-            .to_pkcs8_der()
-            .map(|doc| Zeroizing::new(doc.to_bytes().to_vec()))
-            .map_err(|e| SboltError::KeyGeneration(format!("PKCS#8 encoding failed: {e}")))
+        let document = self.signing_key.as_ref().to_pkcs8_der()?;
+
+        Ok(Zeroizing::new(document.to_bytes().to_vec()))
     }
 
     /// Get the public key.
@@ -75,13 +71,12 @@ impl Signer {
     ///
     /// Returns an error if RSA signing fails.
     pub fn sign_pkcs1v15_sha256(&self, data: &[u8]) -> Result<Vec<u8>> {
-        self.signing_key
-            .try_sign_digest(|digest| {
-                digest.update(data);
-                Ok(())
-            })
-            .map(|signature| signature.to_vec())
-            .map_err(|e| SboltError::Signing(format!("RSA signing failed: {e}")))
+        let signature = self.signing_key.try_sign_digest(|digest| {
+            digest.update(data);
+            Ok(())
+        })?;
+
+        Ok(signature.to_vec())
     }
 }
 

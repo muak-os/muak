@@ -36,19 +36,19 @@ pub fn now() -> Result<Time> {
     let time_of_day = secs.rem_euclid(SECONDS_PER_DAY);
 
     let hour = u8::try_from(time_of_day.div_euclid(SECONDS_PER_HOUR))
-        .map_err(|_hour_error| SboltError::EfiVar("hour out of range".into()))?;
+        .map_err(|_hour_error| SboltError::Context("hour out of range"))?;
     let minute = u8::try_from(
         time_of_day
             .rem_euclid(SECONDS_PER_HOUR)
             .div_euclid(SECONDS_PER_MINUTE),
     )
-    .map_err(|_minute_error| SboltError::EfiVar("minute out of range".into()))?;
+    .map_err(|_minute_error| SboltError::Context("minute out of range"))?;
     let second = u8::try_from(time_of_day.rem_euclid(SECONDS_PER_MINUTE))
-        .map_err(|_second_error| SboltError::EfiVar("second out of range".into()))?;
+        .map_err(|_second_error| SboltError::Context("second out of range"))?;
 
     let (year, month, day) = days_to_ymd(days)?;
 
-    Time::new(TimeParams {
+    Ok(Time::new(TimeParams {
         year,
         month,
         day,
@@ -58,79 +58,77 @@ pub fn now() -> Result<Time> {
         nanosecond: 0,
         time_zone: Some(0),
         daylight: Daylight::empty(),
-    })
-    .map_err(|e| SboltError::EfiVar(format!("invalid time parameters: {e}")))
+    })?)
 }
 
 /// Convert days since Unix epoch to year, month, day.
 fn days_to_ymd(days: u64) -> Result<(u16, u8, u8)> {
     let shifted_days = days
         .checked_add(CIVIL_FROM_UNIX_EPOCH_OFFSET)
-        .ok_or_else(|| SboltError::EfiVar("day offset overflow".into()))?;
+        .ok_or(SboltError::Context("day offset overflow"))?;
     let era = shifted_days.div_euclid(DAYS_PER_ERA);
     let era_days = era
         .checked_mul(DAYS_PER_ERA)
-        .ok_or_else(|| SboltError::EfiVar("era day count overflow".into()))?;
+        .ok_or(SboltError::Context("era day count overflow"))?;
     let day_of_era = shifted_days
         .checked_sub(era_days)
-        .ok_or_else(|| SboltError::EfiVar("day-of-era underflow".into()))?;
+        .ok_or(SboltError::Context("day-of-era underflow"))?;
     let adjusted_year_days = day_of_era
         .checked_sub(day_of_era.div_euclid(DAYS_PER_QUADRENNIUM))
         .and_then(|value| value.checked_add(day_of_era.div_euclid(DAYS_PER_SUBERA)))
         .and_then(|value| value.checked_sub(day_of_era.div_euclid(DAYS_PER_ERA - 1)))
-        .ok_or_else(|| SboltError::EfiVar("year-of-era arithmetic overflow".into()))?;
+        .ok_or(SboltError::Context("year-of-era arithmetic overflow"))?;
     let year_of_era = adjusted_year_days.div_euclid(DAYS_PER_COMMON_YEAR);
     let year = year_of_era
         .checked_add(
             era.checked_mul(400)
-                .ok_or_else(|| SboltError::EfiVar("calendar year overflow".into()))?,
+                .ok_or(SboltError::Context("calendar year overflow"))?,
         )
-        .ok_or_else(|| SboltError::EfiVar("calendar year overflow".into()))?;
+        .ok_or(SboltError::Context("calendar year overflow"))?;
     let elapsed_year_days = DAYS_PER_COMMON_YEAR
         .checked_mul(year_of_era)
         .and_then(|value| value.checked_add(year_of_era.div_euclid(4)))
         .and_then(|value| value.checked_sub(year_of_era.div_euclid(100)))
-        .ok_or_else(|| SboltError::EfiVar("day-of-year arithmetic overflow".into()))?;
+        .ok_or(SboltError::Context("day-of-year arithmetic overflow"))?;
     let day_of_year = day_of_era
         .checked_sub(elapsed_year_days)
-        .ok_or_else(|| SboltError::EfiVar("day-of-year underflow".into()))?;
+        .ok_or(SboltError::Context("day-of-year underflow"))?;
     let month_prime = MONTH_SCALE
         .checked_mul(day_of_year)
         .and_then(|value| value.checked_add(2))
-        .ok_or_else(|| SboltError::EfiVar("month calculation overflow".into()))?
+        .ok_or(SboltError::Context("month calculation overflow"))?
         .div_euclid(MONTHS_PER_CYCLE);
     let month_offset = MONTHS_PER_CYCLE
         .checked_mul(month_prime)
         .and_then(|value| value.checked_add(2))
-        .ok_or_else(|| SboltError::EfiVar("day calculation overflow".into()))?
+        .ok_or(SboltError::Context("day calculation overflow"))?
         .div_euclid(MONTH_SCALE);
     let day = day_of_year
         .checked_sub(month_offset)
         .and_then(|value| value.checked_add(1))
-        .ok_or_else(|| SboltError::EfiVar("day calculation overflow".into()))?;
+        .ok_or(SboltError::Context("day calculation overflow"))?;
     let month = if month_prime < 10 {
         month_prime
             .checked_add(3)
-            .ok_or_else(|| SboltError::EfiVar("month overflow".into()))?
+            .ok_or(SboltError::Context("month overflow"))?
     } else {
         month_prime
             .checked_sub(9)
-            .ok_or_else(|| SboltError::EfiVar("month underflow".into()))?
+            .ok_or(SboltError::Context("month underflow"))?
     };
     let adjusted_year = if month <= 2 {
         year.checked_add(1)
-            .ok_or_else(|| SboltError::EfiVar("calendar year overflow".into()))?
+            .ok_or(SboltError::Context("calendar year overflow"))?
     } else {
         year
     };
 
     Ok((
         u16::try_from(adjusted_year)
-            .map_err(|_year_error| SboltError::EfiVar("calendar year exceeds u16".into()))?,
+            .map_err(|_year_error| SboltError::Context("calendar year exceeds u16"))?,
         u8::try_from(month)
-            .map_err(|_month_error| SboltError::EfiVar("calendar month exceeds u8".into()))?,
-        u8::try_from(day)
-            .map_err(|_day_error| SboltError::EfiVar("calendar day exceeds u8".into()))?,
+            .map_err(|_month_error| SboltError::Context("calendar month exceeds u8"))?,
+        u8::try_from(day).map_err(|_day_error| SboltError::Context("calendar day exceeds u8"))?,
     ))
 }
 

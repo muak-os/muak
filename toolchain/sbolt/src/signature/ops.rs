@@ -13,9 +13,9 @@ const WIN_CERT_TYPE_PKCS_SIGNED_DATA: u16 = 0x0002;
 pub(super) fn build_win_certificate(pkcs7_der: &[u8]) -> Result<Vec<u8>> {
     let total_size = WIN_CERT_HEADER_SIZE
         .checked_add(pkcs7_der.len())
-        .ok_or_else(|| SboltError::PeOperation("WIN_CERTIFICATE size overflow".into()))?;
+        .ok_or(SboltError::Context("WIN_CERTIFICATE size overflow"))?;
     let total_size_u32 = u32::try_from(total_size)
-        .map_err(|e| SboltError::PeOperation(format!("WIN_CERTIFICATE exceeds u32: {e}")))?;
+        .map_err(|_size_error| SboltError::Context("WIN_CERTIFICATE exceeds u32"))?;
     let mut result = Vec::with_capacity(total_size);
     result.extend_from_slice(&total_size_u32.to_le_bytes());
     result.extend_from_slice(&WIN_CERT_REVISION_2_0.to_le_bytes());
@@ -45,18 +45,18 @@ pub(super) fn hash_range_excluding(
         if pos < excl_off {
             let range_bytes = data
                 .get(pos..excl_off)
-                .ok_or_else(|| SboltError::PeOperation("excluded range exceeds file".into()))?;
+                .ok_or(SboltError::Context("excluded range exceeds file"))?;
             ctx.update(range_bytes);
         }
         pos = excl_off
             .checked_add(excl_len)
-            .ok_or_else(|| SboltError::PeOperation("excluded range end overflow".into()))?;
+            .ok_or(SboltError::Context("excluded range end overflow"))?;
     }
 
     if pos < end {
         let range_bytes = data
             .get(pos..end)
-            .ok_or_else(|| SboltError::PeOperation("hashed range exceeds file".into()))?;
+            .ok_or(SboltError::Context("hashed range exceeds file"))?;
         ctx.update(range_bytes);
     }
 
@@ -66,10 +66,10 @@ pub(super) fn hash_range_excluding(
 pub(super) fn put_u32_le(data: &mut [u8], offset: usize, value: u32) -> Result<()> {
     let end = offset
         .checked_add(CERT_TABLE_ENTRY_SIZE)
-        .ok_or_else(|| SboltError::PeOperation("write_u32 range end overflow".into()))?;
+        .ok_or(SboltError::Context("write_u32 range end overflow"))?;
     let bytes = data
         .get_mut(offset..end)
-        .ok_or_else(|| SboltError::PeOperation("write u32 beyond buffer".into()))?;
+        .ok_or(SboltError::Context("write u32 beyond buffer"))?;
     bytes.copy_from_slice(&value.to_le_bytes());
 
     Ok(())

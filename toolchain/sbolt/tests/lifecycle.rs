@@ -108,7 +108,7 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(result, Err(SboltError::Lifecycle(_))),
+            matches!(result, Err(SboltError::Context(_))),
             "an enrolled PK without material must fail"
         );
     }
@@ -128,7 +128,7 @@ mod tests {
             panic!("an unreadable store must fail closed");
         };
         assert!(
-            matches!(error, SboltError::EfiVar(_)),
+            matches!(error, SboltError::ReadVariable { .. }),
             "an unreadable store must fail closed"
         );
         assert!(
@@ -149,7 +149,7 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(result, Err(SboltError::EfiVar(_))),
+            matches!(result, Err(SboltError::ReadVariable { .. })),
             "reconciliation must propagate the read error"
         );
         assert!(store.writes().is_empty(), "no firmware write may happen");
@@ -422,7 +422,7 @@ mod tests {
 
         // ASSERT
         assert!(
-            matches!(result, Err(SboltError::Lifecycle(_))),
+            matches!(result, Err(SboltError::Context(_))),
             "missing signing material must fail"
         );
         assert!(store.writes().is_empty(), "no firmware write may happen");

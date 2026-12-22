@@ -68,10 +68,10 @@ pub(crate) fn compute_authenticode_size(
     let aligned_size = content_info_der
         .len()
         .checked_add(8)
-        .ok_or_else(|| SboltError::Signing("WIN_CERTIFICATE size overflow".into()))?;
+        .ok_or(SboltError::Context("WIN_CERTIFICATE size overflow"))?;
     let adjusted = aligned_size
         .checked_add(7)
-        .ok_or_else(|| SboltError::Signing("alignment overflow".into()))?;
+        .ok_or(SboltError::Context("alignment overflow"))?;
 
     Ok(adjusted & !7)
 }
@@ -87,9 +87,7 @@ pub(crate) fn build_detached_signed_data(
 
     let signed_attrs = build_signed_attributes(ID_DATA, &digest_bytes)?;
 
-    let attrs_for_signing = signed_attrs
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("encode signed attrs: {e}")))?;
+    let attrs_for_signing = signed_attrs.to_der()?;
 
     let sig = signer.sign_pkcs1v15_sha256(&attrs_for_signing)?;
 
@@ -112,9 +110,7 @@ fn build_signed_data_with_cms(
         parameters: Some(Any::null()),
     };
     let mut digest_algs = SetOfVec::new();
-    digest_algs
-        .insert(digest_alg)
-        .map_err(|e| SboltError::Signing(format!("digest alg set: {e}")))?;
+    digest_algs.insert(digest_alg)?;
 
     let sequence_tag = 0x30;
 
@@ -125,10 +121,7 @@ fn build_signed_data_with_cms(
             encode_der_length(&mut seq, inner_fields.len())?;
             seq.extend_from_slice(inner_fields);
 
-            Some(
-                Any::from_der(&seq)
-                    .map_err(|e| SboltError::Signing(format!("econtent from der: {e}")))?,
-            )
+            Some(Any::from_der(&seq)?)
         }
         None => None,
     };
@@ -140,16 +133,12 @@ fn build_signed_data_with_cms(
 
     let cert_choice = CertificateChoices::Certificate(certificate.clone());
     let mut certs_vec = SetOfVec::new();
-    certs_vec
-        .insert(cert_choice)
-        .map_err(|e| SboltError::Signing(format!("cert set: {e}")))?;
+    certs_vec.insert(cert_choice)?;
     let certificates = Some(CertificateSet(certs_vec));
 
     let signer_info = build_signer_info_cms(signature, certificate, signed_attrs)?;
     let mut signer_infos_vec = SetOfVec::new();
-    signer_infos_vec
-        .insert(signer_info)
-        .map_err(|e| SboltError::Signing(format!("signer info set: {e}")))?;
+    signer_infos_vec.insert(signer_info)?;
 
     let signed_data = SignedData {
         version: CmsVersion::V1,
@@ -160,9 +149,7 @@ fn build_signed_data_with_cms(
         signer_infos: SignerInfos(signer_infos_vec),
     };
 
-    signed_data
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("signed data encode: {e}")))
+    Ok(signed_data.to_der()?)
 }
 
 /// Build `SignerInfo` using CMS types.
@@ -188,8 +175,7 @@ fn build_signer_info_cms(
         parameters: Some(Any::null()),
     };
 
-    let sig_value = SignatureValue::new(signature)
-        .map_err(|e| SboltError::Signing(format!("sig value: {e}")))?;
+    let sig_value = SignatureValue::new(signature)?;
 
     Ok(SignerInfo {
         version: CmsVersion::V1,
@@ -207,17 +193,10 @@ pub(crate) fn build_signed_attributes(
     content_type: ObjectIdentifier,
     message_digest: &[u8; 32],
 ) -> Result<SignedAttributes> {
-    let content_type_value = content_type
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("encode content type OID: {e}")))?;
-    let content_type_attr_value = AttributeValue::from(
-        Any::from_der(&content_type_value)
-            .map_err(|e| SboltError::Signing(format!("content type any: {e}")))?,
-    );
+    let content_type_value = content_type.to_der()?;
+    let content_type_attr_value = AttributeValue::from(Any::from_der(&content_type_value)?);
     let mut content_type_values = SetOfVec::new();
-    content_type_values
-        .insert(content_type_attr_value)
-        .map_err(|e| SboltError::Signing(format!("content type set: {e}")))?;
+    content_type_values.insert(content_type_attr_value)?;
     let content_type_attr = Attribute {
         oid: ID_CONTENT_TYPE,
         values: content_type_values,
@@ -226,51 +205,30 @@ pub(crate) fn build_signed_attributes(
     let now = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
-    let utc_time = UtcTime::from_unix_duration(now)
-        .map_err(|e| SboltError::Signing(format!("utc time: {e}")))?;
-    let utc_time_der = utc_time
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("utc time der: {e}")))?;
-    let signing_time_attr_value = AttributeValue::from(
-        Any::from_der(&utc_time_der)
-            .map_err(|e| SboltError::Signing(format!("signing time any: {e}")))?,
-    );
+    let utc_time = UtcTime::from_unix_duration(now)?;
+    let utc_time_der = utc_time.to_der()?;
+    let signing_time_attr_value = AttributeValue::from(Any::from_der(&utc_time_der)?);
     let mut signing_time_values = SetOfVec::new();
-    signing_time_values
-        .insert(signing_time_attr_value)
-        .map_err(|e| SboltError::Signing(format!("signing time set: {e}")))?;
+    signing_time_values.insert(signing_time_attr_value)?;
     let signing_time_attr = Attribute {
         oid: ID_SIGNING_TIME,
         values: signing_time_values,
     };
 
-    let digest_octet = OctetString::new(message_digest.to_vec())
-        .map_err(|e| SboltError::Signing(format!("digest octet string: {e}")))?;
-    let digest_der = digest_octet
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("digest der: {e}")))?;
-    let digest_attr_value = AttributeValue::from(
-        Any::from_der(&digest_der).map_err(|e| SboltError::Signing(format!("digest any: {e}")))?,
-    );
+    let digest_octet = OctetString::new(message_digest.to_vec())?;
+    let digest_der = digest_octet.to_der()?;
+    let digest_attr_value = AttributeValue::from(Any::from_der(&digest_der)?);
     let mut digest_values = SetOfVec::new();
-    digest_values
-        .insert(digest_attr_value)
-        .map_err(|e| SboltError::Signing(format!("digest set: {e}")))?;
+    digest_values.insert(digest_attr_value)?;
     let message_digest_attr = Attribute {
         oid: ID_MESSAGE_DIGEST,
         values: digest_values,
     };
 
     let mut attrs: SignedAttributes = SetOfVec::new();
-    attrs
-        .insert(content_type_attr)
-        .map_err(|e| SboltError::Signing(format!("insert content type attr: {e}")))?;
-    attrs
-        .insert(signing_time_attr)
-        .map_err(|e| SboltError::Signing(format!("insert signing time attr: {e}")))?;
-    attrs
-        .insert(message_digest_attr)
-        .map_err(|e| SboltError::Signing(format!("insert message digest attr: {e}")))?;
+    attrs.insert(content_type_attr)?;
+    attrs.insert(signing_time_attr)?;
+    attrs.insert(message_digest_attr)?;
 
     Ok(attrs)
 }
@@ -297,32 +255,28 @@ pub(crate) fn encode_der_length(buf: &mut Vec<u8>, len: usize) -> Result<()> {
 }
 
 fn parse_sha256_digest(digest: &[u8]) -> Result<[u8; 32]> {
-    digest.try_into().map_err(|_digest_length_error| {
-        SboltError::Signing("SHA-256 digest is not 32 bytes".to_owned())
-    })
+    digest
+        .try_into()
+        .map_err(|_digest_length_error| SboltError::Context("SHA-256 digest is not 32 bytes"))
 }
 
 pub(crate) fn push_u8(buf: &mut Vec<u8>, value: usize) -> Result<()> {
-    let byte = u8::try_from(value).map_err(|_conversion_error| {
-        SboltError::Signing(format!("DER length byte out of range: {value}"))
-    })?;
+    let byte = u8::try_from(value)
+        .map_err(|_conversion_error| SboltError::Context("DER length byte out of range"))?;
     buf.push(byte);
 
     Ok(())
 }
 
 fn wrap_signed_data_content_info(signed_data_der: &[u8]) -> Result<Vec<u8>> {
-    let signed_data_any = Any::from_der(signed_data_der)
-        .map_err(|e| SboltError::Signing(format!("signed data as Any: {e}")))?;
+    let signed_data_any = Any::from_der(signed_data_der)?;
 
     let content_info = ContentInfo {
         content_type: ID_SIGNED_DATA,
         content: signed_data_any,
     };
 
-    content_info
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("content info encode: {e}")))
+    Ok(content_info.to_der()?)
 }
 
 #[cfg(test)]

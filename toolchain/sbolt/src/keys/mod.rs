@@ -10,7 +10,7 @@ use std::path::Path;
 
 use x509_cert::Certificate;
 
-use crate::error::{Result, SboltError};
+use crate::error::Result;
 
 /// References to the key material needed for Authenticode PE signing.
 pub struct SigningPair<'a> {
@@ -26,8 +26,7 @@ pub struct SigningPair<'a> {
 ///
 /// Returns an error if the file cannot be read or the key cannot be parsed.
 pub fn load_signer_from_pem(path: &Path) -> Result<rsa2048::Signer> {
-    let pem = std::fs::read_to_string(path)
-        .map_err(|e| SboltError::KeyStorage(format!("read {}: {e}", path.display())))?;
+    let pem = std::fs::read_to_string(path)?;
     let der = storage::pem_to_pkcs8_der(&pem)?;
 
     rsa2048::Signer::from_pkcs8_der(&der)
@@ -40,8 +39,7 @@ pub fn load_signer_from_pem(path: &Path) -> Result<rsa2048::Signer> {
 /// Returns an error if the file cannot be read or the certificate cannot be
 /// parsed.
 pub fn load_certificate_from_pem(path: &Path) -> Result<Certificate> {
-    let pem = std::fs::read_to_string(path)
-        .map_err(|e| SboltError::KeyStorage(format!("read {}: {e}", path.display())))?;
+    let pem = std::fs::read_to_string(path)?;
 
     storage::pem_to_cert(&pem)
 }

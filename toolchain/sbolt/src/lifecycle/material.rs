@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use firmware::error::FirmwareError;
 use firmware::variable::Store;
 use secureboot::query;
 
@@ -95,7 +96,7 @@ pub fn resolve<H: HierarchyStore>(hierarchy: &H, owner: &str) -> Result<Bundle> 
 /// Returns an error if Platform Key presence cannot be read, if the stored
 /// hierarchy cannot be loaded, or if a Platform Key is enrolled while the
 /// signing material is missing.
-pub fn for_removal<S: Store, H: HierarchyStore>(
+pub fn for_removal<S: Store<Error = FirmwareError>, H: HierarchyStore>(
     store: &S,
     hierarchy: &H,
 ) -> Result<Option<Bundle>> {
@@ -104,7 +105,7 @@ pub fn for_removal<S: Store, H: HierarchyStore>(
     }
 
     if pk_present(store)? {
-        return Err(SboltError::Lifecycle(
+        return Err(SboltError::Context(
             "Cannot disable Secure Boot: the Platform Key is enrolled but the signing material \
              on STATE is missing, so it cannot be removed.",
         ));
@@ -131,6 +132,9 @@ pub fn remove<H: HierarchyStore>(hierarchy: &H) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error if the Platform Key presence cannot be read from firmware.
-pub(crate) fn pk_present<S: Store>(store: &S) -> Result<bool> {
-    query::pk_present(store).map_err(|e| SboltError::EfiVar(format!("read PK presence: {e}")))
+pub(crate) fn pk_present<S: Store<Error = FirmwareError>>(store: &S) -> Result<bool> {
+    query::pk_present(store).map_err(|source| SboltError::ReadVariable {
+        name: "PK presence",
+        source,
+    })
 }

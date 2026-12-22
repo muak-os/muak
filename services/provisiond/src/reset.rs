@@ -1,6 +1,7 @@
 //! Factory reset functionality for removing STATE and EPHEMERAL partitions.
 
 use ::disk::role::Role;
+use ::firmware::error::FirmwareError;
 use ::firmware::variable::Store;
 use anyhow::{Context as _, Result};
 use blockdev::discover;
@@ -46,7 +47,7 @@ pub(crate) fn factory_reset() -> Result<()> {
     Ok(())
 }
 
-fn clear_secureboot<S: Store>(store: &S) -> Result<()> {
+fn clear_secureboot<S: Store<Error = FirmwareError>>(store: &S) -> Result<()> {
     let directory = Directory::new(secrets::secureboot_dir());
 
     if reset::clear(store, &directory).context("Failed to remove Secure Boot keys")? {

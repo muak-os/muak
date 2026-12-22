@@ -51,50 +51,46 @@ pub fn sign<R: Read, W: Write>(
     writer: &mut W,
 ) -> Result<()> {
     let mut header = vec![0_u8; HEADER_CAPACITY];
-    let (header_buf, meta) = metadata::from_reader(reader, header.as_mut_slice())
-        .map_err(|e| SboltError::PeOperation(format!("{e}")))?;
+    let (header_buf, meta) = metadata::from_reader(reader, header.as_mut_slice())?;
     let size_of_headers = usize::try_from(meta.size_of_headers)
-        .map_err(|e| SboltError::PeOperation(format!("SizeOfHeaders exceeds usize: {e}")))?;
+        .map_err(|_size_error| SboltError::Context("SizeOfHeaders exceeds usize"))?;
 
     let num_dirs = usize::try_from(meta.num_data_directories)
-        .map_err(|e| SboltError::PeOperation(format!("directory count exceeds usize: {e}")))?;
+        .map_err(|_size_error| SboltError::Context("directory count exceeds usize"))?;
     if num_dirs <= IMAGE_DIRECTORY_ENTRY_SECURITY {
-        return Err(SboltError::PeOperation(
-            "no certificate table data directory".into(),
-        ));
+        return Err(SboltError::Context("no certificate table data directory"));
     }
 
     let checksum_offset = meta
         .optional_header_offset
         .checked_add(offset_of!(ImageOptionalHeader64, check_sum))
-        .ok_or_else(|| SboltError::PeOperation("checksum field offset overflow".into()))?;
+        .ok_or(SboltError::Context("checksum field offset overflow"))?;
     let dd_offset = meta
         .optional_header_offset
         .checked_add(size_of::<ImageOptionalHeader64>())
-        .ok_or_else(|| SboltError::PeOperation("data directory offset overflow".into()))?;
+        .ok_or(SboltError::Context("data directory offset overflow"))?;
     let cert_dir = IMAGE_DIRECTORY_ENTRY_SECURITY
         .checked_mul(size_of::<ImageDataDirectory>())
-        .ok_or_else(|| SboltError::PeOperation("cert dir index overflow".into()))?;
+        .ok_or(SboltError::Context("cert dir index overflow"))?;
     let cert_table_dd_offset = dd_offset
         .checked_add(cert_dir)
-        .ok_or_else(|| SboltError::PeOperation("cert dir offset overflow".into()))?;
+        .ok_or(SboltError::Context("cert dir offset overflow"))?;
 
     let pe_size = usize::try_from(meta.last_section_file_end)
-        .map_err(|e| SboltError::PeOperation(format!("PE size exceeds usize: {e}")))?;
+        .map_err(|_size_error| SboltError::Context("PE size exceeds usize"))?;
 
     let cert_size = cert_table_size(certificate)?;
 
-    let cert_table_va = align::up(pe_size, PE_ALIGNMENT)
-        .map_err(|_source| SboltError::PeOperation("cert table VA overflow".into()))?;
+    let cert_table_va = align::up(pe_size, PE_ALIGNMENT)?;
     let cert_table_va_u32 = u32::try_from(cert_table_va)
-        .map_err(|e| SboltError::PeOperation(format!("cert table VA exceeds u32: {e}")))?;
+        .map_err(|_size_error| SboltError::Context("cert table VA exceeds u32"))?;
     let cert_size_u32 = u32::try_from(cert_size)
-        .map_err(|e| SboltError::PeOperation(format!("cert size exceeds u32: {e}")))?;
+        .map_err(|_size_error| SboltError::Context("cert size exceeds u32"))?;
     put_u32_le(header_buf, checksum_offset, 0_u32)?;
     put_u32_le(header_buf, cert_table_dd_offset, cert_table_va_u32)?;
     let cert_table_size_offset = cert_table_dd_offset
         .checked_add(CERT_TABLE_ENTRY_SIZE)
-        .ok_or_else(|| SboltError::PeOperation("cert table size offset overflow".into()))?;
+        .ok_or(SboltError::Context("cert table size offset overflow"))?;
     put_u32_le(header_buf, cert_table_size_offset, cert_size_u32)?;
 
     let mut hash_ctx = Sha256::new();
@@ -109,28 +105,22 @@ pub fn sign<R: Read, W: Write>(
         ],
     )?;
 
-    writer
-        .write_all(header_buf)
-        .map_err(|e| SboltError::Signing(format!("write headers: {e}")))?;
+    writer.write_all(header_buf)?;
 
     let expected = pe_size.saturating_sub(size_of_headers);
     let mut section_written = stream_sections(reader, writer, &mut hash_ctx, expected)?;
 
     let mut chunk = vec![0_u8; 4096];
     loop {
-        let n = reader
-            .read(chunk.as_mut_slice())
-            .map_err(|e| SboltError::Signing(format!("read trailing: {e}")))?;
+        let n = reader.read(chunk.as_mut_slice())?;
         if n == 0 {
             break;
         }
         let data = chunk
             .get(..n)
-            .ok_or_else(|| SboltError::Signing("trailing slice out of bounds".into()))?;
+            .ok_or(SboltError::Context("trailing slice out of bounds"))?;
         hash_ctx.update(data);
-        writer
-            .write_all(data)
-            .map_err(|e| SboltError::Signing(format!("write trailing: {e}")))?;
+        writer.write_all(data)?;
         section_written = section_written.saturating_add(n);
     }
 
@@ -153,25 +143,16 @@ fn stream_sections<W: Write>(
         let to_read = remaining.min(chunk.len());
         let buf = chunk
             .get_mut(..to_read)
-            .ok_or_else(|| SboltError::Signing("chunk slicing failed".into()))?;
-        let n = reader
-            .read(buf)
-            .map_err(|e| SboltError::Signing(format!("read sections: {e}")))?;
+            .ok_or(SboltError::Context("chunk slicing failed"))?;
+        let n = reader.read(buf)?;
         if n == 0 {
-            return Err(SboltError::PeOperation("truncated PE section data".into()));
+            return Err(SboltError::Context("truncated PE section data"));
         }
-        hash.update(
-            chunk
-                .get(..n)
-                .ok_or_else(|| SboltError::Signing("chunk slicing failed".into()))?,
-        );
-        writer
-            .write_all(
-                chunk
-                    .get(..n)
-                    .ok_or_else(|| SboltError::Signing("chunk slicing failed".into()))?,
-            )
-            .map_err(|e| SboltError::Signing(format!("write sections: {e}")))?;
+        let slice = chunk
+            .get(..n)
+            .ok_or(SboltError::Context("chunk slicing failed"))?;
+        hash.update(slice);
+        writer.write_all(slice)?;
         remaining = remaining.saturating_sub(n);
         total_written = total_written.saturating_add(n);
     }
@@ -194,9 +175,7 @@ fn build_and_write_signature<W: Write>(
     let mut digest_bytes = [0_u8; 32];
     digest_bytes.copy_from_slice(&Sha256::digest(&spc_content));
     let signed_attrs = pkcs7::build_signed_attributes(SPC_INDIRECT_DATA_OBJID, &digest_bytes)?;
-    let attrs_der = signed_attrs
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("encode signed attrs: {e}")))?;
+    let attrs_der = signed_attrs.to_der()?;
     let sig = signer.sign_pkcs1v15_sha256(&attrs_der)?;
 
     let pkcs7_der = pkcs7::build_authenticode_signed_data(
@@ -209,32 +188,24 @@ fn build_and_write_signature<W: Write>(
 
     let win_cert = build_win_certificate(&pkcs7_der)?;
 
-    let aligned = align::up(written, PE_ALIGNMENT)
-        .map_err(|_source| SboltError::PeOperation("cert table alignment overflow".into()))?;
+    let aligned = align::up(written, PE_ALIGNMENT)?;
     let padding = aligned.saturating_sub(written);
     if padding > 0 {
         let pad_bytes = [0_u8; 7]
             .get(..padding)
-            .ok_or_else(|| SboltError::Signing("padding slice out of bounds".into()))?;
-        writer
-            .write_all(pad_bytes)
-            .map_err(|e| SboltError::Signing(format!("write cert padding: {e}")))?;
+            .ok_or(SboltError::Context("padding slice out of bounds"))?;
+        writer.write_all(pad_bytes)?;
     }
 
-    writer
-        .write_all(&win_cert)
-        .map_err(|e| SboltError::Signing(format!("write WIN_CERTIFICATE: {e}")))?;
+    writer.write_all(&win_cert)?;
 
-    let cert_aligned = align::up(win_cert.len(), PE_ALIGNMENT)
-        .map_err(|_source| SboltError::PeOperation("cert alignment overflow".into()))?;
+    let cert_aligned = align::up(win_cert.len(), PE_ALIGNMENT)?;
     let cert_pad = cert_aligned.saturating_sub(win_cert.len());
     if cert_pad > 0 {
         let pad_bytes = [0_u8; 7]
             .get(..cert_pad)
-            .ok_or_else(|| SboltError::Signing("cert padding slice out of bounds".into()))?;
-        writer
-            .write_all(pad_bytes)
-            .map_err(|e| SboltError::Signing(format!("write cert padding: {e}")))?;
+            .ok_or(SboltError::Context("cert padding slice out of bounds"))?;
+        writer.write_all(pad_bytes)?;
     }
 
     Ok(())
@@ -255,21 +226,21 @@ mod tests {
     fn read_u32_le(data: &[u8], offset: usize) -> Result<u32> {
         let end = offset
             .checked_add(4)
-            .ok_or_else(|| SboltError::PeOperation("read beyond buffer".into()))?;
+            .ok_or(SboltError::Context("read beyond buffer"))?;
         data.get(offset..end)
             .and_then(|bytes| bytes.try_into().ok())
             .map(u32::from_le_bytes)
-            .ok_or_else(|| SboltError::PeOperation("read beyond buffer".into()))
+            .ok_or(SboltError::Context("read beyond buffer"))
     }
 
     fn read_u16_le(data: &[u8], offset: usize) -> Result<u16> {
         let end = offset
             .checked_add(2)
-            .ok_or_else(|| SboltError::PeOperation("read beyond buffer".into()))?;
+            .ok_or(SboltError::Context("read beyond buffer"))?;
         data.get(offset..end)
             .and_then(|bytes| bytes.try_into().ok())
             .map(u16::from_le_bytes)
-            .ok_or_else(|| SboltError::PeOperation("read beyond buffer".into()))
+            .ok_or(SboltError::Context("read beyond buffer"))
     }
 
     fn put_u16(buf: &mut [u8], offset: usize, val: u16) {

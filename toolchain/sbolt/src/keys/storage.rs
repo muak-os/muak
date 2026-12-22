@@ -84,9 +84,8 @@ pub fn load_hierarchy(dir: &Path) -> Result<Bundle> {
     let db = load_pair(&dir.join("db.key"), &dir.join("db.crt"), KeyType::Db)?;
 
     let guid_str = std::fs::read_to_string(dir.join("owner.guid"))?;
-    let owner_guid = uefi::Guid::try_parse(guid_str.trim()).map_err(|_guid_parse_error| {
-        SboltError::KeyStorage(format!("invalid GUID format: {guid_str}"))
-    })?;
+    let owner_guid = uefi::Guid::try_parse(guid_str.trim())
+        .map_err(|_guid_parse_error| SboltError::Context("invalid owner GUID"))?;
 
     Ok(Bundle {
         pk,
@@ -122,7 +121,7 @@ fn cert_to_pem(cert: &Certificate) -> Result<String> {
 pub(crate) fn pem_to_cert(pem: &str) -> Result<Certificate> {
     let (_label, doc) = der::Document::from_pem(pem)?;
 
-    Certificate::from_der(doc.as_bytes()).map_err(SboltError::Der)
+    Ok(Certificate::from_der(doc.as_bytes())?)
 }
 
 #[cfg(test)]

@@ -25,11 +25,12 @@ impl SignatureDatabase {
     /// size limits.
     pub fn add_x509(&mut self, owner: &uefi::Guid, cert_der: &[u8]) -> Result<()> {
         let size = x509_size(cert_der.len())
-            .ok_or_else(|| SboltError::EfiVar("signature list size exceeds u32".into()))?;
+            .ok_or(SboltError::Context("signature list size exceeds u32"))?;
         let mut list = vec![0_u8; size];
         let firmware_owner = firmware::variable::Guid::from_bytes(owner.to_bytes());
-        build_x509(&firmware_owner, cert_der, &mut list)
-            .ok_or_else(|| SboltError::EfiVar("signature list does not fit its buffer".into()))?;
+        build_x509(&firmware_owner, cert_der, &mut list).ok_or(SboltError::Context(
+            "signature list does not fit its buffer",
+        ))?;
         self.lists.push(list);
 
         Ok(())

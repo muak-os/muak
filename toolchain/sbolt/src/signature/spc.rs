@@ -5,7 +5,7 @@ use der::Encode as _;
 use der::asn1::{Any, OctetString};
 use spki::AlgorithmIdentifierOwned;
 
-use crate::error::{Result, SboltError};
+use crate::error::Result;
 use crate::pkcs7;
 
 const SPC_PE_IMAGE_DATA_OBJID: ObjectIdentifier =
@@ -29,9 +29,7 @@ pub(super) fn build_spc_indirect_data(hash: &[u8; 32]) -> Result<Vec<u8>> {
     let constructed_tag = 0xa0;
     let constructed_2_tag = 0xa2;
 
-    let oid_der = SPC_PE_IMAGE_DATA_OBJID
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("encode OID: {e}")))?;
+    let oid_der = SPC_PE_IMAGE_DATA_OBJID.to_der()?;
     data_content.extend_from_slice(&oid_der);
 
     let mut spc_pe_image_data = Vec::new();
@@ -73,8 +71,7 @@ pub(super) fn build_spc_indirect_data(hash: &[u8; 32]) -> Result<Vec<u8>> {
 
     result.extend_from_slice(&data_seq);
 
-    let digest = OctetString::new(hash.to_vec())
-        .map_err(|e| SboltError::Signing(format!("digest octet string: {e}")))?;
+    let digest = OctetString::new(hash.to_vec())?;
 
     let digest_info = DigestInfo {
         digest_algorithm: AlgorithmIdentifierOwned {
@@ -84,9 +81,7 @@ pub(super) fn build_spc_indirect_data(hash: &[u8; 32]) -> Result<Vec<u8>> {
         digest,
     };
 
-    let digest_info_der = digest_info
-        .to_der()
-        .map_err(|e| SboltError::Signing(format!("encode digest info: {e}")))?;
+    let digest_info_der = digest_info.to_der()?;
     result.extend_from_slice(&digest_info_der);
 
     Ok(result)

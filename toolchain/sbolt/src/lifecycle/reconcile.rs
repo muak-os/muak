@@ -1,5 +1,6 @@
 //! Reconciliation of firmware Secure Boot variables with stored key material.
 
+use firmware::error::FirmwareError;
 use firmware::variable::Store;
 
 use super::material::{HierarchyStore, pk_present};
@@ -12,7 +13,10 @@ use crate::error::Result;
 ///
 /// Returns an error if Platform Key presence cannot be read, the stored
 /// hierarchy cannot be loaded, or enrollment fails.
-pub fn enroll_if_missing<S: Store, H: HierarchyStore>(store: &S, hierarchy: &H) -> Result<()> {
+pub fn enroll_if_missing<S: Store<Error = FirmwareError>, H: HierarchyStore>(
+    store: &S,
+    hierarchy: &H,
+) -> Result<()> {
     if pk_present(store)? {
         return Ok(());
     }
@@ -28,7 +32,10 @@ pub fn enroll_if_missing<S: Store, H: HierarchyStore>(store: &S, hierarchy: &H) 
 ///
 /// Returns an error if Platform Key presence cannot be read, the stored
 /// hierarchy cannot be loaded, or removal fails.
-pub fn unenroll_if_present<S: Store, H: HierarchyStore>(store: &S, hierarchy: &H) -> Result<()> {
+pub fn unenroll_if_present<S: Store<Error = FirmwareError>, H: HierarchyStore>(
+    store: &S,
+    hierarchy: &H,
+) -> Result<()> {
     if !pk_present(store)? {
         return Ok(());
     }
@@ -44,7 +51,10 @@ pub fn unenroll_if_present<S: Store, H: HierarchyStore>(store: &S, hierarchy: &H
 ///
 /// Returns an error if Platform Key presence cannot be read, the stored
 /// hierarchy cannot be loaded, or enrollment fails.
-pub fn re_enroll_if_missing<S: Store, H: HierarchyStore>(store: &S, hierarchy: &H) -> Result<()> {
+pub fn re_enroll_if_missing<S: Store<Error = FirmwareError>, H: HierarchyStore>(
+    store: &S,
+    hierarchy: &H,
+) -> Result<()> {
     if pk_present(store)? || !hierarchy.exists() {
         return Ok(());
     }

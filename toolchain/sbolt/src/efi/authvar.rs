@@ -39,7 +39,7 @@ pub fn sign(
     let payload_capacity = EFI_TIME_SIZE
         .checked_add(win_cert.len())
         .and_then(|total| total.checked_add(content.len()))
-        .ok_or_else(|| SboltError::EfiVar("authvar payload size overflow".into()))?;
+        .ok_or(SboltError::Context("authvar payload size overflow"))?;
     let mut payload = Vec::with_capacity(payload_capacity);
     payload.extend_from_slice(&time_to_bytes(&timestamp));
     payload.extend_from_slice(&win_cert);
@@ -74,9 +74,11 @@ fn build_descriptor(
 fn build_win_certificate(pkcs7_der: &[u8]) -> Result<Vec<u8>> {
     let total_size = WIN_CERT_UEFI_GUID_HEADER_SIZE
         .checked_add(pkcs7_der.len())
-        .ok_or_else(|| SboltError::EfiVar("WIN_CERTIFICATE_UEFI_GUID size overflow".into()))?;
+        .ok_or(SboltError::Context(
+            "WIN_CERTIFICATE_UEFI_GUID size overflow",
+        ))?;
     let total_size_u32 = u32::try_from(total_size)
-        .map_err(|_size_error| SboltError::EfiVar("WIN_CERTIFICATE size exceeds u32".into()))?;
+        .map_err(|_size_error| SboltError::Context("WIN_CERTIFICATE size exceeds u32"))?;
 
     let mut result = Vec::with_capacity(total_size);
 

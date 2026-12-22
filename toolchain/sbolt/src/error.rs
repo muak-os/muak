@@ -9,33 +9,9 @@ use thiserror::Error;
 )]
 #[derive(Debug, Error)]
 pub enum SboltError {
-    /// Key generation failed.
-    #[error("key generation failed: {0}")]
-    KeyGeneration(String),
-
-    /// Certificate creation failed.
-    #[error("certificate creation failed: {0}")]
-    CertificateCreation(String),
-
-    /// Signing operation failed.
-    #[error("signing failed: {0}")]
-    Signing(String),
-
-    /// PE operation failed.
-    #[error("PE operation failed: {0}")]
-    PeOperation(String),
-
-    /// EFI variable operation failed.
-    #[error("efivar operation failed: {0}")]
-    EfiVar(String),
-
-    /// Secure Boot key lifecycle policy failed with a user-facing message.
+    /// A static, context-only failure.
     #[error("{0}")]
-    Lifecycle(&'static str),
-
-    /// Key storage operation failed.
-    #[error("key storage failed: {0}")]
-    KeyStorage(String),
+    Context(&'static str),
 
     /// Storing key material atomically on disk failed.
     #[error("atomic key write failed: {0}")]
@@ -52,6 +28,79 @@ pub enum SboltError {
     /// SPKI (`SubjectPublicKeyInfo`) error.
     #[error("SPKI error: {0}")]
     Spki(#[from] spki::Error),
+
+    /// UKI metadata error.
+    #[error("UKI error: {0}")]
+    Uki(#[from] uki::error::UkiError),
+
+    /// RSA error.
+    #[error("RSA error: {0}")]
+    Rsa(#[from] rsa::Error),
+
+    /// PKCS#8 error.
+    #[error("PKCS#8 error: {0}")]
+    Pkcs8(#[from] rsa::pkcs8::Error),
+
+    /// Signature error.
+    #[error("signature error: {0}")]
+    Signature(#[from] signature::Error),
+
+    /// Certificate builder error.
+    #[error("certificate error: {0}")]
+    Certificate(#[from] x509_cert::builder::Error),
+
+    /// Random generation error.
+    #[error("random generation error: {0}")]
+    Random(#[from] getrandom::Error),
+
+    /// Invalid UEFI time.
+    #[error("invalid UEFI time: {0}")]
+    Time(#[from] uefi::runtime::TimeError),
+
+    /// Firmware variable error.
+    #[error("firmware variable error: {0}")]
+    Firmware(#[from] firmware::error::FirmwareError),
+
+    /// A firmware operation failed with static context.
+    #[error("{context}: {source}")]
+    FirmwareContext {
+        /// Static description of the failed firmware operation.
+        context: &'static str,
+        /// Firmware error that caused the failure.
+        #[source]
+        source: firmware::error::FirmwareError,
+    },
+
+    /// Reading a firmware variable failed.
+    #[error("read {name}: {source}")]
+    ReadVariable {
+        /// Name of the variable or query that failed.
+        name: &'static str,
+        /// Firmware error that caused the failure.
+        #[source]
+        source: firmware::error::FirmwareError,
+    },
+
+    /// An enrolled key was not found after enrollment.
+    #[error("{key} is absent after enrollment")]
+    KeyAbsent {
+        /// Name of the key variable.
+        key: &'static str,
+    },
+
+    /// An enrolled key does not contain the signing certificate.
+    #[error("enrolled {key} does not contain the signing certificate")]
+    KeyMismatch {
+        /// Name of the key variable.
+        key: &'static str,
+    },
+
+    /// A key is still enrolled after removal.
+    #[error("firmware still reports an enrolled {key} after removal")]
+    StillEnrolled {
+        /// Name of the key variable.
+        key: &'static str,
+    },
 }
 
 /// Result type alias for `sbolt` operations.

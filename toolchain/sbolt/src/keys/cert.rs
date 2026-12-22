@@ -13,7 +13,7 @@ use x509_cert::time::Validity;
 
 use super::profile::SecureBootProfile;
 use super::rsa2048;
-use crate::error::{Result, SboltError};
+use crate::error::Result;
 
 /// Certificate validity period (99 years).
 pub const CERT_VALIDITY_SECS: u64 = 99 * 365 * 24 * 60 * 60;
@@ -28,20 +28,15 @@ pub fn generate_pk(cn: &str) -> Result<(rsa2048::Signer, Certificate)> {
     let signer = rsa2048::Signer::generate()?;
 
     let serial = generate_serial()?;
-    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))
-        .map_err(|e| SboltError::CertificateCreation(format!("validity: {e}")))?;
-    let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))
-        .map_err(|e| SboltError::CertificateCreation(format!("name: {e}")))?;
+    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))?;
+    let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))?;
 
     let spki = get_spki_from_signer(&signer)?;
 
     let profile = SecureBootProfile::pk(subject);
-    let builder = CertificateBuilder::new(profile, serial, validity, spki)
-        .map_err(|e| SboltError::CertificateCreation(e.to_string()))?;
+    let builder = CertificateBuilder::new(profile, serial, validity, spki)?;
 
-    let cert = builder
-        .build::<_, rsa2048::Signature>(&signer)
-        .map_err(|e| SboltError::CertificateCreation(e.to_string()))?;
+    let cert = builder.build::<_, rsa2048::Signature>(&signer)?;
 
     Ok((signer, cert))
 }
@@ -60,21 +55,16 @@ pub fn generate_kek(
     let signer = rsa2048::Signer::generate()?;
 
     let serial = generate_serial()?;
-    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))
-        .map_err(|e| SboltError::CertificateCreation(format!("validity: {e}")))?;
-    let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))
-        .map_err(|e| SboltError::CertificateCreation(format!("name: {e}")))?;
+    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))?;
+    let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))?;
 
     let spki = get_spki_from_signer(&signer)?;
 
     let profile = SecureBootProfile::kek(pk_cert.tbs_certificate().subject().clone(), subject);
 
-    let builder = CertificateBuilder::new(profile, serial, validity, spki)
-        .map_err(|e| SboltError::CertificateCreation(e.to_string()))?;
+    let builder = CertificateBuilder::new(profile, serial, validity, spki)?;
 
-    let cert = builder
-        .build::<_, rsa2048::Signature>(pk_signer)
-        .map_err(|e| SboltError::CertificateCreation(e.to_string()))?;
+    let cert = builder.build::<_, rsa2048::Signature>(pk_signer)?;
 
     Ok((signer, cert))
 }
@@ -89,37 +79,30 @@ pub fn generate_db(cn: &str) -> Result<(rsa2048::Signer, Certificate)> {
     let signer = rsa2048::Signer::generate()?;
 
     let serial = generate_serial()?;
-    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))
-        .map_err(|e| SboltError::CertificateCreation(format!("validity: {e}")))?;
-    let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))
-        .map_err(|e| SboltError::CertificateCreation(format!("name: {e}")))?;
+    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))?;
+    let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))?;
 
     let spki = get_spki_from_signer(&signer)?;
 
     let profile = SecureBootProfile::db(subject);
-    let builder = CertificateBuilder::new(profile, serial, validity, spki)
-        .map_err(|e| SboltError::CertificateCreation(e.to_string()))?;
+    let builder = CertificateBuilder::new(profile, serial, validity, spki)?;
 
-    let cert = builder
-        .build::<_, rsa2048::Signature>(&signer)
-        .map_err(|e| SboltError::CertificateCreation(e.to_string()))?;
+    let cert = builder.build::<_, rsa2048::Signature>(&signer)?;
 
     Ok((signer, cert))
 }
 
 fn generate_serial() -> Result<SerialNumber> {
     let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(|_random_error| {
-        SboltError::KeyGeneration("failed to generate random serial".into())
-    })?;
+    getrandom::fill(&mut random)?;
 
-    SerialNumber::new(&random)
-        .map_err(|e| SboltError::CertificateCreation(format!("invalid serial: {e}")))
+    Ok(SerialNumber::new(&random)?)
 }
 
 fn get_spki_from_signer(signer: &rsa2048::Signer) -> Result<SubjectPublicKeyInfoOwned> {
-    SubjectPublicKeyInfoOwned::from_key(&signer.verifying_key())
-        .map_err(|e| SboltError::CertificateCreation(format!("SPKI encoding failed: {e}")))
+    Ok(SubjectPublicKeyInfoOwned::from_key(
+        &signer.verifying_key(),
+    )?)
 }
 
 #[cfg(test)]

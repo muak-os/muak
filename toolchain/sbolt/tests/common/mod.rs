@@ -2,8 +2,8 @@
 
 use core::cell::RefCell;
 
+use firmware::error::FirmwareError;
 use firmware::variable::{Id, Store, Update};
-use sbolt::error::SboltError;
 use secureboot::variables::{PK, SETUP_MODE};
 
 /// Fake firmware variable store with configurable persistence behaviour.
@@ -107,7 +107,7 @@ impl Firmware {
 }
 
 impl Store for Firmware {
-    type Error = SboltError;
+    type Error = FirmwareError;
 
     fn exists(&self, id: &Id) -> bool {
         self.variables.borrow().iter().any(|entry| entry.0 == *id)
@@ -121,13 +121,13 @@ impl Store for Firmware {
         self.booted
     }
 
-    fn prepare(&self) -> Result<bool, SboltError> {
+    fn prepare(&self) -> Result<bool, FirmwareError> {
         Ok(self.ready)
     }
 
-    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, SboltError> {
+    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, FirmwareError> {
         if self.fails_reads {
-            return Err(SboltError::EfiVar("injected read failure".into()));
+            return Err(FirmwareError::Variable("injected read failure".to_owned()));
         }
 
         let payload = self
@@ -143,7 +143,7 @@ impl Store for Firmware {
         }))
     }
 
-    fn write(&self, update: Update<'_>) -> Result<(), SboltError> {
+    fn write(&self, update: Update<'_>) -> Result<(), FirmwareError> {
         let id = *update.id();
         self.writes.borrow_mut().push((id, update.data().to_vec()));
 
@@ -152,7 +152,10 @@ impl Store for Firmware {
         }
 
         if self.failing_write == Some(id) {
-            return Err(SboltError::EfiVar(format!("write to {} failed", id.name())));
+            return Err(FirmwareError::Variable(format!(
+                "write to {} failed",
+                id.name()
+            )));
         }
 
         persist_variable(
