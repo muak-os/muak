@@ -111,6 +111,11 @@ impl Queue {
         ready
     }
 
+    /// Returns the earliest scheduled restart time, if any restart is pending.
+    pub(super) fn next_due(&self) -> Option<Instant> {
+        self.pending.iter().map(|restart| restart.due_at).min()
+    }
+
     // Increments the attempt counter and returns the service to `Pending`.
     fn begin_attempt(state: &mut Instance) {
         state.status = Status::Pending;
@@ -166,6 +171,13 @@ impl Queue {
             return;
         }
         ready.push(restart.name);
+    }
+}
+
+/// Waits until the given restart deadline, or forever when no restart is pending.
+pub(super) async fn wait(deadline: Option<Instant>) {
+    if let Some(deadline) = deadline {
+        tokio::time::sleep_until(deadline.into()).await;
     }
 }
 
@@ -497,5 +509,63 @@ mod tests {
         // ASSERT
         assert_eq!(due, Vec::<String>::new());
         assert_eq!(queue.pending.len(), 1);
+    }
+
+    #[test]
+    fn next_due_empty_queue_returns_none() {
+        // ARRANGE
+        let queue = Queue::new();
+
+        // ACT
+        let next = queue.next_due();
+
+        // ASSERT
+        assert!(next.is_none());
+    }
+
+    #[test]
+    fn next_due_returns_the_earliest_deadline() {
+        // ARRANGE
+        let mut queue = Queue::new();
+        let now = Instant::now();
+        let earliest = now.checked_add(Duration::from_millis(1)).expect("instant");
+        let latest = now.checked_add(Duration::from_secs(5)).expect("instant");
+        queue.pending.push(Scheduled {
+            name: "late".to_owned(),
+            due_at: latest,
+        });
+        queue.pending.push(Scheduled {
+            name: "early".to_owned(),
+            due_at: earliest,
+        });
+
+        // ACT
+        let next = queue.next_due();
+
+        // ASSERT
+        assert_eq!(next, Some(earliest));
+    }
+
+    #[test]
+    fn next_due_follows_a_dependency_reschedule() {
+        // ARRANGE
+        let mut queue = Queue::new();
+        let elapsed = Instant::now()
+            .checked_sub(Duration::from_millis(1))
+            .expect("valid instant");
+        queue.pending.push(Scheduled {
+            name: "test-svc".to_owned(),
+            due_at: elapsed,
+        });
+        queue.take_due(|_| false);
+
+        // ACT
+        let next = queue.next_due();
+
+        // ASSERT
+        assert!(
+            next.is_some_and(|deadline| deadline > elapsed),
+            "a dependency reschedule must move the next wake into the future"
+        );
     }
 }
