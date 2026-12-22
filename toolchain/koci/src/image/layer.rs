@@ -4,14 +4,11 @@ use std::collections::HashMap;
 
 use flate2::read::MultiGzDecoder;
 use oci::digest::Verifier;
-use oci::media::{
-    DOCKER_LAYER_GZIP_MEDIA_TYPE, DOCKER_LAYER_MEDIA_TYPE, OCI_LAYER_GZIP_MEDIA_TYPE,
-    OCI_LAYER_MEDIA_TYPE,
-};
+use oci::media::{DOCKER_LAYER_GZIP_TYPE, DOCKER_LAYER_TYPE, OCI_LAYER_GZIP_TYPE, OCI_LAYER_TYPE};
 use oci::model::Descriptor;
 
 use crate::error::{KociError, Result};
-use crate::stargz::toc::{self, TOC_DIGEST_ANNOTATION, UNCOMPRESSED_SIZE_ANNOTATION};
+use crate::stargz::toc::{self, DIGEST_ANNOTATION, UNCOMPRESSED_SIZE_ANNOTATION};
 use crate::stargz::{self, LayerBlob};
 
 /// One layer prepared for upload.
@@ -46,10 +43,10 @@ pub(crate) fn prepare(raw: Vec<u8>, source: &Descriptor) -> Result<Prepared> {
 
 fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
     let blob = match media_type {
-        Some(OCI_LAYER_GZIP_MEDIA_TYPE | DOCKER_LAYER_GZIP_MEDIA_TYPE) => {
+        Some(OCI_LAYER_GZIP_TYPE | DOCKER_LAYER_GZIP_TYPE) => {
             stargz::ingest::from_tar(MultiGzDecoder::new(raw))?
         }
-        Some(OCI_LAYER_MEDIA_TYPE | DOCKER_LAYER_MEDIA_TYPE) => stargz::ingest::from_tar(raw)?,
+        Some(OCI_LAYER_TYPE | DOCKER_LAYER_TYPE) => stargz::ingest::from_tar(raw)?,
         Some(other) => return Err(KociError::UnsupportedLayerMediaType(other.to_owned())),
         None => {
             return Err(KociError::PushError(
@@ -67,7 +64,7 @@ fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
         toc_digest,
     } = blob;
     let mut annotations = HashMap::new();
-    annotations.insert(TOC_DIGEST_ANNOTATION.to_owned(), toc_digest);
+    annotations.insert(DIGEST_ANNOTATION.to_owned(), toc_digest);
     annotations.insert(
         UNCOMPRESSED_SIZE_ANNOTATION.to_owned(),
         uncompressed_size.to_string(),
@@ -75,7 +72,7 @@ fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
 
     Ok(Prepared {
         descriptor: Descriptor {
-            media_type: Some(OCI_LAYER_GZIP_MEDIA_TYPE.to_owned()),
+            media_type: Some(OCI_LAYER_GZIP_TYPE.to_owned()),
             digest,
             size,
             platform: None,
@@ -122,8 +119,8 @@ mod tests {
         let tar = tar_with(&[(long.as_str(), b"ELF")]);
 
         // ACT
-        let first = rewrap(&tar, Some(OCI_LAYER_MEDIA_TYPE)).expect("rewrap");
-        let second = rewrap(&tar, Some(OCI_LAYER_MEDIA_TYPE)).expect("rewrap again");
+        let first = rewrap(&tar, Some(OCI_LAYER_TYPE)).expect("rewrap");
+        let second = rewrap(&tar, Some(OCI_LAYER_TYPE)).expect("rewrap again");
 
         // ASSERT
         assert_eq!(first.descriptor.digest, second.descriptor.digest);
@@ -155,7 +152,7 @@ mod tests {
         let tar = tar_with(&[("etc/hostname", b"muak")]);
 
         // ACT
-        let prepared = rewrap(&tar, Some(OCI_LAYER_MEDIA_TYPE)).expect("rewrap");
+        let prepared = rewrap(&tar, Some(OCI_LAYER_TYPE)).expect("rewrap");
         let mut decompressed = Vec::new();
         MultiGzDecoder::new(prepared.bytes.as_slice())
             .read_to_end(&mut decompressed)

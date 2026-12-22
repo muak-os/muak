@@ -9,7 +9,7 @@ use core::io::Write;
 
 use super::error::{GptError, Result};
 #[cfg(feature = "alloc")]
-use super::header::GptHeader;
+use super::header::Gpt;
 use super::protective;
 use super::table::geometry::entries_region_bytes;
 #[cfg(feature = "alloc")]
@@ -52,7 +52,7 @@ pub fn read<'a, R: Read>(
         sector_size = 4096;
     }
 
-    let (header, entries_crc) = GptHeader::parse(&buffer)?;
+    let (header, entries_crc) = Gpt::parse(&buffer)?;
     validate_geometry(&header, sector_size)?;
 
     let entries_offset = header
@@ -185,7 +185,7 @@ fn write_padding<W: Write>(writer: &mut W, mut remaining: u64) -> Result<()> {
 }
 
 #[cfg(feature = "alloc")]
-fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
+fn validate_geometry(header: &Gpt, sector_size: u64) -> Result<()> {
     validate_entries_geometry(header)?;
 
     if header.entries_lba != 2 {
@@ -204,7 +204,7 @@ fn validate_geometry(header: &GptHeader, sector_size: u64) -> Result<()> {
 }
 
 #[cfg(feature = "alloc")]
-fn validate_entries_geometry(header: &GptHeader) -> Result<()> {
+fn validate_entries_geometry(header: &Gpt) -> Result<()> {
     if header.entries_count != u32::try_from(ENTRIES_COUNT).unwrap_or(0) {
         return Err(GptError::UnsupportedEntryCount(header.entries_count));
     }

@@ -9,15 +9,15 @@ use crate::domain::overlay::Asset;
 use crate::error::{Result, WizardError};
 use crate::nodes::overlay::pull;
 use crate::nodes::{NodeDescriptor, NodeKind};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::NodePorts;
 
-pub(crate) const TAR_OUTPUT: PortId = PortId(0);
-pub(crate) const TAR_INPUTS_FIRST: PortId = PortId(1);
+pub(crate) const OUTPUT: PortId = PortId(0);
+pub(crate) const INPUTS_FIRST: PortId = PortId(1);
 
 pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     dependencies,
@@ -27,14 +27,14 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
 };
 
 /// One stream per overlay asset, in image entry order.
-fn dependencies(_kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+fn dependencies(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     let assets = ctx.build.overlay_assets().unwrap_or(&[]);
     let mut dependencies = Vec::with_capacity(assets.len());
     for index in 0..assets.len() {
         dependencies.push(Dependency::new(
             NodeKind::OverlayPull,
-            pull::PULL_OUTPUTS_FIRST.offset(index),
-            TAR_INPUTS_FIRST.offset(index),
+            pull::OUTPUTS_FIRST.offset(index),
+            INPUTS_FIRST.offset(index),
         ));
     }
 
@@ -42,12 +42,12 @@ fn dependencies(_kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<Dependency> 
 }
 
 /// The overlay assets tar archive.
-fn produces(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
-    vec![(TAR_OUTPUT, Artifact::Overlays)]
+fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
+    vec![(OUTPUT, Artifact::Overlays)]
 }
 
 /// tar size = headers + file data + padding per entry, plus the two zero trailer blocks.
-fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
+fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let assets = ctx
         .build
         .overlay_assets()
@@ -59,8 +59,8 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
             Asset::RawBlob { .. } => None,
         })
         .collect();
-    let tar = tar_total_size(&esp_sizes);
-    let output = graph.stream_mut(graph.node(id)?.output(TAR_OUTPUT)?)?;
+    let tar = total_size(&esp_sizes);
+    let output = graph.stream_mut(graph.node(id)?.output(OUTPUT)?)?;
     output.size = tar;
     "overlays.tar".clone_into(&mut output.name);
 
@@ -68,18 +68,14 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 }
 
 /// Emits one tar entry per overlay ESP file, skipping raw blobs.
-fn run(
-    _kind: NodeKind,
-    ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
-) -> Result<NodeReport> {
+fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let assets = ctx
         .build
         .overlay_assets()
         .ok_or_else(|| WizardError::BuildError("overlay tar has no overlay source".to_owned()))?;
 
-    let mut inputs = ports.inputs_from(TAR_INPUTS_FIRST, None)?;
-    let mut output = ports.output(TAR_OUTPUT)?;
+    let mut inputs = ports.inputs_from(INPUTS_FIRST, None)?;
+    let mut output = ports.output(OUTPUT)?;
 
     let mut builder = Builder::new(&mut output.writer);
     for (asset, input) in assets.iter().zip(inputs.iter_mut()) {
@@ -123,7 +119,7 @@ fn guard_full(shortfall: u64, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn tar_total_size(files: &[u64]) -> u64 {
+fn total_size(files: &[u64]) -> u64 {
     let mut total = 1024_u64;
     for size in files {
         total = total
@@ -209,10 +205,10 @@ mod tests {
     }
 
     #[test]
-    fn tar_total_size_matches_builder_output() {
+    fn total_size_matches_builder_output() {
         // ARRANGE
         let files: [u64; 2] = [5, 300];
-        let expected = tar_total_size(&files);
+        let expected = total_size(&files);
 
         // ACT
         let mut buf = Vec::new();

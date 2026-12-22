@@ -8,9 +8,9 @@ use crate::error::{IpError, Result};
 use crate::v4::header;
 
 /// Length of a UDP header.
-pub(crate) const UDP_HEADER_LEN: usize = 8;
+pub(crate) const HEADER_LEN: usize = 8;
 
-const PROTOCOL_UDP: u8 = 17;
+const PROTOCOL: u8 = 17;
 
 /// Writes an IPv4 header, a UDP header and `payload` into `buf`.
 ///
@@ -19,15 +19,15 @@ const PROTOCOL_UDP: u8 = 17;
 /// Returns [`IpError::TooSmall`] when `buf` cannot hold both headers and the payload, and [`IpError::LengthOverflow`]
 /// when either length field overflows [`u16::MAX`].
 pub fn wrap<'a>(payload: &[u8], src: Addr, dst: Addr, buf: &'a mut [u8]) -> Result<&'a mut [u8]> {
-    let udp_len = UDP_HEADER_LEN.saturating_add(payload.len());
-    let frame_len = header::IPV4_HEADER_LEN.saturating_add(udp_len);
+    let udp_len = HEADER_LEN.saturating_add(payload.len());
+    let frame_len = header::IPV4_LEN.saturating_add(udp_len);
     let frame = buf
         .get_mut(..frame_len)
         .ok_or(IpError::TooSmall(frame_len))?;
-    let (ip, segment) = frame.split_at_mut(header::IPV4_HEADER_LEN);
+    let (ip, segment) = frame.split_at_mut(header::IPV4_LEN);
 
     write_segment(payload, src, dst, segment)?;
-    let _ip = header::build(src.ip, dst.ip, PROTOCOL_UDP, udp_len, ip)?;
+    let _ip = header::build(src.ip, dst.ip, PROTOCOL, udp_len, ip)?;
 
     Ok(frame)
 }
@@ -42,21 +42,21 @@ pub fn wrap<'a>(payload: &[u8], src: Addr, dst: Addr, buf: &'a mut [u8]) -> Resu
 /// of the segment.
 pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     let header = header::parse(buf)?;
-    if header.protocol != PROTOCOL_UDP {
+    if header.protocol != PROTOCOL {
         return Err(IpError::NotUdp(header.protocol));
     }
     let segment = buf
         .get(header.ihl..header.total_len)
         .ok_or(IpError::Truncated(header.total_len, header.ihl))?;
-    if segment.len() < UDP_HEADER_LEN {
-        return Err(IpError::Truncated(segment.len(), UDP_HEADER_LEN));
+    if segment.len() < HEADER_LEN {
+        return Err(IpError::Truncated(segment.len(), HEADER_LEN));
     }
     let udp_len = usize::from(read_u16(segment, 4)?);
-    if udp_len < UDP_HEADER_LEN {
-        return Err(IpError::Truncated(udp_len, UDP_HEADER_LEN));
+    if udp_len < HEADER_LEN {
+        return Err(IpError::Truncated(udp_len, HEADER_LEN));
     }
     let payload = segment
-        .get(UDP_HEADER_LEN..udp_len)
+        .get(HEADER_LEN..udp_len)
         .ok_or(IpError::Truncated(segment.len(), udp_len))?;
 
     Ok((
@@ -77,20 +77,20 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
         u16::try_from(segment.len()).map_err(|_error| IpError::LengthOverflow(segment.len()))?;
 
     super::slot(segment, 0..2)
-        .ok_or(IpError::TooSmall(UDP_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(HEADER_LEN))?
         .copy_from_slice(&src.port.to_be_bytes());
     super::slot(segment, 2..4)
-        .ok_or(IpError::TooSmall(UDP_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(HEADER_LEN))?
         .copy_from_slice(&dst.port.to_be_bytes());
     super::slot(segment, 4..6)
-        .ok_or(IpError::TooSmall(UDP_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(HEADER_LEN))?
         .copy_from_slice(&udp_len.to_be_bytes());
     super::slot(segment, 6..8)
-        .ok_or(IpError::TooSmall(UDP_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(HEADER_LEN))?
         .copy_from_slice(&0_u16.to_be_bytes());
     let payload_end = segment.len();
-    super::slot(segment, UDP_HEADER_LEN..payload_end)
-        .ok_or(IpError::TooSmall(UDP_HEADER_LEN))?
+    super::slot(segment, HEADER_LEN..payload_end)
+        .ok_or(IpError::TooSmall(HEADER_LEN))?
         .copy_from_slice(payload);
 
     let udp_checksum = segment_checksum(src.ip, dst.ip, udp_len, segment);
@@ -100,7 +100,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
         udp_checksum
     };
     super::slot(segment, 6..8)
-        .ok_or(IpError::TooSmall(UDP_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(HEADER_LEN))?
         .copy_from_slice(&udp_checksum.to_be_bytes());
 
     Ok(())
@@ -109,7 +109,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
 fn segment_checksum(src: Ipv4Addr, dst: Ipv4Addr, udp_len: u16, segment: &[u8]) -> u16 {
     let mut sum = checksum::accumulate(0, &src.octets());
     sum = checksum::accumulate(sum, &dst.octets());
-    sum = sum.saturating_add(u32::from(PROTOCOL_UDP));
+    sum = sum.saturating_add(u32::from(PROTOCOL));
     sum = sum.saturating_add(u32::from(udp_len));
 
     checksum::finish(checksum::accumulate(sum, segment))
@@ -172,7 +172,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             header.total_len,
-            header::IPV4_HEADER_LEN + UDP_HEADER_LEN + payload.len()
+            header::IPV4_LEN + HEADER_LEN + payload.len()
         );
     }
 
@@ -183,7 +183,7 @@ mod tests {
         let mut buf = [0_u8; 64];
         let frame = wrap(b"x", src, dst, &mut buf).expect("wrap accepts a large enough buffer");
         let ip = frame
-            .get(..header::IPV4_HEADER_LEN)
+            .get(..header::IPV4_LEN)
             .expect("frame starts with an IPv4 header");
 
         // ACT
@@ -201,7 +201,7 @@ mod tests {
         let mut buf = [0_u8; 64];
         let frame = wrap(payload, src, dst, &mut buf).expect("wrap accepts a large enough buffer");
         let segment = frame
-            .get(header::IPV4_HEADER_LEN..)
+            .get(header::IPV4_LEN..)
             .expect("frame continues with a UDP segment");
         let udp_len = u16::try_from(segment.len()).expect("segment fits a UDP length field");
 
@@ -225,7 +225,7 @@ mod tests {
         assert_eq!(
             result,
             Err(IpError::TooSmall(
-                header::IPV4_HEADER_LEN + UDP_HEADER_LEN + "payload".len()
+                header::IPV4_LEN + HEADER_LEN + "payload".len()
             ))
         );
     }
@@ -239,10 +239,7 @@ mod tests {
         let result = unwrap(&buf);
 
         // ASSERT
-        assert_eq!(
-            result,
-            Err(IpError::Truncated(buf.len(), header::IPV4_HEADER_LEN))
-        );
+        assert_eq!(result, Err(IpError::Truncated(buf.len(), header::IPV4_LEN)));
     }
 
     #[test]
@@ -283,9 +280,9 @@ mod tests {
         let (src, dst) = endpoints();
         let mut buf = [0_u8; 64];
         let frame = wrap(b"x", src, dst, &mut buf).expect("wrap accepts a large enough buffer");
-        let segment_len = frame.len().saturating_sub(header::IPV4_HEADER_LEN);
+        let segment_len = frame.len().saturating_sub(header::IPV4_LEN);
         let declared = u16::try_from(segment_len.saturating_add(1)).expect("segment fits a u16");
-        let length_start = header::IPV4_HEADER_LEN.saturating_add(4);
+        let length_start = header::IPV4_LEN.saturating_add(4);
         let length_field = frame
             .get_mut(length_start..length_start.saturating_add(2))
             .expect("frame has a UDP length field");
@@ -307,7 +304,7 @@ mod tests {
         let (src, dst) = endpoints();
         let mut buf = [0_u8; 64];
         let frame = wrap(b"x", src, dst, &mut buf).expect("wrap accepts a large enough buffer");
-        let length_start = header::IPV4_HEADER_LEN.saturating_add(4);
+        let length_start = header::IPV4_LEN.saturating_add(4);
         let length_field = frame
             .get_mut(length_start..length_start.saturating_add(2))
             .expect("frame has a UDP length field");
@@ -317,7 +314,7 @@ mod tests {
         let result = unwrap(frame);
 
         // ASSERT
-        assert_eq!(result, Err(IpError::Truncated(4, UDP_HEADER_LEN)));
+        assert_eq!(result, Err(IpError::Truncated(4, HEADER_LEN)));
     }
 
     #[test]

@@ -5,8 +5,8 @@ use alloc::string::String;
 
 use super::super::parent_rel;
 use super::sizes::{header_only_padded, inline_fits, padded_slots, truncate_usize_to_u32};
-use crate::dir::{self, EROFS_FT_DIR, Entry};
-use crate::inode::{EROFS_INODE_FLAT_INLINE, EROFS_INODE_FLAT_PLAIN};
+use crate::dir::{self, EROFS_FT_DIRECTORY, Entry};
+use crate::inode::{EROFS_FLAT_INLINE, EROFS_FLAT_PLAIN};
 use crate::layout::Inode;
 
 pub(super) fn layout(
@@ -35,15 +35,15 @@ pub(super) fn layout(
     inode.size = truncate_usize_to_u32(dir_data_size);
 
     if dir_data_size > 0 && inline_fits(slot_offset, inode_header, dir_data_size, bs) {
-        inode.datalayout = EROFS_INODE_FLAT_INLINE;
+        inode.datalayout = EROFS_FLAT_INLINE;
         inode.data_blocks = 0;
         padded_slots(inode_header, dir_data_size)
     } else if tail_size > 0 && inline_fits(slot_offset, inode_header, tail_size, bs) {
-        inode.datalayout = EROFS_INODE_FLAT_INLINE;
+        inode.datalayout = EROFS_FLAT_INLINE;
         inode.data_blocks = truncate_usize_to_u32(full_blocks);
         padded_slots(inode_header, tail_size)
     } else {
-        inode.datalayout = EROFS_INODE_FLAT_PLAIN;
+        inode.datalayout = EROFS_FLAT_PLAIN;
         inode.data_blocks = truncate_usize_to_u32(dir_data_size.div_ceil(bs));
         header_only_padded(inode_header)
     }
@@ -56,7 +56,7 @@ pub(super) fn parent_nid(
 ) -> u64 {
     let dir_inode = all_inodes
         .iter()
-        .find(|i| i.nid == self_nid && i.file_type == EROFS_FT_DIR);
+        .find(|i| i.nid == self_nid && i.file_type == EROFS_FT_DIRECTORY);
 
     let Some(inode) = dir_inode else {
         return self_nid;
@@ -85,12 +85,12 @@ fn build_entries(
         Entry {
             name: b".".to_vec(),
             nid: self_nid,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
         },
         Entry {
             name: b"..".to_vec(),
             nid: parent_nid,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
         },
     ];
 
@@ -122,8 +122,8 @@ mod tests {
 
     use super::{layout, parent_nid};
     use crate::compress::Compression;
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
-    use crate::inode::{COMPACT_INODE_SIZE, EROFS_INODE_FLAT_INLINE, EROFS_INODE_FLAT_PLAIN};
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
+    use crate::inode::{COMPACT_SIZE, EROFS_FLAT_INLINE, EROFS_FLAT_PLAIN};
     use crate::layout::{Inode, plan};
     use crate::source::{SizedFile, TreeEntry};
 
@@ -141,7 +141,7 @@ mod tests {
     fn entry_root() -> TreeEntry {
         TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -204,7 +204,7 @@ mod tests {
         let root = inodes.first().expect("root inode");
 
         // ASSERT
-        assert_eq!(root.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(root.datalayout, EROFS_FLAT_INLINE);
         assert_eq!(root.data_blocks, 0);
     }
 
@@ -233,7 +233,7 @@ mod tests {
         let root = inodes.first().expect("root inode");
 
         // ASSERT
-        assert_eq!(root.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(root.datalayout, EROFS_FLAT_PLAIN);
     }
 
     #[test]
@@ -250,7 +250,7 @@ mod tests {
         let root = inodes.first().expect("root inode");
 
         // ASSERT
-        assert_eq!(root.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(root.datalayout, EROFS_FLAT_INLINE);
         assert_eq!(root.data_blocks, 0);
     }
 
@@ -267,9 +267,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -297,9 +297,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -311,15 +311,7 @@ mod tests {
         }];
 
         // ACT
-        let advance = layout(
-            &mut inodes,
-            9,
-            1,
-            0,
-            COMPACT_INODE_SIZE,
-            &BTreeMap::new(),
-            4096,
-        );
+        let advance = layout(&mut inodes, 9, 1, 0, COMPACT_SIZE, &BTreeMap::new(), 4096);
 
         // ASSERT
         assert_eq!(advance, 0);

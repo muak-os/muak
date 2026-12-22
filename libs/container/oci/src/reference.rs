@@ -17,7 +17,7 @@ impl Image {
     pub fn parse(reference: &str) -> Self {
         let digest_ref = reference
             .rsplit_once('@')
-            .filter(|&(_, digest_ref)| is_digest_reference(digest_ref))
+            .filter(|&(_, digest_ref)| is_digest(digest_ref))
             .map(|(name, digest_ref)| (name, digest_ref.to_owned()));
         let (repository, manifest_ref) = digest_ref.unwrap_or_else(|| parse_tag_ref(reference));
 
@@ -54,7 +54,7 @@ fn parse_tag_ref(reference: &str) -> (&str, String) {
     }
 }
 
-fn is_digest_reference(reference: &str) -> bool {
+fn is_digest(reference: &str) -> bool {
     let Some((algorithm, encoded)) = reference.split_once(':') else {
         return false;
     };

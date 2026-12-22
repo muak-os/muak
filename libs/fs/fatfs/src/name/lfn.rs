@@ -97,13 +97,13 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
-    use crate::name::alias::AliasAllocator;
+    use crate::name::alias::Allocator;
 
     fn alias(name: &str) -> [u8; NAME_LEN] {
         let mut words = [0_u64; 2];
         let mut sorted = [0_u64; 2];
 
-        AliasAllocator::new(&mut words, &mut sorted)
+        Allocator::new(&mut words, &mut sorted)
             .assign(name)
             .expect("alias must be assigned")
     }

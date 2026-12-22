@@ -38,7 +38,7 @@ pub(super) async fn handle(
 
     let steps = console.steps()?;
 
-    let vm_id = create_vm(client, config, &args.name, &steps).await?;
+    let vm_id = provision(client, config, &args.name, &steps).await?;
 
     if let Err(e) = upload_vm_files(
         client,
@@ -146,7 +146,7 @@ fn build_vm_config(args: &VmSpec, disks: Vec<DiskConfig>, hypervisor: Hypervisor
 }
 
 /// Creates VM on the server and returns VM ID.
-async fn create_vm(
+async fn provision(
     client: &mut VmServiceClient<Channel>,
     config: VmConfig,
     name: &str,

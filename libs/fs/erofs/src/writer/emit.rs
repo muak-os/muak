@@ -11,10 +11,10 @@ use super::{compressed, data};
 use crate::checked::{add, align_up, u32_from_usize};
 use crate::dir::EROFS_FT_REG_FILE;
 use crate::error::{ErofsError, Result};
-use crate::inode::{COMPACT_INODE_SIZE, EROFS_INODE_FLAT_INLINE};
+use crate::inode::{COMPACT_SIZE, EROFS_FLAT_INLINE};
 use crate::layout::{self, ImagePlan, Inode};
 use crate::source::SizedFile;
-use crate::superblock::{self, SuperblockParams};
+use crate::superblock::{self, Params};
 
 const ZERO_BLOCK: [u8; 4096] = [0_u8; 4096];
 
@@ -40,7 +40,7 @@ pub(super) fn image<W: Write>(
     for (index, inode) in inodes.iter().enumerate() {
         let slot_offset = slot_offset(inode.nid)?;
         let xattr_size = inode.xattr_payload.len();
-        let inode_header_end = add(slot_offset, COMPACT_INODE_SIZE)
+        let inode_header_end = add(slot_offset, COMPACT_SIZE)
             .and_then(|offset| add(offset, xattr_size))
             .ok_or(ErofsError::Internal("inode header offset overflow"))?;
 
@@ -78,7 +78,7 @@ pub(super) fn image<W: Write>(
 
     superblock::write(
         &mut meta_buf,
-        &SuperblockParams {
+        &Params {
             root_nid,
             inos: u64::try_from(inodes.len()).ok().unwrap_or(u64::MAX),
             epoch: config.source_date_epoch,
@@ -97,7 +97,7 @@ pub(super) fn image<W: Write>(
     for (index, inode) in inodes.iter().enumerate() {
         if inode.compressed.is_some() {
             let reader = regular_reader(files, index)?;
-            compressed::compressed_blocks(writer, inode, reader, config.compression, &mut stage)?;
+            compressed::blocks(writer, inode, reader, config.compression, &mut stage)?;
         }
         if inode.compressed.is_none() && is_streamed_plain(inode) {
             let reader = regular_reader(files, index)?;
@@ -142,7 +142,7 @@ const fn is_streamed_plain(inode: &Inode) -> bool {
 }
 
 const fn is_inline_regular(inode: &Inode) -> bool {
-    is_streamed_plain(inode) && inode.datalayout == EROFS_INODE_FLAT_INLINE
+    is_streamed_plain(inode) && inode.datalayout == EROFS_FLAT_INLINE
 }
 
 #[cfg(test)]
@@ -244,7 +244,7 @@ mod tests {
         let entries = &[
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: crate::dir::EROFS_FT_DIR,
+                file_type: crate::dir::EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -295,7 +295,7 @@ mod tests {
         // ARRANGE
         let entries = &[TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: crate::dir::EROFS_FT_DIR,
+            file_type: crate::dir::EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -327,7 +327,7 @@ mod tests {
         // ARRANGE
         let entries = &[TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: crate::dir::EROFS_FT_DIR,
+            file_type: crate::dir::EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -364,7 +364,7 @@ mod tests {
         let entries = &[
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: crate::dir::EROFS_FT_DIR,
+                file_type: crate::dir::EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -420,7 +420,7 @@ mod tests {
         let entries = &[
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: crate::dir::EROFS_FT_DIR,
+                file_type: crate::dir::EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -471,7 +471,7 @@ mod tests {
         let entries = &[
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: crate::dir::EROFS_FT_DIR,
+                file_type: crate::dir::EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -511,7 +511,7 @@ mod tests {
         let entries = &[
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: crate::dir::EROFS_FT_DIR,
+                file_type: crate::dir::EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -559,7 +559,7 @@ mod tests {
         // ARRANGE
         let mut entries = vec![TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: crate::dir::EROFS_FT_DIR,
+            file_type: crate::dir::EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -639,7 +639,7 @@ mod tests {
         let entries = &[
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: crate::dir::EROFS_FT_DIR,
+                file_type: crate::dir::EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,

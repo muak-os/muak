@@ -12,11 +12,11 @@ use crate::artifact::Artifact;
 use crate::domain::input::Extension;
 use crate::error::{Result, WizardError};
 use crate::nodes::{NodeDescriptor, NodeKind, kernel};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::{NodePorts, OutputStream};
 
 pub(crate) const FIRST_OUTPUT: PortId = PortId(0);
@@ -44,17 +44,17 @@ pub(crate) struct Layer {
 }
 
 /// Source node meaning no dependencies.
-const fn dependencies(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
 /// Layer payloads are initramfs members, never requested artifacts.
-const fn produces(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
 /// Pulls and measures every layer payload once, recording stream size and name.
-pub(crate) fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
+pub(crate) fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let kind = graph.node(id)?.kind;
     let layers = layer_specs(ctx)?;
     let mut payloads = pull_payloads(&layers, &ctx.reporter(kind), ctx.strategy)?;
@@ -90,7 +90,7 @@ pub(crate) fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_
 pub(crate) fn run(
     kind: NodeKind,
     ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
+    ctx: &Inputs<'_, '_>,
 ) -> Result<NodeReport> {
     let layers = layer_specs(ctx)?;
     let mut staged = match STAGED.lock().unwrap_or_else(PoisonError::into_inner).take() {
@@ -111,7 +111,7 @@ pub(crate) fn run(
     Ok(None)
 }
 
-fn layer_specs(ctx: &BuildContext<'_, '_>) -> Result<Vec<Layer>> {
+fn layer_specs(ctx: &Inputs<'_, '_>) -> Result<Vec<Layer>> {
     let mut layers = Vec::with_capacity(ctx.build.payload_layer_count());
     layers.push(kernel::module_layer(ctx)?);
     for extension in ctx.build.extensions() {
@@ -369,7 +369,7 @@ mod tests {
         use crate::codec::Codec;
         use crate::domain::input::Kernel;
         use crate::domain::resolution::ResolvedBuild;
-        use crate::pipeline::context::BuildContext;
+        use crate::pipeline::context::Inputs;
 
         // ARRANGE
         let build = ResolvedBuild::new(
@@ -389,7 +389,7 @@ mod tests {
                 Extension::new("cloud-hypervisor".to_owned(), "ext/ch".to_owned()),
             ],
         );
-        let ctx = BuildContext {
+        let ctx = Inputs {
             build: &build,
             profile: b"",
             signing: None,

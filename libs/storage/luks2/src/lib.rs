@@ -14,8 +14,8 @@ mod xts;
 use std::os::fd::AsFd;
 
 use error::{Luks2Error as Error, Result};
-use header::{BINARY_HEADER_SIZE, BINARY_HEADER_SIZE_U64, DEFAULT_HEADER_SIZE, Header};
-use key::VOLUME_KEY_SIZE;
+use header::{BINARY_SIZE, BINARY_SIZE_U64, DEFAULT_SIZE, Header};
+use key::VOLUME_LEN;
 use metadata::{
     CIPHER_SPEC, DEFAULT_JSON_SIZE, DEFAULT_JSON_SIZE_USIZE, DEFAULT_KEYSLOT_AREA_OFFSET, Keyslot,
     Metadata,
@@ -30,7 +30,7 @@ use zeroize::Zeroize as _;
 /// Returns an error when random generation, metadata construction, or device
 /// I/O fails.
 pub fn format(device: &str, passphrase: &[u8], label: &str) -> Result<()> {
-    let mut volume_key = vec![0_u8; VOLUME_KEY_SIZE];
+    let mut volume_key = vec![0_u8; VOLUME_LEN];
     getrandom::fill(&mut volume_key)
         .map_err(|_error| Error::InvalidField("random generation failed".into()))?;
 
@@ -52,23 +52,19 @@ pub fn format(device: &str, passphrase: &[u8], label: &str) -> Result<()> {
     meta.digests.insert(String::from("0"), digest_entry);
 
     let keyslot = meta.keyslots.get("0").ok_or(Error::NoKeyslot)?;
-    let keyslot_data = keyslot::encrypt_keyslot(passphrase, &volume_key, keyslot)?;
+    let keyslot_data = keyslot::encrypt(passphrase, &volume_key, keyslot)?;
 
     let json_buf = meta.to_json_buffer(DEFAULT_JSON_SIZE)?;
 
     let primary_hdr = hdr.serialize(true)?;
     blockdev::io::write_at(&fd, 0, &primary_hdr)?;
-    blockdev::io::write_at(&fd, BINARY_HEADER_SIZE_U64, &json_buf)?;
+    blockdev::io::write_at(&fd, BINARY_SIZE_U64, &json_buf)?;
     blockdev::io::write_at(&fd, DEFAULT_KEYSLOT_AREA_OFFSET, &keyslot_data)?;
     blockdev::io::sync(&fd)?;
 
     let secondary_hdr = hdr.serialize(false)?;
-    blockdev::io::write_at(&fd, DEFAULT_HEADER_SIZE, &secondary_hdr)?;
-    blockdev::io::write_at(
-        &fd,
-        DEFAULT_HEADER_SIZE.saturating_add(BINARY_HEADER_SIZE_U64),
-        &json_buf,
-    )?;
+    blockdev::io::write_at(&fd, DEFAULT_SIZE, &secondary_hdr)?;
+    blockdev::io::write_at(&fd, DEFAULT_SIZE.saturating_add(BINARY_SIZE_U64), &json_buf)?;
 
     volume_key.zeroize();
     kdf_salt.zeroize();
@@ -87,12 +83,12 @@ pub fn format(device: &str, passphrase: &[u8], label: &str) -> Result<()> {
 pub fn open(device: &str, name: &str, passphrase: &[u8]) -> Result<()> {
     let fd = dm::device::open(device, OFlags::RDONLY)?;
 
-    let mut hdr_buf = [0_u8; BINARY_HEADER_SIZE];
+    let mut hdr_buf = [0_u8; BINARY_SIZE];
     blockdev::io::read_at(&fd, 0, &mut hdr_buf)?;
     let hdr = Header::parse(&hdr_buf)?;
 
     let mut json_buf = [0_u8; DEFAULT_JSON_SIZE_USIZE];
-    blockdev::io::read_at(&fd, BINARY_HEADER_SIZE_U64, &mut json_buf)?;
+    blockdev::io::read_at(&fd, BINARY_SIZE_U64, &mut json_buf)?;
     let meta = Metadata::from_json_buffer(&json_buf)?;
 
     let mut scratch = vec![0_u8; max_keyslot_area_size(&meta)?];
@@ -118,7 +114,7 @@ pub fn open(device: &str, name: &str, passphrase: &[u8]) -> Result<()> {
 
     let dm_uuid = format!("CRYPT-LUKS2-{}", hdr.uuid_str().replace('-', ""));
 
-    dm::crypt::open(&dm::crypt::CryptParams {
+    dm::crypt::open(&dm::crypt::Params {
         name,
         dm_uuid: &dm_uuid,
         backing_device: device,
@@ -217,7 +213,7 @@ fn try_keyslots<Fd: AsFd>(
 
         blockdev::io::read_at(fd, area_offset, area)?;
 
-        let decrypted = keyslot::decrypt_keyslot(passphrase, slot, &mut *area);
+        let decrypted = keyslot::decrypt(passphrase, slot, &mut *area);
         area.zeroize();
 
         let Ok(mut candidate) = decrypted else {
@@ -261,13 +257,9 @@ where
 
     let new_json = meta.to_json_buffer(DEFAULT_JSON_SIZE)?;
 
-    blockdev::io::write_at(&fd, BINARY_HEADER_SIZE_U64, &new_json)?;
+    blockdev::io::write_at(&fd, BINARY_SIZE_U64, &new_json)?;
     blockdev::io::sync(&fd)?;
-    blockdev::io::write_at(
-        &fd,
-        DEFAULT_HEADER_SIZE.saturating_add(BINARY_HEADER_SIZE_U64),
-        &new_json,
-    )?;
+    blockdev::io::write_at(&fd, DEFAULT_SIZE.saturating_add(BINARY_SIZE_U64), &new_json)?;
     blockdev::io::sync(&fd)?;
 
     Ok(())
@@ -275,7 +267,7 @@ where
 
 fn read_json_metadata<Fd: AsFd>(fd: &Fd) -> Result<Metadata> {
     let mut json_buf = [0_u8; DEFAULT_JSON_SIZE_USIZE];
-    blockdev::io::read_at(fd, BINARY_HEADER_SIZE_U64, &mut json_buf)?;
+    blockdev::io::read_at(fd, BINARY_SIZE_U64, &mut json_buf)?;
 
     Metadata::from_json_buffer(&json_buf)
 }
@@ -419,7 +411,7 @@ mod tests {
     #[test]
     fn format_and_read_tpm2_token_round_trip() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         let token = Tpm2Token {
             r#type: String::from("tpm2"),
             keyslots: vec![String::from("0")],
@@ -445,7 +437,7 @@ mod tests {
     #[test]
     fn read_tpm2_tokens_returns_every_token() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         let first = Tpm2Token {
             r#type: String::from("tpm2"),
             keyslots: vec![String::from("0")],
@@ -478,7 +470,7 @@ mod tests {
     #[test]
     fn set_tpm2_tokens_replaces_all_tokens() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         let first = Tpm2Token {
             r#type: String::from("tpm2"),
             keyslots: vec![String::from("0")],
@@ -511,7 +503,7 @@ mod tests {
     #[test]
     fn read_tpm2_tokens_returns_empty_when_missing() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         format(path_str(&device), b"passphrase", "label").unwrap();
 
         // ACT
@@ -524,7 +516,7 @@ mod tests {
     #[test]
     fn open_returns_wrong_passphrase_for_valid_formatted_device() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         format(path_str(&device), b"correct", "label").unwrap();
 
         // ACT
@@ -537,16 +529,16 @@ mod tests {
     #[test]
     fn open_returns_error_when_segment_offset_is_invalid() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         format(path_str(&device), b"passphrase", "label").unwrap();
 
         let fd = dm::device::open(path_str(&device), OFlags::RDWR).unwrap();
         let mut json_buf = [0_u8; DEFAULT_JSON_SIZE_USIZE];
-        blockdev::io::read_at(&fd, BINARY_HEADER_SIZE_U64, &mut json_buf).unwrap();
+        blockdev::io::read_at(&fd, BINARY_SIZE_U64, &mut json_buf).unwrap();
         let mut metadata = Metadata::from_json_buffer(&json_buf).unwrap();
         metadata.segments.get_mut("0").unwrap().offset = String::from("invalid");
         let new_json = metadata.to_json_buffer(DEFAULT_JSON_SIZE).unwrap();
-        blockdev::io::write_at(&fd, BINARY_HEADER_SIZE_U64, &new_json).unwrap();
+        blockdev::io::write_at(&fd, BINARY_SIZE_U64, &new_json).unwrap();
 
         // ACT
         let result = open(path_str(&device), "mapper-name", b"passphrase");
@@ -569,16 +561,16 @@ mod tests {
     #[test]
     fn open_returns_error_for_missing_keyslot_segment() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         format(path_str(&device), b"passphrase", "label").unwrap();
 
         let fd = dm::device::open(path_str(&device), OFlags::RDWR).unwrap();
         let mut json_buf = [0_u8; DEFAULT_JSON_SIZE_USIZE];
-        blockdev::io::read_at(&fd, BINARY_HEADER_SIZE_U64, &mut json_buf).unwrap();
+        blockdev::io::read_at(&fd, BINARY_SIZE_U64, &mut json_buf).unwrap();
         let mut metadata = Metadata::from_json_buffer(&json_buf).unwrap();
         metadata.segments.remove("0");
         let new_json = metadata.to_json_buffer(DEFAULT_JSON_SIZE).unwrap();
-        blockdev::io::write_at(&fd, BINARY_HEADER_SIZE_U64, &new_json).unwrap();
+        blockdev::io::write_at(&fd, BINARY_SIZE_U64, &new_json).unwrap();
 
         // ACT
         let result = open(path_str(&device), "mapper-name", b"passphrase");
@@ -590,10 +582,10 @@ mod tests {
     #[test]
     fn add_tpm2_token_returns_error_for_invalid_json() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         format(path_str(&device), b"passphrase", "label").unwrap();
         let fd = dm::device::open(path_str(&device), OFlags::WRONLY).unwrap();
-        blockdev::io::write_at(&fd, BINARY_HEADER_SIZE_U64, b"not-json").unwrap();
+        blockdev::io::write_at(&fd, BINARY_SIZE_U64, b"not-json").unwrap();
         let token = Tpm2Token {
             r#type: String::from("tpm2"),
             keyslots: vec![String::from("0")],
@@ -622,10 +614,10 @@ mod tests {
     #[test]
     fn read_tpm2_tokens_returns_error_for_invalid_json() {
         // ARRANGE
-        let device = create_test_device(DEFAULT_HEADER_SIZE + 1024 * 1024);
+        let device = create_test_device(DEFAULT_SIZE + 1024 * 1024);
         format(path_str(&device), b"passphrase", "label").unwrap();
         let fd = dm::device::open(path_str(&device), OFlags::WRONLY).unwrap();
-        blockdev::io::write_at(&fd, BINARY_HEADER_SIZE_U64, b"not-json").unwrap();
+        blockdev::io::write_at(&fd, BINARY_SIZE_U64, b"not-json").unwrap();
 
         // ACT
         let result = read_tpm2_tokens(path_str(&device));

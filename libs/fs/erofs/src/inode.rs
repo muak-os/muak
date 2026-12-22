@@ -4,19 +4,19 @@ use crate::SLOT_SIZE;
 use crate::checked::write_bytes;
 
 /// Compact (32-byte) inode format discriminator bit.
-pub(crate) const EROFS_INODE_LAYOUT_COMPACT: u16 = 0;
+pub(crate) const EROFS_LAYOUT_COMPACT: u16 = 0;
 
 /// Flat data layout: all data in separate block(s), no inline tail.
-pub(crate) const EROFS_INODE_FLAT_PLAIN: u16 = 0;
+pub(crate) const EROFS_FLAT_PLAIN: u16 = 0;
 
 /// Flat inline layout: tail data packed immediately after the inode header.
-pub(crate) const EROFS_INODE_FLAT_INLINE: u16 = 2;
+pub(crate) const EROFS_FLAT_INLINE: u16 = 2;
 
 /// Compressed inode with compacted variable-width indexes.
-pub(crate) const EROFS_INODE_COMPRESSED_COMPACT: u16 = 3;
+pub(crate) const EROFS_COMPRESSED_COMPACT: u16 = 3;
 
 /// Size in bytes of a compact on-disk inode.
-pub(crate) const COMPACT_INODE_SIZE: usize = 32;
+pub(crate) const COMPACT_SIZE: usize = 32;
 
 /// Size of the `z_erofs_map_header` on-disk structure.
 pub(crate) const Z_EROFS_MAP_HEADER_SIZE: usize = 8;
@@ -25,7 +25,7 @@ pub(crate) const Z_EROFS_MAP_HEADER_SIZE: usize = 8;
 pub(crate) const Z_EROFS_COMPRESSION_ZSTD: u8 = 3;
 
 /// Parameters for writing a compact inode.
-pub(crate) struct CompactInodeParams {
+pub(crate) struct CompactParams {
     pub datalayout: u16,
     pub xattr_icount: u16,
     pub mode: u16,
@@ -40,14 +40,14 @@ pub(crate) struct CompactInodeParams {
 
 /// Encode the `i_format` field for a compact inode.
 pub(crate) const fn encode_i_format_compact(datalayout: u16) -> u16 {
-    (datalayout << 1) | EROFS_INODE_LAYOUT_COMPACT
+    (datalayout << 1) | EROFS_LAYOUT_COMPACT
 }
 
 /// Serialize a 32-byte compact inode into the provided buffer.
-pub(crate) fn write_compact(buf: &mut [u8], params: &CompactInodeParams) {
+pub(crate) fn write_compact(buf: &mut [u8], params: &CompactParams) {
     debug_assert!(
-        buf.len() >= COMPACT_INODE_SIZE,
-        "compact inode buffer must be at least {COMPACT_INODE_SIZE} bytes"
+        buf.len() >= COMPACT_SIZE,
+        "compact inode buffer must be at least {COMPACT_SIZE} bytes"
     );
 
     let inode_format = encode_i_format_compact(params.datalayout);
@@ -65,7 +65,7 @@ pub(crate) fn write_compact(buf: &mut [u8], params: &CompactInodeParams) {
 
     assert!(
         wrote_all,
-        "compact inode buffer must be at least {COMPACT_INODE_SIZE} bytes"
+        "compact inode buffer must be at least {COMPACT_SIZE} bytes"
     );
 }
 
@@ -82,11 +82,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compact_inode_serialization() {
+    fn compact_serialization() {
         // ARRANGE
         let mut buf = [0_u8; 32];
-        let params = CompactInodeParams {
-            datalayout: EROFS_INODE_FLAT_INLINE,
+        let params = CompactParams {
+            datalayout: EROFS_FLAT_INLINE,
             xattr_icount: 0,
             mode: 0o100_644,
             nlink: 1,
@@ -104,7 +104,7 @@ mod tests {
         // ASSERT
         let fmt = u16::from_le_bytes(buf[0..2].try_into().expect("2 bytes"));
         assert_eq!(fmt & 0x01, 0);
-        assert_eq!((fmt >> 1_u16) & 0x07, EROFS_INODE_FLAT_INLINE);
+        assert_eq!((fmt >> 1_u16) & 0x07, EROFS_FLAT_INLINE);
         let mode = u16::from_le_bytes(buf[4..6].try_into().expect("2 bytes"));
         assert_eq!(mode, 0o100_644);
         let size = u32::from_le_bytes(buf[8..12].try_into().expect("4 bytes"));
@@ -114,8 +114,8 @@ mod tests {
     #[test]
     fn i_format_compact_encoding() {
         // ARRANGE & ACT & ASSERT
-        assert_eq!(encode_i_format_compact(EROFS_INODE_FLAT_PLAIN), 0x00);
-        assert_eq!(encode_i_format_compact(EROFS_INODE_FLAT_INLINE), 0x04);
+        assert_eq!(encode_i_format_compact(EROFS_FLAT_PLAIN), 0x00);
+        assert_eq!(encode_i_format_compact(EROFS_FLAT_INLINE), 0x04);
     }
 
     #[test]

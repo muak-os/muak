@@ -4,10 +4,10 @@ use ::disk::plan::Size;
 
 use super::inventory::to_disk_info;
 use super::proto::provision::{InstallPlan, PlannedPartition};
-use crate::install::plan::{InstallPlan as DomainPlan, PlannedPartition as DomainPartition};
+use crate::install::plan::{Plan as DomainPlan, PlannedPartition as DomainPartition};
 
 /// Converts an install plan into its protobuf representation.
-pub(crate) fn to_install_plan(plan: DomainPlan) -> InstallPlan {
+pub(crate) fn to_proto(plan: DomainPlan) -> InstallPlan {
     InstallPlan {
         system_disk: Some(to_disk_info(plan.system)),
         wipe: plan.wipe,

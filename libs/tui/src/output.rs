@@ -158,7 +158,7 @@ fn color_enabled(input: &DetectInput, flags: Flags, mode: Mode) -> bool {
         .or(input.force_color.as_deref());
     let terminal = matches!(mode, Mode::Rich);
 
-    style::color::should_color(
+    style::color::is_enabled(
         terminal,
         input.no_color.as_deref(),
         input.clicolor.as_deref(),

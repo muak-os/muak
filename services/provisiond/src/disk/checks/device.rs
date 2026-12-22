@@ -66,7 +66,7 @@ mod tests {
     fn non_empty_file() -> NamedTempFile {
         let entry = mbr::PartitionEntry {
             bootable: false,
-            partition_type: mbr::MBR_EFI_SYSTEM_TYPE,
+            partition_type: mbr::EFI_SYSTEM_TYPE,
             starting_lba: 1,
             size_lba: 1,
         };

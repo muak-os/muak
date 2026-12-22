@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 
 use ::esp::image;
 use ::esp::layout::Layout;
-use mbr::{MBR_EFI_SYSTEM_TYPE, PartitionEntry, bytes};
+use mbr::{EFI_SYSTEM_TYPE, PartitionEntry, bytes};
 
 use crate::ESP_VOLUME_LABEL;
 use crate::error::{MisoError, Result};
@@ -140,7 +140,7 @@ fn write_system_area<W: Write>(
 
     let entry = PartitionEntry {
         bootable: false,
-        partition_type: MBR_EFI_SYSTEM_TYPE,
+        partition_type: EFI_SYSTEM_TYPE,
         starting_lba: start_lba,
         size_lba,
     };

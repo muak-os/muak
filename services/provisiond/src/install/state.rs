@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use config::auth::AUTH_EXTENSION;
+use config::auth::STATE_EXTENSION;
 use config::system::CONFIG_EXTENSION;
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use rustix::fs::sync;
@@ -43,7 +43,7 @@ pub(super) fn init(
     let auth_bytes =
         config::auth::serialize(auth_config).context("Failed to serialize auth config")?;
     write_file(
-        format!("{MOUNT_POINT}/auth.{AUTH_EXTENSION}"),
+        format!("{MOUNT_POINT}/auth.{STATE_EXTENSION}"),
         auth_bytes.as_bytes(),
     )
     .context("Failed to write auth config")?;

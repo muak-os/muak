@@ -2,7 +2,7 @@
 
 use sha2::{Digest as _, Sha256};
 
-const TPM2_CC_POLICY_PCR: u32 = 0x0000_017F;
+const TPM2_CC_POLICY: u32 = 0x0000_017F;
 const PCR11_SELECTION: [u8; 10] = [0, 0, 0, 1, 0, 0x0B, 3, 0, 8, 0];
 const SHA256_DIGEST_SIZE: usize = 32;
 
@@ -34,7 +34,7 @@ pub(crate) fn compute_policy_digest(expected_pcr: &Digest) -> Digest {
     let mut policy = [0_u8; SHA256_DIGEST_SIZE];
     let mut policy_ctx = Sha256::new();
     policy_ctx.update(policy);
-    policy_ctx.update(TPM2_CC_POLICY_PCR.to_be_bytes());
+    policy_ctx.update(TPM2_CC_POLICY.to_be_bytes());
     policy_ctx.update(PCR11_SELECTION);
     policy_ctx.update(Sha256::digest(expected_pcr));
     policy.copy_from_slice(&policy_ctx.finalize());

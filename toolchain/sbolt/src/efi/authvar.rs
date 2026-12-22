@@ -4,7 +4,7 @@ use uefi::Guid;
 use uefi::runtime::{Time, VariableAttributes};
 use x509_cert::Certificate;
 
-use super::guid::EFI_CERT_TYPE_PKCS7_GUID;
+use super::guid::EFI_CERT_TYPE_PKCS7;
 use super::time::{now, to_bytes as time_to_bytes};
 use crate::error::{Result, SboltError};
 use crate::keys::rsa2048;
@@ -85,7 +85,7 @@ fn build_win_certificate(pkcs7_der: &[u8]) -> Result<Vec<u8>> {
     result.extend_from_slice(&total_size_u32.to_le_bytes());
     result.extend_from_slice(&WIN_CERT_REVISION_2_0.to_le_bytes());
     result.extend_from_slice(&WIN_CERT_TYPE_EFI_GUID.to_le_bytes());
-    result.extend_from_slice(&EFI_CERT_TYPE_PKCS7_GUID.to_bytes());
+    result.extend_from_slice(&EFI_CERT_TYPE_PKCS7.to_bytes());
     result.extend_from_slice(pkcs7_der);
 
     Ok(result)
@@ -220,7 +220,7 @@ mod tests {
 
         assert_eq!(
             wc.get(8..24).expect("certificate GUID bytes"),
-            &EFI_CERT_TYPE_PKCS7_GUID.to_bytes()
+            &EFI_CERT_TYPE_PKCS7.to_bytes()
         );
 
         assert_eq!(wc.get(24..).expect("PKCS#7 bytes"), fake_pkcs7);
@@ -338,7 +338,7 @@ mod tests {
 
         assert_eq!(
             payload.get(24..40).expect("certificate GUID bytes"),
-            &EFI_CERT_TYPE_PKCS7_GUID.to_bytes()
+            &EFI_CERT_TYPE_PKCS7.to_bytes()
         );
 
         let content_offset = payload

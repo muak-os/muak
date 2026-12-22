@@ -8,9 +8,9 @@ use crate::error::{Luks2Error as Error, Result};
 
 const LUKS_MAGIC: [u8; 6] = [0x4c, 0x55, 0x4b, 0x53, 0xba, 0xbe];
 const LUKS2_VERSION: u16 = 0x0002;
-pub(crate) const BINARY_HEADER_SIZE: usize = 4096;
-pub(crate) const BINARY_HEADER_SIZE_U64: u64 = 4096;
-pub(crate) const DEFAULT_HEADER_SIZE: u64 = 16 * 1024 * 1024;
+pub(crate) const BINARY_SIZE: usize = 4096;
+pub(crate) const BINARY_SIZE_U64: u64 = 4096;
+pub(crate) const DEFAULT_SIZE: u64 = 16 * 1024 * 1024;
 const CHECKSUM_ALG: &str = "sha256";
 pub(crate) const SHA256_LEN: usize = 32;
 const CHECKSUM_OFFSET: usize = 376;
@@ -19,8 +19,8 @@ const MAGIC_OFFSET: usize = 0;
 const MAGIC_END: usize = 6;
 const VERSION_OFFSET: usize = 6;
 const VERSION_END: usize = 8;
-const HEADER_SIZE_OFFSET: usize = 8;
-const HEADER_SIZE_END: usize = 16;
+const SIZE_OFFSET: usize = 8;
+const SIZE_END: usize = 16;
 const SEQUENCE_ID_OFFSET: usize = 16;
 const SEQUENCE_ID_END: usize = 24;
 const LABEL_OFFSET: usize = 24;
@@ -64,7 +64,7 @@ impl Header {
         getrandom::fill(&mut salt).map_err(|_error| Error::Rng)?;
 
         Ok(Self {
-            size: DEFAULT_HEADER_SIZE,
+            size: DEFAULT_SIZE,
             sequence_id: 1,
             label: label_buf,
             salt,
@@ -76,7 +76,7 @@ impl Header {
 
     /// Serializes the header to a 4096-byte buffer and computes its checksum.
     pub(crate) fn serialize(&mut self, is_primary: bool) -> Result<Vec<u8>> {
-        let mut buf = vec![0_u8; BINARY_HEADER_SIZE];
+        let mut buf = vec![0_u8; BINARY_SIZE];
 
         write_range(&mut buf, MAGIC_OFFSET..MAGIC_END, &LUKS_MAGIC)?;
         write_range(
@@ -84,11 +84,7 @@ impl Header {
             VERSION_OFFSET..VERSION_END,
             &LUKS2_VERSION.to_be_bytes(),
         )?;
-        write_range(
-            &mut buf,
-            HEADER_SIZE_OFFSET..HEADER_SIZE_END,
-            &self.size.to_be_bytes(),
-        )?;
+        write_range(&mut buf, SIZE_OFFSET..SIZE_END, &self.size.to_be_bytes())?;
         write_range(
             &mut buf,
             SEQUENCE_ID_OFFSET..SEQUENCE_ID_END,
@@ -121,7 +117,7 @@ impl Header {
 
     /// Parses a binary header from a 4096-byte buffer.
     pub(crate) fn parse(data: &[u8]) -> Result<Self> {
-        if data.len() < BINARY_HEADER_SIZE {
+        if data.len() < BINARY_SIZE {
             return Err(Error::InvalidField("header too short".into()));
         }
 
@@ -138,11 +134,8 @@ impl Header {
             return Err(Error::UnsupportedVersion(version));
         }
 
-        let header_size = u64::from_be_bytes(read_array::<8>(
-            data,
-            HEADER_SIZE_OFFSET..HEADER_SIZE_END,
-            "header_size",
-        )?);
+        let header_size =
+            u64::from_be_bytes(read_array::<8>(data, SIZE_OFFSET..SIZE_END, "header_size")?);
         let sequence_id = u64::from_be_bytes(read_array::<8>(
             data,
             SEQUENCE_ID_OFFSET..SEQUENCE_ID_END,
@@ -170,7 +163,7 @@ impl Header {
             read_range(data, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64)?,
         )?;
 
-        let mut verify_buf = read_range(data, 0..BINARY_HEADER_SIZE)?.to_vec();
+        let mut verify_buf = read_range(data, 0..BINARY_SIZE)?.to_vec();
         fill_range(&mut verify_buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
         let computed_hash = Sha256::digest(&verify_buf);
         let computed: &[u8] = computed_hash.as_ref();
@@ -273,7 +266,7 @@ mod tests {
         let header = Header::new(uuid, label).unwrap();
 
         // ASSERT
-        assert_eq!(header.size, DEFAULT_HEADER_SIZE);
+        assert_eq!(header.size, DEFAULT_SIZE);
         assert_eq!(header.sequence_id, 1);
 
         let label_str = str::from_utf8(&header.label)
@@ -314,7 +307,7 @@ mod tests {
         let serialized = header.serialize(true).unwrap();
 
         // ASSERT
-        assert_eq!(serialized.len(), BINARY_HEADER_SIZE);
+        assert_eq!(serialized.len(), BINARY_SIZE);
 
         // ACT
         let parsed = Header::parse(&serialized).unwrap();
@@ -488,7 +481,7 @@ mod tests {
         // ASSERT
         let offset_secondary_bytes = serialized_secondary[256..264].try_into().unwrap();
         let offset_secondary = u64::from_be_bytes(offset_secondary_bytes);
-        assert_eq!(offset_secondary, DEFAULT_HEADER_SIZE);
+        assert_eq!(offset_secondary, DEFAULT_SIZE);
     }
 
     #[test]

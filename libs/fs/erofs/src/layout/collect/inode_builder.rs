@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use crate::dir::{self, EROFS_FT_DIR};
+use crate::dir::{self, EROFS_FT_DIRECTORY};
 use crate::error::{ErofsError, Result};
-use crate::inode::EROFS_INODE_FLAT_PLAIN;
+use crate::inode::EROFS_FLAT_PLAIN;
 use crate::layout::Inode;
 use crate::source::TreeEntry;
 use crate::{MkfsConfig, xattr};
@@ -31,7 +31,7 @@ pub(super) fn initial_inodes(entries: &[TreeEntry], config: &MkfsConfig<'_>) -> 
             .map_or_default(|label| xattr::selinux_payload(label.as_bytes()));
         let xattr_ic = xattr::icount(xattr_payload.len());
 
-        let size = if entry.file_type == EROFS_FT_DIR {
+        let size = if entry.file_type == EROFS_FT_DIRECTORY {
             0_u32
         } else {
             truncate_u64_to_u32(entry.size)
@@ -56,7 +56,7 @@ pub(super) fn initial_inodes(entries: &[TreeEntry], config: &MkfsConfig<'_>) -> 
             nlink: 1,
             file_type: entry.file_type,
             size,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload,
             xattr_icount: xattr_ic,
             data_blkaddr: 0,

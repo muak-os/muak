@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 
 use erofs::MkfsConfig;
 use erofs::compress::Compression;
-use erofs::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+use erofs::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
 use erofs::source::TreeEntry;
 
 use crate::error::{MumiError, Result};
@@ -207,7 +207,7 @@ fn tree_entry(entry: &Entry) -> TreeEntry {
 
 const fn file_type_from_mode(mode: u32) -> u8 {
     match mode & S_IFMT {
-        S_IFDIR => EROFS_FT_DIR,
+        S_IFDIR => EROFS_FT_DIRECTORY,
         S_IFLNK => EROFS_FT_SYMLINK,
         _ => EROFS_FT_REG_FILE,
     }

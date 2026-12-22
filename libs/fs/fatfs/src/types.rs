@@ -1,6 +1,6 @@
 //! Core types and constants for FAT filesystem operations.
 
-use crate::cluster::ClusterMap;
+use crate::cluster::Map;
 use crate::name::alias;
 use crate::tree;
 
@@ -117,7 +117,7 @@ pub struct Precomputed<'a, 's> {
     pub(crate) files: &'a [FileMeta<'a>],
     pub(crate) tree: tree::DirIndex<'s>,
     pub(crate) aliases: alias::Aliases<'s>,
-    pub(crate) cluster_map: ClusterMap<'s>,
+    pub(crate) cluster_map: Map<'s>,
     pub(crate) fs_info: FsInfo,
     #[cfg(feature = "alloc")]
     pub(crate) image_size: u64,
@@ -132,7 +132,7 @@ pub(crate) struct FsInfo {
 
 impl FsInfo {
     /// Derives the free space accounting from an allocated cluster map.
-    pub(crate) fn from_map(map: &ClusterMap<'_>, layout: &FatLayout) -> Self {
+    pub(crate) fn from_map(map: &Map<'_>, layout: &FatLayout) -> Self {
         let used = map.used_clusters();
         let free = layout.data_cluster_count.saturating_sub(used);
         let next_free = if free == 0 {

@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn seal_with_reports_esp_key_when_no_tpm() {
         // ARRANGE
-        let key = [0x42_u8; luks2::key::VOLUME_KEY_SIZE];
+        let key = [0x42_u8; luks2::key::VOLUME_LEN];
         let sections: [MeasuredSection; 0] = [];
 
         // ACT

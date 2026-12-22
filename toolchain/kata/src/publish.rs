@@ -66,7 +66,7 @@ pub fn run(input: &Input<'_>, reporter: &dyn Reporter) -> Result<Vec<Published>>
 
     let mut published = Vec::new();
     for kind in kinds {
-        published.push(publish_one(input, kind, reporter)?);
+        published.push(single(input, kind, reporter)?);
     }
 
     Ok(published)
@@ -177,7 +177,7 @@ fn check_monotonic(kind: Kind, document: &Document, served: &Document) -> Result
     Ok(())
 }
 
-fn publish_one(input: &Input<'_>, kind: Kind, reporter: &dyn Reporter) -> Result<Published> {
+fn single(input: &Input<'_>, kind: Kind, reporter: &dyn Reporter) -> Result<Published> {
     let root = &input.dir;
     let release = &input.release;
     let document = repository::load(kind, root, release)?;
@@ -189,7 +189,7 @@ fn publish_one(input: &Input<'_>, kind: Kind, reporter: &dyn Reporter) -> Result
         )));
     }
 
-    verify::verify_document(&document, input.registry)?;
+    verify::check(&document, input.registry)?;
 
     let line_reference = repository::reference(input.registry, kind.dir(), release);
     let line_published = registry::manifest_exists(&line_reference)

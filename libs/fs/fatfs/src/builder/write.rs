@@ -34,7 +34,7 @@ impl<W: Write> Write for CountWriter<W> {
 }
 
 /// Writes the boot sector, both FAT copies and the directory entries.
-pub(crate) fn write_metadata<'w, W: Write>(
+pub(crate) fn metadata<'w, W: Write>(
     writer: &'w mut W,
     precomputed: &Precomputed<'_, '_>,
 ) -> Result<CountWriter<&'w mut W>> {
@@ -42,16 +42,16 @@ pub(crate) fn write_metadata<'w, W: Write>(
         inner: writer,
         written: 0,
     };
-    write_boot_sector(&mut counted, precomputed)?;
+    boot_sector(&mut counted, precomputed)?;
     table::emit(&mut counted, &precomputed.cluster_map, &precomputed.layout)?;
     table::emit(&mut counted, &precomputed.cluster_map, &precomputed.layout)?;
-    write_dir_entries(&mut counted, precomputed)?;
+    dir_entries(&mut counted, precomputed)?;
 
     Ok(counted)
 }
 
 /// Writes the reserved region: boot sector, `FSInfo`, padding and the boot sector backup.
-pub(crate) fn write_boot_sector<W: Write>(
+pub(crate) fn boot_sector<W: Write>(
     writer: &mut W,
     precomputed: &Precomputed<'_, '_>,
 ) -> Result<()> {
@@ -71,7 +71,7 @@ pub(crate) fn write_boot_sector<W: Write>(
 }
 
 /// Writes every directory cluster, padded to its allocated cluster count.
-pub(crate) fn write_dir_entries<W: Write>(
+pub(crate) fn dir_entries<W: Write>(
     writer: &mut W,
     precomputed: &Precomputed<'_, '_>,
 ) -> Result<()> {

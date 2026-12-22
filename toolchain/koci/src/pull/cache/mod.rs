@@ -13,7 +13,7 @@ use layout::{INDEX_DIR, SHA256_PREFIX};
 use oci::digest::sha256_hex;
 use oci::reference::Image;
 
-static CACHE_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// A local filesystem cache for OCI blobs and tag-to-manifest mappings.
 #[derive(Clone)]
@@ -24,7 +24,7 @@ pub struct Store {
 impl Store {
     /// Set the cache directory programmatically.
     pub fn set_dir(path: PathBuf) {
-        drop(CACHE_DIR.set(Some(path)));
+        drop(DIR.set(Some(path)));
     }
 
     /// Create a new cache.
@@ -127,7 +127,7 @@ pub fn root() -> Option<PathBuf> {
     std::env::var("MUAK_KOCI_CACHE")
         .ok()
         .map(PathBuf::from)
-        .or_else(|| CACHE_DIR.get().cloned().flatten())
+        .or_else(|| DIR.get().cloned().flatten())
 }
 
 #[cfg(test)]
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn set_cache_dir_takes_effect() {
         // ARRANGE
-        let _: Option<()> = CACHE_DIR.set(Some(PathBuf::from("/some/cache"))).ok();
+        let _: Option<()> = DIR.set(Some(PathBuf::from("/some/cache"))).ok();
 
         // ACT
         let cache = Store::new();

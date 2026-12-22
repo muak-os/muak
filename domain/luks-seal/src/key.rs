@@ -107,7 +107,7 @@ fn describe(error: &LuksSealError) -> String {
 fn unseal_token(token: &Tpm2Token) -> Result<Passphrase> {
     let blob_bytes = token.sealed_blob().map_err(LuksSealError::DecodeBlob)?;
     let blob = tpm2::blob::Sealed::deserialize(&blob_bytes).map_err(LuksSealError::Deserialize)?;
-    let mut out = Zeroizing::new([0_u8; luks2::key::VOLUME_KEY_SIZE]);
+    let mut out = Zeroizing::new([0_u8; luks2::key::VOLUME_LEN]);
     let key = tpm2::linux::unseal(&blob, &mut out[..]).map_err(LuksSealError::Unseal)?;
 
     luks2::key::from_raw(key.to_vec()).map_err(LuksSealError::InvalidKey)
@@ -122,7 +122,7 @@ mod tests {
     }
 
     fn key(marker: u8) -> Passphrase {
-        luks2::key::from_raw(vec![marker; luks2::key::VOLUME_KEY_SIZE])
+        luks2::key::from_raw(vec![marker; luks2::key::VOLUME_LEN])
             .expect("the test key should have the volume key length")
     }
 

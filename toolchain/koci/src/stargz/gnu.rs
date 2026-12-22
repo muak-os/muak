@@ -9,7 +9,7 @@ use tar::{EntryType, Header};
 use crate::error::{KociError, Result};
 
 /// Name carried by every GNU long-name and long-link extension entry.
-const GNU_LONG_NAME: &str = "././@LongLink";
+const LONG_LINK_PATH: &str = "././@LongLink";
 
 /// Entry type byte of the GNU long-name extension.
 const LONG_NAME: u8 = b'L';
@@ -77,7 +77,7 @@ fn extension(kind: EntryType, value: &[u8]) -> Result<Vec<u8>> {
     header.set_gid(0);
     header.set_mtime(0);
     header
-        .set_path(GNU_LONG_NAME)
+        .set_path(LONG_LINK_PATH)
         .map_err(|error| KociError::PushError(format!("set extension path: {error}")))?;
     header.set_cksum();
 

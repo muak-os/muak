@@ -42,7 +42,7 @@ pub mod proto {
     }
 }
 
-use actor::start_vm_actor;
+use actor::start_vm;
 use anyhow::{Context as _, Result};
 use config::system::network::InterfaceKind;
 use granola_runtime::notify::Health;
@@ -88,7 +88,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         .context("Failed to load VM configuration")?
         .auto_restart;
 
-    let vm_handle = start_vm_actor(runtime, bridge_name, kvm_available, auto_restart).await;
+    let vm_handle = start_vm(runtime, bridge_name, kvm_available, auto_restart).await;
 
     let stream = UnixListenerStream::new(socket::listener()?);
 

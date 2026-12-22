@@ -1,12 +1,12 @@
 //! TPM object commands.
 
 use super::TpmCommand;
-use super::template::{write_seal_template, write_sensitive_create, write_srk_template};
-use crate::auth::AuthArea;
-use crate::buffer::CommandBuffer;
+use super::template::{write_seal, write_sensitive_create, write_srk};
+use crate::auth::Area;
+use crate::buffer::Encoder;
 use crate::error::Result;
 use crate::handles::{HierarchyHandle, PersistentHandle, SessionHandle, TransientHandle};
-use crate::response::ResponseBody;
+use crate::response::Body;
 use crate::tags::TPM2_ST_SESSIONS;
 
 const TPM2_CC_CREATE_PRIMARY: u32 = 0x0000_0131;
@@ -22,16 +22,16 @@ impl TpmCommand for CreatePrimaryCommand {
     const TAG: u16 = TPM2_ST_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_CREATE_PRIMARY;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(HierarchyHandle::OWNER)?;
-        AuthArea::Password.encode_sized(command)?;
-        write_sensitive_create(command, &[], &[])?;
-        write_srk_template(command)?;
-        command.write_sized(&[])?;
-        command.write_u32(0)
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(HierarchyHandle::OWNER)?;
+        Area::Password.encode_sized(encoder)?;
+        write_sensitive_create(encoder, &[], &[])?;
+        write_srk(encoder)?;
+        encoder.write_sized(&[])?;
+        encoder.write_u32(0)
     }
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         body.read_handle()
     }
 }
@@ -48,16 +48,16 @@ impl TpmCommand for CreateCommand<'_> {
     const TAG: u16 = TPM2_ST_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_CREATE;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(self.parent_handle)?;
-        AuthArea::Password.encode_sized(command)?;
-        write_sensitive_create(command, &[], self.data)?;
-        write_seal_template(command, self.policy_digest)?;
-        command.write_sized(&[])?;
-        command.write_u32(0)
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(self.parent_handle)?;
+        Area::Password.encode_sized(encoder)?;
+        write_sensitive_create(encoder, &[], self.data)?;
+        write_seal(encoder, self.policy_digest)?;
+        encoder.write_sized(&[])?;
+        encoder.write_u32(0)
     }
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         let _param_size = body.read_param_size()?;
         let priv_data = body.read_tpm2b()?;
         let pub_data = body.read_tpm2b()?;
@@ -77,15 +77,15 @@ impl TpmCommand for LoadCommand<'_> {
     const TAG: u16 = TPM2_ST_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_LOAD;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(self.parent_handle)?;
-        AuthArea::Password.encode_sized(command)?;
-        command.write_sized(self.priv_data)?;
-        command.write_sized(self.pub_data)?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(self.parent_handle)?;
+        Area::Password.encode_sized(encoder)?;
+        encoder.write_sized(self.priv_data)?;
+        encoder.write_sized(self.pub_data)?;
         Ok(())
     }
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         body.read_handle::<TransientHandle>()
     }
 }
@@ -101,13 +101,13 @@ impl TpmCommand for UnsealCommand {
     const TAG: u16 = TPM2_ST_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_UNSEAL;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(self.object_handle)?;
-        AuthArea::Policy(self.session_handle).encode_sized(command)?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(self.object_handle)?;
+        Area::Policy(self.session_handle).encode_sized(encoder)?;
         Ok(())
     }
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         let _param_size = body.read_param_size()?;
         body.read_tpm2b()
     }
@@ -136,14 +136,14 @@ mod tests {
     fn create_primary_command_encodes_and_decodes() {
         // ARRANGE
         let command = CreatePrimaryCommand;
-        let mut buffer = CommandBuffer::new(
+        let mut buffer = Encoder::new(
             CreatePrimaryCommand::TAG,
             CreatePrimaryCommand::COMMAND_CODE,
         );
         let response = response_bytes(&[
             0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x00, 0x02, 0xAA, 0xBB,
         ]);
-        let mut body = ResponseBody::from_response(&response).expect("response should parse");
+        let mut body = Body::from_response(&response).expect("response should parse");
 
         // ACT
         let encode_result = command.encode(&mut buffer);
@@ -168,11 +168,11 @@ mod tests {
             policy_digest: &[0x11, 0x22],
             data: &[0x33, 0x44],
         };
-        let mut buffer = CommandBuffer::new(CreateCommand::TAG, CreateCommand::COMMAND_CODE);
+        let mut buffer = Encoder::new(CreateCommand::TAG, CreateCommand::COMMAND_CODE);
         let response = response_bytes(&[
             0x00, 0x00, 0x00, 0x07, 0x00, 0x02, 0x10, 0x20, 0x00, 0x03, 0x30, 0x40, 0x50,
         ]);
-        let mut body = ResponseBody::from_response(&response).expect("response should parse");
+        let mut body = Body::from_response(&response).expect("response should parse");
 
         // ACT
         let encode_result = command.encode(&mut buffer);
@@ -201,15 +201,13 @@ mod tests {
             object_handle: TransientHandle::from(0x8000_0002),
             session_handle: SessionHandle::from(0x0300_0000),
         };
-        let mut load_buffer = CommandBuffer::new(LoadCommand::TAG, LoadCommand::COMMAND_CODE);
-        let mut unseal_buffer = CommandBuffer::new(UnsealCommand::TAG, UnsealCommand::COMMAND_CODE);
+        let mut load_buffer = Encoder::new(LoadCommand::TAG, LoadCommand::COMMAND_CODE);
+        let mut unseal_buffer = Encoder::new(UnsealCommand::TAG, UnsealCommand::COMMAND_CODE);
         let load_response = response_bytes(&[0x80, 0x00, 0x00, 0x02]);
-        let mut load_body =
-            ResponseBody::from_response(&load_response).expect("response should parse");
+        let mut load_body = Body::from_response(&load_response).expect("response should parse");
         let unseal_response =
             response_bytes(&[0x00, 0x00, 0x00, 0x04, 0x00, 0x03, 0x01, 0x02, 0x03]);
-        let mut unseal_body =
-            ResponseBody::from_response(&unseal_response).expect("response should parse");
+        let mut unseal_body = Body::from_response(&unseal_response).expect("response should parse");
 
         // ACT
         let load_encode = load.encode(&mut load_buffer);
@@ -251,14 +249,13 @@ mod tests {
             pub_data: &[],
             priv_data: &oversized,
         };
-        let mut create_buffer = CommandBuffer::new(CreateCommand::TAG, CreateCommand::COMMAND_CODE);
-        let mut load_buffer = CommandBuffer::new(LoadCommand::TAG, LoadCommand::COMMAND_CODE);
+        let mut create_buffer = Encoder::new(CreateCommand::TAG, CreateCommand::COMMAND_CODE);
+        let mut load_buffer = Encoder::new(LoadCommand::TAG, LoadCommand::COMMAND_CODE);
         let short_response = response_bytes(&[]);
-        let mut short_body =
-            ResponseBody::from_response(&short_response).expect("response should parse");
+        let mut short_body = Body::from_response(&short_response).expect("response should parse");
         let short_unseal_response = response_bytes(&[0x00, 0x00, 0x00, 0x04]);
         let mut short_unseal_body =
-            ResponseBody::from_response(&short_unseal_response).expect("response should parse");
+            Body::from_response(&short_unseal_response).expect("response should parse");
 
         // ACT
         let create_encode = create.encode(&mut create_buffer);

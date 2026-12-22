@@ -7,11 +7,11 @@ mod template;
 
 pub(crate) use object::{CreateCommand, CreatePrimaryCommand, LoadCommand, UnsealCommand};
 pub(crate) use persistence::{EvictControlCommand, HandleExistsCommand};
-pub(crate) use session::{FlushContextCommand, PolicyPcrCommand, StartAuthSessionCommand};
+pub(crate) use session::{FlushContextCommand, PolicyPcrCommand, StartAuthCommand};
 
-use crate::buffer::CommandBuffer;
+use crate::buffer::Encoder;
 use crate::error::Result;
-use crate::response::{self, ResponseBody};
+use crate::response::{self, Body};
 use crate::transport::Transport;
 
 /// A TPM command that can be encoded, sent over a `Transport`, and decoded.
@@ -21,9 +21,9 @@ pub(crate) trait TpmCommand {
 
     type Output<'a>;
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>>;
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>>;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()>;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()>;
 }
 
 /// Execute a TPM command by encoding it, sending it to the transport, validating, and decoding the response.
@@ -32,12 +32,12 @@ where
     T: Transport,
     C: TpmCommand,
 {
-    let mut buffer = CommandBuffer::new(C::TAG, C::COMMAND_CODE);
+    let mut buffer = Encoder::new(C::TAG, C::COMMAND_CODE);
     command.encode(&mut buffer)?;
     let request = buffer.finalize()?;
     let response = transport.transact(request)?;
     response::validate(response)?;
-    let mut body = ResponseBody::from_response(response)?;
+    let mut body = Body::from_response(response)?;
 
     command.decode(&mut body)
 }
@@ -72,12 +72,12 @@ mod tests {
         const TAG: u16 = TPM2_ST_NO_SESSIONS;
         const COMMAND_CODE: u32 = 0x0000_00FF;
 
-        fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-            command.write_u16(0xABCD)?;
+        fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+            encoder.write_u16(0xABCD)?;
             Ok(())
         }
 
-        fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+        fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
             body.read_u32()
         }
     }
@@ -90,11 +90,11 @@ mod tests {
         const TAG: u16 = TPM2_ST_NO_SESSIONS;
         const COMMAND_CODE: u32 = 0x0000_00EE;
 
-        fn encode(&self, _command: &mut CommandBuffer) -> Result<()> {
+        fn encode(&self, _encoder: &mut Encoder) -> Result<()> {
             Err(Tpm2Error::InvalidBlob)
         }
 
-        fn decode<'a>(&self, _body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+        fn decode<'a>(&self, _body: &mut Body<'a>) -> Result<Self::Output<'a>> {
             Ok(())
         }
     }
@@ -183,10 +183,9 @@ mod tests {
     #[test]
     fn failing_command_decode_is_reachable() {
         // ARRANGE
-        let mut body = ResponseBody::from_response(&[
-            0x80, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00,
-        ])
-        .expect("response should parse");
+        let mut body =
+            Body::from_response(&[0x80, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00])
+                .expect("response should parse");
 
         // ACT
         let result = FailingCommand.decode(&mut body);

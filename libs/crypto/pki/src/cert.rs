@@ -18,7 +18,7 @@ use crate::profile::{Ca, Server};
 use crate::serial::{generate as generate_serial, signer_spki};
 
 /// Certificate validity period (99 years).
-pub const CERT_VALIDITY_SECS: u64 = 99 * 365 * 24 * 60 * 60;
+pub const VALIDITY_SECS: u64 = 99 * 365 * 24 * 60 * 60;
 
 struct CertificateMaterial {
     signer: Signer,
@@ -90,7 +90,7 @@ pub fn compute_fingerprint_der(cert_der: &[u8]) -> String {
 }
 
 pub(crate) fn certificate_validity() -> Result<Validity> {
-    Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS)).map_err(PkiError::from)
+    Validity::from_now(Duration::from_secs(VALIDITY_SECS)).map_err(PkiError::from)
 }
 
 fn certificate_material() -> Result<CertificateMaterial> {

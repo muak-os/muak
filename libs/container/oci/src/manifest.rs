@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::error::{OciError, Result};
-use crate::media::OCI_MANIFEST_MEDIA_TYPE;
+use crate::media::OCI_MANIFEST_TYPE;
 use crate::model::{Descriptor, Manifest, Platform};
 
 /// Parse manifest JSON into a [`Manifest`].
@@ -79,7 +79,7 @@ pub fn with_annotation(manifest_json: &str, key: &str, value: &str) -> Result<(V
     let content_type = manifest_value
         .get("mediaType")
         .and_then(Value::as_str)
-        .unwrap_or(OCI_MANIFEST_MEDIA_TYPE)
+        .unwrap_or(OCI_MANIFEST_TYPE)
         .to_owned();
 
     let body = serde_json::to_vec(&manifest_value)?;

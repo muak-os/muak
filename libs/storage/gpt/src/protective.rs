@@ -1,6 +1,6 @@
 //! GPT protective MBR construction.
 
-use mbr::{self, MBR_BYTES, PartitionEntry};
+use mbr::{self, BYTES, PartitionEntry};
 
 /// The MBR partition type marking a protective GPT entry.
 pub const MBR_TYPE: u8 = 0xEE;
@@ -17,7 +17,7 @@ pub fn size_lba(disk_size: u64, sector_size: u64) -> u32 {
 
 /// Returns a complete 512-byte protective MBR as a fixed-size array.
 #[must_use = "callers need the sector bytes to write the protective MBR"]
-pub fn bytes(disk_size: u64, sector_size: u64) -> [u8; MBR_BYTES] {
+pub fn bytes(disk_size: u64, sector_size: u64) -> [u8; BYTES] {
     let entry = PartitionEntry {
         bootable: false,
         partition_type: MBR_TYPE,
@@ -30,7 +30,7 @@ pub fn bytes(disk_size: u64, sector_size: u64) -> [u8; MBR_BYTES] {
 
 #[cfg(test)]
 mod tests {
-    use mbr::MBR_PARTITION_ENTRY_OFFSET;
+    use mbr::PARTITION_ENTRY_OFFSET;
 
     use super::*;
 
@@ -103,12 +103,12 @@ mod tests {
         let mbr = bytes(disk_size, 512);
 
         // ASSERT
-        assert_eq!(mbr.get(MBR_PARTITION_ENTRY_OFFSET + 4), Some(&MBR_TYPE));
+        assert_eq!(mbr.get(PARTITION_ENTRY_OFFSET + 4), Some(&MBR_TYPE));
         assert_eq!(
-            mbr.get(MBR_PARTITION_ENTRY_OFFSET + 8..MBR_PARTITION_ENTRY_OFFSET + 12),
+            mbr.get(PARTITION_ENTRY_OFFSET + 8..PARTITION_ENTRY_OFFSET + 12),
             Some(&1_u32.to_le_bytes()[..])
         );
-        assert_eq!(mbr.get(MBR_BYTES - 2), Some(&0x55));
-        assert_eq!(mbr.get(MBR_BYTES - 1), Some(&0xAA));
+        assert_eq!(mbr.get(BYTES - 2), Some(&0x55));
+        assert_eq!(mbr.get(BYTES - 1), Some(&0xAA));
     }
 }

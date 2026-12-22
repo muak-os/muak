@@ -4,18 +4,18 @@ use netlink_packet_route::link::{InfoKind, LinkAttribute, LinkInfo, LinkMessage}
 use netmodel::LinkKind;
 
 pub(crate) fn resolve(message: &LinkMessage, name: &str) -> LinkKind {
-    let Some(kind) = info_kind(message) else {
+    let Some(kind) = from_message(message) else {
         return from_name(name);
     };
 
     map(kind)
 }
 
-fn info_kind(message: &LinkMessage) -> Option<&InfoKind> {
+fn from_message(message: &LinkMessage) -> Option<&InfoKind> {
     message
         .attributes
         .iter()
-        .find_map(|attribute| link_infos(attribute)?.iter().find_map(kind_info))
+        .find_map(|attribute| link_infos(attribute)?.iter().find_map(from_info))
 }
 
 const fn link_infos(attribute: &LinkAttribute) -> Option<&[LinkInfo]> {
@@ -26,7 +26,7 @@ const fn link_infos(attribute: &LinkAttribute) -> Option<&[LinkInfo]> {
     Some(infos.as_slice())
 }
 
-const fn kind_info(info: &LinkInfo) -> Option<&InfoKind> {
+const fn from_info(info: &LinkInfo) -> Option<&InfoKind> {
     let LinkInfo::Kind(ref kind) = *info else {
         return None;
     };

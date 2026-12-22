@@ -10,7 +10,7 @@ use der::Encode as _;
 use object::pe::{IMAGE_DIRECTORY_ENTRY_SECURITY, ImageDataDirectory, ImageOptionalHeader64};
 use ops::{CERT_TABLE_ENTRY_SIZE, build_win_certificate, hash_range_excluding, put_u32_le};
 use sha2::{Digest as _, Sha256};
-use spc::build_spc_indirect_data;
+use spc::build_indirect_data;
 use uki::{align, metadata};
 use x509_cert::Certificate;
 
@@ -33,7 +33,7 @@ const HEADER_CAPACITY: usize = 64 * 1024;
 ///
 /// Returns an error when the certificate table size cannot be computed.
 pub fn cert_table_size(certificate: &Certificate) -> Result<usize> {
-    let dummy_spc = build_spc_indirect_data(&[0_u8; 32])?;
+    let dummy_spc = build_indirect_data(&[0_u8; 32])?;
 
     pkcs7::compute_authenticode_size(SPC_INDIRECT_DATA_OBJID, &dummy_spc, certificate)
 }
@@ -126,7 +126,7 @@ pub fn sign<R: Read, W: Write>(
 
     let written = size_of_headers.saturating_add(section_written);
 
-    build_and_write_signature(hash_ctx, signer, certificate, writer, written)
+    build_and_write(hash_ctx, signer, certificate, writer, written)
 }
 
 /// Stream section data from reader, feeding into hash context and writer.
@@ -161,7 +161,7 @@ fn stream_sections<W: Write>(
 }
 
 /// Build the Authenticode signature and write the `WIN_CERTIFICATE` with padding.
-fn build_and_write_signature<W: Write>(
+fn build_and_write<W: Write>(
     hash_ctx: Sha256,
     signer: &rsa2048::Signer,
     certificate: &Certificate,
@@ -171,7 +171,7 @@ fn build_and_write_signature<W: Write>(
     let digest = hash_ctx.finalize();
     let mut hash = [0_u8; 32];
     hash.copy_from_slice(&digest);
-    let spc_content = build_spc_indirect_data(&hash)?;
+    let spc_content = build_indirect_data(&hash)?;
     let mut digest_bytes = [0_u8; 32];
     digest_bytes.copy_from_slice(&Sha256::digest(&spc_content));
     let signed_attrs = pkcs7::build_signed_attributes(SPC_INDIRECT_DATA_OBJID, &digest_bytes)?;
@@ -614,7 +614,7 @@ mod tests {
         let hash = [0x5c_u8; 32];
 
         // ACT
-        let spc = build_spc_indirect_data(&hash).expect("build SPC indirect data");
+        let spc = build_indirect_data(&hash).expect("build SPC indirect data");
 
         // ASSERT
         assert!(spc.windows(hash.len()).any(|window| window == hash));

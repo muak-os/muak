@@ -10,7 +10,7 @@ mod node;
 mod structures;
 mod trees;
 
-use context::MkfsContext;
+use context::Mkfs;
 
 use crate::error::Result;
 use crate::{FormatConfig, WriteAt};
@@ -32,7 +32,7 @@ pub(crate) fn build<W: WriteAt>(
     device_size: u64,
     config: &FormatConfig<'_>,
 ) -> Result<()> {
-    let mut ctx = MkfsContext::new(target, device_size, config.label, config);
+    let mut ctx = Mkfs::new(target, device_size, config.label, config);
     ctx.make_btrfs()
 }
 

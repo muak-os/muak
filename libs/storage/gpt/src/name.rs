@@ -7,12 +7,12 @@ use core::str::FromStr;
 use super::error::GptError;
 
 /// Number of UTF-16 code units in a GPT partition name.
-pub const NAME_UNITS: usize = 36;
+pub const UNITS: usize = 36;
 
-/// A GPT partition name stored as up to [`NAME_UNITS`] UTF-16 code units.
+/// A GPT partition name stored as up to [`UNITS`] UTF-16 code units.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Name {
-    units: [u16; NAME_UNITS],
+    units: [u16; UNITS],
 }
 
 impl Name {
@@ -21,17 +21,17 @@ impl Name {
     /// # Errors
     ///
     /// Returns [`GptError::NameTooLong`] when the encoded length exceeds
-    /// [`NAME_UNITS`] and [`GptError::NameContainsNul`] when the string holds a NUL.
+    /// [`UNITS`] and [`GptError::NameContainsNul`] when the string holds a NUL.
     pub fn new(name: &str) -> Result<Self, GptError> {
         if name.contains('\0') {
             return Err(GptError::NameContainsNul);
         }
         let encoded = name.encode_utf16();
         let units = encoded.clone().count();
-        if units > NAME_UNITS {
+        if units > UNITS {
             return Err(GptError::NameTooLong { units });
         }
-        let mut stored = [0_u16; NAME_UNITS];
+        let mut stored = [0_u16; UNITS];
         for (slot, unit) in stored.iter_mut().zip(encoded) {
             *slot = unit;
         }
@@ -46,7 +46,7 @@ impl Name {
             .units
             .iter()
             .position(|&unit| unit == 0)
-            .unwrap_or(NAME_UNITS);
+            .unwrap_or(UNITS);
 
         self.units.get(..end).unwrap_or_default()
     }
@@ -63,8 +63,8 @@ impl Name {
             .iter()
             .position(|&unit| unit == 0)
             .unwrap_or(units.len())
-            .min(NAME_UNITS);
-        let mut stored = [0_u16; NAME_UNITS];
+            .min(UNITS);
+        let mut stored = [0_u16; UNITS];
         if let (Some(dst), Some(src)) = (stored.get_mut(..end), units.get(..end)) {
             dst.copy_from_slice(src);
         }
@@ -134,19 +134,19 @@ mod tests {
     #[test]
     fn new_accepts_the_full_thirty_six_units() {
         // ARRANGE
-        let source = "A".repeat(NAME_UNITS);
+        let source = "A".repeat(UNITS);
 
         // ACT
         let name = Name::new(&source).expect("boundary name must fit");
 
         // ASSERT
-        assert_eq!(name.as_units().len(), NAME_UNITS);
+        assert_eq!(name.as_units().len(), UNITS);
     }
 
     #[test]
     fn new_rejects_thirty_seven_units() {
         // ARRANGE
-        let source = "A".repeat(NAME_UNITS + 1);
+        let source = "A".repeat(UNITS + 1);
 
         // ACT
         let error = Name::new(&source).unwrap_err();
@@ -195,14 +195,14 @@ mod tests {
     #[test]
     fn from_units_decodes_a_full_field() {
         // ARRANGE
-        let units = [0x41_u16; NAME_UNITS];
+        let units = [0x41_u16; UNITS];
 
         // ACT
         let name = Name::from_units(&units);
 
         // ASSERT
-        assert_eq!(name.as_units().len(), NAME_UNITS);
-        assert_eq!(name.chars().count(), NAME_UNITS);
+        assert_eq!(name.as_units().len(), UNITS);
+        assert_eq!(name.chars().count(), UNITS);
     }
 
     #[test]

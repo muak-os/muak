@@ -1,6 +1,6 @@
 use tonic::{Request, Response, Status, Streaming};
 
-use crate::actor::VmActorHandle;
+use crate::actor::VmHandle;
 use crate::proto::vm::{
     self, CreateVmRequest, CreateVmResponse, DeleteVmRequest, DeleteVmResponse, GetVmRequest,
     GetVmResponse, GetVmSerialLogRequest, GetVmSerialLogResponse, ListVmsRequest, ListVmsResponse,
@@ -9,11 +9,11 @@ use crate::proto::vm::{
 };
 
 pub(crate) struct VmServiceImpl {
-    handle: VmActorHandle,
+    handle: VmHandle,
 }
 
 impl VmServiceImpl {
-    pub(crate) const fn new(handle: VmActorHandle) -> Self {
+    pub(crate) const fn new(handle: VmHandle) -> Self {
         Self { handle }
     }
 }

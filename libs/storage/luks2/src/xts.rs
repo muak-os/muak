@@ -23,7 +23,7 @@ enum Mode {
 /// `key` must be 64 bytes (two 256-bit AES keys).
 /// `tweak` is the 16-byte sector/unit number in little-endian.
 pub(crate) fn encrypt(key: &[u8], tweak: &[u8; 16], data: &mut [u8]) -> Result<()> {
-    xts_process(key, tweak, data, Mode::Encrypt)
+    process(key, tweak, data, Mode::Encrypt)
 }
 
 /// Decrypts `data` in-place using AES-256-XTS.
@@ -31,10 +31,10 @@ pub(crate) fn encrypt(key: &[u8], tweak: &[u8; 16], data: &mut [u8]) -> Result<(
 /// `key` must be 64 bytes (two 256-bit AES keys).
 /// `tweak` is the 16-byte sector/unit number in little-endian.
 pub(crate) fn decrypt(key: &[u8], tweak: &[u8; 16], data: &mut [u8]) -> Result<()> {
-    xts_process(key, tweak, data, Mode::Decrypt)
+    process(key, tweak, data, Mode::Decrypt)
 }
 
-fn xts_process(key: &[u8], tweak: &[u8; 16], data: &mut [u8], mode: Mode) -> Result<()> {
+fn process(key: &[u8], tweak: &[u8; 16], data: &mut [u8], mode: Mode) -> Result<()> {
     if key.len() != 64 {
         return Err(Luks2Error::InvalidField(
             "AES-XTS key must be 64 bytes".into(),

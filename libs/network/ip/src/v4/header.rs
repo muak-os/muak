@@ -6,7 +6,7 @@ use crate::checksum;
 use crate::error::{IpError, Result};
 
 /// Length of an IPv4 header without options.
-pub(crate) const IPV4_HEADER_LEN: usize = 20;
+pub(crate) const IPV4_LEN: usize = 20;
 
 const IPV4_VERSION_IHL: u8 = 0x45;
 const IPV4_TTL: u8 = 64;
@@ -40,47 +40,45 @@ pub fn build(
     payload_len: usize,
     buf: &mut [u8],
 ) -> Result<&mut [u8]> {
-    let head = buf
-        .get_mut(..IPV4_HEADER_LEN)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?;
-    let total_len = IPV4_HEADER_LEN.saturating_add(payload_len);
+    let head = buf.get_mut(..IPV4_LEN).ok_or(IpError::TooSmall(IPV4_LEN))?;
+    let total_len = IPV4_LEN.saturating_add(payload_len);
     let total_len =
         u16::try_from(total_len).map_err(|_error| IpError::LengthOverflow(total_len))?;
 
     super::slot(head, 0..1)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&[IPV4_VERSION_IHL]);
     super::slot(head, 1..2)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&[0]);
     super::slot(head, 2..4)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&total_len.to_be_bytes());
     super::slot(head, 4..6)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&0_u16.to_be_bytes());
     super::slot(head, 6..8)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&IPV4_FLAG_DONT_FRAGMENT.to_be_bytes());
     super::slot(head, 8..9)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&[IPV4_TTL]);
     super::slot(head, 9..10)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&[protocol]);
     super::slot(head, 10..12)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&0_u16.to_be_bytes());
     super::slot(head, 12..16)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&src.octets());
     super::slot(head, 16..20)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&dst.octets());
 
     let ip_checksum = checksum::sum(head);
     super::slot(head, 10..12)
-        .ok_or(IpError::TooSmall(IPV4_HEADER_LEN))?
+        .ok_or(IpError::TooSmall(IPV4_LEN))?
         .copy_from_slice(&ip_checksum.to_be_bytes());
 
     Ok(head)
@@ -94,11 +92,11 @@ pub fn build(
 /// [`IpError::BadIhl`] when the IHL field is below the minimum header length or the IHL-derived extent does not fit the
 /// buffer. A declared total length below the header length is reported as [`IpError::Truncated`] as well.
 pub fn parse(buf: &[u8]) -> Result<Header> {
-    if buf.len() < IPV4_HEADER_LEN {
-        return Err(IpError::Truncated(buf.len(), IPV4_HEADER_LEN));
+    if buf.len() < IPV4_LEN {
+        return Err(IpError::Truncated(buf.len(), IPV4_LEN));
     }
     let ihl = usize::from(byte_at(buf, 0) & 0x0F).saturating_mul(4);
-    if ihl < IPV4_HEADER_LEN || buf.len() < ihl {
+    if ihl < IPV4_LEN || buf.len() < ihl {
         return Err(IpError::BadIhl(ihl));
     }
     let total_len = usize::from(u16::from_be_bytes([byte_at(buf, 2), byte_at(buf, 3)]));
@@ -155,12 +153,12 @@ mod tests {
         let header = parse(frame).expect("parse reads a wrapped frame");
 
         // ASSERT
-        assert_eq!(header.ihl, IPV4_HEADER_LEN);
+        assert_eq!(header.ihl, IPV4_LEN);
         assert_eq!(header.protocol, 17);
         assert_eq!(
             header.total_len,
-            IPV4_HEADER_LEN
-                .saturating_add(udp::UDP_HEADER_LEN)
+            IPV4_LEN
+                .saturating_add(udp::HEADER_LEN)
                 .saturating_add(payload.len())
         );
         assert_eq!(header.src, src.ip);
@@ -172,7 +170,7 @@ mod tests {
         // ARRANGE
         let src = Ipv4Addr::new(10, 0, 0, 1);
         let dst = Ipv4Addr::new(10, 0, 0, 2);
-        let mut buf = [0_u8; IPV4_HEADER_LEN];
+        let mut buf = [0_u8; IPV4_LEN];
         let written = build(src, dst, 1, 0, &mut buf).expect("build writes a header");
 
         // ACT
@@ -180,7 +178,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(header.protocol, 1);
-        assert_eq!(header.total_len, IPV4_HEADER_LEN);
+        assert_eq!(header.total_len, IPV4_LEN);
     }
 
     #[test]
@@ -188,7 +186,7 @@ mod tests {
         // ARRANGE
         let src = Ipv4Addr::new(10, 0, 0, 1);
         let dst = Ipv4Addr::new(10, 0, 0, 2);
-        let mut buf = [0_u8; IPV4_HEADER_LEN];
+        let mut buf = [0_u8; IPV4_LEN];
         build(src, dst, 17, 0, &mut buf).expect("build writes a header");
         let total_length = buf.get_mut(2..4).expect("header has a total length field");
         total_length.copy_from_slice(&10_u16.to_be_bytes());
@@ -197,6 +195,6 @@ mod tests {
         let result = parse(&buf);
 
         // ASSERT
-        assert_eq!(result, Err(IpError::Truncated(10, IPV4_HEADER_LEN)));
+        assert_eq!(result, Err(IpError::Truncated(10, IPV4_LEN)));
     }
 }

@@ -13,7 +13,7 @@ pub(crate) mod selection;
 
 use std::path::{Path, PathBuf};
 
-use bases::{output_documents, parent_bases, parent_line};
+use bases::{output_documents, parent_line, parents};
 use plan::{Auto, Selections};
 
 use crate::error::{KataError, Result};
@@ -65,7 +65,7 @@ pub fn run(input: &Input<'_>, reporter: &dyn Reporter) -> Result<Vec<PathBuf>> {
     let parent = parent_line(&input.dir, &input.release, input.from_line.as_deref())?;
     let parent_docs = parent
         .as_ref()
-        .map(|line| parent_bases(&input.dir, line))
+        .map(|line| parents(&input.dir, line))
         .transpose()?;
     let output = output_documents(&input.dir, &input.release)?;
     let (mut bases, origins) = merge::assemble(&output, parent_docs.as_ref(), &input.release);
@@ -90,7 +90,7 @@ pub fn run(input: &Input<'_>, reporter: &dyn Reporter) -> Result<Vec<PathBuf>> {
         if let Document::Core(ref core) = *document {
             documents::ensure_resolvable(core)?;
         }
-        verify::verify_document(document, registry)?;
+        verify::check(document, registry)?;
     }
     let written = write_documents(&plan.documents, &input.dir, &input.release)?;
     reporter.report(Event::Composed {

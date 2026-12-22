@@ -16,7 +16,7 @@ struct DeviceResult {
     progress: BtrfsScrubProgress,
 }
 
-enum ScrubOutcome {
+enum Outcome {
     Finished(Vec<DeviceResult>),
     Error(String),
 }
@@ -26,14 +26,14 @@ pub(crate) fn shutdown() {
     SHUTDOWN.store(true, Ordering::Relaxed);
 }
 
-fn run() -> ScrubOutcome {
+fn run() -> Outcome {
     let device_ids = match get_fs_info(WORKLOAD_DIR) {
         Ok(ids) => ids,
-        Err(e) => return ScrubOutcome::Error(format!("Failed to enumerate devices: {e}")),
+        Err(e) => return Outcome::Error(format!("Failed to enumerate devices: {e}")),
     };
 
     if device_ids.is_empty() {
-        return ScrubOutcome::Error("No devices found".to_owned());
+        return Outcome::Error("No devices found".to_owned());
     }
 
     let mut results = Vec::with_capacity(device_ids.len());
@@ -42,17 +42,17 @@ fn run() -> ScrubOutcome {
         match scrub(WORKLOAD_DIR, *devid, true) {
             Ok(progress) => results.push(DeviceResult { progress }),
             Err(e) => {
-                return ScrubOutcome::Error(format!("Scrub failed on device {devid}: {e}"));
+                return Outcome::Error(format!("Scrub failed on device {devid}: {e}"));
             }
         }
     }
 
-    ScrubOutcome::Finished(results)
+    Outcome::Finished(results)
 }
 
-fn report_outcome(outcome: ScrubOutcome) {
+fn report_outcome(outcome: Outcome) {
     match outcome {
-        ScrubOutcome::Finished(devices) => {
+        Outcome::Finished(devices) => {
             let total_errors: u64 = devices
                 .iter()
                 .map(|device| device.progress.total_errors())
@@ -81,7 +81,7 @@ fn report_outcome(outcome: ScrubOutcome) {
                 );
             }
         }
-        ScrubOutcome::Error(msg) => {
+        Outcome::Error(msg) => {
             eprintln!("Scrub failed: {msg}");
         }
     }

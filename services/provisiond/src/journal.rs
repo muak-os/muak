@@ -8,7 +8,7 @@ use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
 /// Directory holding the journal entries.
-pub(crate) const JOURNAL_DIR: &str = "/run/state/journal";
+pub(crate) const DIR: &str = "/run/state/journal";
 
 /// Maximum number of journal entries to retain.
 const MAX_ENTRIES: usize = 1000;
@@ -157,7 +157,7 @@ pub(crate) fn append(entry: &Entry, config: &str) -> Result<()> {
     let mut stamped = entry.clone();
     stamped.timestamp = now();
 
-    let dir = Path::new(JOURNAL_DIR).join(stem(stamped.timestamp, &stamped.update_id));
+    let dir = Path::new(DIR).join(stem(stamped.timestamp, &stamped.update_id));
     std::fs::create_dir_all(&dir).context("Failed to create journal entry dir")?;
 
     let entry_toml = stamped.to_toml()?;
@@ -179,11 +179,11 @@ pub(crate) fn append(entry: &Entry, config: &str) -> Result<()> {
 ///
 /// Returns an error when an entry cannot be read.
 pub(crate) fn list(limit: usize) -> Result<Vec<Entry>> {
-    if !Path::new(JOURNAL_DIR).exists() {
+    if !Path::new(DIR).exists() {
         return Ok(Vec::new());
     }
 
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(JOURNAL_DIR)
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(DIR)
         .context("Failed to read journal dir")?
         .filter_map(core::result::Result::ok)
         .map(|entry| entry.path())
@@ -233,7 +233,7 @@ fn read_entry(dir: &Path) -> Result<Entry> {
 }
 
 fn find_entry_dir(update_id: &str) -> Option<PathBuf> {
-    std::fs::read_dir(JOURNAL_DIR)
+    std::fs::read_dir(DIR)
         .ok()?
         .filter_map(core::result::Result::ok)
         .map(|entry| entry.path())
@@ -245,7 +245,7 @@ fn find_entry_dir(update_id: &str) -> Option<PathBuf> {
 }
 
 fn prune() {
-    let mut dirs: Vec<PathBuf> = match std::fs::read_dir(JOURNAL_DIR) {
+    let mut dirs: Vec<PathBuf> = match std::fs::read_dir(DIR) {
         Ok(rd) => rd
             .filter_map(core::result::Result::ok)
             .map(|entry| entry.path())

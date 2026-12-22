@@ -6,12 +6,12 @@ use std::path::Path;
 use super::IMAGE_EXTENSION;
 
 /// Discovers every image file in the ramfs root excluding the base rootfs image and live mountpoints.
-pub(super) fn discover_layers() -> Vec<String> {
-    discover_layers_in(Path::new("/"), &default_skip_set())
+pub(super) fn discover() -> Vec<String> {
+    discover_in(Path::new("/"), &default_skip_set())
 }
 
 /// Recursively discovers image files under `root`, skipping any path present in `skip`.
-fn discover_layers_in(root: &Path, skip: &HashSet<String>) -> Vec<String> {
+fn discover_in(root: &Path, skip: &HashSet<String>) -> Vec<String> {
     let mut images = Vec::new();
     walk(root, "", skip, &mut images);
     images.sort_unstable();
@@ -100,7 +100,7 @@ mod tests {
         std::fs::write(temp.path().join("readme.txt"), b"").unwrap();
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&[]));
+        let layers = discover_in(temp.path(), &skip(&[]));
 
         // ASSERT
         assert_eq!(layers.len(), 2, "Should find 2 image files");
@@ -120,7 +120,7 @@ mod tests {
         std::fs::write(temp.path().join(&free), b"").expect("create free image");
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&["mounted"]));
+        let layers = discover_in(temp.path(), &skip(&["mounted"]));
 
         // ASSERT
         assert_eq!(layers.len(), 1, "Should skip the mounted directory");
@@ -138,7 +138,7 @@ mod tests {
         std::fs::write(temp.path().join(&deep), b"").expect("create deep image");
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&["srv/deep"]));
+        let layers = discover_in(temp.path(), &skip(&["srv/deep"]));
 
         // ASSERT
         assert_eq!(layers.len(), 1, "Should skip the nested mountpoint path");
@@ -157,7 +157,7 @@ mod tests {
         skip_set.insert(base.clone());
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip_set);
+        let layers = discover_in(temp.path(), &skip_set);
 
         // ASSERT
         assert_eq!(layers.len(), 1, "Should skip the base image file");
@@ -175,7 +175,7 @@ mod tests {
         std::fs::write(temp.path().join(uppercase), b"").unwrap();
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&[]));
+        let layers = discover_in(temp.path(), &skip(&[]));
 
         // ASSERT
         assert_eq!(
@@ -198,7 +198,7 @@ mod tests {
         std::fs::write(temp.path().join(&shallow), b"").expect("create shallow image");
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&[]));
+        let layers = discover_in(temp.path(), &skip(&[]));
 
         // ASSERT
         let expected = [shallow, deep, top]
@@ -214,7 +214,7 @@ mod tests {
         let temp = TempDir::new().expect("create tempdir");
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&[]));
+        let layers = discover_in(temp.path(), &skip(&[]));
 
         // ASSERT
         assert_eq!(layers.len(), 0, "Should return empty for empty directory");
@@ -226,7 +226,7 @@ mod tests {
         let nonexistent = Path::new("/nonexistent/layers");
 
         // ACT
-        let layers = discover_layers_in(nonexistent, &skip(&[]));
+        let layers = discover_in(nonexistent, &skip(&[]));
 
         // ASSERT
         assert_eq!(
@@ -249,7 +249,7 @@ mod tests {
         symlink(hidden.path(), temp.path().join("dirlink")).expect("create dir symlink");
 
         // ACT
-        let layers = discover_layers_in(temp.path(), &skip(&[]));
+        let layers = discover_in(temp.path(), &skip(&[]));
 
         // ASSERT
         assert_eq!(layers.len(), 1, "Symlinks must not be followed");

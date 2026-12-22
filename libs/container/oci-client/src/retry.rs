@@ -83,7 +83,7 @@ pub fn is_retryable(error: &ClientError) -> bool {
 }
 
 /// Delay to wait before the next attempt, or `None` when the budget is spen or the failure is permanent.
-pub(crate) fn next_retry(policy: &Policy, error: &ClientError, attempt: u32) -> Option<Duration> {
+pub(crate) fn backoff(policy: &Policy, error: &ClientError, attempt: u32) -> Option<Duration> {
     if attempt.saturating_add(1) >= policy.attempts() || !is_retryable(error) {
         return None;
     }
@@ -194,15 +194,15 @@ mod tests {
 
         // ACT / ASSERT
         assert!(
-            next_retry(&policy, &permanent, 0).is_none(),
+            backoff(&policy, &permanent, 0).is_none(),
             "permanent errors must never retry"
         );
         assert!(
-            next_retry(&policy, &transient, 0).is_some(),
+            backoff(&policy, &transient, 0).is_some(),
             "transient errors retry within the budget"
         );
         assert!(
-            next_retry(&policy, &transient, 1).is_none(),
+            backoff(&policy, &transient, 1).is_none(),
             "the budget caps retries"
         );
     }

@@ -6,7 +6,7 @@ use crate::actions::Action;
 use crate::{Supervisor, topology, view};
 
 /// Queues link creation, port enslavement, and address configuration.
-pub(crate) fn provision_all(supervisor: &mut Supervisor) {
+pub(crate) fn all(supervisor: &mut Supervisor) {
     let rounds = supervisor.config.interfaces.len().saturating_add(1);
     for _ in 0..rounds {
         let before = supervisor.queue.len();
@@ -18,7 +18,7 @@ pub(crate) fn provision_all(supervisor: &mut Supervisor) {
         }
     }
     for index in 0..supervisor.config.interfaces.len() {
-        provision_addresses(supervisor, index);
+        addresses(supervisor, index);
     }
 }
 
@@ -145,7 +145,7 @@ pub(crate) const fn has_config(iface: &InterfaceConfig) -> bool {
         || (cfg!(feature = "ipv6") && iface.ipv6.is_some())
 }
 
-fn provision_addresses(supervisor: &mut Supervisor, index: usize) {
+fn addresses(supervisor: &mut Supervisor, index: usize) {
     let Some(config) = supervisor.config.interfaces.get(index) else {
         return;
     };

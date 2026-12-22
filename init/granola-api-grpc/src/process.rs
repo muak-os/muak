@@ -26,7 +26,7 @@ impl ProcessService for Adapter {
             let name_str = name.to_string_lossy();
 
             if let Ok(pid) = name_str.parse::<i32>()
-                && let Ok(info) = read_process_info(pid).await
+                && let Ok(info) = read_info(pid).await
             {
                 processes.push(info);
             }
@@ -36,7 +36,7 @@ impl ProcessService for Adapter {
     }
 }
 
-async fn read_process_info(pid: i32) -> Result<ProcessInfo, std::io::Error> {
+async fn read_info(pid: i32) -> Result<ProcessInfo, std::io::Error> {
     let cmdline_path = format!("/proc/{pid}/cmdline");
     let cmdline = tokio::fs::read_to_string(&cmdline_path).await?;
 
@@ -46,7 +46,7 @@ async fn read_process_info(pid: i32) -> Result<ProcessInfo, std::io::Error> {
 
     let stat_path = format!("/proc/{pid}/stat");
     let stat = tokio::fs::read_to_string(&stat_path).await?;
-    let status = parse_process_status(&stat);
+    let status = parse_status(&stat);
 
     let started_at = 0_i64; // Would need to parse /proc/[pid]/stat properly for accurate time
 
@@ -63,7 +63,7 @@ pub(crate) fn service() -> ProcessServiceServer<Adapter> {
     ProcessServiceServer::new(Adapter)
 }
 
-fn parse_process_status(stat: &str) -> String {
+fn parse_status(stat: &str) -> String {
     if let Some(close_paren) = stat.rfind(')')
         && let Some(state_char) = stat.chars().nth(close_paren.saturating_add(2))
     {
@@ -96,7 +96,7 @@ mod tests {
         let stat = "123 (my-proc) R 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "running");
@@ -108,7 +108,7 @@ mod tests {
         let stat = "123 (my-proc) S 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "sleeping");
@@ -120,7 +120,7 @@ mod tests {
         let stat = "123 (my-proc) D 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "disk_sleep");
@@ -132,7 +132,7 @@ mod tests {
         let stat = "123 (my-proc) Z 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "zombie");
@@ -144,7 +144,7 @@ mod tests {
         let stat = "123 (my-proc) T 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "stopped");
@@ -156,7 +156,7 @@ mod tests {
         let stat = "123 (my-proc) t 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "tracing_stop");
@@ -168,7 +168,7 @@ mod tests {
         let stat = "123 (my-proc) X 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "dead");
@@ -180,7 +180,7 @@ mod tests {
         let stat = "123 (my-proc) x 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "dead");
@@ -192,7 +192,7 @@ mod tests {
         let stat = "123 (my-proc) K 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "wakekill");
@@ -204,7 +204,7 @@ mod tests {
         let stat = "123 (my-proc) W 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "waking");
@@ -216,7 +216,7 @@ mod tests {
         let stat = "123 (my-proc) P 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "parked");
@@ -228,7 +228,7 @@ mod tests {
         let stat = "123 (my-proc) I 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "idle");
@@ -240,7 +240,7 @@ mod tests {
         let stat = "123 (my-proc) Q 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "unknown");
@@ -252,7 +252,7 @@ mod tests {
         let stat = "123 my-proc S 1 123";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "unknown");
@@ -264,7 +264,7 @@ mod tests {
         let stat = "123 (my-proc)";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "unknown");
@@ -276,7 +276,7 @@ mod tests {
         let stat = "123 (my(proc)) S 1 123 123 0 -1 4194560";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "sleeping");
@@ -288,7 +288,7 @@ mod tests {
         let stat = "";
 
         // ACT
-        let result = parse_process_status(stat);
+        let result = parse_status(stat);
 
         // ASSERT
         assert_eq!(result, "unknown");

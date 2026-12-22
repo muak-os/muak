@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 use crate::error::{PkiError, Result};
 
 const ECDSA_WITH_SHA384_OID: ObjectIdentifier = ECDSA_WITH_SHA_384;
-const EC_PUBLIC_KEY_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
+const EC_PUBLIC_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
 const SECP384R1_OID: ObjectIdentifier = SECP_384_R_1;
 
 // Uncompressed SEC1 point length for P-384 (`0x04 || X || Y`).
@@ -107,7 +107,7 @@ impl Verifier {
     pub(crate) fn subject_public_key_info(&self) -> der::Result<spki::SubjectPublicKeyInfoOwned> {
         BitString::from_bytes(&self.public_key_bytes).map(|subject_public_key| {
             spki::SubjectPublicKeyInfo {
-                algorithm: public_key_algorithm(),
+                algorithm: algorithm_id(),
                 subject_public_key,
             }
         })
@@ -157,9 +157,9 @@ impl signature::Signer<Signature> for Signer {
     }
 }
 
-fn public_key_algorithm() -> spki::AlgorithmIdentifier<Any> {
+fn algorithm_id() -> spki::AlgorithmIdentifier<Any> {
     spki::AlgorithmIdentifier {
-        oid: EC_PUBLIC_KEY_OID,
+        oid: EC_PUBLIC_OID,
         parameters: Some(Any::from(&SECP384R1_OID)),
     }
 }

@@ -1,6 +1,6 @@
 //! Helpers for encoding inline security label payloads.
 
-use super::filter::compute_name_filter;
+use super::filter::compute_mask;
 use crate::checked::{add, align_up, sub, u8_from_usize, u16_from_usize, write_byte, write_bytes};
 
 pub(super) const EROFS_XATTR_INDEX_SECURITY: u8 = 6;
@@ -25,7 +25,7 @@ pub(super) fn payload(label: &[u8]) -> Vec<u8> {
 
     let mut buf = vec![0_u8; total];
 
-    let name_filter = compute_name_filter(EROFS_XATTR_INDEX_SECURITY, name_suffix);
+    let name_filter = compute_mask(EROFS_XATTR_INDEX_SECURITY, name_suffix);
     let off = XATTR_HEADER_SIZE;
     let Some(name_len) = u8_from_usize(e_name_len) else {
         return Vec::new();

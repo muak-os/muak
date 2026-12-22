@@ -352,7 +352,7 @@ impl VmActor {
 
         let hypervisor_type =
             HypervisorType::try_from(entry.config.hypervisor).unwrap_or(HypervisorType::Qemu);
-        let hypervisor = hypervisor::create_hypervisor(hypervisor_type);
+        let hypervisor = hypervisor::create(hypervisor_type);
 
         let vm_data_dir = PathBuf::from(disk::WORKLOAD_DIR).join(vm_id);
         let serial_log_path = vm_data_dir.join("serial.log");
@@ -423,7 +423,7 @@ impl VmActor {
         if let Some(pid) = entry.pid {
             let hypervisor_type =
                 HypervisorType::try_from(entry.config.hypervisor).unwrap_or(HypervisorType::Qemu);
-            let hypervisor = hypervisor::create_hypervisor(hypervisor_type);
+            let hypervisor = hypervisor::create(hypervisor_type);
             hypervisor.stop(pid, force)?;
         }
 

@@ -7,8 +7,8 @@ use sha2::Sha256;
 use crate::error::{Luks2Error as Error, Result};
 use crate::metadata::Digest;
 
-const DIGEST_ITERATIONS: u32 = 1_000;
-const DIGEST_LEN: usize = 32;
+const ITERATIONS: u32 = 1_000;
+const LEN: usize = 32;
 const SALT_LEN: usize = 32;
 
 /// Creates a new PBKDF2-SHA256 digest of the volume key.
@@ -21,8 +21,7 @@ pub(crate) fn create(
     getrandom::fill(&mut salt)
         .map_err(|_error| Error::InvalidField("random generation failed".into()))?;
 
-    let digest_value: [u8; DIGEST_LEN] =
-        pbkdf2_hmac_array::<Sha256, DIGEST_LEN>(volume_key, &salt, DIGEST_ITERATIONS);
+    let digest_value: [u8; LEN] = pbkdf2_hmac_array::<Sha256, LEN>(volume_key, &salt, ITERATIONS);
 
     Ok(Digest {
         r#type: "pbkdf2".to_owned(),
@@ -35,7 +34,7 @@ pub(crate) fn create(
             .map(|segment_id| (*segment_id).to_owned())
             .collect(),
         hash: "sha256".to_owned(),
-        iterations: DIGEST_ITERATIONS,
+        iterations: ITERATIONS,
         salt: Base64::encode_string(&salt),
         value: Base64::encode_string(&digest_value),
     })
@@ -53,8 +52,8 @@ pub(crate) fn verify(volume_key: &[u8], digest: &Digest) -> Result<bool> {
     let salt = Base64::decode_vec(&digest.salt)?;
     let expected = Base64::decode_vec(&digest.value)?;
 
-    let computed: [u8; DIGEST_LEN] =
-        pbkdf2_hmac_array::<Sha256, DIGEST_LEN>(volume_key, &salt, digest.iterations);
+    let computed: [u8; LEN] =
+        pbkdf2_hmac_array::<Sha256, LEN>(volume_key, &salt, digest.iterations);
 
     Ok(computed.as_slice() == expected.as_slice())
 }
@@ -115,7 +114,7 @@ mod tests {
         // ASSERT
         assert_eq!(digest.r#type, "pbkdf2");
         assert_eq!(digest.hash, "sha256");
-        assert_eq!(digest.iterations, DIGEST_ITERATIONS);
+        assert_eq!(digest.iterations, ITERATIONS);
         assert_eq!(digest.keyslots, vec!["ks0".to_owned()]);
         assert_eq!(digest.segments, vec!["seg0".to_owned()]);
     }

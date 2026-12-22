@@ -6,9 +6,9 @@ use std::io::{Read, Write};
 use super::dir::{find_parent_nid, sorted_entries};
 use super::sizes::{full_block_bytes, usize_from_u32};
 use crate::checked::write_bytes;
-use crate::dir::{self, EROFS_FT_DIR, EROFS_FT_SYMLINK};
+use crate::dir::{self, EROFS_FT_DIRECTORY, EROFS_FT_SYMLINK};
 use crate::error::{ErofsError, Result};
-use crate::inode::EROFS_INODE_FLAT_INLINE;
+use crate::inode::EROFS_FLAT_INLINE;
 use crate::layout::Inode;
 
 const ZERO_BLOCK: [u8; 4096] = [0_u8; 4096];
@@ -24,7 +24,7 @@ pub(super) fn write_inline_tail(
 ) -> Result<()> {
     let full_block_data_len = full_block_bytes(inode.data_blocks, block_size)?;
     match inode.file_type {
-        EROFS_FT_DIR => {
+        EROFS_FT_DIRECTORY => {
             let parent_nid = find_parent_nid(inode, all_inodes, path_to_idx);
             let dir_entries = sorted_entries(inode, all_inodes, path_to_idx, parent_nid);
             let dir_data = dir::serialize_entries(&dir_entries);
@@ -100,11 +100,11 @@ pub(super) fn spill_blocks(
     block_size: usize,
 ) -> Result<Option<Vec<u8>>> {
     match inode.file_type {
-        EROFS_FT_DIR => {
+        EROFS_FT_DIRECTORY => {
             let parent_nid = find_parent_nid(inode, all_inodes, path_to_idx);
             let dir_entries = sorted_entries(inode, all_inodes, path_to_idx, parent_nid);
             let dir_data = dir::serialize_entries(&dir_entries);
-            if inode.datalayout == EROFS_INODE_FLAT_INLINE {
+            if inode.datalayout == EROFS_FLAT_INLINE {
                 Ok(dir_data
                     .get(..full_block_bytes(inode.data_blocks, block_size)?)
                     .map(<[u8]>::to_vec))
@@ -113,7 +113,7 @@ pub(super) fn spill_blocks(
             }
         }
         EROFS_FT_SYMLINK => {
-            if inode.datalayout == EROFS_INODE_FLAT_INLINE {
+            if inode.datalayout == EROFS_FLAT_INLINE {
                 Ok(inode
                     .symlink_target
                     .get(..full_block_bytes(inode.data_blocks, block_size)?)
@@ -168,8 +168,8 @@ fn fill_exact(reader: &mut dyn Read, buf: &mut [u8]) -> Result<()> {
 mod tests {
     use std::io;
 
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
-    use crate::inode::{EROFS_INODE_FLAT_INLINE, EROFS_INODE_FLAT_PLAIN};
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+    use crate::inode::{EROFS_FLAT_INLINE, EROFS_FLAT_PLAIN};
     use crate::source::TreeEntry;
     use crate::{layout, writer};
 
@@ -227,7 +227,7 @@ mod tests {
     fn root_entry() -> TreeEntry {
         TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -295,7 +295,7 @@ mod tests {
             .iter()
             .find(|inode| inode.rel_path == "/small")
             .expect("found");
-        assert_eq!(file_inode.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(file_inode.datalayout, EROFS_FLAT_INLINE);
         assert!(image.len() >= 4096);
     }
 
@@ -313,7 +313,7 @@ mod tests {
 
         // ASSERT
         let root = planned.inodes.first().expect("root inode");
-        assert_eq!(root.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(root.datalayout, EROFS_FLAT_INLINE);
 
         let mut many = vec![root_entry()];
         for index in 0_u16..339 {
@@ -332,7 +332,7 @@ mod tests {
         }
         let planned_many = make_plan(&many, &cfg);
         let root_many = planned_many.inodes.first().expect("root inode");
-        assert_eq!(root_many.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(root_many.datalayout, EROFS_FLAT_PLAIN);
         assert!(root_many.data_blocks > 0);
     }
 
@@ -379,9 +379,9 @@ mod tests {
 
         // ASSERT
         let link_short = planned_short.inodes.get(1).expect("short link");
-        assert_eq!(link_short.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(link_short.datalayout, EROFS_FLAT_INLINE);
         let link_long = planned_long.inodes.get(1).expect("long link");
-        assert_eq!(link_long.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(link_long.datalayout, EROFS_FLAT_PLAIN);
         assert!(link_long.data_blocks > 0);
     }
 
@@ -403,7 +403,7 @@ mod tests {
             .iter()
             .find(|inode| inode.rel_path == "/partial")
             .expect("found");
-        assert_eq!(file.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(file.datalayout, EROFS_FLAT_PLAIN);
         let data_start = usize::try_from(file.data_blkaddr).expect("blkaddr fits usize") * 4096;
         assert_eq!(
             image
@@ -430,7 +430,7 @@ mod tests {
             .iter()
             .find(|inode| inode.rel_path == "/full")
             .expect("found");
-        assert_eq!(file.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(file.datalayout, EROFS_FLAT_PLAIN);
         let data_start = usize::try_from(file.data_blkaddr).expect("blkaddr fits usize") * 4096;
         assert_eq!(
             image

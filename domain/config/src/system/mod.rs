@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::codec::{Codec as _, TomlCodec};
+use crate::codec::{Codec as _, Toml};
 use crate::error::{ConfigError, Result};
 
 /// Path to the system config file on disk.
@@ -210,7 +210,7 @@ pub fn init() -> Result<()> {
 ///
 /// Returns an error when the config cannot be encoded to TOML.
 pub fn serialize(config: &Config) -> Result<String> {
-    TomlCodec::encode(config)
+    Toml::encode(config)
 }
 
 /// Serializes the default system configuration to a string.
@@ -232,7 +232,7 @@ pub fn parse_from_str(contents: &str) -> Result<Config> {
 
 /// Deserializes a [`Config`], rejecting unsupported schema versions.
 fn decode(contents: &str) -> Result<Config> {
-    let config: Config = TomlCodec::decode(contents)?;
+    let config: Config = Toml::decode(contents)?;
     if config.api_version != API_VERSION {
         return Err(ConfigError::UnsupportedVersion {
             found: config.api_version,
@@ -327,8 +327,8 @@ mod tests {
         let config = Config::default();
 
         // ACT
-        let serialized = TomlCodec::encode(&config).unwrap();
-        let deserialized: Config = TomlCodec::decode(&serialized).unwrap();
+        let serialized = Toml::encode(&config).unwrap();
+        let deserialized: Config = Toml::decode(&serialized).unwrap();
 
         // ASSERT
         assert_eq!(config.host.port, deserialized.host.port);
@@ -391,15 +391,15 @@ mod tests {
     #[test]
     fn parse_from_str_invalid_toml() {
         // ACT & ASSERT
-        let result = TomlCodec::decode::<Config>("invalid toml");
+        let result = Toml::decode::<Config>("invalid toml");
         result.unwrap_err();
     }
 
     #[test]
     fn serialize_default() {
         // ACT
-        let default_str = TomlCodec::encode(&Config::default()).unwrap();
-        let config: Config = TomlCodec::decode(&default_str).unwrap();
+        let default_str = Toml::encode(&Config::default()).unwrap();
+        let config: Config = Toml::decode(&default_str).unwrap();
 
         // ASSERT
         config.validate().unwrap();
@@ -615,7 +615,7 @@ version = "v1.0.0"
 
         // ACT
         let serialized = serialize(&config).unwrap();
-        let restored: Config = TomlCodec::decode(&serialized).unwrap();
+        let restored: Config = Toml::decode(&serialized).unwrap();
 
         // ASSERT
         assert_eq!(restored.api_version, API_VERSION);
@@ -830,11 +830,11 @@ ntp = "pool.ntp.org"
 
     #[test]
     fn default_matches_default_config() {
-        let from: Config = TomlCodec::decode(DEFAULT_CONFIG).unwrap();
+        let from: Config = Toml::decode(DEFAULT_CONFIG).unwrap();
         let from_default = Config::default();
 
-        let encoded = TomlCodec::encode(&from).unwrap();
-        let default_str = TomlCodec::encode(&from_default).unwrap();
+        let encoded = Toml::encode(&from).unwrap();
+        let default_str = Toml::encode(&from_default).unwrap();
         assert_eq!(
             encoded, default_str,
             "Default impl has drifted from default config"
@@ -851,7 +851,7 @@ ntp = "pool.ntp.org"
 
         // ACT
         let serialized = serialize(&config).unwrap();
-        let restored: Config = TomlCodec::decode(&serialized).unwrap();
+        let restored: Config = Toml::decode(&serialized).unwrap();
 
         // ASSERT
         assert_eq!(restored.host.extensions, vec!["ext1"]);
@@ -868,7 +868,7 @@ ntp = "pool.ntp.org"
 
         // ACT
         let serialized = serialize(&config).unwrap();
-        let restored: Config = TomlCodec::decode(&serialized).unwrap();
+        let restored: Config = Toml::decode(&serialized).unwrap();
 
         // ASSERT
         assert_eq!(restored.release.registry, "ghcr.io/muak-os");

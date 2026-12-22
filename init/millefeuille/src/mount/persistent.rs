@@ -26,7 +26,7 @@ pub(crate) fn persistent() -> bool {
 }
 
 fn mount_candidate(state_dev: &str) -> bool {
-    match try_mount_persistent_candidate(state_dev) {
+    match try_mount_candidate(state_dev) {
         Ok(()) => true,
         Err(error) => {
             kmsg::warn!("Ignoring STATE candidate {}: {:#}", state_dev, error);
@@ -46,7 +46,7 @@ fn cleanup_mounts(state_dev: &str) {
     }
 }
 
-fn try_mount_persistent_candidate(state_dev: &str) -> Result<()> {
+fn try_mount_candidate(state_dev: &str) -> Result<()> {
     let luks_key = resolve_key(state_dev)?;
 
     let Some(key) = luks_key else {

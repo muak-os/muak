@@ -75,7 +75,7 @@ impl Selection {
 }
 
 /// Whether a selection key addresses the entry identity.
-pub(crate) fn selection_matches(key: &str, identity: &str) -> bool {
+pub(crate) fn matches(key: &str, identity: &str) -> bool {
     if key == "kernel" {
         return identity.starts_with("kernels/");
     }
@@ -84,14 +84,11 @@ pub(crate) fn selection_matches(key: &str, identity: &str) -> bool {
 }
 
 /// The last selection addressing `identity`, if any.
-pub(crate) fn selection_for<'a>(
-    selections: &'a [Selection],
-    identity: &str,
-) -> Option<&'a Selection> {
+pub(crate) fn select<'a>(selections: &'a [Selection], identity: &str) -> Option<&'a Selection> {
     selections
         .iter()
         .rev()
-        .find(|selection| selection_matches(selection.key(), identity))
+        .find(|selection| matches(selection.key(), identity))
 }
 
 /// Parse the raw `KEY=VALUE` pairs into selections.
@@ -100,13 +97,10 @@ pub(crate) fn selection_for<'a>(
 ///
 /// Returns an error when a value is empty or carries more than two `@` separators.
 pub(crate) fn parse_selections(pairs: &[(String, String)]) -> Result<Vec<Selection>> {
-    pairs
-        .iter()
-        .map(|pair| parse_selection(&pair.0, &pair.1))
-        .collect()
+    pairs.iter().map(|pair| parse(&pair.0, &pair.1)).collect()
 }
 
-fn parse_selection(key: &str, value: &str) -> Result<Selection> {
+fn parse(key: &str, value: &str) -> Result<Selection> {
     let parts: Vec<&str> = value.split('@').collect();
     if parts.iter().any(|part| part.is_empty()) || parts.len() > 3 {
         return Err(invalid(key, value));

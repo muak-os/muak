@@ -4,7 +4,7 @@ use super::{meta_start, sizes};
 use crate::checked::{align_up, u32_from_usize};
 use crate::layout::Inode;
 
-pub(super) fn data_block_addrs(inodes: &mut [Inode], do_compress: bool) {
+pub(super) fn block_addrs(inodes: &mut [Inode], do_compress: bool) {
     let bs = sizes::block_size();
     let meta_end = compute_meta_end(inodes, do_compress);
     let meta_end_aligned = align_up(meta_end, bs).unwrap_or(meta_end);
@@ -61,10 +61,10 @@ fn compute_meta_end(inodes: &[Inode], do_compress: bool) -> usize {
 mod tests {
     use std::io;
 
-    use super::{data_block_addrs, total_image_size};
+    use super::{block_addrs, total_image_size};
     use crate::BLOCK_SIZE;
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
-    use crate::inode::EROFS_INODE_FLAT_PLAIN;
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
+    use crate::inode::EROFS_FLAT_PLAIN;
     use crate::layout::{Inode, plan};
     use crate::source::{SizedFile, TreeEntry};
 
@@ -88,7 +88,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -143,9 +143,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -158,7 +158,7 @@ mod tests {
         let mut inodes = vec![inode];
 
         // ACT
-        data_block_addrs(&mut inodes, false);
+        block_addrs(&mut inodes, false);
         let total_size = total_image_size(&inodes, false);
 
         // ASSERT

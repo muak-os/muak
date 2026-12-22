@@ -10,7 +10,7 @@ use rustix::system::{RebootCommand, reboot};
 use sbolt::lifecycle::material::Directory;
 use sbolt::lifecycle::reconcile;
 
-use super::{UPDATE_DIR, snapshot};
+use super::{DIR, snapshot};
 use crate::{efi, secrets};
 
 /// Restores the committed config and reboots into the old kernel.
@@ -33,7 +33,7 @@ pub(crate) fn apply(update_id: &str, snapshot_path: &Path, reason: &str) -> Resu
     let failed_version = medium::version().unwrap_or_else(|_| "unknown".to_owned());
     let tracked = snapshot::restore(update_id, snapshot_path, &failed_version, reason)?;
     if tracked {
-        if let Err(e) = fs::remove_dir_all(Path::new(UPDATE_DIR)) {
+        if let Err(e) = fs::remove_dir_all(Path::new(DIR)) {
             eprintln!("Failed to cleanup update work dir: {e}");
         }
     } else {

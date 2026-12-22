@@ -21,22 +21,22 @@ use crate::error::MbrError;
 use crate::error::Result;
 
 /// The byte offset of the first MBR partition entry.
-pub const MBR_PARTITION_ENTRY_OFFSET: usize = 446;
+pub const PARTITION_ENTRY_OFFSET: usize = 446;
 
 /// The canonical MBR boot signature.
-pub const MBR_BOOT_SIGNATURE: [u8; 2] = [0x55, 0xAA];
+pub const BOOT_SIGNATURE: [u8; 2] = [0x55, 0xAA];
 
 /// The EFI System Partition MBR type.
-pub const MBR_EFI_SYSTEM_TYPE: u8 = 0xEF;
+pub const EFI_SYSTEM_TYPE: u8 = 0xEF;
 
 /// Size of a complete MBR sector in bytes.
-pub const MBR_BYTES: usize = 512;
+pub const BYTES: usize = 512;
 
 /// Size of a single MBR partition entry in bytes.
-pub const MBR_ENTRY_SIZE: usize = 16;
+pub const ENTRY_SIZE: usize = 16;
 
 /// Number of MBR partition entry slots.
-pub const MBR_ENTRIES: usize = 4;
+pub const ENTRIES: usize = 4;
 
 /// A single MBR partition entry in LBA form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,8 +54,8 @@ pub struct PartitionEntry {
 impl PartitionEntry {
     /// Serializes this entry into a 16-byte MBR partition entry.
     #[must_use = "callers need the bytes to write the entry"]
-    pub fn to_bytes(self) -> [u8; MBR_ENTRY_SIZE] {
-        let mut entry = [0_u8; MBR_ENTRY_SIZE];
+    pub fn to_bytes(self) -> [u8; ENTRY_SIZE] {
+        let mut entry = [0_u8; ENTRY_SIZE];
         put(&mut entry, 0..1, &[u8::from(self.bootable)]);
         put(&mut entry, 1..4, &[0x00, 0x02, 0x00]);
         put(&mut entry, 4..5, &[self.partition_type]);
@@ -68,7 +68,7 @@ impl PartitionEntry {
 
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
     #[cfg(feature = "alloc")]
-    pub(crate) fn decode(bytes: &[u8; MBR_ENTRY_SIZE]) -> Option<Self> {
+    pub(crate) fn decode(bytes: &[u8; ENTRY_SIZE]) -> Option<Self> {
         let partition_type = *bytes.get(4)?;
         if partition_type == 0 {
             return None;
@@ -85,18 +85,14 @@ impl PartitionEntry {
 
 /// Returns a complete 512-byte MBR sector embedding `entry` at the partition slot and the boot signature at the end.
 #[must_use = "callers need the sector bytes to write the MBR"]
-pub fn bytes(entry: &PartitionEntry) -> [u8; MBR_BYTES] {
-    let mut mbr = [0_u8; MBR_BYTES];
+pub fn bytes(entry: &PartitionEntry) -> [u8; BYTES] {
+    let mut mbr = [0_u8; BYTES];
     put(
         &mut mbr,
-        MBR_PARTITION_ENTRY_OFFSET..MBR_PARTITION_ENTRY_OFFSET.saturating_add(MBR_ENTRY_SIZE),
+        PARTITION_ENTRY_OFFSET..PARTITION_ENTRY_OFFSET.saturating_add(ENTRY_SIZE),
         &entry.to_bytes(),
     );
-    put(
-        &mut mbr,
-        MBR_BYTES.saturating_sub(2)..MBR_BYTES,
-        &MBR_BOOT_SIGNATURE,
-    );
+    put(&mut mbr, BYTES.saturating_sub(2)..BYTES, &BOOT_SIGNATURE);
 
     mbr
 }
@@ -106,27 +102,19 @@ pub fn bytes(entry: &PartitionEntry) -> [u8; MBR_BYTES] {
 /// # Errors
 ///
 /// Returns an error when writing the data fails.
-pub fn write<W: Write>(
-    writer: &mut W,
-    entries: &[Option<PartitionEntry>; MBR_ENTRIES],
-) -> Result<()> {
-    let mut sector = [0_u8; MBR_BYTES];
+pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIES]) -> Result<()> {
+    let mut sector = [0_u8; BYTES];
     for (index, entry) in entries.iter().copied().enumerate() {
         if let Some(entry) = entry {
-            let offset =
-                MBR_PARTITION_ENTRY_OFFSET.saturating_add(index.saturating_mul(MBR_ENTRY_SIZE));
+            let offset = PARTITION_ENTRY_OFFSET.saturating_add(index.saturating_mul(ENTRY_SIZE));
             put(
                 &mut sector,
-                offset..offset.saturating_add(MBR_ENTRY_SIZE),
+                offset..offset.saturating_add(ENTRY_SIZE),
                 &entry.to_bytes(),
             );
         }
     }
-    put(
-        &mut sector,
-        MBR_BYTES.saturating_sub(2)..MBR_BYTES,
-        &MBR_BOOT_SIGNATURE,
-    );
+    put(&mut sector, BYTES.saturating_sub(2)..BYTES, &BOOT_SIGNATURE);
     writer.write_all(&sector)?;
 
     Ok(())
@@ -138,22 +126,21 @@ pub fn write<W: Write>(
 ///
 /// Returns an error when the sector cannot be read or the boot signature is missing.
 #[cfg(feature = "alloc")]
-pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; MBR_ENTRIES]> {
-    let mut sector = [0_u8; MBR_BYTES];
+pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; ENTRIES]> {
+    let mut sector = [0_u8; BYTES];
     reader.read_exact(&mut sector)?;
-    let signature = sector.get(MBR_BYTES.saturating_sub(2)..MBR_BYTES);
-    if signature != Some(MBR_BOOT_SIGNATURE.as_slice()) {
+    let signature = sector.get(BYTES.saturating_sub(2)..BYTES);
+    if signature != Some(BOOT_SIGNATURE.as_slice()) {
         return Err(MbrError::BootSignature);
     }
 
-    let (_boot, tail) = sector.split_at(MBR_PARTITION_ENTRY_OFFSET);
-    let (entries_region, _signature_region) =
-        tail.split_at(MBR_ENTRIES.saturating_mul(MBR_ENTRY_SIZE));
+    let (_boot, tail) = sector.split_at(PARTITION_ENTRY_OFFSET);
+    let (entries_region, _signature_region) = tail.split_at(ENTRIES.saturating_mul(ENTRY_SIZE));
 
-    let mut entries = [None; MBR_ENTRIES];
+    let mut entries = [None; ENTRIES];
     for (slot, chunk) in entries
         .iter_mut()
-        .zip(entries_region.as_chunks::<MBR_ENTRY_SIZE>().0)
+        .zip(entries_region.as_chunks::<ENTRY_SIZE>().0)
     {
         *slot = PartitionEntry::decode(chunk);
     }
@@ -168,7 +155,7 @@ fn put(bytes: &mut [u8], range: Range<usize>, data: &[u8]) {
 }
 
 #[cfg(feature = "alloc")]
-fn le_u32(bytes: &[u8; MBR_ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
+fn le_u32(bytes: &[u8; ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
     let value: [u8; 4] = bytes.get(range)?.try_into().ok()?;
 
     Some(u32::from_le_bytes(value))
@@ -186,7 +173,7 @@ mod tests {
     fn efi_entry() -> PartitionEntry {
         PartitionEntry {
             bootable: true,
-            partition_type: MBR_EFI_SYSTEM_TYPE,
+            partition_type: EFI_SYSTEM_TYPE,
             starting_lba: 2048,
             size_lba: 4096,
         }
@@ -230,9 +217,9 @@ mod tests {
         let encoded = entry.to_bytes();
 
         // ASSERT
-        assert_eq!(encoded.len(), MBR_ENTRY_SIZE);
+        assert_eq!(encoded.len(), ENTRY_SIZE);
         assert_eq!(encoded.first(), Some(&u8::from(entry.bootable)));
-        assert_eq!(encoded.get(4), Some(&MBR_EFI_SYSTEM_TYPE));
+        assert_eq!(encoded.get(4), Some(&EFI_SYSTEM_TYPE));
         assert_eq!(
             encoded.get(8..12),
             Some(entry.starting_lba.to_le_bytes().as_slice())
@@ -265,7 +252,7 @@ mod tests {
     #[test]
     fn decode_returns_none_for_zeroed_entry() {
         // ARRANGE
-        let entry_bytes = [0_u8; MBR_ENTRY_SIZE];
+        let entry_bytes = [0_u8; ENTRY_SIZE];
 
         // ACT
         let decoded = PartitionEntry::decode(&entry_bytes);
@@ -295,17 +282,17 @@ mod tests {
         let mbr = bytes(&entry);
 
         // ASSERT
-        assert_eq!(mbr.len(), MBR_BYTES);
-        assert_eq!(mbr.get(MBR_PARTITION_ENTRY_OFFSET + 4), Some(&0x83));
-        assert_eq!(mbr.get(MBR_BYTES - 2), Some(&0x55));
-        assert_eq!(mbr.get(MBR_BYTES - 1), Some(&0xAA));
+        assert_eq!(mbr.len(), BYTES);
+        assert_eq!(mbr.get(PARTITION_ENTRY_OFFSET + 4), Some(&0x83));
+        assert_eq!(mbr.get(BYTES - 2), Some(&0x55));
+        assert_eq!(mbr.get(BYTES - 1), Some(&0xAA));
     }
 
     #[test]
     fn write_emits_a_full_sector_with_signature_and_entry_type() {
         // ARRANGE
         let entry = efi_entry();
-        let mut entries = [None; MBR_ENTRIES];
+        let mut entries = [None; ENTRIES];
         if let Some(slot) = entries.first_mut() {
             *slot = Some(entry);
         }
@@ -315,14 +302,14 @@ mod tests {
         write(&mut sector, &entries).expect("write must succeed");
 
         // ASSERT
-        assert_eq!(sector.len(), MBR_BYTES);
+        assert_eq!(sector.len(), BYTES);
         assert_eq!(
-            sector.get(MBR_BYTES - 2..MBR_BYTES),
-            Some(MBR_BOOT_SIGNATURE.as_slice())
+            sector.get(BYTES - 2..BYTES),
+            Some(BOOT_SIGNATURE.as_slice())
         );
         assert_eq!(
-            sector.get(MBR_PARTITION_ENTRY_OFFSET + 4),
-            Some(&MBR_EFI_SYSTEM_TYPE)
+            sector.get(PARTITION_ENTRY_OFFSET + 4),
+            Some(&EFI_SYSTEM_TYPE)
         );
     }
 
@@ -345,8 +332,8 @@ mod tests {
     #[test]
     fn read_rejects_missing_signature() {
         // ARRANGE
-        let mut sector = [0_u8; MBR_BYTES];
-        if let Some(byte) = sector.get_mut(MBR_PARTITION_ENTRY_OFFSET.saturating_add(4)) {
+        let mut sector = [0_u8; BYTES];
+        if let Some(byte) = sector.get_mut(PARTITION_ENTRY_OFFSET.saturating_add(4)) {
             *byte = 0x83;
         }
 
@@ -361,12 +348,12 @@ mod tests {
     #[test]
     fn read_returns_none_for_empty_slots() {
         // ARRANGE
-        let mut sector = [0_u8; MBR_BYTES];
-        if let Some(byte) = sector.get_mut(MBR_PARTITION_ENTRY_OFFSET.saturating_add(4)) {
+        let mut sector = [0_u8; BYTES];
+        if let Some(byte) = sector.get_mut(PARTITION_ENTRY_OFFSET.saturating_add(4)) {
             *byte = 0x83;
         }
-        if let Some(sig) = sector.get_mut(MBR_BYTES.saturating_sub(2)..) {
-            sig.copy_from_slice(&MBR_BOOT_SIGNATURE);
+        if let Some(sig) = sector.get_mut(BYTES.saturating_sub(2)..) {
+            sig.copy_from_slice(&BOOT_SIGNATURE);
         }
 
         // ACT

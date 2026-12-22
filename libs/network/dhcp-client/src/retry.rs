@@ -4,8 +4,8 @@ use core::time::Duration;
 
 pub(super) const MAX_ATTEMPTS: u32 = 3;
 
-const RETRY_BASE: Duration = Duration::from_secs(2);
-const RETRY_MAX: Duration = Duration::from_mins(2);
+const BASE: Duration = Duration::from_secs(2);
+const MAX: Duration = Duration::from_mins(2);
 
 pub(super) enum Outcome {
     Retry(Duration),
@@ -25,7 +25,7 @@ fn backoff(attempt: u32) -> Duration {
         .checked_shl(attempt.saturating_sub(1))
         .unwrap_or(u32::MAX);
 
-    RETRY_BASE.saturating_mul(factor).min(RETRY_MAX)
+    BASE.saturating_mul(factor).min(MAX)
 }
 
 #[cfg(test)]

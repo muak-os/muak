@@ -33,7 +33,7 @@ mod tests {
     use super::*;
 
     fn key(marker: u8) -> Passphrase {
-        luks2::key::from_raw(vec![marker; luks2::key::VOLUME_KEY_SIZE])
+        luks2::key::from_raw(vec![marker; luks2::key::VOLUME_LEN])
             .expect("the test key should have the volume key length")
     }
 

@@ -9,11 +9,11 @@ use config::permission::Permission;
 /// This is a lightweight wrapper that provides permission checking helpers
 /// and abstracts away the underlying permission storage.
 #[derive(Debug, Clone)]
-pub(super) struct AuthenticatedUser {
+pub(super) struct Authenticated {
     permissions: HashSet<Permission>,
 }
 
-impl AuthenticatedUser {
+impl Authenticated {
     /// Creates a new authenticated user from a permission list.
     #[cfg(test)]
     pub(super) fn new<I>(permissions: I) -> Self
@@ -48,8 +48,8 @@ impl AuthenticatedUser {
     }
 }
 
-/// Converts from `config::auth::User` to our `AuthenticatedUser`.
-impl From<&config::auth::User> for AuthenticatedUser {
+/// Converts from `config::auth::User` to our `Authenticated`.
+impl From<&config::auth::User> for Authenticated {
     fn from(user: &config::auth::User) -> Self {
         Self {
             permissions: user.permissions.iter().copied().collect(),
@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn has_permission() {
         // ARRANGE
-        let user = AuthenticatedUser::new(vec![Permission::VmRead, Permission::VmCreate]);
+        let user = Authenticated::new(vec![Permission::VmRead, Permission::VmCreate]);
 
         // ACT & ASSERT
         assert!(user.has_permission(Permission::VmRead));
@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn admin_has_all_permissions() {
         // ARRANGE
-        let admin_user = AuthenticatedUser::new(vec![Permission::Admin]);
+        let admin_user = Authenticated::new(vec![Permission::Admin]);
 
         // ACT & ASSERT
         assert!(admin_user.has_permission(Permission::VmRead));
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn regular_user_limited_access() {
         // ARRANGE
-        let regular_user = AuthenticatedUser::new(vec![Permission::VmRead]);
+        let regular_user = Authenticated::new(vec![Permission::VmRead]);
 
         // ACT & ASSERT
         assert!(regular_user.has_permission(Permission::VmRead));
@@ -105,8 +105,8 @@ mod tests {
     #[test]
     fn is_admin() {
         // ARRANGE
-        let regular = AuthenticatedUser::new(vec![Permission::VmRead]);
-        let admin = AuthenticatedUser::new(vec![Permission::Admin]);
+        let regular = Authenticated::new(vec![Permission::VmRead]);
+        let admin = Authenticated::new(vec![Permission::Admin]);
 
         // ACT & ASSERT
         assert!(!regular.is_admin());
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn permission_count() {
         // ARRANGE
-        let user = AuthenticatedUser::new(vec![
+        let user = Authenticated::new(vec![
             Permission::VmRead,
             Permission::VmCreate,
             Permission::VmRead, // Duplicate

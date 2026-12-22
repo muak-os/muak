@@ -7,8 +7,8 @@ mod write;
 use alloc::io::Read;
 use core::io::Write;
 
-use clusters::assign_clusters;
-use write::write_metadata;
+use clusters::assign;
+use write::metadata;
 #[cfg(feature = "alloc")]
 use write::{pad_to_image, stream_reader};
 
@@ -86,7 +86,7 @@ pub fn precompute<'a, 's>(
         split.alias_starts,
         split.alias_sorted,
     )?;
-    let cluster_map = assign_clusters(
+    let cluster_map = assign(
         files,
         &layout,
         (0..tree.len()).map(|dir_index| dir::size_of(&tree, files, &aliases, dir_index)),
@@ -119,7 +119,7 @@ pub fn build<R: Read, W: Write>(
     readers: &mut [R],
     writer: &mut W,
 ) -> Result<()> {
-    let mut counted = write_metadata(writer, precomputed)?;
+    let mut counted = metadata(writer, precomputed)?;
     let cluster_bytes = precomputed.layout.spc.wrapping_mul(SECTOR_SIZE);
     for (index, reader) in readers.iter_mut().enumerate() {
         let size = precomputed.files.get(index).map_or(0, |file| file.size);
@@ -147,7 +147,7 @@ pub fn format<W: Write>(writer: &mut W, size: u64, label: VolumeLabel) -> Result
     );
     let precomputed = precompute(&[], size, label, Scratch::new(&mut words))?;
 
-    write_metadata(writer, &precomputed)?;
+    metadata(writer, &precomputed)?;
 
     Ok(())
 }

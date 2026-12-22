@@ -1,11 +1,11 @@
 //! TPM persistence and capability commands.
 
 use super::TpmCommand;
-use crate::auth::AuthArea;
-use crate::buffer::CommandBuffer;
+use crate::auth::Area;
+use crate::buffer::Encoder;
 use crate::error::Result;
 use crate::handles::{HierarchyHandle, PersistentHandle, TransientHandle};
-use crate::response::ResponseBody;
+use crate::response::Body;
 use crate::tags::{TPM2_ST_NO_SESSIONS, TPM2_ST_SESSIONS};
 
 const TPM2_CC_EVICT_CONTROL: u32 = 0x0000_0120;
@@ -22,14 +22,14 @@ impl TpmCommand for HandleExistsCommand {
     const TAG: u16 = TPM2_ST_NO_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_GET_CAPABILITY;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_u32(TPM2_CAP_HANDLES)?;
-        command.write_handle(self.handle)?;
-        command.write_u32(1)?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_u32(TPM2_CAP_HANDLES)?;
+        encoder.write_handle(self.handle)?;
+        encoder.write_u32(1)?;
         Ok(())
     }
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         let _more = body.read_u8()?;
         let _cap = body.read_u32()?;
         let count = body.read_u32()?;
@@ -55,15 +55,15 @@ impl TpmCommand for EvictControlCommand {
     const TAG: u16 = TPM2_ST_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_EVICT_CONTROL;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(self.auth)?;
-        command.write_handle(self.object)?;
-        AuthArea::Password.encode_sized(command)?;
-        command.write_handle(self.persistent)?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(self.auth)?;
+        encoder.write_handle(self.object)?;
+        Area::Password.encode_sized(encoder)?;
+        encoder.write_handle(self.persistent)?;
         Ok(())
     }
 
-    fn decode<'a>(&self, _body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, _body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         Ok(())
     }
 }
@@ -92,22 +92,20 @@ mod tests {
         let command = HandleExistsCommand {
             handle: PersistentHandle::new(0x8100_0001),
         };
-        let mut buffer =
-            CommandBuffer::new(HandleExistsCommand::TAG, HandleExistsCommand::COMMAND_CODE);
+        let mut buffer = Encoder::new(HandleExistsCommand::TAG, HandleExistsCommand::COMMAND_CODE);
         let found_response = response_bytes(
             TPM2_ST_NO_SESSIONS,
             &[
                 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x81, 0x00, 0x00, 0x01,
             ],
         );
-        let mut found_body =
-            ResponseBody::from_response(&found_response).expect("response should parse");
+        let mut found_body = Body::from_response(&found_response).expect("response should parse");
         let missing_response = response_bytes(
             TPM2_ST_NO_SESSIONS,
             &[0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00],
         );
         let mut missing_body =
-            ResponseBody::from_response(&missing_response).expect("response should parse");
+            Body::from_response(&missing_response).expect("response should parse");
 
         // ACT
         let encode_result = command.encode(&mut buffer);
@@ -134,10 +132,9 @@ mod tests {
             object: TransientHandle::from(0x8000_0001),
             persistent: PersistentHandle::new(0x8100_0001),
         };
-        let mut buffer =
-            CommandBuffer::new(EvictControlCommand::TAG, EvictControlCommand::COMMAND_CODE);
+        let mut buffer = Encoder::new(EvictControlCommand::TAG, EvictControlCommand::COMMAND_CODE);
         let response = response_bytes(TPM2_ST_SESSIONS, &[]);
-        let mut body = ResponseBody::from_response(&response).expect("response should parse");
+        let mut body = Body::from_response(&response).expect("response should parse");
 
         // ACT
         let encode_result = command.encode(&mut buffer);

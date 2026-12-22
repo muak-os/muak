@@ -1,6 +1,6 @@
 //! TPM2 authorization helpers.
 
-use crate::buffer::CommandBuffer;
+use crate::buffer::Encoder;
 use crate::error::Result;
 use crate::handles::SessionHandle;
 
@@ -9,28 +9,28 @@ const EMPTY_NONCE_SIZE: u16 = 0;
 const EMPTY_HMAC_SIZE: u16 = 0;
 const PASSWORD_SESSION_ATTRIBUTES: u8 = 1;
 const POLICY_SESSION_ATTRIBUTES: u8 = 0;
-const SINGLE_AUTH_AREA_SIZE: u32 = 9;
+const SINGLE_AREA_SIZE: u32 = 9;
 
-pub(crate) enum AuthArea {
+pub(crate) enum Area {
     Password,
     Policy(SessionHandle),
 }
 
-impl AuthArea {
-    pub(crate) fn encode_sized(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_u32(SINGLE_AUTH_AREA_SIZE)?;
+impl Area {
+    pub(crate) fn encode_sized(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_u32(SINGLE_AREA_SIZE)?;
         match *self {
             Self::Password => {
-                command.write_u32(TPM2_RS_PW)?;
-                command.write_u16(EMPTY_NONCE_SIZE)?;
-                command.write_u8(PASSWORD_SESSION_ATTRIBUTES)?;
-                command.write_u16(EMPTY_HMAC_SIZE)?;
+                encoder.write_u32(TPM2_RS_PW)?;
+                encoder.write_u16(EMPTY_NONCE_SIZE)?;
+                encoder.write_u8(PASSWORD_SESSION_ATTRIBUTES)?;
+                encoder.write_u16(EMPTY_HMAC_SIZE)?;
             }
             Self::Policy(session) => {
-                command.write_handle(session)?;
-                command.write_u16(EMPTY_NONCE_SIZE)?;
-                command.write_u8(POLICY_SESSION_ATTRIBUTES)?;
-                command.write_u16(EMPTY_HMAC_SIZE)?;
+                encoder.write_handle(session)?;
+                encoder.write_u16(EMPTY_NONCE_SIZE)?;
+                encoder.write_u8(POLICY_SESSION_ATTRIBUTES)?;
+                encoder.write_u16(EMPTY_HMAC_SIZE)?;
             }
         }
 
@@ -43,13 +43,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn password_auth_area_matches_expected_wire_format() {
+    fn password_area_matches_expected_wire_format() {
         // ARRANGE
-        let mut command = CommandBuffer::new(0, 0);
+        let mut buffer = Encoder::new(0, 0);
 
         // ACT
-        let encoded = AuthArea::Password.encode_sized(&mut command);
-        let finalized = command.finalize();
+        let encoded = Area::Password.encode_sized(&mut buffer);
+        let finalized = buffer.finalize();
 
         // ASSERT
         assert!(encoded.is_ok(), "password auth area should encode");
@@ -63,13 +63,13 @@ mod tests {
     }
 
     #[test]
-    fn policy_auth_area_matches_expected_wire_format() {
+    fn policy_area_matches_expected_wire_format() {
         // ARRANGE
-        let mut command = CommandBuffer::new(0, 0);
+        let mut buffer = Encoder::new(0, 0);
 
         // ACT
-        let encoded = AuthArea::Policy(SessionHandle::from(0x0300_0000)).encode_sized(&mut command);
-        let finalized = command.finalize();
+        let encoded = Area::Policy(SessionHandle::from(0x0300_0000)).encode_sized(&mut buffer);
+        let finalized = buffer.finalize();
 
         // ASSERT
         assert!(encoded.is_ok(), "policy auth area should encode");

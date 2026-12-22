@@ -69,7 +69,7 @@ pub(crate) fn whiteout_map(
         });
         let cached = cached_bytes(bytes, layer_idx);
         let mut reader = layer_reader(content, cached.as_deref(), layer)?;
-        for whiteout in scan::scan_whiteouts(&mut reader)? {
+        for whiteout in scan::collect_whiteouts(&mut reader)? {
             whiteouts.entry(whiteout).or_insert(layer_idx);
         }
     }
@@ -82,7 +82,7 @@ pub(crate) fn whiteout_map(
 /// # Errors
 ///
 /// Returns an error when the registry does not serve the blob or the download fails to verify.
-pub(crate) async fn fetch_one(
+pub(crate) async fn download_blob(
     content: &Content,
     client: &Client,
     digest: &str,

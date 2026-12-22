@@ -10,13 +10,13 @@ use crate::http::Range;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.3";
 
-pub(crate) fn get_request(
+pub(crate) fn get(
     url: &str,
     authorization: Option<&str>,
     accept_headers: &[&str],
     range: Option<&Range>,
 ) -> Result<Request<Full<Bytes>>> {
-    let mut builder = base_request(Method::GET, url);
+    let mut builder = base(Method::GET, url);
     for accept in accept_headers {
         builder = builder.header("Accept", *accept);
     }
@@ -24,7 +24,7 @@ pub(crate) fn get_request(
         builder = builder.header(hyper::header::RANGE, range.header_value());
     }
 
-    finish_request(url, builder, authorization, Full::new(Bytes::new()))
+    finish(url, builder, authorization, Full::new(Bytes::new()))
 }
 
 pub(crate) fn head(
@@ -32,35 +32,35 @@ pub(crate) fn head(
     authorization: Option<&str>,
     accept_headers: &[&str],
 ) -> Result<Request<Full<Bytes>>> {
-    let mut builder = base_request(Method::HEAD, url);
+    let mut builder = base(Method::HEAD, url);
     for accept in accept_headers {
         builder = builder.header("Accept", *accept);
     }
 
-    finish_request(url, builder, authorization, Full::new(Bytes::new()))
+    finish(url, builder, authorization, Full::new(Bytes::new()))
 }
 
-pub(crate) fn post_request(url: &str, authorization: Option<&str>) -> Result<Request<Full<Bytes>>> {
-    finish_request(
+pub(crate) fn post(url: &str, authorization: Option<&str>) -> Result<Request<Full<Bytes>>> {
+    finish(
         url,
-        base_request(Method::POST, url),
+        base(Method::POST, url),
         authorization,
         Full::new(Bytes::new()),
     )
 }
 
-pub(crate) fn put_request(
+pub(crate) fn put(
     url: &str,
     authorization: Option<&str>,
     content_type: &str,
     body: Bytes,
 ) -> Result<Request<Full<Bytes>>> {
-    let builder = base_request(Method::PUT, url).header("Content-Type", content_type);
+    let builder = base(Method::PUT, url).header("Content-Type", content_type);
 
-    finish_request(url, builder, authorization, Full::new(body))
+    finish(url, builder, authorization, Full::new(body))
 }
 
-pub(crate) fn patch_request(
+pub(crate) fn patch(
     url: &str,
     authorization: Option<&str>,
     content_type: &str,
@@ -68,22 +68,22 @@ pub(crate) fn patch_request(
     content_length: usize,
     body: Bytes,
 ) -> Result<Request<Full<Bytes>>> {
-    let builder = base_request(Method::PATCH, url)
+    let builder = base(Method::PATCH, url)
         .header("Content-Type", content_type)
         .header("Content-Range", content_range)
         .header("Content-Length", content_length);
 
-    finish_request(url, builder, authorization, Full::new(body))
+    finish(url, builder, authorization, Full::new(body))
 }
 
-fn base_request(method: Method, url: &str) -> Builder {
+fn base(method: Method, url: &str) -> Builder {
     Request::builder()
         .method(method)
         .uri(url)
         .header("User-Agent", USER_AGENT)
 }
 
-fn finish_request(
+fn finish(
     url: &str,
     builder: Builder,
     authorization: Option<&str>,
@@ -109,7 +109,7 @@ mod tests {
         let range = Range::from_start(2048);
 
         // ACT
-        let request = get_request(
+        let request = get(
             "http://registry/v2/x",
             Some("token"),
             &["application/json"],
@@ -176,7 +176,7 @@ mod tests {
         let body = Bytes::from_static(b"payload");
 
         // ACT
-        let request = put_request(
+        let request = put(
             "http://registry/v2/x",
             None,
             "application/octet-stream",
@@ -195,11 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn finish_request_rejects_invalid_uris() {
+    fn finish_rejects_invalid_uris() {
         // ARRANGE
 
         // ACT
-        let error = get_request("http://127.0.0.1:5000/has space", None, &[], None)
+        let error = get("http://127.0.0.1:5000/has space", None, &[], None)
             .expect_err("request should fail");
 
         // ASSERT

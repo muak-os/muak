@@ -11,7 +11,7 @@ use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, so
 
 use super::Supervisor;
 use super::reaper::Reap;
-use super::service::ServiceState;
+use super::service::Instance;
 use super::spawner::Spawn;
 
 /// Maximum size of a notification datagram.
@@ -51,11 +51,11 @@ impl ServiceNotification {
 }
 
 /// Listens for notifications from supervised services over a UNIX datagram socket.
-pub(super) struct NotifyListener {
+pub(super) struct Listener {
     socket: UnixDatagram,
 }
 
-impl NotifyListener {
+impl Listener {
     /// Creates a new listener bound to the notify socket in the given services directory.
     pub(super) fn new(services_dir: &Path) -> Result<Self> {
         let socket_path = services_dir.join("granola-notify.sock");
@@ -111,7 +111,7 @@ pub(super) fn attributed<'a, S: Spawn, R: Reap>(
     supervisor: &'a mut Supervisor<S, R>,
     service_name: &str,
     sender: i32,
-) -> Option<&'a mut ServiceState> {
+) -> Option<&'a mut Instance> {
     let Some(state) = supervisor.services.get_mut(service_name) else {
         kmsg::warn!("Notification from unknown service: {service_name}");
         return None;
@@ -153,12 +153,12 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification> {
     Some(Notification { sender, kind })
 }
 
-const fn apply_ready(state: &mut ServiceState) {
+const fn apply_ready(state: &mut Instance) {
     state.status = Status::Ready;
     state.restart_count = 0;
 }
 
-fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Health) {
+fn apply_status_update(state: &mut Instance, status_text: &str, health: Health) {
     if state
         .last_status
         .as_ref()
@@ -181,7 +181,7 @@ fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Heal
     }
 }
 
-const fn apply_stopping(state: &mut ServiceState) {
+const fn apply_stopping(state: &mut Instance) {
     state.status = Status::Stopping;
 }
 
@@ -247,7 +247,7 @@ mod tests {
     fn poll_reports_kernel_verified_sender() {
         // ARRANGE
         let dir = tempfile::TempDir::new().expect("tempdir");
-        let listener = NotifyListener::new(dir.path()).expect("listener");
+        let listener = Listener::new(dir.path()).expect("listener");
         let socket_path = dir.path().join("granola-notify.sock");
         let sender_socket = UnixDatagram::unbound().expect("sender socket");
         let expected_pid = i32::try_from(std::process::id()).expect("pid fits in i32");

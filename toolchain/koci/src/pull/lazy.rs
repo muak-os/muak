@@ -76,7 +76,7 @@ impl Layer<'_> {
         let digest = &self.descriptor.digest;
         let media_type = self.descriptor.media_type.as_deref();
 
-        let bytes = runtime::runtime()?.block_on(fetch::fetch_one(
+        let bytes = runtime::runtime()?.block_on(fetch::download_blob(
             session.content(),
             session.client(),
             digest,

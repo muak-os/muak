@@ -14,7 +14,7 @@ use crate::client::provision_service::provision_service_client::ProvisionService
 use crate::client::provision_service::{InstallPlan, InstallRequest, PlanInstallRequest};
 
 // Data received upon successful completion of the install process.
-struct CompletedInstall {
+struct Completion {
     ca_pem: String,
     client_cert_pem: String,
     server_name: String,
@@ -147,7 +147,7 @@ async fn install(
         .context("Failed to send install request")?;
 
     let mut stream = response.into_inner();
-    let mut result_data: Option<CompletedInstall> = None;
+    let mut result_data: Option<Completion> = None;
 
     let steps = console.steps()?;
 
@@ -167,7 +167,7 @@ async fn install(
         if progress.ca_pem.is_empty() {
             steps.start(&progress.message);
         } else {
-            result_data = Some(CompletedInstall {
+            result_data = Some(Completion {
                 ca_pem: progress.ca_pem,
                 client_cert_pem: progress.client_cert_pem,
                 server_name: progress.server_name,

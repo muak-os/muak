@@ -21,12 +21,12 @@ pub(crate) fn is_degraded(snapshot: &iface::Snapshot) -> bool {
 }
 
 /// Returns true when at least one enabled family still exposes a method view.
-pub(crate) const fn has_method_view(snapshot: &iface::Snapshot) -> bool {
+pub(crate) const fn has_method(snapshot: &iface::Snapshot) -> bool {
     (cfg!(feature = "ipv4") && snapshot.v4.is_some())
         || (cfg!(feature = "ipv6") && snapshot.v6.is_some())
 }
 
 /// Returns true when the interface lost its carrier or a method gave up.
 pub(crate) fn is_failed(snapshot: &iface::Snapshot) -> bool {
-    !snapshot.link.has_carrier() || (is_degraded(snapshot) && !has_method_view(snapshot))
+    !snapshot.link.has_carrier() || (is_degraded(snapshot) && !has_method(snapshot))
 }

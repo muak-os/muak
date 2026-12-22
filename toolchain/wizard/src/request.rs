@@ -13,7 +13,7 @@ use crate::domain::profile::Profile;
 use crate::domain::resolution::BuildIdentity;
 use crate::error::{Result, WizardError};
 use crate::metadata::Metadata;
-use crate::pipeline::context::{BuildContext, TargetWriters};
+use crate::pipeline::context::{Inputs, TargetWriters};
 use crate::pipeline::execute::execute;
 use crate::pipeline::plan::plan;
 use crate::progress::{Event, NOOP, Reporter, resolution};
@@ -192,7 +192,7 @@ impl<'a> Request<'a> {
 
         let profile_bytes = profile.canonical_bytes()?;
         let artifacts: Vec<Artifact> = self.targets.iter().map(|target| target.0).collect();
-        let ctx = BuildContext {
+        let ctx = Inputs {
             build: resolution.build(),
             profile: &profile_bytes,
             signing: self.signing,

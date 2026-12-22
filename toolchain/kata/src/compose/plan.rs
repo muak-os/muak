@@ -2,11 +2,11 @@
 
 use alloc::collections::BTreeMap;
 
-use super::apply::{apply_entries, apply_pins};
+use super::apply::{fill_entries, pin_bases};
 use super::entries::enumerate;
 use super::introductions::{classify, ensure_documents};
 use super::merge::Bases;
-use super::pins::resolve_pins;
+use super::pins::resolve_all;
 use super::selection;
 use crate::error::Result;
 use crate::schema::documents::Document;
@@ -79,9 +79,9 @@ pub(crate) fn build(
             .iter()
             .map(super::introductions::Introduction::planned),
     );
-    let pins = resolve_pins(&selections, &entries, resolve, auto)?;
-    apply_pins(bases, &pins)?;
-    apply_entries(&mut entries, &pins);
+    let pins = resolve_all(&selections, &entries, resolve, auto)?;
+    pin_bases(bases, &pins)?;
+    fill_entries(&mut entries, &pins);
     let documents = take_documents(bases);
 
     Ok(Plan { entries, documents })

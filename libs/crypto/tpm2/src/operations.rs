@@ -3,7 +3,7 @@
 use crate::blob::Sealed;
 use crate::commands::{
     self, CreateCommand, CreatePrimaryCommand, EvictControlCommand, FlushContextCommand,
-    HandleExistsCommand, LoadCommand, PolicyPcrCommand, StartAuthSessionCommand, UnsealCommand,
+    HandleExistsCommand, LoadCommand, PolicyPcrCommand, StartAuthCommand, UnsealCommand,
 };
 use crate::error::{Result, Tpm2Error};
 use crate::handles::{HierarchyHandle, PersistentHandle, SessionHandle, TransientHandle};
@@ -79,7 +79,7 @@ pub fn unseal<'a, T: Transport>(
             priv_data: blob.private(),
         },
     )?;
-    let session = commands::execute(transport, &StartAuthSessionCommand { nonce })?;
+    let session = commands::execute(transport, &StartAuthCommand { nonce })?;
 
     let result = unseal_with_policy(transport, obj_handle, session, out);
 
@@ -461,7 +461,7 @@ mod tests {
             "create primary tag should match"
         );
         assert_eq!(
-            StartAuthSessionCommand::COMMAND_CODE,
+            StartAuthCommand::COMMAND_CODE,
             0x0000_0176,
             "start auth session code should match"
         );

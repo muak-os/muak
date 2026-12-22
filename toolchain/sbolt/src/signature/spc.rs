@@ -8,7 +8,7 @@ use spki::AlgorithmIdentifierOwned;
 use crate::error::Result;
 use crate::pkcs7;
 
-const SPC_PE_IMAGE_DATA_OBJID: ObjectIdentifier =
+const PE_IMAGE_DATA_OBJID: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.3.6.1.4.1.311.2.1.15");
 const SHA256_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
 
@@ -20,7 +20,7 @@ struct DigestInfo {
 }
 
 /// Build the inner fields of `SpcIndirectDataContent`.
-pub(super) fn build_spc_indirect_data(hash: &[u8; 32]) -> Result<Vec<u8>> {
+pub(super) fn build_indirect_data(hash: &[u8; 32]) -> Result<Vec<u8>> {
     let mut result = Vec::new();
     let mut data_content = Vec::new();
 
@@ -29,7 +29,7 @@ pub(super) fn build_spc_indirect_data(hash: &[u8; 32]) -> Result<Vec<u8>> {
     let constructed_tag = 0xa0;
     let constructed_2_tag = 0xa2;
 
-    let oid_der = SPC_PE_IMAGE_DATA_OBJID.to_der()?;
+    let oid_der = PE_IMAGE_DATA_OBJID.to_der()?;
     data_content.extend_from_slice(&oid_der);
 
     let mut spc_pe_image_data = Vec::new();

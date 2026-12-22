@@ -8,9 +8,9 @@ use super::zstd::{PCLUSTER_SIZE, compression_error, new_cctx};
 use super::{CompressedLayout, Pcluster};
 use crate::error::{ErofsError, Result};
 
-const CHUNK_START: usize = 4 * PCLUSTER_SIZE;
+const START: usize = 4 * PCLUSTER_SIZE;
 /// Upper bound for adaptive pcluster input takes; sizes the writer staging buffer.
-pub(super) const CHUNK_MAX: usize = 64 * PCLUSTER_SIZE;
+pub(super) const MAX: usize = 64 * PCLUSTER_SIZE;
 const DST_LEN: usize = PCLUSTER_SIZE + 32;
 
 /// Measure file data into layout-only pclusters without retaining bytes (pass 1).
@@ -29,15 +29,15 @@ pub(super) fn compress_file(
         return Ok(None);
     }
     let mut cctx = new_cctx(level)?;
-    let mut src = vec![0_u8; CHUNK_MAX];
+    let mut src = vec![0_u8; MAX];
     let mut dst = vec![0_u8; DST_LEN];
     let mut pclusters: Vec<Pcluster> = Vec::new();
     let mut remaining = expected_size;
     let mut buffered = 0_usize;
-    let mut take = CHUNK_START;
+    let mut take = START;
 
     while remaining > 0 {
-        let mut want = take.min(remaining).min(CHUNK_MAX);
+        let mut want = take.min(remaining).min(MAX);
         if remaining > want && remaining.saturating_sub(want) < PCLUSTER_SIZE {
             want = remaining;
         }
@@ -66,8 +66,8 @@ pub(super) fn compress_file(
         take = PCLUSTER_SIZE
             .saturating_mul(want)
             .checked_div(out_len.max(1))
-            .unwrap_or(CHUNK_MAX)
-            .clamp(PCLUSTER_SIZE, CHUNK_MAX);
+            .unwrap_or(MAX)
+            .clamp(PCLUSTER_SIZE, MAX);
     }
 
     let mut extra = [0_u8; 1];
@@ -217,7 +217,7 @@ mod tests {
     use zstd::bulk::decompress;
 
     use super::super::zstd::PCLUSTER_SIZE;
-    use super::{CHUNK_MAX, CHUNK_START, compress_file, has_representable_compact_indexes};
+    use super::{MAX, START, compress_file, has_representable_compact_indexes};
     use crate::compress::{CompressedLayout, lcluster_count};
     use crate::error::ErofsError;
 
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn adaptive_takes_grow_on_high_ratio_input() {
         // ARRANGE
-        let data = vec![0_u8; CHUNK_MAX * 2];
+        let data = vec![0_u8; MAX * 2];
 
         // ACT
         let layout = measure(&data, 3).expect("measure").expect("layout");
@@ -359,7 +359,7 @@ mod tests {
             layout
                 .pclusters
                 .iter()
-                .any(|pcluster| pcluster.input_len > CHUNK_START),
+                .any(|pcluster| pcluster.input_len > START),
             "takes should grow past the initial chunk"
         );
         assert!(has_representable_compact_indexes(&layout));
@@ -368,12 +368,7 @@ mod tests {
     #[test]
     fn sub_block_tail_is_never_alongside_siblings() {
         // ARRANGE
-        for size in [
-            CHUNK_START + 1,
-            CHUNK_START + 4095,
-            CHUNK_START * 2 + 100,
-            CHUNK_START + 4097,
-        ] {
+        for size in [START + 1, START + 4095, START * 2 + 100, START + 4097] {
             let data = vec![0_u8; size];
 
             // ACT
@@ -421,7 +416,7 @@ mod tests {
     #[test]
     fn pclusters_recompress_to_recorded_lengths() {
         // ARRANGE
-        let data = xorshift32_bytes(0x00C0_FFEE, 3 * CHUNK_START + 1234);
+        let data = xorshift32_bytes(0x00C0_FFEE, 3 * START + 1234);
         let Some(layout) = measure(&data, 3).expect("measure") else {
             return;
         };
@@ -433,7 +428,7 @@ mod tests {
                 .get(offset..offset.saturating_add(pcluster.input_len))
                 .expect("pcluster input range");
             let mut cursor = Cursor::new(expected);
-            let mut src = vec![0_u8; CHUNK_MAX];
+            let mut src = vec![0_u8; MAX];
             let mut dst = vec![0_u8; PCLUSTER_SIZE + 32];
             let written =
                 super::recompress_pcluster(3, &mut cursor, pcluster.input_len, &mut src, &mut dst)

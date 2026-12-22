@@ -13,7 +13,7 @@ use crate::progress::Reporter;
 use crate::progress::koci::Adapter;
 
 /// Build inputs, passed explicitly to planning, preflight, and runners.
-pub(crate) struct BuildContext<'data, 'sign> {
+pub(crate) struct Inputs<'data, 'sign> {
     pub(crate) build: &'data ResolvedBuild,
     pub(crate) profile: &'data [u8],
     pub(crate) signing: Option<&'sign SigningPair<'sign>>,
@@ -22,7 +22,7 @@ pub(crate) struct BuildContext<'data, 'sign> {
     pub(crate) strategy: pull::Strategy,
 }
 
-impl BuildContext<'_, '_> {
+impl Inputs<'_, '_> {
     /// Reporter attributed to `kind`, for the koci calls it makes.
     pub(crate) fn reporter(&self, kind: NodeKind) -> Adapter<'_> {
         Adapter::new(self.progress, kind.title())

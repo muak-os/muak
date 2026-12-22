@@ -48,11 +48,11 @@ pub fn run(input: &Input, reporter: &dyn Reporter) -> Result<Removed> {
 
     let mut document = load(input)?;
     let removed = match input.role {
-        Role::Kernel => remove_kernel(&mut document, source(input)?),
-        Role::Overlay => remove_named(&mut document, Kind::Overlays, name(input)?),
-        Role::Extension => remove_named(&mut document, Kind::Extensions, name(input)?),
-        Role::Stub => remove_slot(&mut document, "stub"),
-        Role::Installer => remove_slot(&mut document, "installer"),
+        Role::Kernel => kernel(&mut document, source(input)?),
+        Role::Overlay => named(&mut document, Kind::Overlays, name(input)?),
+        Role::Extension => named(&mut document, Kind::Extensions, name(input)?),
+        Role::Stub => slot(&mut document, "stub"),
+        Role::Installer => slot(&mut document, "installer"),
     }?;
 
     if let Document::Core(ref core) = document {
@@ -105,7 +105,7 @@ fn name(input: &Input) -> Result<&str> {
     })
 }
 
-fn remove_kernel(document: &mut Document, source: &str) -> Result<Removed> {
+fn kernel(document: &mut Document, source: &str) -> Result<Removed> {
     match *document {
         Document::Core(ref mut core) => {
             let entry = take_kernel(&mut core.kernels, source)?;
@@ -121,7 +121,7 @@ fn remove_kernel(document: &mut Document, source: &str) -> Result<Removed> {
     }
 }
 
-fn remove_slot(document: &mut Document, slot: &str) -> Result<Removed> {
+fn slot(document: &mut Document, slot: &str) -> Result<Removed> {
     match *document {
         Document::Core(ref mut core) => {
             let slot_entry = match slot {
@@ -143,7 +143,7 @@ fn remove_slot(document: &mut Document, slot: &str) -> Result<Removed> {
     }
 }
 
-fn remove_named(document: &mut Document, kind: Kind, name: &str) -> Result<Removed> {
+fn named(document: &mut Document, kind: Kind, name: &str) -> Result<Removed> {
     match *document {
         Document::Overlays(ref mut overlays) => {
             let entry = take_named(&mut overlays.overlays, name, kind)?;

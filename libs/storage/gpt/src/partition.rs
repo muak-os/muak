@@ -2,7 +2,7 @@
 
 use core::ops::Range;
 
-use super::name::{NAME_UNITS, Name};
+use super::name::{Name, UNITS};
 use super::table::{ENTRIES_COUNT, ENTRY_SIZE};
 
 /// Linux filesystem partition type GUID (0FC63DAF-8483-4772-8E79-3D69D8477DE4).
@@ -95,7 +95,7 @@ fn decode_slot(slot: &[u8]) -> Option<Partition> {
 
 fn decode_name(slot: &[u8]) -> Option<Name> {
     let raw = slot.get(ENT_NAME_START..ENT_NAME_START.saturating_add(ENT_NAME_MAX_BYTES))?;
-    let mut units = [0_u16; NAME_UNITS];
+    let mut units = [0_u16; UNITS];
     for (dst, chunk) in units.iter_mut().zip(raw.as_chunks::<2>().0) {
         *dst = u16::from_le_bytes(*chunk);
     }
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn encode_writes_full_names_into_the_72_byte_field() {
         // ARRANGE
-        let long = "A".repeat(NAME_UNITS);
+        let long = "A".repeat(UNITS);
         let partition = Partition {
             name: name(&long),
             ..sample()
@@ -197,7 +197,7 @@ mod tests {
         let decoded = decode_slot(&encoded(&partition)).expect("entry must decode");
 
         // ASSERT
-        assert_eq!(decoded.name.chars().count(), NAME_UNITS);
+        assert_eq!(decoded.name.chars().count(), UNITS);
         assert_eq!(decoded.name, long.as_str());
     }
 

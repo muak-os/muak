@@ -17,7 +17,7 @@ use crate::secrets;
 ///
 /// Returns an error when the enrolled Secure Boot keys cannot be removed, when
 /// their signing material is missing, or when a partition cannot be deleted.
-pub(crate) fn factory_reset() -> Result<()> {
+pub(crate) fn factory_restore() -> Result<()> {
     kmsg::info!("Starting factory reset...");
 
     clear_secureboot(&firmware::system())?;

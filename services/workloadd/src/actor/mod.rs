@@ -13,11 +13,11 @@ use tokio::sync::{mpsc, oneshot};
 use crate::proto::vm::{VmConfig, VmInfo};
 
 #[derive(Clone)]
-pub(crate) struct VmActorHandle {
+pub(crate) struct VmHandle {
     tx: mpsc::Sender<VmCommand>,
 }
 
-impl VmActorHandle {
+impl VmHandle {
     pub(crate) async fn create(&self, config: VmConfig) -> Result<String> {
         let (reply, rx) = oneshot::channel();
         self.tx.send(VmCommand::Create { config, reply }).await?;
@@ -99,12 +99,12 @@ impl VmActorHandle {
     }
 }
 
-pub(crate) async fn start_vm_actor(
+pub(crate) async fn start_vm(
     runtime: Tokio,
     bridge_name: String,
     kvm_available: bool,
     auto_restart: bool,
-) -> VmActorHandle {
+) -> VmHandle {
     let (cmd_tx, cmd_rx) = mpsc::channel(32);
 
     tokio::spawn(async move {
@@ -112,5 +112,5 @@ pub(crate) async fn start_vm_actor(
         actor.run(cmd_rx).await;
     });
 
-    VmActorHandle { tx: cmd_tx }
+    VmHandle { tx: cmd_tx }
 }

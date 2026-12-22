@@ -32,7 +32,7 @@ mod tests {
     use std::io;
 
     use super::plan;
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
     use crate::source::{SizedFile, TreeEntry};
 
     fn test_config(epoch: u64) -> crate::MkfsConfig<'static> {
@@ -55,7 +55,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -70,7 +70,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/a".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,

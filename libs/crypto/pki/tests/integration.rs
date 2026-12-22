@@ -437,7 +437,7 @@ mod tests {
             dns_names,
         };
         let serial = serial::generate()?;
-        let validity = Validity::from_now(Duration::from_secs(cert::CERT_VALIDITY_SECS))?;
+        let validity = Validity::from_now(Duration::from_secs(cert::VALIDITY_SECS))?;
         let spki = serial::signer_spki(&server_signer)?;
         Ok(CertificateBuilder::new(profile, serial, validity, spki)?
             .build::<_, Signature>(&ca_signer)?)
@@ -520,7 +520,7 @@ mod tests {
             subject: Name::from_str("CN=client-profile,O=Test")?,
         };
         let serial = serial::generate()?;
-        let validity = Validity::from_now(Duration::from_secs(cert::CERT_VALIDITY_SECS))?;
+        let validity = Validity::from_now(Duration::from_secs(cert::VALIDITY_SECS))?;
         let spki = serial::signer_spki(&client_signer)?;
 
         // ACT

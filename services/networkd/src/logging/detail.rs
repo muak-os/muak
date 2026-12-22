@@ -4,7 +4,7 @@ use core::fmt;
 
 use net_observe::interface;
 
-const MAX_DETAIL: usize = 8;
+const MAX: usize = 8;
 
 pub(super) fn dhcp(
     formatter: &mut fmt::Formatter<'_>,
@@ -45,13 +45,13 @@ fn address_list<A: fmt::Display>(
     addresses: &[A],
 ) -> fmt::Result {
     formatter.write_str("[")?;
-    for (position, address) in addresses.iter().take(MAX_DETAIL).enumerate() {
+    for (position, address) in addresses.iter().take(MAX).enumerate() {
         if position > 0 {
             formatter.write_str(", ")?;
         }
         write!(formatter, "{address}")?;
     }
-    let remaining = addresses.len().saturating_sub(MAX_DETAIL);
+    let remaining = addresses.len().saturating_sub(MAX);
     if remaining > 0 {
         write!(formatter, ", +{remaining} more")?;
     }
@@ -64,13 +64,13 @@ fn prefix_list<A: fmt::Display>(
     addresses: &[(A, u8)],
 ) -> fmt::Result {
     formatter.write_str("[")?;
-    for (position, entry) in addresses.iter().take(MAX_DETAIL).enumerate() {
+    for (position, entry) in addresses.iter().take(MAX).enumerate() {
         if position > 0 {
             formatter.write_str(", ")?;
         }
         write!(formatter, "{}/{}", entry.0, entry.1)?;
     }
-    let remaining = addresses.len().saturating_sub(MAX_DETAIL);
+    let remaining = addresses.len().saturating_sub(MAX);
     if remaining > 0 {
         write!(formatter, ", +{remaining} more")?;
     }

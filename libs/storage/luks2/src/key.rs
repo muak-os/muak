@@ -9,10 +9,10 @@ use crate::error::{Luks2Error, Result};
 const GENERATE_LEN: usize = 64;
 
 /// Length in bytes of a LUKS2 volume key.
-pub const VOLUME_KEY_SIZE: usize = 64;
+pub const VOLUME_LEN: usize = 64;
 
 /// Length in bytes of a LUKS2 volume key, typed for JSON `key_size` fields.
-pub(crate) const VOLUME_KEY_SIZE_U32: u32 = 64;
+pub(crate) const VOLUME_LEN_U32: u32 = 64;
 
 /// Zeroizing LUKS key bytes.
 pub type Passphrase = Zeroizing<Vec<u8>>;
@@ -40,14 +40,14 @@ pub fn from(encoded: &str) -> Option<Passphrase> {
 /// # Errors
 ///
 /// Returns [`Luks2Error::InvalidKeyLength`] when `bytes` is not
-/// [`VOLUME_KEY_SIZE`] long. The rejected buffer is zeroized on drop.
+/// [`VOLUME_LEN`] long. The rejected buffer is zeroized on drop.
 pub fn from_raw(bytes: Vec<u8>) -> Result<Passphrase> {
     let key = Passphrase::new(bytes);
 
-    if key.len() != VOLUME_KEY_SIZE {
+    if key.len() != VOLUME_LEN {
         return Err(Luks2Error::InvalidKeyLength {
             actual: key.len(),
-            expected: VOLUME_KEY_SIZE,
+            expected: VOLUME_LEN,
         });
     }
 
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn from_raw_accepts_volume_key_size() {
         // ARRANGE
-        let bytes = vec![0xAB; VOLUME_KEY_SIZE];
+        let bytes = vec![0xAB; VOLUME_LEN];
 
         // ACT
         let key = from_raw(bytes);
@@ -102,7 +102,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             key.as_ref().map(|value| value.as_slice()).ok(),
-            Some([0xAB; VOLUME_KEY_SIZE].as_ref())
+            Some([0xAB; VOLUME_LEN].as_ref())
         );
     }
 
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn from_raw_rejects_truncated_buffer() {
         // ARRANGE
-        let bytes = vec![0xAB; VOLUME_KEY_SIZE - 1];
+        let bytes = vec![0xAB; VOLUME_LEN - 1];
 
         // ACT
         let error = from_raw(bytes).unwrap_err();
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn from_raw_rejects_oversized_buffer() {
         // ARRANGE
-        let bytes = vec![0xAB; VOLUME_KEY_SIZE + 1];
+        let bytes = vec![0xAB; VOLUME_LEN + 1];
 
         // ACT
         let error = from_raw(bytes).unwrap_err();

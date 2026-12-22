@@ -1,15 +1,15 @@
 //! Compact inode header writing and xattr payload placement.
 
 use crate::checked::{add, write_bytes};
-use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
 use crate::error::{ErofsError, Result};
-use crate::inode::{self, COMPACT_INODE_SIZE, CompactInodeParams};
+use crate::inode::{self, COMPACT_SIZE, CompactParams};
 use crate::layout::Inode;
 
 pub(super) fn write_header(buf: &mut [u8], inode: &Inode, slot_offset: usize) -> Result<()> {
     let i_u = if inode.compressed.is_some() {
         inode.data_blocks
-    } else if inode.file_type != EROFS_FT_DIR
+    } else if inode.file_type != EROFS_FT_DIRECTORY
         && inode.file_type != EROFS_FT_REG_FILE
         && inode.file_type != EROFS_FT_SYMLINK
     {
@@ -22,13 +22,13 @@ pub(super) fn write_header(buf: &mut [u8], inode: &Inode, slot_offset: usize) ->
         u32::MAX
     };
 
-    let inode_header_end = add(slot_offset, COMPACT_INODE_SIZE)
+    let inode_header_end = add(slot_offset, COMPACT_SIZE)
         .ok_or(ErofsError::Internal("inode header write overflow"))?;
 
-    let mut inode_buf = [0_u8; COMPACT_INODE_SIZE];
+    let mut inode_buf = [0_u8; COMPACT_SIZE];
     inode::write_compact(
         &mut inode_buf,
-        &CompactInodeParams {
+        &CompactParams {
             datalayout: inode.datalayout,
             xattr_icount: inode.xattr_icount,
             mode: inode.mode,
@@ -58,8 +58,8 @@ mod tests {
     use std::io;
 
     use super::write_header;
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
-    use crate::inode::{EROFS_INODE_COMPRESSED_COMPACT, EROFS_INODE_FLAT_PLAIN};
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
+    use crate::inode::{EROFS_COMPRESSED_COMPACT, EROFS_FLAT_PLAIN};
     use crate::layout::{self, Inode};
     use crate::source::TreeEntry;
     use crate::writer::image;
@@ -130,7 +130,7 @@ mod tests {
     fn root_entry() -> TreeEntry {
         TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -224,7 +224,7 @@ mod tests {
         let datalayout = (i_format >> 1_u16) & 0x07;
 
         // ASSERT
-        assert_eq!(datalayout, EROFS_INODE_COMPRESSED_COMPACT);
+        assert_eq!(datalayout, EROFS_COMPRESSED_COMPACT);
     }
 
     #[test]
@@ -269,7 +269,7 @@ mod tests {
             nlink: 1,
             file_type: 3,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,

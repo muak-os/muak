@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use tokio::sync::Notify;
 
-use super::{UPDATE_DIR, commit, readiness, rollback};
+use super::{DIR, commit, readiness, rollback};
 
 static CLI_CONTACT: Notify = Notify::const_new();
 const CONFIRMATION_WINDOW: Duration = Duration::from_mins(5);
@@ -150,7 +150,7 @@ fn health_checks() -> Result<()> {
 
 /// Checks if the STATE partition is writable.
 fn check_state_partition_writable() -> Result<()> {
-    let test_path = Path::new(UPDATE_DIR).join(".health_check");
+    let test_path = Path::new(DIR).join(".health_check");
     std::fs::write(&test_path, b"ok").context("STATE partition not writable")?;
     std::fs::remove_file(&test_path).context("Failed to clean up health check file")?;
 

@@ -1,6 +1,6 @@
 //! Manifest tree inspection for raw-byte image copies.
 
-use oci::media::{DOCKER_MANIFEST_LIST_MEDIA_TYPE, OCI_IMAGE_INDEX_MEDIA_TYPE};
+use oci::media::{DOCKER_MANIFEST_LIST_TYPE, OCI_IMAGE_INDEX_TYPE};
 use serde_json::Value;
 
 use crate::error::{KociError, Result};
@@ -8,7 +8,7 @@ use crate::error::{KociError, Result};
 /// Whether a manifest media type denotes an index over child manifests.
 #[must_use = "callers must branch on whether to recurse into children"]
 pub(crate) fn is_index(media_type: &str) -> bool {
-    media_type == OCI_IMAGE_INDEX_MEDIA_TYPE || media_type == DOCKER_MANIFEST_LIST_MEDIA_TYPE
+    media_type == OCI_IMAGE_INDEX_TYPE || media_type == DOCKER_MANIFEST_LIST_TYPE
 }
 
 /// Read the media type a manifest declares for itself.

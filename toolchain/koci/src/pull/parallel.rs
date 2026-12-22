@@ -11,32 +11,32 @@ use tokio::task::JoinSet;
 use super::Strategy;
 use super::content::Content;
 use super::download::ByteProgress;
-use super::fetch::fetch_one;
+use super::fetch::download_blob;
 use crate::error::{KociError, Result};
 use crate::progress::{ByteSample, Event, Phase, Reporter, Unit};
 
 /// Default maximum number of layers downloading concurrently.
-const DEFAULT_PARALLEL_DOWNLOADS: usize = 4;
+const DEFAULT_DOWNLOADS: usize = 4;
 
 /// Environment variable overriding the parallel download limit.
-const PARALLEL_DOWNLOADS_ENV: &str = "KOCI_PARALLEL_DOWNLOADS";
+const DOWNLOADS_ENV: &str = "KOCI_PARALLEL_DOWNLOADS";
 
-/// Sentinel stored in [`PARALLEL_DOWNLOADS`] when no limit is configured.
-const UNSET_PARALLEL_DOWNLOADS: usize = 0;
+/// Sentinel stored in [`DOWNLOADS`] when no limit is configured.
+const UNSET_DOWNLOADS: usize = 0;
 
 /// Process-wide parallel download limit, when set programmatically.
-static PARALLEL_DOWNLOADS: AtomicUsize = AtomicUsize::new(UNSET_PARALLEL_DOWNLOADS);
+static DOWNLOADS: AtomicUsize = AtomicUsize::new(UNSET_DOWNLOADS);
 
 /// Result of one worker batch: layer positions paired with their fetched bytes.
 type FetchBatch = Vec<(usize, Result<Option<Vec<u8>>>)>;
 
 /// Configure the maximum number of layers that download concurrently.
-pub fn set_parallel_downloads(limit: usize) {
-    if limit == UNSET_PARALLEL_DOWNLOADS {
+pub fn set_limit(limit: usize) {
+    if limit == UNSET_DOWNLOADS {
         return;
     }
 
-    PARALLEL_DOWNLOADS.store(limit, Ordering::Relaxed);
+    DOWNLOADS.store(limit, Ordering::Relaxed);
 }
 
 /// Download every layer blob with a bounded worker pool, into the store or memory.
@@ -53,7 +53,7 @@ pub(crate) async fn download_all(
         client.authenticate(Access::Pull).await?
     };
     let total = layers.len();
-    let workers = parallel_downloads().min(total);
+    let workers = limit().min(total);
     let total_bytes = layers
         .iter()
         .fold(0_u64, |sum, layer| sum.saturating_add(layer.size));
@@ -107,18 +107,18 @@ fn needs_network(content: &Content, layers: &[Descriptor]) -> bool {
         .any(|layer| content.has_blob(&layer.digest).is_none())
 }
 
-fn parallel_downloads() -> usize {
-    std::env::var(PARALLEL_DOWNLOADS_ENV)
+fn limit() -> usize {
+    std::env::var(DOWNLOADS_ENV)
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|limit| *limit > 0)
-        .unwrap_or_else(parallel_downloads_configured)
+        .unwrap_or_else(configured_limit)
 }
 
-fn parallel_downloads_configured() -> usize {
-    let configured = PARALLEL_DOWNLOADS.load(Ordering::Relaxed);
-    if configured == UNSET_PARALLEL_DOWNLOADS {
-        return DEFAULT_PARALLEL_DOWNLOADS;
+fn configured_limit() -> usize {
+    let configured = DOWNLOADS.load(Ordering::Relaxed);
+    if configured == UNSET_DOWNLOADS {
+        return DEFAULT_DOWNLOADS;
     }
 
     configured
@@ -150,7 +150,7 @@ async fn download_batch(
     for (layer_idx, layer) in assigned {
         let index = layer_idx.saturating_add(1);
         let progress = ByteProgress::new(sender.clone(), index, layer.size);
-        let blob = fetch_one(&content, &client, &layer.digest, Some(progress), strategy).await;
+        let blob = download_blob(&content, &client, &layer.digest, Some(progress), strategy).await;
         results.push((layer_idx, blob));
     }
 

@@ -5,7 +5,7 @@ use crate::checked::{u16_from_usize, write_byte, write_bytes};
 /// Regular filetype constant.
 pub const EROFS_FT_REG_FILE: u8 = 1;
 /// Directory type constant.
-pub const EROFS_FT_DIR: u8 = 2;
+pub const EROFS_FT_DIRECTORY: u8 = 2;
 /// Symlink type constant.
 pub const EROFS_FT_SYMLINK: u8 = 7;
 /// Maximum directory entry name length in bytes.
@@ -119,12 +119,12 @@ mod tests {
             Entry {
                 name: b".".to_vec(),
                 nid: 0,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"..".to_vec(),
                 nid: 0,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"hello.txt".to_vec(),
@@ -147,12 +147,12 @@ mod tests {
             Entry {
                 name: b".".to_vec(),
                 nid: 36,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"..".to_vec(),
                 nid: 36,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
         ];
         entries.extend((0..400_u16).map(|i| Entry {
@@ -178,12 +178,12 @@ mod tests {
             Entry {
                 name: b".".to_vec(),
                 nid: 36,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"..".to_vec(),
                 nid: 36,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"hello".to_vec(),
@@ -206,7 +206,7 @@ mod tests {
         );
         assert_eq!(usize::from(nameoff0), 3 * DIRENT_SIZE);
 
-        assert_eq!(*data.get(10).expect("file type byte"), EROFS_FT_DIR);
+        assert_eq!(*data.get(10).expect("file type byte"), EROFS_FT_DIRECTORY);
     }
 
     #[test]
@@ -216,12 +216,12 @@ mod tests {
             Entry {
                 name: b".".to_vec(),
                 nid: 36,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"..".to_vec(),
                 nid: 36,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
         ];
         entries.extend((0..400_u16).map(|i| Entry {
@@ -252,12 +252,12 @@ mod tests {
             Entry {
                 name: b"..".to_vec(),
                 nid: 0,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b".".to_vec(),
                 nid: 0,
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
             },
             Entry {
                 name: b"b".to_vec(),

@@ -16,9 +16,9 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow};
 use granola_api::service::{Snapshot, Status};
 use logger::LogWriter;
-use notify::NotifyListener;
+use notify::Listener;
 use reaper::{Reap, Reaper};
-use service::{Service, ServiceState};
+use service::{Instance, Service};
 use spawner::{Spawn, Spawner};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
@@ -27,10 +27,10 @@ const DEFAULT_SERVICES_DIR: &str = "/run/services";
 
 /// Manages the life cycle of all system services.
 pub(crate) struct Supervisor<S, R> {
-    services: HashMap<String, ServiceState>,
-    notify_listener: NotifyListener,
+    services: HashMap<String, Instance>,
+    notify_listener: Listener,
     reaper: R,
-    restart_queue: restart::RestartQueue,
+    restart_queue: restart::Queue,
     logger: LogWriter,
     status: watch::Sender<Snapshot>,
     spawner: S,
@@ -69,7 +69,7 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
             .into_iter()
             .map(|def| {
                 let name = def.name.clone();
-                let mut state = ServiceState::new(def);
+                let mut state = Instance::new(def);
                 match socket::pre_bind(&socket::path(&services_dir_buf, &name)) {
                     Ok(fd) => state.listener_fd = Some(fd),
                     Err(e) => kmsg::warn!("Failed to pre-bind socket for {}: {}", name, e),
@@ -80,9 +80,9 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
 
         Ok(Self {
             services,
-            notify_listener: NotifyListener::new(services_dir)?,
+            notify_listener: Listener::new(services_dir)?,
             reaper,
-            restart_queue: restart::RestartQueue::new(),
+            restart_queue: restart::Queue::new(),
             logger,
             status,
             spawner,
@@ -167,10 +167,10 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         if restart::is_clean(exit_code, signal) {
             state.status = Status::Stopping;
             kmsg::info!("Service {} exited cleanly, will not restart", name);
-        } else if restart::RestartQueue::should_restart(state) {
+        } else if restart::Queue::should_restart(state) {
             self.restart_queue.schedule(state);
         } else {
-            restart::RestartQueue::mark_failed(state);
+            restart::Queue::mark_failed(state);
         }
     }
 
@@ -271,7 +271,7 @@ mod tests {
     }
 
     impl Spawn for FakeSpawner {
-        fn spawn(&mut self, state: &mut ServiceState) -> Result<SpawnResult> {
+        fn spawn(&mut self, state: &mut Instance) -> Result<SpawnResult> {
             let pid = self.next_pid;
             self.next_pid = self.next_pid.saturating_add(1);
             self.spawned.push((state.service.name.clone(), pid));
@@ -301,14 +301,14 @@ mod tests {
     }
 
     impl Spawn for FailingSpawner {
-        fn spawn(&mut self, _state: &mut ServiceState) -> Result<SpawnResult> {
+        fn spawn(&mut self, _state: &mut Instance) -> Result<SpawnResult> {
             self.attempts = self.attempts.saturating_add(1);
             bail!("Binary not found: /nonexistent");
         }
     }
 
     impl<S, R> Supervisor<S, R> {
-        fn state(&self, name: &str) -> Option<&ServiceState> {
+        fn state(&self, name: &str) -> Option<&Instance> {
             self.services.get(name)
         }
     }
@@ -439,7 +439,7 @@ mod tests {
         sup: &mut Supervisor<FakeSpawner, FakeReaper>,
         injector: &ExitInjector,
     ) {
-        for _ in 0..restart::MAX_RESTART_ATTEMPTS {
+        for _ in 0..restart::MAX_ATTEMPTS {
             injector.inject("svc", Some(1_i32));
             let exits = sup.reaper.wait_for_exits().await;
             sup.process_exits(exits).await;
@@ -601,12 +601,12 @@ mod tests {
         // The queued retry only becomes due once the restart delay elapses.
         tokio::time::sleep(Duration::from_millis(1_100)).await;
         sup.process_pending_restarts();
-        fail_spawns(&mut sup, restart::MAX_RESTART_ATTEMPTS - 2);
+        fail_spawns(&mut sup, restart::MAX_ATTEMPTS - 2);
         sup.start_ready_services();
         let due = sup.restart_queue.take_due(|_| true);
 
         // ASSERT
-        assert_eq!(sup.spawner.attempts, restart::MAX_RESTART_ATTEMPTS);
+        assert_eq!(sup.spawner.attempts, restart::MAX_ATTEMPTS);
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
             Some(&Status::Failed)

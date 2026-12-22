@@ -11,14 +11,14 @@ use crate::artifact::Artifact;
 use crate::domain::overlay::Asset;
 use crate::error::{Result, WizardError};
 use crate::nodes::{NodeDescriptor, NodeKind};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::{NodePorts, OutputStream};
 
-pub(crate) const PULL_OUTPUTS_FIRST: PortId = PortId(0);
+pub(crate) const OUTPUTS_FIRST: PortId = PortId(0);
 
 pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     dependencies,
@@ -28,17 +28,17 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
 };
 
 /// Source node meaning no dependencies.
-const fn dependencies(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
 /// Overlay assets are inputs of the tar and media nodes, never requested artifacts.
-const fn produces(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
 /// Sizes and names the overlay output streams from the discovered assets.
-fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
+fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let assets = ctx
         .build
         .overlay_assets()
@@ -66,11 +66,7 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 }
 
 /// Pulls the overlay source with one demux pass.
-fn run(
-    kind: NodeKind,
-    ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
-) -> Result<NodeReport> {
+fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let overlay = ctx
         .build
         .overlay()
@@ -79,7 +75,7 @@ fn run(
         .build
         .overlay_assets()
         .ok_or_else(|| WizardError::BuildError("overlay node has no overlay source".to_owned()))?;
-    let outputs = ports.outputs_from(PULL_OUTPUTS_FIRST, None)?;
+    let outputs = ports.outputs_from(OUTPUTS_FIRST, None)?;
     let session = pull::session::open(&overlay.source, &overlay.arch, None, ctx.strategy)
         .map_err(|e| WizardError::pull("open overlay session", &overlay.source, &e))?;
 

@@ -2,17 +2,13 @@
 
 use core::io::Write;
 
-use crate::cluster::ClusterMap;
+use crate::cluster::Map;
 use crate::error::Result;
-use crate::sector::{self, SECTOR_BYTES, Sink};
+use crate::sector::{self, BYTES, Sink};
 use crate::types::{FAT_ENTRY_SIZE, FAT32_EOC, FatLayout, ROOT_CLUSTER, SECTOR_SIZE};
 
 /// Streams one FAT copy, including the reserved entries and the zero tail.
-pub(crate) fn emit<W: Write>(
-    writer: &mut W,
-    map: &ClusterMap<'_>,
-    layout: &FatLayout,
-) -> Result<()> {
+pub(crate) fn emit<W: Write>(writer: &mut W, map: &Map<'_>, layout: &FatLayout) -> Result<()> {
     let total_entries = layout.data_cluster_count.wrapping_add(2);
     let fat_bytes = layout.fat_sectors.wrapping_mul(SECTOR_SIZE);
     let mut sink = Sink::new(writer);
@@ -62,12 +58,12 @@ fn emit_chain<W: Write>(
 }
 
 fn push_zeroes<W: Write>(sink: &mut Sink<'_, W>, entries: u64) -> Result<()> {
-    let sector = u64::try_from(SECTOR_BYTES).unwrap_or(u64::MAX);
-    let zeros = [0_u8; SECTOR_BYTES];
+    let sector = u64::try_from(BYTES).unwrap_or(u64::MAX);
+    let zeros = [0_u8; BYTES];
     let mut rem = entries.wrapping_mul(FAT_ENTRY_SIZE);
     while rem > 0 {
         let chunk = rem.min(sector);
-        let n = usize::try_from(chunk).unwrap_or(SECTOR_BYTES);
+        let n = usize::try_from(chunk).unwrap_or(BYTES);
         sink.push(zeros.get(..n).unwrap_or(&[]))?;
         rem = rem.saturating_sub(chunk);
     }
@@ -89,10 +85,10 @@ mod tests {
         dir_counts: &'w mut [u64],
         file_starts: &'w mut [u64],
         file_counts: &'w mut [u64],
-    ) -> ClusterMap<'w> {
+    ) -> Map<'w> {
         let (dirs, files) = (dir_starts.len(), file_starts.len());
 
-        ClusterMap::from_regions(
+        Map::from_regions(
             ClusterRegions {
                 dir_starts,
                 dir_counts,

@@ -5,7 +5,7 @@ use zstd::zstd_safe::{CCtx, CParameter};
 use super::validate_compression_level;
 use crate::error::{ErofsError, Result};
 
-pub(super) const ZSTD_WINDOW_LOG: u32 = 15;
+pub(super) const WINDOW_LOG: u32 = 15;
 pub(super) const PCLUSTER_SIZE: usize = 4096;
 
 pub(super) fn new_cctx(compression_level: i32) -> Result<CCtx<'static>> {
@@ -13,7 +13,7 @@ pub(super) fn new_cctx(compression_level: i32) -> Result<CCtx<'static>> {
     let mut cctx = CCtx::create();
     cctx.set_parameter(CParameter::CompressionLevel(compression_level))
         .map_err(compression_error)?;
-    cctx.set_parameter(CParameter::WindowLog(ZSTD_WINDOW_LOG))
+    cctx.set_parameter(CParameter::WindowLog(WINDOW_LOG))
         .map_err(compression_error)?;
     Ok(cctx)
 }

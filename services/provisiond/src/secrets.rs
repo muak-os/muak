@@ -7,11 +7,11 @@ use luks2::key::Passphrase;
 use crate::efi;
 
 /// Base directory for secrets.
-pub(crate) const SECRETS_DIR: &str = "/run/state/secrets";
+pub(crate) const DIR: &str = "/run/state/secrets";
 
 /// Directory holding the Secure Boot signing hierarchy.
 pub(crate) fn secureboot_dir() -> PathBuf {
-    Path::new(SECRETS_DIR).join("secureboot")
+    Path::new(DIR).join("secureboot")
 }
 
 /// Reads the plaintext LUKS key from the key file of the ESP on `efi_device`.

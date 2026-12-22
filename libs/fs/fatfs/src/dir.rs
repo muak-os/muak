@@ -2,7 +2,7 @@
 
 use core::io::Write;
 
-use crate::cluster::ClusterMap;
+use crate::cluster::Map;
 use crate::error::Result;
 use crate::name::alias::Aliases;
 use crate::name::entry;
@@ -11,14 +11,14 @@ use crate::tree::{DirIndex, Kind};
 use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VolumeLabel};
 
 /// Index of the root directory in a `DirIndex`.
-const ROOT_DIR_INDEX: usize = 0;
+const ROOT_INDEX: usize = 0;
 
 /// Streams the entry bytes of one directory and returns the byte count.
 pub(crate) fn emit<'a, W: Write>(
     writer: &mut W,
     files: &'a [FileMeta<'a>],
     tree: &DirIndex<'_>,
-    map: &ClusterMap<'_>,
+    map: &Map<'_>,
     aliases: &Aliases<'_>,
     label: VolumeLabel,
     dir_index: usize,
@@ -26,8 +26,8 @@ pub(crate) fn emit<'a, W: Write>(
     let own = map.dir_start(dir_index).unwrap_or(ROOT_CLUSTER);
     let parent = parent_cluster(tree, map, dir_index);
     let mut sink = Sink::new(writer);
-    if dir_index == ROOT_DIR_INDEX {
-        sink.push(&entry::label_entry(label.as_bytes()))?;
+    if dir_index == ROOT_INDEX {
+        sink.push(&entry::volume_label(label.as_bytes()))?;
     } else {
         sink.push(&entry::dot_entries(own, parent))?;
     }
@@ -64,20 +64,20 @@ pub(crate) fn size_of<'a>(
     let entries = tree
         .entries(files, dir_index)
         .zip(shorts)
-        .map(|((name, _), alias)| entry::entry_bytes_len(name, &alias))
+        .map(|((name, _), alias)| entry::bytes_len(name, &alias))
         .sum::<u64>();
-    let header = if dir_index == ROOT_DIR_INDEX {
-        entry::ENTRY_LEN
+    let header = if dir_index == ROOT_INDEX {
+        entry::LEN
     } else {
-        entry::ENTRY_LEN.saturating_mul(2)
+        entry::LEN.saturating_mul(2)
     };
 
     header.saturating_add(entries)
 }
 
-fn parent_cluster(tree: &DirIndex<'_>, map: &ClusterMap<'_>, dir_index: usize) -> u32 {
+fn parent_cluster(tree: &DirIndex<'_>, map: &Map<'_>, dir_index: usize) -> u32 {
     let parent = tree.parent_of(dir_index);
-    if parent == ROOT_DIR_INDEX {
+    if parent == ROOT_INDEX {
         return 0;
     }
 
@@ -124,7 +124,7 @@ mod tests {
         dir_counts: &[u64],
         file_starts: &[u64],
         file_counts: &[u64],
-    ) -> ClusterMap<'a> {
+    ) -> Map<'a> {
         let dirs = dir_starts.len();
         let files = file_starts.len();
         let (dir_start_region, rest) = store.split_at_mut(dirs);
@@ -135,7 +135,7 @@ mod tests {
         file_start_region.copy_from_slice(file_starts);
         file_count_region.copy_from_slice(file_counts);
 
-        ClusterMap::from_regions(
+        Map::from_regions(
             ClusterRegions {
                 dir_starts: dir_start_region,
                 dir_counts: dir_count_region,

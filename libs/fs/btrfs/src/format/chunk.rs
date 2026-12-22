@@ -34,14 +34,14 @@ pub(super) struct StripeConfig {
 
 // Builder for btrfs chunk items.
 #[derive(Debug)]
-pub(super) struct ChunkBuilder {
+pub(super) struct Builder {
     length: u64,
     chunk_type: u64,
     stripes: [StripeConfig; MAX_STRIPES],
     stripe_count: usize,
 }
 
-impl ChunkBuilder {
+impl Builder {
     // Maximum serialized size of a chunk item with the supported stripes.
     pub(super) const MAX_BYTES: usize =
         size_of::<BtrfsChunk>() + MAX_STRIPES * size_of::<BtrfsStripe>();
@@ -194,7 +194,7 @@ impl ChunkBuilder {
     }
 }
 
-impl Default for ChunkBuilder {
+impl Default for Builder {
     fn default() -> Self {
         Self::new(0, 0)
     }
@@ -214,8 +214,8 @@ mod tests {
         ]
     }
 
-    fn build(builder: &ChunkBuilder) -> Vec<u8> {
-        let mut buf = [0_u8; ChunkBuilder::MAX_BYTES];
+    fn build(builder: &Builder) -> Vec<u8> {
+        let mut buf = [0_u8; Builder::MAX_BYTES];
         let len = builder.build_into(&dev_uuid(), &mut buf).unwrap();
         buf.get(..len).unwrap().to_vec()
     }
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn single_chunk_encodes_header_and_one_stripe() {
         // ARRANGE
-        let builder = ChunkBuilder::single(0x0080_0000, BTRFS_BLOCK_GROUP_DATA, 0x2000_0000);
+        let builder = Builder::single(0x0080_0000, BTRFS_BLOCK_GROUP_DATA, 0x2000_0000);
 
         // ACT
         let bytes = build(&builder);
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn dup_chunk_sets_flag_and_two_stripes() {
         // ARRANGE
-        let builder = ChunkBuilder::dup(
+        let builder = Builder::dup(
             0x0080_0000,
             BTRFS_BLOCK_GROUP_SYSTEM,
             0x1000_0000,
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn add_stripe_preserves_insertion_order() {
         // ARRANGE
-        let mut builder = ChunkBuilder::new(1_024, BTRFS_BLOCK_GROUP_METADATA);
+        let mut builder = Builder::new(1_024, BTRFS_BLOCK_GROUP_METADATA);
         builder.add_stripe(3, 100).unwrap();
         builder.add_stripe(4, 200).unwrap();
 
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn default_builder_serializes_zeroed_chunk() {
         // ARRANGE
-        let builder = ChunkBuilder::default();
+        let builder = Builder::default();
 
         // ACT
         let bytes = build(&builder);
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn add_stripe_rejects_more_than_two_stripes() {
         // ARRANGE
-        let mut builder = ChunkBuilder::new(1, 0);
+        let mut builder = Builder::new(1, 0);
         builder.add_stripe(1, 0).unwrap();
         builder.add_stripe(2, 0).unwrap();
 
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn build_into_rejects_buffer_smaller_than_chunk() {
         // ARRANGE
-        let builder = ChunkBuilder::single(1, 0, 0);
+        let builder = Builder::single(1, 0, 0);
         let mut buf = [0_u8; 79];
 
         // ACT

@@ -122,11 +122,11 @@ macro_rules! debug {
 }
 
 /// Maximum atomic write size for `/dev/kmsg`.
-const MAX_KMSG_SIZE: usize = 992;
+const MAX_SIZE: usize = 992;
 static DEFAULT_COMPONENT: OnceLock<String> = OnceLock::new();
 
 const TRUNCATED_WARNING: &[u8] = b" [TRUNCATED]\n";
-const KMSG_PATH_ENV: &str = "KMSG_PATH";
+const PATH_ENV: &str = "KMSG_PATH";
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy)]
@@ -161,38 +161,38 @@ pub enum InitError {
     AlreadyInitialized,
 }
 
-fn kmsg_path() -> Cow<'static, str> {
-    std::env::var(KMSG_PATH_ENV).map_or(Cow::Borrowed("/dev/kmsg"), Cow::Owned)
+fn path() -> Cow<'static, str> {
+    std::env::var(PATH_ENV).map_or(Cow::Borrowed("/dev/kmsg"), Cow::Owned)
 }
 
 fn prepare_data_to_write(data: &[u8]) -> Cow<'_, [u8]> {
-    if data.len() <= MAX_KMSG_SIZE {
+    if data.len() <= MAX_SIZE {
         return Cow::Borrowed(data);
     }
 
-    let available = MAX_KMSG_SIZE.saturating_sub(TRUNCATED_WARNING.len());
+    let available = MAX_SIZE.saturating_sub(TRUNCATED_WARNING.len());
     let prefix = data.get(..available).unwrap_or(data);
-    let mut truncated = Vec::with_capacity(MAX_KMSG_SIZE);
+    let mut truncated = Vec::with_capacity(MAX_SIZE);
     truncated.extend_from_slice(prefix);
     truncated.extend_from_slice(TRUNCATED_WARNING);
     Cow::Owned(truncated)
 }
 
-fn write_to_kmsg_or_stderr(data: &[u8]) {
+fn write_or_stderr(data: &[u8]) {
     let data_to_write = prepare_data_to_write(data);
 
     debug_assert!(
-        data.len() <= MAX_KMSG_SIZE,
-        "kmsg message exceeds MAX_KMSG_SIZE ({} bytes, got {} bytes). \
+        data.len() <= MAX_SIZE,
+        "kmsg message exceeds MAX_SIZE ({} bytes, got {} bytes). \
          Messages larger than {} bytes may be split or interleaved by the kernel. \
          Please make the message shorter!",
-        MAX_KMSG_SIZE,
+        MAX_SIZE,
         data.len(),
-        MAX_KMSG_SIZE
+        MAX_SIZE
     );
 
     let written = open(
-        kmsg_path().as_ref(),
+        path().as_ref(),
         OFlags::WRONLY | OFlags::CLOEXEC | OFlags::APPEND,
         Mode::empty(),
     )
@@ -239,13 +239,13 @@ pub fn write_log(level: Level, component: Option<&str>, message: &str) {
         .or_else(|| DEFAULT_COMPONENT.get().map(String::as_str))
         .unwrap_or("");
 
-    write_to_kmsg_or_stderr(format_log(level, comp, message).as_bytes());
+    write_or_stderr(format_log(level, comp, message).as_bytes());
 }
 
 /// Writes a plain message to kmsg with a trailing newline.
 pub fn print(message: &str) {
     let formatted = format!("{message}\n");
-    write_to_kmsg_or_stderr(formatted.as_bytes());
+    write_or_stderr(formatted.as_bytes());
 }
 
 #[cfg(test)]
@@ -265,10 +265,10 @@ mod tests {
 
     impl KmsgPathGuard {
         fn set(path: &Path) -> Self {
-            let previous = std::env::var_os(KMSG_PATH_ENV);
+            let previous = std::env::var_os(PATH_ENV);
             // SAFETY: tests serialize env mutation with `ENV_LOCK`.
             unsafe {
-                std::env::set_var(KMSG_PATH_ENV, path);
+                std::env::set_var(PATH_ENV, path);
             }
 
             Self { previous }
@@ -279,9 +279,9 @@ mod tests {
         fn drop(&mut self) {
             match self.previous.as_deref() {
                 // SAFETY: tests serialize env mutation with `ENV_LOCK`.
-                Some(previous) => unsafe { std::env::set_var(KMSG_PATH_ENV, previous) },
+                Some(previous) => unsafe { std::env::set_var(PATH_ENV, previous) },
                 // SAFETY: tests serialize env mutation with `ENV_LOCK`.
-                None => unsafe { std::env::remove_var(KMSG_PATH_ENV) },
+                None => unsafe { std::env::remove_var(PATH_ENV) },
             }
         }
     }
@@ -414,17 +414,14 @@ mod tests {
     fn format_log_within_max_kmsg_size() {
         // ARRANGE
         let prefix_overhead = "<6>[test] \n".len();
-        let safe_size = MAX_KMSG_SIZE - prefix_overhead - 1;
+        let safe_size = MAX_SIZE - prefix_overhead - 1;
         let msg = "x".repeat(safe_size);
 
         // ACT
         let out = format_log(Level::Info, "test", &msg);
 
         // ASSERT
-        assert!(
-            out.len() <= MAX_KMSG_SIZE,
-            "formatted output exceeds MAX_KMSG_SIZE"
-        );
+        assert!(out.len() <= MAX_SIZE, "formatted output exceeds MAX_SIZE");
     }
 
     #[test]
@@ -450,7 +447,7 @@ mod tests {
     #[test]
     fn prepare_data_to_write_truncates_long_messages() {
         // ARRANGE
-        let message = vec![b'x'; MAX_KMSG_SIZE + 32];
+        let message = vec![b'x'; MAX_SIZE + 32];
 
         // ACT
         let prepared = prepare_data_to_write(&message);
@@ -458,8 +455,8 @@ mod tests {
         // ASSERT
         assert_eq!(
             prepared.len(),
-            MAX_KMSG_SIZE,
-            "truncated messages must respect MAX_KMSG_SIZE"
+            MAX_SIZE,
+            "truncated messages must respect MAX_SIZE"
         );
         assert!(
             prepared.ends_with(TRUNCATED_WARNING),
@@ -643,10 +640,10 @@ mod tests {
     fn falls_back_cleanly_with_default_kmsg_path() {
         // ARRANGE
         let _guard = env_lock().lock().expect("env lock must not be poisoned");
-        let previous = std::env::var_os(KMSG_PATH_ENV);
+        let previous = std::env::var_os(PATH_ENV);
         // SAFETY: tests serialize env mutation with `ENV_LOCK`.
         unsafe {
-            std::env::remove_var(KMSG_PATH_ENV);
+            std::env::remove_var(PATH_ENV);
         }
 
         // ACT
@@ -657,7 +654,7 @@ mod tests {
         if let Some(previous) = previous {
             // SAFETY: tests serialize env mutation with `ENV_LOCK`.
             unsafe {
-                std::env::set_var(KMSG_PATH_ENV, previous);
+                std::env::set_var(PATH_ENV, previous);
             }
         }
 

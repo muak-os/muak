@@ -13,7 +13,7 @@ pub(crate) struct Driver {
 impl Driver {
     pub(crate) fn new() -> Self {
         Self {
-            binary_path: qemu_binary_path().to_owned(),
+            binary_path: binary_path().to_owned(),
         }
     }
 
@@ -95,7 +95,7 @@ const fn readonly_flag(readonly: bool) -> &'static str {
     if readonly { ",readonly=on" } else { "" }
 }
 
-fn qemu_binary_path() -> &'static str {
+fn binary_path() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "/usr/bin/qemu-system-aarch64",
         _ => "/usr/bin/qemu-system-x86_64",

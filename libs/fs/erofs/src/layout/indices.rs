@@ -3,19 +3,19 @@
 use alloc::collections::{BTreeMap, VecDeque};
 
 use super::{Inode, parent_rel};
-use crate::dir::EROFS_FT_DIR;
+use crate::dir::EROFS_FT_DIRECTORY;
 use crate::source::TreeEntry;
 
 /// Lookup maps populated from a directory tree walk.
-pub(super) struct LayoutIndices {
+pub(super) struct Index {
     pub path_to_idx: BTreeMap<String, usize>,
     pub dir_children: BTreeMap<String, Vec<String>>,
     pub nlink_map: BTreeMap<String, u16>,
 }
 
-/// Populate `LayoutIndices` from [`TreeEntry`] entries.
-pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> LayoutIndices {
-    let mut idx = LayoutIndices {
+/// Populate `Index` from [`TreeEntry`] entries.
+pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> Index {
+    let mut idx = Index {
         path_to_idx: BTreeMap::new(),
         dir_children: BTreeMap::new(),
         nlink_map: BTreeMap::new(),
@@ -37,7 +37,7 @@ pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> Lay
             continue;
         };
 
-        if inode.file_type != EROFS_FT_DIR {
+        if inode.file_type != EROFS_FT_DIRECTORY {
             continue;
         }
         idx.nlink_map.entry(rel.clone()).or_insert(2);
@@ -124,7 +124,7 @@ fn is_dir(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>, rel: &str) ->
     path_to_idx
         .get(rel)
         .and_then(|&idx| inodes.get(idx))
-        .is_some_and(|inode| inode.file_type == EROFS_FT_DIR)
+        .is_some_and(|inode| inode.file_type == EROFS_FT_DIRECTORY)
 }
 
 /// Set the inode number of a single inode and return the next number.
@@ -148,8 +148,8 @@ fn set_ino(
 mod tests {
 
     use super::*;
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
-    use crate::inode::EROFS_INODE_FLAT_PLAIN;
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
+    use crate::inode::EROFS_FLAT_PLAIN;
     use crate::layout::collect::initial_inodes;
 
     fn test_config(epoch: u64) -> crate::MkfsConfig<'static> {
@@ -169,7 +169,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0,
                 uid: 0,
@@ -193,7 +193,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/subdir".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -220,7 +220,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0,
                 uid: 0,
@@ -244,7 +244,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/subdir".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -293,9 +293,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 0,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: vec![],
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -328,9 +328,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 2,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: vec![],
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -361,7 +361,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0,
                 uid: 0,
@@ -373,7 +373,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/a".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -385,7 +385,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/a/b".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -397,7 +397,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/a/b/c".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -438,7 +438,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0,
                 uid: 0,
@@ -450,7 +450,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/subdir".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -489,7 +489,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0,
                 uid: 0,
@@ -522,9 +522,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -556,9 +556,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,

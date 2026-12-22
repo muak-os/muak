@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use tokio::net::UnixListener;
 
 /// FD number where granola places the pre-bound service socket.
-const GRANOLA_SOCKET_FD: i32 = 3;
+const LISTENER_FD: i32 = 3;
 
 /// Returns the pre-bound asynchronous UNIX listener.
 ///
@@ -18,7 +18,7 @@ const GRANOLA_SOCKET_FD: i32 = 3;
 pub fn listener() -> Result<UnixListener> {
     // SAFETY: granola pre-binds the socket before exec.
     // Each service calls this at most once, so no duplicate ownership.
-    let std_listener = unsafe { StdUnixListener::from_raw_fd(GRANOLA_SOCKET_FD) };
+    let std_listener = unsafe { StdUnixListener::from_raw_fd(LISTENER_FD) };
     std_listener
         .set_nonblocking(true)
         .context("failed to set granola socket non-blocking")?;

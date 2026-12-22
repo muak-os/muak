@@ -5,7 +5,7 @@ use crate::error::{Result, WizardError};
 use crate::nodes::NodeKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct NodeId(pub(crate) usize);
+pub(crate) struct Id(pub(crate) usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct StreamId(pub(crate) usize);
@@ -31,7 +31,7 @@ pub(crate) struct PortBinding {
 /// A logical operation consuming and/or producing streams.
 #[derive(Clone, Debug)]
 pub(crate) struct Node {
-    pub(crate) id: NodeId,
+    pub(crate) id: Id,
     pub(crate) kind: NodeKind,
     pub(crate) inputs: Vec<PortBinding>,
     pub(crate) outputs: Vec<PortBinding>,
@@ -77,6 +77,6 @@ pub(crate) struct Stream {
     pub(crate) id: StreamId,
     pub(crate) name: String,
     pub(crate) size: u64,
-    pub(crate) consumers: Vec<NodeId>,
+    pub(crate) consumers: Vec<Id>,
     pub(crate) artifact: Option<Artifact>,
 }

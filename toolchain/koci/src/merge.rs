@@ -4,8 +4,8 @@ use oci::arch::Arch;
 use oci::digest::sha256_hex;
 use oci::error::OciError;
 use oci::media::{
-    DOCKER_MANIFEST_LIST_MEDIA_TYPE, DOCKER_MANIFEST_MEDIA_TYPE, OCI_IMAGE_INDEX_MEDIA_TYPE,
-    OCI_MANIFEST_ACCEPT_HEADERS, OCI_MANIFEST_MEDIA_TYPE,
+    DOCKER_MANIFEST_LIST_TYPE, DOCKER_MANIFEST_TYPE, OCI_IMAGE_INDEX_TYPE,
+    OCI_MANIFEST_ACCEPT_HEADERS, OCI_MANIFEST_TYPE,
 };
 use oci::model::{Descriptor, Platform};
 use oci_client::auth::Access;
@@ -55,10 +55,10 @@ pub fn parse_source(spec: &str) -> Result<Source> {
 /// Returns an error when the session cannot be established, a source cannot
 /// be fetched or verified, or the index cannot be pushed.
 pub fn index(image: &str, tags: &[String], sources: &[Source]) -> Result<String> {
-    runtime::runtime()?.block_on(merge_index(image, tags, sources))
+    runtime::runtime()?.block_on(assemble(image, tags, sources))
 }
 
-async fn merge_index(image: &str, tags: &[String], sources: &[Source]) -> Result<String> {
+async fn assemble(image: &str, tags: &[String], sources: &[Source]) -> Result<String> {
     if tags.is_empty() {
         return Err(KociError::MergeError(
             "no tags provided for the merged index".to_owned(),
@@ -80,7 +80,7 @@ async fn merge_index(image: &str, tags: &[String], sources: &[Source]) -> Result
     let index = build_index(&descriptors)?;
     let digest = format!("sha256:{}", sha256_hex(&index));
     for tag in tags {
-        manifest::put(&client, tag, OCI_IMAGE_INDEX_MEDIA_TYPE, index.clone()).await?;
+        manifest::put(&client, tag, OCI_IMAGE_INDEX_TYPE, index.clone()).await?;
     }
 
     Ok(digest)
@@ -135,11 +135,11 @@ async fn resolve_descriptor(client: &Client, source: &Source) -> Result<Descript
 
 /// Validate the manifest media type of a source response, defaulting to OCI.
 fn validate_media_type(media_type: Option<&str>) -> Result<String> {
-    let media_type = media_type.unwrap_or(OCI_MANIFEST_MEDIA_TYPE);
+    let media_type = media_type.unwrap_or(OCI_MANIFEST_TYPE);
 
     match media_type {
-        OCI_MANIFEST_MEDIA_TYPE | DOCKER_MANIFEST_MEDIA_TYPE => Ok(media_type.to_owned()),
-        OCI_IMAGE_INDEX_MEDIA_TYPE | DOCKER_MANIFEST_LIST_MEDIA_TYPE => Err(KociError::MergeError(
+        OCI_MANIFEST_TYPE | DOCKER_MANIFEST_TYPE => Ok(media_type.to_owned()),
+        OCI_IMAGE_INDEX_TYPE | DOCKER_MANIFEST_LIST_TYPE => Err(KociError::MergeError(
             "source is already a multi-arch index; sources must be image manifests".to_owned(),
         )),
         other => Err(KociError::MergeError(format!(
@@ -173,7 +173,7 @@ fn manifest_size(len: usize) -> Result<u64> {
 fn build_index(descriptors: &[Descriptor]) -> Result<Vec<u8>> {
     let index = serde_json::json!({
         "schemaVersion": 2_i32,
-        "mediaType": OCI_IMAGE_INDEX_MEDIA_TYPE,
+        "mediaType": OCI_IMAGE_INDEX_TYPE,
         "manifests": descriptors,
     });
 
@@ -253,17 +253,16 @@ mod tests {
     fn validate_media_type_accepts_image_manifests_only() {
         // ARRANGE / ACT / ASSERT
         assert_eq!(
-            validate_media_type(Some(OCI_MANIFEST_MEDIA_TYPE))
-                .expect("image manifests are accepted"),
-            OCI_MANIFEST_MEDIA_TYPE
+            validate_media_type(Some(OCI_MANIFEST_TYPE)).expect("image manifests are accepted"),
+            OCI_MANIFEST_TYPE
         );
         assert!(
-            validate_media_type(Some(OCI_IMAGE_INDEX_MEDIA_TYPE)).is_err(),
+            validate_media_type(Some(OCI_IMAGE_INDEX_TYPE)).is_err(),
             "indexes are rejected"
         );
         assert_eq!(
             validate_media_type(None).expect("missing content type falls back to OCI"),
-            OCI_MANIFEST_MEDIA_TYPE
+            OCI_MANIFEST_TYPE
         );
     }
 
@@ -271,7 +270,7 @@ mod tests {
     fn build_index_serializes_schema_version_and_descriptors() {
         // ARRANGE
         let descriptors = vec![Descriptor {
-            media_type: Some(OCI_MANIFEST_MEDIA_TYPE.to_owned()),
+            media_type: Some(OCI_MANIFEST_TYPE.to_owned()),
             digest: "sha256:abc".to_owned(),
             size: 123,
             platform: Some(Platform {

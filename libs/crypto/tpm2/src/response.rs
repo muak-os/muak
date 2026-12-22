@@ -3,15 +3,15 @@
 use crate::error::{Result, Tpm2Error};
 use crate::tags::{TPM2_ST_NO_SESSIONS, TPM2_ST_SESSIONS};
 
-pub(crate) const RESPONSE_HEADER_SIZE: usize = 10;
+pub(crate) const HEADER_SIZE: usize = 10;
 
 /// Reader for parsing TPM2 response buffers.
-pub(crate) struct ResponseReader<'a> {
+pub(crate) struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
 }
 
-impl<'a> ResponseReader<'a> {
+impl<'a> Reader<'a> {
     #[must_use = "dropping it discards the parsed response"]
     pub(crate) const fn new(data: &'a [u8]) -> Self {
         Self { data, pos: 0 }
@@ -69,21 +69,21 @@ impl<'a> ResponseReader<'a> {
     }
 }
 
-pub(crate) struct ResponseBody<'a> {
-    reader: ResponseReader<'a>,
+pub(crate) struct Body<'a> {
+    reader: Reader<'a>,
 }
 
-impl<'a> ResponseBody<'a> {
+impl<'a> Body<'a> {
     pub(crate) fn from_response(response: &'a [u8]) -> Result<Self> {
-        let Some(body) = response.get(RESPONSE_HEADER_SIZE..) else {
+        let Some(body) = response.get(HEADER_SIZE..) else {
             return Err(Tpm2Error::ResponseTooShort {
-                expected: RESPONSE_HEADER_SIZE,
+                expected: HEADER_SIZE,
                 actual: response.len(),
             });
         };
 
         Ok(Self {
-            reader: ResponseReader::new(body),
+            reader: Reader::new(body),
         })
     }
 
@@ -117,14 +117,14 @@ impl<'a> ResponseBody<'a> {
 ///
 /// Returns an error when the response is too short, has an unexpected tag, or carries a nonzero TPM return code.
 pub(crate) fn validate(response: &[u8]) -> Result<()> {
-    if response.len() < RESPONSE_HEADER_SIZE {
+    if response.len() < HEADER_SIZE {
         return Err(Tpm2Error::ResponseTooShort {
-            expected: RESPONSE_HEADER_SIZE,
+            expected: HEADER_SIZE,
             actual: response.len(),
         });
     }
 
-    let mut reader = ResponseReader::new(response);
+    let mut reader = Reader::new(response);
     let tag = reader.read_u16()?;
 
     if tag != TPM2_ST_NO_SESSIONS && tag != TPM2_ST_SESSIONS {
@@ -198,10 +198,10 @@ mod tests {
     }
 
     #[test]
-    fn response_reader_reads_values_in_order() {
+    fn reads_values_in_order() {
         // ARRANGE
         let data = [0x01, 0x02, 0x03, 0x04, 0x05, 0x00, 0x02, 0xAA, 0xBB];
-        let mut reader = ResponseReader::new(&data);
+        let mut reader = Reader::new(&data);
 
         // ACT
         let byte = reader.read_u8();
@@ -229,12 +229,12 @@ mod tests {
     }
 
     #[test]
-    fn response_reader_reports_short_reads() {
+    fn reports_short_reads() {
         // ARRANGE
         let data = [0x01, 0x02, 0x03];
-        let mut u16_reader = ResponseReader::new(&data[0..1]);
-        let mut u32_reader = ResponseReader::new(&data);
-        let mut bytes_reader = ResponseReader::new(&data);
+        let mut u16_reader = Reader::new(&data[0..1]);
+        let mut u32_reader = Reader::new(&data);
+        let mut bytes_reader = Reader::new(&data);
 
         // ACT
         let u16_result = u16_reader.read_u16();
@@ -248,24 +248,24 @@ mod tests {
     }
 
     #[test]
-    fn response_body_skips_response_header() {
+    fn skips_response_header() {
         // ARRANGE
         let response = [0x80, 0x01, 0, 0, 0, 12, 0, 0, 0, 0, 0xAA, 0xBB];
 
         // ACT
-        let body = ResponseBody::from_response(&response);
+        let body = Body::from_response(&response);
 
         // ASSERT
         assert!(body.is_ok(), "response body should skip response header");
     }
 
     #[test]
-    fn response_body_rejects_short_response() {
+    fn rejects_short_response() {
         // ARRANGE
         let response = [0_u8; 9];
 
         // ACT
-        let body = ResponseBody::from_response(&response);
+        let body = Body::from_response(&response);
 
         // ASSERT
         assert!(body.is_err(), "short response should fail");

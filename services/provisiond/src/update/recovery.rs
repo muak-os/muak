@@ -19,7 +19,7 @@ pub(crate) fn resolve_pending_config() {
         return;
     }
 
-    if super::has_update_marker() {
+    if super::has_marker() {
         return;
     }
 

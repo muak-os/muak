@@ -10,15 +10,15 @@ use ramune::Entry;
 use crate::artifact::Artifact;
 use crate::error::{Result, WizardError};
 use crate::nodes::{NodeDescriptor, NodeKind, layers};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::NodePorts;
 
-pub(crate) const TAIL_OUTPUT: PortId = PortId(0);
-pub(crate) const TAIL_INPUTS_FIRST: PortId = PortId(1);
+pub(crate) const OUTPUT: PortId = PortId(0);
+pub(crate) const INPUTS_FIRST: PortId = PortId(1);
 
 pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     dependencies,
@@ -33,13 +33,13 @@ struct MetadataFile<'data> {
     bytes: Cow<'data, [u8]>,
 }
 
-fn dependencies(_kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+fn dependencies(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     let mut dependencies = Vec::with_capacity(ctx.build.payload_layer_count());
     for index in 0..ctx.build.payload_layer_count() {
         dependencies.push(Dependency::new(
             NodeKind::LayerPayloads,
             layers::FIRST_OUTPUT.offset(index),
-            TAIL_INPUTS_FIRST.offset(index),
+            INPUTS_FIRST.offset(index),
         ));
     }
 
@@ -47,12 +47,12 @@ fn dependencies(_kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<Dependency> 
 }
 
 /// The CPIO tail is an internal initramfs member, never a requested artifact.
-const fn produces(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
 /// Exact CPIO tail size from the named layer input streams plus the metadata entries.
-fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
+fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let metadata_files = metadata_files(ctx)?;
     let mut entries =
         Vec::with_capacity(graph.node(id)?.input_bindings().count().saturating_add(1));
@@ -92,12 +92,8 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 }
 
 /// Streams one CPIO entry per layer input stream plus the metadata entries in canonical order.
-fn run(
-    _kind: NodeKind,
-    ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
-) -> Result<NodeReport> {
-    let mut inputs = ports.inputs_from(TAIL_INPUTS_FIRST, None)?;
+fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
+    let mut inputs = ports.inputs_from(INPUTS_FIRST, None)?;
 
     let layer_dirs = parent_dir_entries(inputs.iter().map(|input| input.name));
     let mut dir_empties: Vec<std::io::Empty> =
@@ -144,7 +140,7 @@ fn run(
         pairs.push((metadata_file_entry(file.name, len), &mut **reader));
     }
 
-    let mut output = ports.output(TAIL_OUTPUT)?;
+    let mut output = ports.output(OUTPUT)?;
     ramune::archive::cpio(&mut pairs, &mut output.writer)
         .map_err(|e| WizardError::BuildError(format!("build initramfs tail: {e}")))?;
 
@@ -179,7 +175,7 @@ fn collect_parent_dirs(path: &str, dirs: &mut BTreeSet<String>) {
     }
 }
 
-fn metadata_files<'data>(ctx: &BuildContext<'data, '_>) -> Result<Vec<MetadataFile<'data>>> {
+fn metadata_files<'data>(ctx: &Inputs<'data, '_>) -> Result<Vec<MetadataFile<'data>>> {
     let mut files = Vec::new();
     if !ctx.profile.is_empty() {
         files.push(MetadataFile {

@@ -11,12 +11,12 @@ use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
 use x509_cert::time::Validity;
 
-use super::profile::SecureBootProfile;
+use super::profile::SecureBoot;
 use super::rsa2048;
 use crate::error::Result;
 
 /// Certificate validity period (99 years).
-pub const CERT_VALIDITY_SECS: u64 = 99 * 365 * 24 * 60 * 60;
+pub const VALIDITY_SECS: u64 = 99 * 365 * 24 * 60 * 60;
 
 /// Generate a self-signed Platform Key (PK) certificate.
 ///
@@ -28,12 +28,12 @@ pub fn generate_pk(cn: &str) -> Result<(rsa2048::Signer, Certificate)> {
     let signer = rsa2048::Signer::generate()?;
 
     let serial = generate_serial()?;
-    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))?;
+    let validity = Validity::from_now(Duration::from_secs(VALIDITY_SECS))?;
     let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))?;
 
     let spki = get_spki_from_signer(&signer)?;
 
-    let profile = SecureBootProfile::pk(subject);
+    let profile = SecureBoot::pk(subject);
     let builder = CertificateBuilder::new(profile, serial, validity, spki)?;
 
     let cert = builder.build::<_, rsa2048::Signature>(&signer)?;
@@ -55,12 +55,12 @@ pub fn generate_kek(
     let signer = rsa2048::Signer::generate()?;
 
     let serial = generate_serial()?;
-    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))?;
+    let validity = Validity::from_now(Duration::from_secs(VALIDITY_SECS))?;
     let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))?;
 
     let spki = get_spki_from_signer(&signer)?;
 
-    let profile = SecureBootProfile::kek(pk_cert.tbs_certificate().subject().clone(), subject);
+    let profile = SecureBoot::kek(pk_cert.tbs_certificate().subject().clone(), subject);
 
     let builder = CertificateBuilder::new(profile, serial, validity, spki)?;
 
@@ -79,12 +79,12 @@ pub fn generate_db(cn: &str) -> Result<(rsa2048::Signer, Certificate)> {
     let signer = rsa2048::Signer::generate()?;
 
     let serial = generate_serial()?;
-    let validity = Validity::from_now(Duration::from_secs(CERT_VALIDITY_SECS))?;
+    let validity = Validity::from_now(Duration::from_secs(VALIDITY_SECS))?;
     let subject = Name::from_str(&format!("CN={cn},O=Muak Secure Boot"))?;
 
     let spki = get_spki_from_signer(&signer)?;
 
-    let profile = SecureBootProfile::db(subject);
+    let profile = SecureBoot::db(subject);
     let builder = CertificateBuilder::new(profile, serial, validity, spki)?;
 
     let cert = builder.build::<_, rsa2048::Signature>(&signer)?;

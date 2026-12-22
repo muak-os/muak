@@ -3,7 +3,7 @@
 use core::fmt;
 use std::io::IsTerminal as _;
 
-use super::color::{role_style, should_color};
+use super::color::{is_enabled, role_style};
 use crate::style::Style;
 
 /// Semantic role assigned to a piece of text.
@@ -88,7 +88,7 @@ impl Theme {
         let clicolor = std::env::var_os("CLICOLOR");
         let clicolor_force = std::env::var_os("CLICOLOR_FORCE");
         let term = std::env::var_os("TERM");
-        let enabled = should_color(
+        let enabled = is_enabled(
             stream.is_terminal(),
             no_color.as_deref(),
             clicolor.as_deref(),

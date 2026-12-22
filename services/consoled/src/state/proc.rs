@@ -5,7 +5,7 @@ use std::path::Path;
 
 use secureboot::{Mismatch, Status, mismatch, query, status};
 
-use super::{CpuTicks, CpuUsage, MemoryInfo, PollState, SystemStatus, Uptime};
+use super::{CpuTicks, CpuUsage, MemoryInfo, Poll, SystemStatus, Uptime};
 
 const CONFIG_PATH: &str = "/run/state/config.toml";
 const PLATFORM_KEY_PATH: &str = "/run/state/secrets/secureboot/pk.der";
@@ -20,7 +20,7 @@ pub(super) fn read_file<'a>(path: &str, buf: &'a mut String) -> Option<&'a str> 
     Some(buf.trim())
 }
 
-pub(super) fn read_host_name(poll: &mut PollState) -> String {
+pub(super) fn read_host_name(poll: &mut Poll) -> String {
     host_name(config(poll))
 }
 
@@ -83,7 +83,7 @@ pub(super) fn read_system_status() -> SystemStatus {
     }
 }
 
-pub(super) fn read_secure_boot(poll: &mut PollState) -> (Status, Option<Mismatch>) {
+pub(super) fn read_secure_boot(poll: &mut Poll) -> (Status, Option<Mismatch>) {
     let store = firmware::system();
     let state = query::read(&store).unwrap_or_default();
     let ours = fs::read(PLATFORM_KEY_PATH).is_ok_and(|certificate| {
@@ -94,17 +94,17 @@ pub(super) fn read_secure_boot(poll: &mut PollState) -> (Status, Option<Mismatch
     (status(&state, ours), deviation)
 }
 
-pub(super) fn read_ntp_server(poll: &mut PollState) -> Option<String> {
+pub(super) fn read_ntp_server(poll: &mut Poll) -> Option<String> {
     config(poll)
         .map(|cfg| cfg.host.ntp.clone())
         .filter(|server| !server.is_empty())
 }
 
-fn config_wants_secureboot(poll: &mut PollState) -> bool {
+fn config_wants_secureboot(poll: &mut Poll) -> bool {
     config(poll).is_some_and(|cfg| cfg.host.secureboot)
 }
 
-fn config(poll: &mut PollState) -> Option<&config::system::Config> {
+fn config(poll: &mut Poll) -> Option<&config::system::Config> {
     let stamp = fs::metadata(CONFIG_PATH)
         .and_then(|meta| meta.modified())
         .ok();

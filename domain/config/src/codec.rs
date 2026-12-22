@@ -10,9 +10,9 @@ pub(crate) trait Codec {
     fn encode<T: Serialize>(value: &T) -> Result<String>;
 }
 
-pub(crate) struct TomlCodec;
+pub(crate) struct Toml;
 
-impl Codec for TomlCodec {
+impl Codec for Toml {
     fn encode<T: Serialize>(value: &T) -> Result<String> {
         toml::to_string_pretty(value).map_err(Into::into)
     }

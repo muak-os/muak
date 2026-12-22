@@ -1,42 +1,42 @@
 //! TPM session and transient-handle commands.
 
 use super::TpmCommand;
-use crate::buffer::CommandBuffer;
+use crate::buffer::Encoder;
 use crate::error::Result;
 use crate::handles::{HierarchyHandle, SessionHandle};
 use crate::pcr::pcr11_selection_bytes;
-use crate::response::ResponseBody;
+use crate::response::Body;
 use crate::tags::TPM2_ST_NO_SESSIONS;
 
 const TPM2_CC_FLUSH_CONTEXT: u32 = 0x0000_0165;
-const TPM2_CC_START_AUTH_SESSION: u32 = 0x0000_0176;
+const TPM2_CC_START_AUTH: u32 = 0x0000_0176;
 const TPM2_CC_POLICY_PCR: u32 = 0x0000_017F;
 const TPM2_ALG_SHA256: u16 = 0x000B;
 const TPM2_ALG_NULL: u16 = 0x0010;
 const TPM2_SE_POLICY: u8 = 0x01;
 
-pub(crate) struct StartAuthSessionCommand<'a> {
+pub(crate) struct StartAuthCommand<'a> {
     pub(crate) nonce: &'a [u8],
 }
 
-impl TpmCommand for StartAuthSessionCommand<'_> {
+impl TpmCommand for StartAuthCommand<'_> {
     type Output<'a> = SessionHandle;
 
     const TAG: u16 = TPM2_ST_NO_SESSIONS;
-    const COMMAND_CODE: u32 = TPM2_CC_START_AUTH_SESSION;
+    const COMMAND_CODE: u32 = TPM2_CC_START_AUTH;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(HierarchyHandle::NULL)?;
-        command.write_handle(HierarchyHandle::NULL)?;
-        command.write_sized(self.nonce)?;
-        command.write_sized(&[])?;
-        command.write_u8(TPM2_SE_POLICY)?;
-        command.write_u16(TPM2_ALG_NULL)?;
-        command.write_u16(TPM2_ALG_SHA256)?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(HierarchyHandle::NULL)?;
+        encoder.write_handle(HierarchyHandle::NULL)?;
+        encoder.write_sized(self.nonce)?;
+        encoder.write_sized(&[])?;
+        encoder.write_u8(TPM2_SE_POLICY)?;
+        encoder.write_u16(TPM2_ALG_NULL)?;
+        encoder.write_u16(TPM2_ALG_SHA256)?;
         Ok(())
     }
 
-    fn decode<'a>(&self, body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         body.read_handle::<SessionHandle>()
     }
 }
@@ -52,14 +52,14 @@ impl TpmCommand for PolicyPcrCommand<'_> {
     const TAG: u16 = TPM2_ST_NO_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_POLICY_PCR;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(self.session_handle)?;
-        command.write_sized(self.pcr_digest)?;
-        command.write_bytes(pcr11_selection_bytes())?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(self.session_handle)?;
+        encoder.write_sized(self.pcr_digest)?;
+        encoder.write_bytes(pcr11_selection_bytes())?;
         Ok(())
     }
 
-    fn decode<'a>(&self, _body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, _body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         Ok(())
     }
 }
@@ -77,12 +77,12 @@ where
     const TAG: u16 = TPM2_ST_NO_SESSIONS;
     const COMMAND_CODE: u32 = TPM2_CC_FLUSH_CONTEXT;
 
-    fn encode(&self, command: &mut CommandBuffer) -> Result<()> {
-        command.write_handle(self.handle)?;
+    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
+        encoder.write_handle(self.handle)?;
         Ok(())
     }
 
-    fn decode<'a>(&self, _body: &mut ResponseBody<'a>) -> Result<Self::Output<'a>> {
+    fn decode<'a>(&self, _body: &mut Body<'a>) -> Result<Self::Output<'a>> {
         Ok(())
     }
 }
@@ -107,16 +107,13 @@ mod tests {
     }
 
     #[test]
-    fn start_auth_session_encodes_and_decodes() {
+    fn start_auth_encodes_and_decodes() {
         // ARRANGE
         let nonce = [0xAA_u8; 32];
-        let command = StartAuthSessionCommand { nonce: &nonce };
-        let mut buffer = CommandBuffer::new(
-            StartAuthSessionCommand::TAG,
-            StartAuthSessionCommand::COMMAND_CODE,
-        );
+        let command = StartAuthCommand { nonce: &nonce };
+        let mut buffer = Encoder::new(StartAuthCommand::TAG, StartAuthCommand::COMMAND_CODE);
         let response = response_bytes(&[0x03, 0x00, 0x00, 0x01]);
-        let mut body = ResponseBody::from_response(&response).expect("response should parse");
+        let mut body = Body::from_response(&response).expect("response should parse");
 
         // ACT
         let encode_result = command.encode(&mut buffer);
@@ -159,18 +156,16 @@ mod tests {
         let flush = FlushContextCommand {
             handle: TransientHandle::from(0x8000_0003),
         };
-        let mut policy_buffer =
-            CommandBuffer::new(PolicyPcrCommand::TAG, PolicyPcrCommand::COMMAND_CODE);
-        let mut flush_buffer = CommandBuffer::new(
+        let mut policy_buffer = Encoder::new(PolicyPcrCommand::TAG, PolicyPcrCommand::COMMAND_CODE);
+        let mut flush_buffer = Encoder::new(
             FlushContextCommand::<TransientHandle>::TAG,
             FlushContextCommand::<TransientHandle>::COMMAND_CODE,
         );
         let empty_response = response_bytes(&[]);
-        let mut empty_body =
-            ResponseBody::from_response(&empty_response).expect("response should parse");
+        let mut empty_body = Body::from_response(&empty_response).expect("response should parse");
         let another_empty_response = response_bytes(&[]);
         let mut another_empty_body =
-            ResponseBody::from_response(&another_empty_response).expect("response should parse");
+            Body::from_response(&another_empty_response).expect("response should parse");
 
         // ACT
         let policy_encode = policy.encode(&mut policy_buffer);

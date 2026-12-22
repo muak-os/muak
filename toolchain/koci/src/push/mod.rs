@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use oci::arch::Arch;
 use oci::digest::sha256_hex;
-use oci::media::OCI_MANIFEST_MEDIA_TYPE;
+use oci::media::OCI_MANIFEST_TYPE;
 use oci_client::auth::Access;
 use oci_client::blob::report::BlobProgress;
 use oci_client::client::Client;
@@ -68,7 +68,7 @@ pub fn files(
     entries: &[Entry],
     reporter: &dyn Reporter,
 ) -> Result<Pushed> {
-    runtime::runtime()?.block_on(push_files(image, tags, arch, entries, reporter))
+    runtime::runtime()?.block_on(upload_layer(image, tags, arch, entries, reporter))
 }
 
 /// Packs entries into an eStargz layer, uploading the config and layer blobs.
@@ -107,7 +107,7 @@ pub(crate) async fn pack(
     Ok((bytes, digest))
 }
 
-async fn push_files(
+async fn upload_layer(
     image: &str,
     tags: &[String],
     arch: &Arch,
@@ -124,7 +124,7 @@ async fn push_files(
 
     let (bytes, digest) = pack(&client, *arch, entries, reporter).await?;
     for tag in &tags {
-        oci_client::manifest::put(&client, tag, OCI_MANIFEST_MEDIA_TYPE, bytes.clone()).await?;
+        oci_client::manifest::put(&client, tag, OCI_MANIFEST_TYPE, bytes.clone()).await?;
         reporter.report(Event::ManifestPushed { reference: tag });
     }
     reporter.report(Event::Done {
@@ -300,7 +300,7 @@ mod tests {
             serde_json::from_slice(&bytes).expect("parse manifest json");
         assert_eq!(
             parsed.get("mediaType").and_then(serde_json::Value::as_str),
-            Some(OCI_MANIFEST_MEDIA_TYPE)
+            Some(OCI_MANIFEST_TYPE)
         );
         assert_eq!(
             parsed

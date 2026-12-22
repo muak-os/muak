@@ -17,7 +17,7 @@ use std::path::Path;
 use granola_runtime::notify::Health;
 use modules::Loader;
 use rustix::system::uname;
-use uevent::{UeventAction, UeventListener};
+use uevent::{Action, Listener};
 
 #[granola_runtime::service("modd")]
 fn main(notifier: NotifyClient) -> Result<()> {
@@ -30,7 +30,7 @@ fn main(notifier: NotifyClient) -> Result<()> {
     println!("Module directory: {}", mod_dir.display());
 
     let mut loader = Loader::new(&mod_dir)?;
-    let mut listener = UeventListener::new()?;
+    let mut listener = Listener::new()?;
 
     let loaded = loader.sweep();
     println!("Initial sweep loaded {loaded} module(s) for devices already present");
@@ -48,7 +48,7 @@ fn main(notifier: NotifyClient) -> Result<()> {
             }
         };
 
-        if event.action != UeventAction::Add {
+        if event.action != Action::Add {
             continue;
         }
 

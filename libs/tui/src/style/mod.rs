@@ -175,7 +175,7 @@ mod tests {
         let no_color = OsStr::new("1");
 
         // ACT
-        let enabled = color::should_color(true, Some(no_color), None, None, None);
+        let enabled = color::is_enabled(true, Some(no_color), None, None, None);
 
         // ASSERT
         assert!(!enabled);
@@ -187,7 +187,7 @@ mod tests {
         let no_color = OsStr::new("");
 
         // ACT
-        let enabled = color::should_color(true, Some(no_color), None, None, None);
+        let enabled = color::is_enabled(true, Some(no_color), None, None, None);
 
         // ASSERT
         assert!(enabled);
@@ -199,7 +199,7 @@ mod tests {
         let clicolor = OsStr::new("0");
 
         // ACT
-        let enabled = color::should_color(true, None, Some(clicolor), None, None);
+        let enabled = color::is_enabled(true, None, Some(clicolor), None, None);
 
         // ASSERT
         assert!(!enabled);
@@ -211,7 +211,7 @@ mod tests {
         let force = OsStr::new("1");
 
         // ACT
-        let enabled = color::should_color(false, None, None, Some(force), None);
+        let enabled = color::is_enabled(false, None, None, Some(force), None);
 
         // ASSERT
         assert!(enabled);
@@ -223,7 +223,7 @@ mod tests {
         let term = OsStr::new("dumb");
 
         // ACT
-        let enabled = color::should_color(true, None, None, None, Some(term));
+        let enabled = color::is_enabled(true, None, None, None, Some(term));
 
         // ASSERT
         assert!(!enabled);
@@ -235,7 +235,7 @@ mod tests {
         let terminal = false;
 
         // ACT
-        let enabled = color::should_color(terminal, None, None, None, None);
+        let enabled = color::is_enabled(terminal, None, None, None, None);
 
         // ASSERT
         assert!(!enabled);

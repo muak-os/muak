@@ -29,7 +29,7 @@ pub(crate) async fn follow(
         let response =
             get_any_status(client, &current, authorization, accept_headers, range).await?;
 
-        if !is_redirect(response.status().as_u16()) {
+        if !follows(response.status().as_u16()) {
             return Ok(response);
         }
 
@@ -54,7 +54,7 @@ pub(crate) async fn follow(
     )))
 }
 
-const fn is_redirect(status: u16) -> bool {
+const fn follows(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
 }
 
@@ -105,10 +105,10 @@ mod tests {
 
         // ACT / ASSERT
         for status in follow {
-            assert!(is_redirect(status), "{status} must be followed");
+            assert!(follows(status), "{status} must be followed");
         }
         for status in stop {
-            assert!(!is_redirect(status), "{status} must not be followed");
+            assert!(!follows(status), "{status} must not be followed");
         }
     }
 

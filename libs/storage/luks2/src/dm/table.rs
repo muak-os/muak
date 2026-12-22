@@ -8,12 +8,12 @@ use super::abi::{
     DM_TABLE_BUF_SIZE, DmIoctl, DmTargetSpec, TARGET_TYPE, copy_prefix, dm_ioctl_bytes,
     dm_target_spec_bytes, usize_to_u32,
 };
-use super::crypt::CryptParams;
+use super::crypt::Params;
 use crate::error::{Luks2Error as Error, Result};
 
-pub(super) fn build_buffer(params: &CryptParams<'_>) -> Result<Vec<u8>> {
+pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
     let mut key_hex = hex_encode(params.volume_key);
-    let params_string = table_params_string(params, &key_hex);
+    let params_string = params_string(params, &key_hex);
     key_hex.zeroize();
 
     let params_bytes = params_string.as_bytes();
@@ -59,7 +59,7 @@ pub(super) fn build_buffer(params: &CryptParams<'_>) -> Result<Vec<u8>> {
     Ok(buffer)
 }
 
-fn table_params_string(params: &CryptParams<'_>, key_hex: &str) -> String {
+fn params_string(params: &Params<'_>, key_hex: &str) -> String {
     if params.sector_size == 512 {
         format!(
             "{} {} 0 {} {} 2 allow_discards no_read_workqueue",
@@ -108,8 +108,8 @@ mod tests {
 
     use super::*;
 
-    fn test_params(sector_size: u32, volume_key: &[u8]) -> CryptParams<'_> {
-        CryptParams {
+    fn test_params(sector_size: u32, volume_key: &[u8]) -> Params<'_> {
+        Params {
             name: "crypt-test",
             dm_uuid: "CRYPT-LUKS2-deadbeef",
             backing_device: "/dev/loop0",
@@ -134,12 +134,12 @@ mod tests {
     }
 
     #[test]
-    fn table_params_string_omits_sector_size_for_512_byte_sectors() {
+    fn params_string_omits_sector_size_for_512_byte_sectors() {
         // ARRANGE
         let params = test_params(512, &[0x42; 4]);
 
         // ACT
-        let params_string = table_params_string(&params, "abcd");
+        let params_string = params_string(&params, "abcd");
 
         // ASSERT
         assert!(params_string.contains("abcd"));
@@ -148,12 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn table_params_string_includes_sector_size_for_non_default_sectors() {
+    fn params_string_includes_sector_size_for_non_default_sectors() {
         // ARRANGE
         let params = test_params(4096, &[0x42; 4]);
 
         // ACT
-        let params_string = table_params_string(&params, "abcd");
+        let params_string = params_string(&params, "abcd");
 
         // ASSERT
         assert!(params_string.contains("sector_size:4096"));
@@ -165,7 +165,7 @@ mod tests {
         // ARRANGE
         let volume_key = [0x42_u8; 4];
         let params = test_params(4096, &volume_key);
-        let expected_params = table_params_string(&params, &hex_encode(&volume_key));
+        let expected_params = params_string(&params, &hex_encode(&volume_key));
 
         // ACT
         let buffer = build_buffer(&params).unwrap();

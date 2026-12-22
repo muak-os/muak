@@ -15,7 +15,7 @@ use crate::transport::Transport;
 use crate::{redirect, request, retry};
 
 /// Deadline for a request to reach its response head.
-const HTTP_TIMEOUT: Duration = Duration::from_mins(1);
+const TIMEOUT: Duration = Duration::from_mins(1);
 
 /// Per-frame read deadline for streamed response bodies.
 const BODY_TIMEOUT: Duration = Duration::from_mins(1);
@@ -87,7 +87,7 @@ pub async fn get_any_status(
     accept_headers: &[&str],
     range: Option<&Range>,
 ) -> Result<Response<Incoming>> {
-    let req = request::get_request(url, authorization, accept_headers, range)?;
+    let req = request::get(url, authorization, accept_headers, range)?;
 
     send(client, url, req).await
 }
@@ -133,7 +133,7 @@ pub async fn post_any_status(
     url: &str,
     authorization: Option<&str>,
 ) -> Result<Response<Incoming>> {
-    let req = request::post_request(url, authorization)?;
+    let req = request::post(url, authorization)?;
 
     send(client, url, req).await
 }
@@ -150,7 +150,7 @@ pub async fn put(
     content_type: &str,
     body: Bytes,
 ) -> Result<Response<Incoming>> {
-    let req = request::put_request(url, authorization, content_type, body)?;
+    let req = request::put(url, authorization, content_type, body)?;
     let response = send(client, url, req).await?;
 
     ensure_success(url, response)
@@ -170,7 +170,7 @@ pub async fn patch(
     content_length: usize,
     body: Bytes,
 ) -> Result<Response<Incoming>> {
-    let req = request::patch_request(
+    let req = request::patch(
         url,
         authorization,
         content_type,
@@ -218,9 +218,9 @@ pub fn is_partial<B>(response: &Response<B>) -> bool {
 ///
 /// Returns an error when reading the body times out or fails.
 pub async fn collect_body(resp: Response<Incoming>, url: &str) -> Result<Bytes> {
-    timeout(HTTP_TIMEOUT, resp.into_body().collect())
+    timeout(TIMEOUT, resp.into_body().collect())
         .await
-        .map_err(|error| ClientError::body_timeout(url, HTTP_TIMEOUT, &error))?
+        .map_err(|error| ClientError::body_timeout(url, TIMEOUT, &error))?
         .map(http_body_util::Collected::to_bytes)
         .map_err(|error| ClientError::network(url, "Failed to read response body", &error))
 }
@@ -290,7 +290,7 @@ async fn get_with_range(
         };
         match result {
             Ok(response) => return Ok(response),
-            Err(error) => match retry::next_retry(&policy, &error, attempt) {
+            Err(error) => match retry::backoff(&policy, &error, attempt) {
                 Some(delay) => {
                     tokio::time::sleep(delay).await;
                     attempt = attempt.saturating_add(1);
@@ -313,7 +313,7 @@ async fn head_any_status_with_accept(
         let req = request::head(url, authorization, accept_headers)?;
         match send(client, url, req).await {
             Ok(response) => return Ok(response),
-            Err(error) => match retry::next_retry(&policy, &error, attempt) {
+            Err(error) => match retry::backoff(&policy, &error, attempt) {
                 Some(delay) => {
                     tokio::time::sleep(delay).await;
                     attempt = attempt.saturating_add(1);
@@ -329,12 +329,12 @@ async fn send(
     url: &str,
     req: Request<Full<Bytes>>,
 ) -> Result<Response<Incoming>> {
-    timeout(HTTP_TIMEOUT, client.request(req))
+    timeout(TIMEOUT, client.request(req))
         .await
         .map_err(|error| {
             ClientError::network(
                 url,
-                &format!("HTTP request timed out after {HTTP_TIMEOUT:?}"),
+                &format!("HTTP request timed out after {TIMEOUT:?}"),
                 &error,
             )
         })?

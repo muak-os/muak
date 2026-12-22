@@ -6,7 +6,7 @@ use tonic::{Request, Response, Status};
 
 use super::checks;
 use super::inventory::to_disk_info;
-use super::plan::to_install_plan;
+use super::plan::to_proto;
 use super::proto::provision::provision_service_server::{ProvisionService, ProvisionServiceServer};
 use super::proto::provision::{
     ConfigHistoryEntry, FactoryResetRequest, FactoryResetResponse, GetConfigHistoryRequest,
@@ -84,7 +84,7 @@ impl ProvisionService for ServiceImpl {
             .await
             .map_err(|e| Status::failed_precondition(format!("{e:#}")))?;
 
-        Ok(Response::new(to_install_plan(plan)))
+        Ok(Response::new(to_proto(plan)))
     }
 
     async fn prepare_update(
@@ -199,13 +199,13 @@ impl ProvisionService for ServiceImpl {
             .map_err(|e| Status::internal(format!("Task failed: {e}")))?;
 
         let (proto_status, error) = match status {
-            update::UpdateStatus::Unknown => (0_i32, String::new()),
-            update::UpdateStatus::Pending => {
+            update::State::Unknown => (0_i32, String::new()),
+            update::State::Pending => {
                 update::signal_cli_contact();
                 (1_i32, String::new())
             }
-            update::UpdateStatus::Committed => (2_i32, String::new()),
-            update::UpdateStatus::RolledBack(reason) => (3_i32, reason),
+            update::State::Committed => (2_i32, String::new()),
+            update::State::RolledBack(reason) => (3_i32, reason),
         };
 
         Ok(Response::new(GetUpdateStatusResponse {
@@ -407,7 +407,7 @@ impl ProvisionService for ServiceImpl {
         &self,
         _request: Request<FactoryResetRequest>,
     ) -> Result<Response<FactoryResetResponse>, Status> {
-        match task::spawn_blocking(reset::factory_reset).await {
+        match task::spawn_blocking(reset::factory_restore).await {
             Ok(Ok(())) => {
                 power::reboot(1);
                 Ok(Response::new(FactoryResetResponse {

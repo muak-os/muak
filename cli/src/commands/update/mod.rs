@@ -194,7 +194,7 @@ pub(crate) async fn handle(
 
     steps.start("Waiting for system to come back online...");
 
-    wait_for_update_completion(ctx, &update_id, steps).await?;
+    wait_for_completion(ctx, &update_id, steps).await?;
 
     console.success(&format!("Update {update_id} committed successfully!"))?;
 
@@ -271,11 +271,7 @@ fn desired_version(raw: &str) -> Result<Option<String>> {
     config::document::version(raw).map_err(Into::into)
 }
 
-async fn wait_for_update_completion(
-    ctx: &ServerContext,
-    update_id: &str,
-    steps: Steps,
-) -> Result<()> {
+async fn wait_for_completion(ctx: &ServerContext, update_id: &str, steps: Steps) -> Result<()> {
     let timeout = Duration::from_mins(5);
     let poll_interval = Duration::from_secs(2);
     let start = Instant::now();
@@ -296,7 +292,7 @@ async fn wait_for_update_completion(
             ));
         }
 
-        match poll_update_status(ctx, update_id, &steps).await {
+        match poll_status(ctx, update_id, &steps).await {
             PollOutcome::Done => {
                 steps.finish()?;
                 return Ok(());
@@ -315,7 +311,7 @@ async fn wait_for_update_completion(
     }
 }
 
-async fn poll_update_status(ctx: &ServerContext, update_id: &str, steps: &Steps) -> PollOutcome {
+async fn poll_status(ctx: &ServerContext, update_id: &str, steps: &Steps) -> PollOutcome {
     let channel = match connect(ctx, 10).await {
         Ok(channel) => channel,
         Err(err) => return PollOutcome::Unreachable(format!("connect failed: {err}")),

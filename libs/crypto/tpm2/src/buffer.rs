@@ -8,12 +8,12 @@ const HEADER_SIZE: usize = 10;
 const SIZE_FIELD: core::ops::Range<usize> = 2..6;
 
 /// Fixed-capacity marshalling buffer for building TPM2 commands.
-pub(crate) struct CommandBuffer {
+pub(crate) struct Encoder {
     buf: [u8; MAX_COMMAND_SIZE],
     len: usize,
 }
 
-impl CommandBuffer {
+impl Encoder {
     #[must_use = "callers need the buffer to accumulate the command"]
     pub(crate) fn new(tag: u16, command_code: u32) -> Self {
         let mut buf = [0_u8; MAX_COMMAND_SIZE];
@@ -119,22 +119,22 @@ mod tests {
     use crate::tags::TPM2_ST_NO_SESSIONS;
 
     #[test]
-    fn command_buffer_finalizes_header_size() {
+    fn finalizes_header_size() {
         // ARRANGE
-        let mut command = CommandBuffer::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
-        command.write_u8(0xAA).expect("u8 write should succeed");
-        command.write_u16(0xBBCC).expect("u16 write should succeed");
-        command
+        let mut encoder = Encoder::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
+        encoder.write_u8(0xAA).expect("u8 write should succeed");
+        encoder.write_u16(0xBBCC).expect("u16 write should succeed");
+        encoder
             .write_u32(0xDDEE_FF00)
             .expect("u32 write should succeed");
-        command
+        encoder
             .write_bytes(&[0x11, 0x22])
             .expect("byte write should succeed");
-        let sized_write = command.write_sized(&[0x33, 0x44]);
+        let sized_write = encoder.write_sized(&[0x33, 0x44]);
         assert!(sized_write.is_ok(), "sized write should succeed");
 
         // ACT
-        let finalized = command.finalize();
+        let finalized = encoder.finalize();
 
         // ASSERT
         assert!(finalized.is_ok(), "finalize should succeed");
@@ -165,12 +165,12 @@ mod tests {
     fn finalize_returns_full_command_slice_with_size_field() {
         // ARRANGE
         let payload = [0x5A_u8; MAX_COMMAND_SIZE - HEADER_SIZE];
-        let mut command = CommandBuffer::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
-        let written = command.write_bytes(&payload);
+        let mut encoder = Encoder::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
+        let written = encoder.write_bytes(&payload);
         let expected_size = u32::try_from(MAX_COMMAND_SIZE).ok().unwrap_or(0);
 
         // ACT
-        let finalized = command.finalize();
+        let finalized = encoder.finalize();
 
         // ASSERT
         assert!(written.is_ok(), "payload should fill the command exactly");
@@ -196,17 +196,17 @@ mod tests {
     fn write_past_max_command_size_is_rejected() {
         // ARRANGE
         let payload = [0x5A_u8; MAX_COMMAND_SIZE - HEADER_SIZE];
-        let mut command = CommandBuffer::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
-        command
+        let mut encoder = Encoder::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
+        encoder
             .write_bytes(&payload)
             .expect("payload should fill the command exactly");
         let overflow = [0xFF_u8; 4];
         let rejected_len = MAX_COMMAND_SIZE + overflow.len();
 
         // ACT
-        let result = command.write_bytes(&overflow);
-        let empty_write = command.write_bytes(&[]);
-        let finalized = command.finalize();
+        let result = encoder.write_bytes(&overflow);
+        let empty_write = encoder.write_bytes(&[]);
+        let finalized = encoder.finalize();
 
         // ASSERT
         assert!(
@@ -238,10 +238,10 @@ mod tests {
     fn write_sized_rejects_oversized_payload() {
         // ARRANGE
         let oversized = vec![0_u8; usize::from(u16::MAX) + 1];
-        let mut command = CommandBuffer::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
+        let mut encoder = Encoder::new(TPM2_ST_NO_SESSIONS, 0x0000_0165);
 
         // ACT
-        let result = command.write_sized(&oversized);
+        let result = encoder.write_sized(&oversized);
 
         // ASSERT
         assert!(result.is_err(), "oversized sized buffer should fail");

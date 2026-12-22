@@ -94,7 +94,7 @@ fn initialize(supervisor: &mut Supervisor, now: Instant) {
     let previous = supervisor.state.state;
     shutdown(supervisor);
     supervisor.state.transitions.clear();
-    supervisor.reconcile_at = now.checked_add(reconcile::RECONCILE_INTERVAL);
+    supervisor.reconcile_at = now.checked_add(reconcile::INTERVAL);
     supervisor.state.transition(State::Initializing);
     if let Some(transition) = supervisor.state.transitions.last_mut() {
         *transition = (previous, State::Initializing);
@@ -155,7 +155,7 @@ fn on_timer(supervisor: &mut Supervisor, now: Instant) {
         return;
     }
 
-    supervisor.reconcile_at = now.checked_add(reconcile::RECONCILE_INTERVAL);
+    supervisor.reconcile_at = now.checked_add(reconcile::INTERVAL);
     if supervisor.state.is_operational() {
         reconcile::run(supervisor);
     }

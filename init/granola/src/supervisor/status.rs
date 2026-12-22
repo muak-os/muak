@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use granola_api::service::{Snapshot, State};
 use tokio::sync::watch;
 
-use super::service::ServiceState;
+use super::service::Instance;
 
 /// Creates the watch channel that carries the live snapshot.
 pub(crate) fn channel() -> (watch::Sender<Snapshot>, watch::Receiver<Snapshot>) {
@@ -11,7 +11,7 @@ pub(crate) fn channel() -> (watch::Sender<Snapshot>, watch::Receiver<Snapshot>) 
 }
 
 /// Publishes a name-sorted snapshot, but only when it differs from the stored one.
-pub(crate) fn publish(services: &HashMap<String, ServiceState>, tx: &watch::Sender<Snapshot>) {
+pub(crate) fn publish(services: &HashMap<String, Instance>, tx: &watch::Sender<Snapshot>) {
     let mut snapshot: Snapshot = services
         .iter()
         .map(|(name, service)| State {
@@ -50,14 +50,14 @@ mod tests {
         }
     }
 
-    fn make_services() -> HashMap<String, ServiceState> {
-        let mut beta = ServiceState::new(make_service("beta"));
+    fn make_services() -> HashMap<String, Instance> {
+        let mut beta = Instance::new(make_service("beta"));
         beta.status = Status::Ready;
         beta.restart_count = 2;
         beta.pid = Some(42_i32);
         beta.last_status = Some(("ready to serve".to_owned(), Health::Healthy));
 
-        let mut alpha = ServiceState::new(make_service("alpha"));
+        let mut alpha = Instance::new(make_service("alpha"));
         alpha.status = Status::Failed;
 
         let mut services = HashMap::new();

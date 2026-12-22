@@ -115,14 +115,14 @@ pub async fn authenticate(
             .map(Some),
         "basic" => {
             let credentials = credentials.ok_or_else(|| {
-                auth_error(
+                client_error(
                     registry,
                     "registry requires Basic authentication but none are configured",
                 )
             })?;
             Ok(Some(credentials.basic_header()))
         }
-        other => Err(auth_error(
+        other => Err(client_error(
             registry,
             format!("unsupported authentication scheme '{other}'"),
         )),
@@ -144,7 +144,7 @@ fn pick_challenge(response: &Response<Incoming>, registry: &str) -> Result<Chall
         .or_else(|| challenges.first())
         .cloned()
         .ok_or_else(|| {
-            auth_error(
+            client_error(
                 registry,
                 "401 response carries no parsable WWW-Authenticate challenge",
             )
@@ -163,7 +163,9 @@ async fn bearer_token(
     let basic = credentials.map(Credentials::basic_header);
     let response = http::get(client, &url, basic.as_deref(), &[])
         .await
-        .map_err(|error| auth_error(registry, format!("failed to fetch bearer token: {error}")))?;
+        .map_err(|error| {
+            client_error(registry, format!("failed to fetch bearer token: {error}"))
+        })?;
     let body = http::collect_body(response, &url).await?;
 
     parse_token_response(&body, registry)
@@ -177,7 +179,7 @@ fn bearer_token_url(
 ) -> Result<String> {
     let realm = challenge
         .param("realm")
-        .ok_or_else(|| auth_error(registry, "bearer challenge is missing its realm"))?;
+        .ok_or_else(|| client_error(registry, "bearer challenge is missing its realm"))?;
     let scope = percent_encode(&format!("repository:{name}:{}", access.actions()));
 
     let mut url = format!("{realm}?scope={scope}");
@@ -191,13 +193,13 @@ fn bearer_token_url(
 
 fn parse_token_response(body: &[u8], registry: &str) -> Result<String> {
     let text = core::str::from_utf8(body).map_err(|error| {
-        auth_error(
+        client_error(
             registry,
             format!("token endpoint response is not UTF-8: {error}"),
         )
     })?;
     let parsed: TokenResponse = serde_json::from_str(text).map_err(|error| {
-        auth_error(
+        client_error(
             registry,
             format!("invalid token endpoint response: {error}"),
         )
@@ -207,10 +209,10 @@ fn parse_token_response(body: &[u8], registry: &str) -> Result<String> {
         .token
         .or(parsed.access_token)
         .map(|token| format!("Bearer {token}"))
-        .ok_or_else(|| auth_error(registry, "token endpoint response carries no token"))
+        .ok_or_else(|| client_error(registry, "token endpoint response carries no token"))
 }
 
-fn auth_error(registry: &str, details: impl core::fmt::Display) -> ClientError {
+fn client_error(registry: &str, details: impl core::fmt::Display) -> ClientError {
     ClientError::Auth {
         registry: registry.to_owned(),
         details: details.to_string(),

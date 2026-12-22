@@ -5,14 +5,14 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
 use crate::error::{ErofsError, Result};
 /// An entry in a source tree with all metadata pre-gathered.
 #[derive(Debug, Clone)]
 pub struct TreeEntry {
     /// Relative path from the tree root (e.g. `/foo/bar`).
     pub rel_path: String,
-    /// EROFS file type constant (`EROFS_FT_DIR`, `EROFS_FT_REG_FILE`, etc.).
+    /// EROFS file type constant (`EROFS_FT_DIRECTORY`, `EROFS_FT_REG_FILE`, etc.).
     pub file_type: u8,
     /// File size in bytes.
     pub size: u64,
@@ -136,7 +136,7 @@ fn entry_from_meta(abs: &Path, rel: &str, meta: &fs::Metadata) -> Result<TreeEnt
 
 fn classify_file_type(meta: &fs::Metadata) -> u8 {
     if meta.is_dir() {
-        EROFS_FT_DIR
+        EROFS_FT_DIRECTORY
     } else if meta.is_symlink() {
         EROFS_FT_SYMLINK
     } else {

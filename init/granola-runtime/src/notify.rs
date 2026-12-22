@@ -3,7 +3,7 @@
 use std::io;
 use std::os::unix::net::UnixDatagram;
 
-const DEFAULT_NOTIFY_SOCKET: &str = "/run/services/granola-notify.sock";
+const DEFAULT_SOCKET: &str = "/run/services/granola-notify.sock";
 
 /// Health status for a service status notification.
 pub type Health = granola_api::Health;
@@ -22,7 +22,7 @@ impl Notifier {
     ///
     /// Returns an error if the underlying datagram socket cannot be created.
     pub fn new(service_name: &str) -> Result<Self, io::Error> {
-        Self::new_with_socket(service_name, DEFAULT_NOTIFY_SOCKET)
+        Self::new_with_socket(service_name, DEFAULT_SOCKET)
     }
 
     /// Creates a new notify client with custom socket path.
@@ -129,7 +129,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(client.service_name, "test-service");
-        assert_eq!(client.socket_path, DEFAULT_NOTIFY_SOCKET);
+        assert_eq!(client.socket_path, DEFAULT_SOCKET);
     }
 
     #[test]

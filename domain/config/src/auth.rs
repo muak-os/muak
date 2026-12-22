@@ -6,19 +6,19 @@ use std::sync::{OnceLock, RwLock, RwLockReadGuard};
 
 use serde::{Deserialize, Serialize};
 
-use crate::codec::{Codec as _, TomlCodec};
+use crate::codec::{Codec as _, Toml};
 use crate::error::{ConfigError, Result};
 use crate::permission::Permission;
 
 /// Path to the auth state file on disk.
-pub const AUTH_PATH: &str = "/run/state/auth.toml";
+pub const STATE_PATH: &str = "/run/state/auth.toml";
 /// File extension for auth state files.
-pub const AUTH_EXTENSION: &str = "toml";
+pub const STATE_EXTENSION: &str = "toml";
 
-static AUTH_CACHE: OnceLock<AuthCache> = OnceLock::new();
+static CACHE: OnceLock<Cache> = OnceLock::new();
 
 /// Cached auth state with mtime-based invalidation.
-struct AuthCache {
+struct Cache {
     data: RwLock<State>,
     mtime: AtomicU64,
 }
@@ -48,7 +48,7 @@ pub struct User {
 ///
 /// Returns an error when the auth state file exists but cannot be parsed.
 pub fn init() -> Result<()> {
-    let path = Path::new(AUTH_PATH);
+    let path = Path::new(STATE_PATH);
     let (config, mtime) = if path.exists() {
         let config = load_from_path(path)?;
         let mtime = file_mtime(path);
@@ -57,11 +57,11 @@ pub fn init() -> Result<()> {
         (State::default(), 0)
     };
 
-    let cache = AuthCache {
+    let cache = Cache {
         data: RwLock::new(config),
         mtime: AtomicU64::new(mtime),
     };
-    drop(AUTH_CACHE.set(cache));
+    drop(CACHE.set(cache));
 
     Ok(())
 }
@@ -82,15 +82,15 @@ pub fn current() -> Result<RwLockReadGuard<'static, State>> {
 ///
 /// Returns an error when the auth state file changed on disk but cannot be reloaded.
 pub fn try_current() -> Result<Option<RwLockReadGuard<'static, State>>> {
-    let Some(cache) = AUTH_CACHE.get() else {
+    let Some(cache) = CACHE.get() else {
         return Ok(None);
     };
 
-    let current_mtime = file_mtime(Path::new(AUTH_PATH));
+    let current_mtime = file_mtime(Path::new(STATE_PATH));
     let cached_mtime = cache.mtime.load(Ordering::Relaxed);
 
     if current_mtime != cached_mtime {
-        let (config, mtime) = load_with_mtime(Path::new(AUTH_PATH))?;
+        let (config, mtime) = load_with_mtime(Path::new(STATE_PATH))?;
         if let Ok(mut data) = cache.data.write() {
             *data = config;
             cache.mtime.store(mtime, Ordering::Relaxed);
@@ -106,7 +106,7 @@ pub fn try_current() -> Result<Option<RwLockReadGuard<'static, State>>> {
 ///
 /// Returns an error when the config cannot be encoded to TOML.
 pub fn serialize(config: &State) -> Result<String> {
-    TomlCodec::encode(config)
+    Toml::encode(config)
 }
 
 /// Parses an [`State`] from a string.
@@ -115,7 +115,7 @@ pub fn serialize(config: &State) -> Result<String> {
 ///
 /// Returns an error when the contents are not valid TOML for [`State`].
 pub fn parse(contents: &str) -> Result<State> {
-    TomlCodec::decode(contents)
+    Toml::decode(contents)
 }
 
 /// Loads auth config from disk, returning defaults if the file doesn't exist.
@@ -126,7 +126,7 @@ pub fn parse(contents: &str) -> Result<State> {
 pub fn load_from_path(path: &Path) -> Result<State> {
     if path.exists() {
         let contents = std::fs::read_to_string(path)?;
-        TomlCodec::decode(&contents)
+        Toml::decode(&contents)
     } else {
         Ok(State::default())
     }
@@ -157,10 +157,10 @@ fn file_mtime(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::TomlCodec;
+    use crate::codec::Toml;
 
     fn parse(contents: &str) -> Result<State> {
-        TomlCodec::decode(contents)
+        Toml::decode(contents)
     }
 
     #[test]

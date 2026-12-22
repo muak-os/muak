@@ -19,7 +19,7 @@ pub(crate) enum SystemStatus {
 
 /// Snapshot of system state at a point in time.
 #[derive(Debug, Clone)]
-pub(crate) struct SystemState {
+pub(crate) struct Snapshot {
     pub hostname: String,
     pub version: String,
     pub uptime: Uptime,
@@ -67,7 +67,7 @@ struct CpuTicks {
 /// Holds previous poll data and reusable read buffers so periodic collection
 /// allocates nothing beyond the returned snapshot.
 #[derive(Debug, Default)]
-pub(crate) struct PollState {
+pub(crate) struct Poll {
     prev_cpu: CpuTicks,
     scratch: String,
     net_scratch: String,
@@ -86,7 +86,7 @@ impl MemoryInfo {
 }
 
 /// Collects a full system state snapshot.
-pub(crate) fn collect(poll: &mut PollState) -> SystemState {
+pub(crate) fn collect(poll: &mut Poll) -> Snapshot {
     let hostname = read_host_name(poll);
     let uptime = read_uptime(&mut poll.scratch);
     let cpu = read_cpu(&mut poll.scratch, &mut poll.prev_cpu);
@@ -98,7 +98,7 @@ pub(crate) fn collect(poll: &mut PollState) -> SystemState {
     let (secure_boot, secure_boot_mismatch) = read_secure_boot(poll);
     let version = read_version(poll);
 
-    SystemState {
+    Snapshot {
         hostname,
         version,
         uptime,
@@ -114,7 +114,7 @@ pub(crate) fn collect(poll: &mut PollState) -> SystemState {
     }
 }
 
-fn read_version(poll: &mut PollState) -> String {
+fn read_version(poll: &mut Poll) -> String {
     if let Some(version) = poll.version_cache.as_ref() {
         return version.clone();
     }
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn poll_state_default_is_empty() {
         // ACT
-        let poll = PollState::default();
+        let poll = Poll::default();
 
         // ASSERT
         assert_eq!(poll.prev_cpu.idle, 0);

@@ -88,7 +88,7 @@ pub(crate) fn plan(entries: &[Entry]) -> Result<Vec<Member>> {
     }
 
     for entry in &files {
-        let staged = stage_member(&entry.source, entry.path.as_str(), entry.mode)
+        let staged = stage(&entry.source, entry.path.as_str(), entry.mode)
             .map_err(|error| KociError::PushError(error.to_string()))?;
         members.push(staged);
     }
@@ -142,12 +142,12 @@ pub(crate) fn stream(
 }
 
 /// Builds the in-memory TOC member and its JSON digest.
-pub(crate) fn toc_member(toc: &[Record]) -> Result<(Member, String)> {
+pub(crate) fn toc(toc: &[Record]) -> Result<(Member, String)> {
     let (payload, digest) = toc_mod::Toc::encode(toc)?;
 
     Ok((
         Member::Mem {
-            path: toc_mod::TOC_NAME.to_owned(),
+            path: toc_mod::NAME.to_owned(),
             mode: 0o644,
             data: payload,
         },
@@ -195,7 +195,7 @@ fn parent_dirs(path: &str) -> Vec<String> {
     dirs
 }
 
-fn stage_member(source: &Source, name: &str, mode: u32) -> Result<Member> {
+fn stage(source: &Source, name: &str, mode: u32) -> Result<Member> {
     match *source {
         Source::File(ref file) => Ok(Member::File {
             path: name.to_owned(),

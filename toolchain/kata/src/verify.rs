@@ -52,7 +52,7 @@ pub fn run(
     let mut verified = Vec::new();
     let mut failures = Vec::new();
     for (kind, line) in lines(root, release) {
-        match verify_line(root, kind, &line, registry) {
+        match check_line(root, kind, &line, registry) {
             Ok(entries) => {
                 let entry = Verified {
                     line: format!("{}/{line}", kind.dir()),
@@ -114,7 +114,7 @@ fn collect_all(kind: Kind, root: &Path, found: &mut Vec<(Kind, String)>) {
     }
 }
 
-fn verify_line(root: &Path, kind: Kind, release: &str, registry: &str) -> Result<usize> {
+fn check_line(root: &Path, kind: Kind, release: &str, registry: &str) -> Result<usize> {
     let document = repository::load(kind, root, release)?;
     if !repository::canonical_on_disk(&document, root, release)? {
         return Err(KataError::Document(
@@ -122,7 +122,7 @@ fn verify_line(root: &Path, kind: Kind, release: &str, registry: &str) -> Result
         ));
     }
 
-    verify_document(&document, registry)
+    check(&document, registry)
 }
 
 /// HEAD-check every entry of an in-memory document against the registry.
@@ -133,7 +133,7 @@ fn verify_line(root: &Path, kind: Kind, release: &str, registry: &str) -> Result
 ///
 /// Returns an error when a registry resolution fails or a pin does not match
 /// what the registry serves.
-pub(crate) fn verify_document(document: &Document, registry: &str) -> Result<usize> {
+pub(crate) fn check(document: &Document, registry: &str) -> Result<usize> {
     let entries = checks(document);
     for check in &entries {
         let reference = repository::reference(registry, &check.repository, &check.tag);

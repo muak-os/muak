@@ -5,22 +5,22 @@ use std::collections::HashMap;
 use crate::artifact::Artifact;
 use crate::error::{Result, WizardError};
 use crate::nodes::{self, NodeKind};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId, StreamId};
+use crate::pipeline::node::{Id, PortId, StreamId};
 
 /// Depth-first instantiation of the dependency graph, with memoization.
 struct Planner<'a, 'data, 'sign> {
-    ctx: &'a BuildContext<'data, 'sign>,
+    ctx: &'a Inputs<'data, 'sign>,
     graph: Graph,
-    instances: HashMap<NodeKind, NodeId>,
+    instances: HashMap<NodeKind, Id>,
     outputs: HashMap<(NodeKind, PortId), StreamId>,
     states: HashMap<NodeKind, VisitState>,
 }
 
 impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
-    fn new(ctx: &'a BuildContext<'data, 'sign>) -> Self {
+    fn new(ctx: &'a Inputs<'data, 'sign>) -> Self {
         Self {
             ctx,
             graph: Graph::new(),
@@ -31,7 +31,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
     }
 
     /// Instantiates a node after its producers, so creation is producer-first.
-    fn ensure(&mut self, kind: NodeKind) -> Result<NodeId> {
+    fn ensure(&mut self, kind: NodeKind) -> Result<Id> {
         match self.states.get(&kind).copied() {
             Some(VisitState::Done) => {
                 return self.instance(kind);
@@ -76,7 +76,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
     }
 
     /// Every `(node, declared dependency)` pair in node creation order.
-    fn pending_bindings(&self) -> Vec<(NodeId, Dependency)> {
+    fn pending_bindings(&self) -> Vec<(Id, Dependency)> {
         let mut bindings = Vec::new();
         for node in self.graph.nodes() {
             bindings.extend(
@@ -89,7 +89,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
         bindings
     }
 
-    fn instance(&self, kind: NodeKind) -> Result<NodeId> {
+    fn instance(&self, kind: NodeKind) -> Result<Id> {
         self.instances
             .get(&kind)
             .copied()
@@ -98,19 +98,14 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
 
     /// Binds one declared dependency: the producer's output stream (created
     /// on demand, shared with every consumer) to the consumer's input port.
-    fn bind(&mut self, producer: NodeId, consumer: NodeId, dependency: &Dependency) -> Result<()> {
+    fn bind(&mut self, producer: Id, consumer: Id, dependency: &Dependency) -> Result<()> {
         let stream = self.output_stream(dependency.producer, dependency.producer_port, producer)?;
         self.graph
             .bind_input(consumer, dependency.consumer_port, stream)
     }
 
     /// The shared stream for a producer output port, created once.
-    fn output_stream(
-        &mut self,
-        kind: NodeKind,
-        port: PortId,
-        producer: NodeId,
-    ) -> Result<StreamId> {
+    fn output_stream(&mut self, kind: NodeKind, port: PortId, producer: Id) -> Result<StreamId> {
         if let Some(stream) = self.outputs.get(&(kind, port)) {
             return Ok(*stream);
         }
@@ -133,7 +128,7 @@ enum VisitState {
 ///
 /// Returns an error when an artifact has no unique producer or a dependency
 /// is cyclic.
-pub(crate) fn plan(ctx: &BuildContext<'_, '_>, artifacts: &[Artifact]) -> Result<Graph> {
+pub(crate) fn plan(ctx: &Inputs<'_, '_>, artifacts: &[Artifact]) -> Result<Graph> {
     let mut planner = Planner::new(ctx);
     for artifact in artifacts {
         if *artifact == Artifact::Overlays && ctx.build.overlay().is_none() {
@@ -150,7 +145,7 @@ pub(crate) fn plan(ctx: &BuildContext<'_, '_>, artifacts: &[Artifact]) -> Result
     Ok(planner.graph)
 }
 
-fn artifact_source(artifact: Artifact, ctx: &BuildContext<'_, '_>) -> Result<(NodeKind, PortId)> {
+fn artifact_source(artifact: Artifact, ctx: &Inputs<'_, '_>) -> Result<(NodeKind, PortId)> {
     let declarations = NodeKind::ALL
         .iter()
         .copied()
@@ -185,7 +180,7 @@ mod tests {
     use crate::domain::input::{Extension, Kernel, Overlay};
     use crate::domain::resolution::ResolvedBuild;
     use crate::nodes::{kernel, uki};
-    use crate::pipeline::context::BuildContext;
+    use crate::pipeline::context::Inputs;
     use crate::progress::NOOP;
 
     fn build_plan() -> ResolvedBuild {
@@ -230,8 +225,8 @@ mod tests {
         )
     }
 
-    fn context(build: &ResolvedBuild) -> BuildContext<'_, '_> {
-        BuildContext {
+    fn context(build: &ResolvedBuild) -> Inputs<'_, '_> {
+        Inputs {
             build,
             profile: b"",
             signing: None,
@@ -376,7 +371,7 @@ mod tests {
             signer: &signer,
             certificate: &certificate,
         };
-        let ctx = BuildContext {
+        let ctx = Inputs {
             build: &build,
             profile: b"",
             signing: Some(&signing),
@@ -414,20 +409,17 @@ mod tests {
             .expect("uki node");
 
         // ASSERT
-        assert!(uki_node.input(uki::UKI_STUB).is_ok(), "missing stub input");
+        assert!(uki_node.input(uki::STUB).is_ok(), "missing stub input");
         assert!(
-            uki_node.input(uki::UKI_CMDLINE).is_ok(),
+            uki_node.input(uki::CMDLINE).is_ok(),
             "missing cmdline input"
         );
+        assert!(uki_node.input(uki::KERNEL).is_ok(), "missing kernel input");
         assert!(
-            uki_node.input(uki::UKI_KERNEL).is_ok(),
-            "missing kernel input"
-        );
-        assert!(
-            uki_node.input(uki::UKI_INITRAMFS).is_ok(),
+            uki_node.input(uki::INITRAMFS).is_ok(),
             "missing initramfs input"
         );
-        uki_node.output(uki::UKI_OUTPUT).unwrap();
+        uki_node.output(uki::OUTPUT).unwrap();
     }
 
     #[test]

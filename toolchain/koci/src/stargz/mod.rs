@@ -77,7 +77,7 @@ pub(crate) fn assemble(
     toc: &[Record],
 ) -> Result<LayerBlob> {
     let offset = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    let (toc_member, toc_digest) = member::toc_member(toc)?;
+    let (toc_member, toc_digest) = member::toc(toc)?;
     member::stream(&mut bytes, &mut uncompressed, &toc_member)?;
     bytes.extend_from_slice(&footer(offset));
     let (uncompressed, uncompressed_size) = uncompressed.finish();

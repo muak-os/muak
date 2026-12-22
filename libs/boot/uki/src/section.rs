@@ -46,7 +46,7 @@ impl Locations {
         let mut osrel = None::<Range<u64>>;
 
         for raw in image.sections.as_chunks::<{ pe::SECTION_HEADER_LEN }>().0 {
-            record_section(
+            record(
                 raw,
                 data_offset,
                 &mut kernel,
@@ -156,7 +156,7 @@ fn parse_header(header: &[u8]) -> Result<pe::Image<'_>> {
     pe::parse_image(header).map_err(|_source| UkiError::InvalidPe("invalid PE format"))
 }
 
-fn record_section(
+fn record(
     raw: &[u8],
     data_offset: u64,
     kernel: &mut Option<Range<u64>>,

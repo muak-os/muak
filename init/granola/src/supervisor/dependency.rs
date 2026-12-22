@@ -2,10 +2,10 @@ use std::collections::HashMap;
 
 use granola_api::service::Status;
 
-use super::service::{Service, ServiceState};
+use super::service::{Instance, Service};
 
 /// Checks if all dependencies of a service definition are in the `Ready` state.
-pub(super) fn are_satisfied(service: &Service, services: &HashMap<String, ServiceState>) -> bool {
+pub(super) fn are_satisfied(service: &Service, services: &HashMap<String, Instance>) -> bool {
     service.depends_on.iter().all(|dep| {
         services
             .get(dep)
@@ -14,7 +14,7 @@ pub(super) fn are_satisfied(service: &Service, services: &HashMap<String, Servic
 }
 
 /// Returns the names of all `Pending` services whose dependencies are satisfied.
-pub(super) fn collect_startable(services: &HashMap<String, ServiceState>) -> Vec<String> {
+pub(super) fn collect_startable(services: &HashMap<String, Instance>) -> Vec<String> {
     services
         .iter()
         .filter(|&(_, state)| {
@@ -37,8 +37,8 @@ mod tests {
         }
     }
 
-    fn make_state(service: Service, status: Status) -> ServiceState {
-        let mut state = ServiceState::new(service);
+    fn make_state(service: Service, status: Status) -> Instance {
+        let mut state = Instance::new(service);
         state.status = status;
         state
     }

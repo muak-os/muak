@@ -20,7 +20,7 @@ pub(crate) struct Pinned {
 /// # Errors
 ///
 /// Returns an error when a registry resolution or auto discovery fails.
-pub(crate) fn resolve_pins(
+pub(crate) fn resolve_all(
     selections: &[Selection],
     entries: &[PlannedEntry],
     resolve: &dyn Fn(&str, &str) -> Result<String>,
@@ -29,7 +29,7 @@ pub(crate) fn resolve_pins(
     let mut pins = Vec::new();
 
     for entry in entries {
-        let chosen = selection::selection_for(selections, &entry.identity);
+        let chosen = selection::select(selections, &entry.identity);
         let tag = match chosen.map(Selection::tag) {
             Some(tag) => tag.to_owned(),
             None => match auto {

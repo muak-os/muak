@@ -19,7 +19,7 @@ pub(crate) const EROFS_FEATURE_INCOMPAT_ZERO_PADDING: u32 = 0x0000_0001;
 pub(crate) const EROFS_FEATURE_INCOMPAT_COMPR_CFGS: u32 = 0x0000_0002;
 
 /// Parameters for writing the on-disk superblock.
-pub(crate) struct SuperblockParams {
+pub(crate) struct Params {
     pub root_nid: u16,
     pub inos: u64,
     pub epoch: u64,
@@ -29,7 +29,7 @@ pub(crate) struct SuperblockParams {
 }
 
 /// Serialize the 128-byte on-disk superblock into `writer` at the correct offset.
-pub(crate) fn write(buf: &mut [u8], params: &SuperblockParams) -> Result<()> {
+pub(crate) fn write(buf: &mut [u8], params: &Params) -> Result<()> {
     let feature_compat = EROFS_FEATURE_COMPAT_SB_CHKSUM | EROFS_FEATURE_COMPAT_MTIME;
     let sb_off = usize::try_from(SB_OFF).unwrap_or_default();
     write_at(buf, sb_off, &EROFS_SUPER_MAGIC_V1.to_le_bytes())?;
@@ -121,8 +121,8 @@ mod tests {
 
     const TEST_BLOCK_SIZE: usize = 4096;
 
-    fn test_params() -> SuperblockParams {
-        SuperblockParams {
+    fn test_params() -> Params {
+        Params {
             root_nid: 0,
             inos: 1,
             epoch: 0,
@@ -261,7 +261,7 @@ mod tests {
     fn compression_flags_written_when_enabled() {
         // ARRANGE
         let mut buf = make_buffer(TEST_BLOCK_SIZE);
-        let params = SuperblockParams {
+        let params = Params {
             root_nid: 0,
             inos: 1,
             epoch: 0,
@@ -297,7 +297,7 @@ mod tests {
     fn compr_cfgs_written_correctly() {
         // ARRANGE
         let mut buf = make_buffer(TEST_BLOCK_SIZE);
-        let params = SuperblockParams {
+        let params = Params {
             root_nid: 0,
             inos: 1,
             epoch: 0,

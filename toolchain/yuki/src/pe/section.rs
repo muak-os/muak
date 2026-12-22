@@ -10,15 +10,14 @@ use uki::section::KERNEL;
 
 use crate::error::{Result, YukiError};
 
-const SECTION_NAME_MAX_LEN: usize = IMAGE_SIZEOF_SHORT_NAME;
-const SECTION_NAME_OFFSET: usize = offset_of!(ImageSectionHeader, name);
-const SECTION_VIRTUAL_SIZE_OFFSET: usize = offset_of!(ImageSectionHeader, virtual_size);
-const SECTION_VIRTUAL_ADDRESS_OFFSET: usize = offset_of!(ImageSectionHeader, virtual_address);
-const SECTION_SIZE_OF_RAW_DATA_OFFSET: usize = offset_of!(ImageSectionHeader, size_of_raw_data);
-const SECTION_POINTER_TO_RAW_DATA_OFFSET: usize =
-    offset_of!(ImageSectionHeader, pointer_to_raw_data);
-const SECTION_RESERVED_OFFSET: usize = offset_of!(ImageSectionHeader, number_of_relocations);
-const SECTION_CHARACTERISTICS_OFFSET: usize = offset_of!(ImageSectionHeader, characteristics);
+const NAME_MAX_LEN: usize = IMAGE_SIZEOF_SHORT_NAME;
+const NAME_OFFSET: usize = offset_of!(ImageSectionHeader, name);
+const VIRTUAL_SIZE_OFFSET: usize = offset_of!(ImageSectionHeader, virtual_size);
+const VIRTUAL_ADDRESS_OFFSET: usize = offset_of!(ImageSectionHeader, virtual_address);
+const SIZE_OF_RAW_DATA_OFFSET: usize = offset_of!(ImageSectionHeader, size_of_raw_data);
+const POINTER_TO_RAW_DATA_OFFSET: usize = offset_of!(ImageSectionHeader, pointer_to_raw_data);
+const RESERVED_OFFSET: usize = offset_of!(ImageSectionHeader, number_of_relocations);
+const CHARACTERISTICS_OFFSET: usize = offset_of!(ImageSectionHeader, characteristics);
 
 const IMAGE_SCN_CNT_CODE: u32 = 0x0000_0020;
 const IMAGE_SCN_CNT_INITIALIZED_DATA: u32 = 0x0000_0040;
@@ -128,8 +127,8 @@ fn build_header(
     for (dst, src) in header
         .name
         .iter_mut()
-        .take(SECTION_NAME_MAX_LEN)
-        .zip(name.as_bytes().iter().take(SECTION_NAME_MAX_LEN))
+        .take(NAME_MAX_LEN)
+        .zip(name.as_bytes().iter().take(NAME_MAX_LEN))
     {
         *dst = *src;
     }
@@ -226,18 +225,17 @@ pub(crate) fn header_to_bytes(
 ) -> [u8; size_of::<ImageSectionHeader>()] {
     let mut bytes = [0_u8; size_of::<ImageSectionHeader>()];
 
-    bytes[SECTION_NAME_OFFSET..SECTION_NAME_OFFSET + SECTION_NAME_MAX_LEN]
-        .copy_from_slice(&header.name);
-    bytes[SECTION_VIRTUAL_SIZE_OFFSET..SECTION_VIRTUAL_SIZE_OFFSET + 4]
+    bytes[NAME_OFFSET..NAME_OFFSET + NAME_MAX_LEN].copy_from_slice(&header.name);
+    bytes[VIRTUAL_SIZE_OFFSET..VIRTUAL_SIZE_OFFSET + 4]
         .copy_from_slice(&header.virtual_size.get(LE).to_le_bytes());
-    bytes[SECTION_VIRTUAL_ADDRESS_OFFSET..SECTION_VIRTUAL_ADDRESS_OFFSET + 4]
+    bytes[VIRTUAL_ADDRESS_OFFSET..VIRTUAL_ADDRESS_OFFSET + 4]
         .copy_from_slice(&header.virtual_address.get(LE).to_le_bytes());
-    bytes[SECTION_SIZE_OF_RAW_DATA_OFFSET..SECTION_SIZE_OF_RAW_DATA_OFFSET + 4]
+    bytes[SIZE_OF_RAW_DATA_OFFSET..SIZE_OF_RAW_DATA_OFFSET + 4]
         .copy_from_slice(&header.size_of_raw_data.get(LE).to_le_bytes());
-    bytes[SECTION_POINTER_TO_RAW_DATA_OFFSET..SECTION_POINTER_TO_RAW_DATA_OFFSET + 4]
+    bytes[POINTER_TO_RAW_DATA_OFFSET..POINTER_TO_RAW_DATA_OFFSET + 4]
         .copy_from_slice(&header.pointer_to_raw_data.get(LE).to_le_bytes());
-    bytes[SECTION_RESERVED_OFFSET..SECTION_CHARACTERISTICS_OFFSET].fill(0);
-    bytes[SECTION_CHARACTERISTICS_OFFSET..SECTION_CHARACTERISTICS_OFFSET + 4]
+    bytes[RESERVED_OFFSET..CHARACTERISTICS_OFFSET].fill(0);
+    bytes[CHARACTERISTICS_OFFSET..CHARACTERISTICS_OFFSET + 4]
         .copy_from_slice(&header.characteristics.get(LE).to_le_bytes());
 
     bytes

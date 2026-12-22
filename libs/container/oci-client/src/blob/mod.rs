@@ -15,7 +15,7 @@ use crate::error::{ClientError, Result};
 use crate::{endpoint, http};
 
 /// Size below which the blob still travels in one request.
-const SMALL_BLOB_LIMIT: usize = 4 * 1024 * 1024;
+const SMALL_LIMIT: usize = 4 * 1024 * 1024;
 
 /// Maximum PATCH chunk size for the chunked upload path.
 const CHUNK_SIZE: usize = 2 * 1024 * 1024;
@@ -65,7 +65,7 @@ pub async fn upload<B: BlobProgress, Body: Into<Bytes>>(
     let body = body.into();
     let total = u64::try_from(body.len()).unwrap_or(u64::MAX);
     progress.started(digest, total);
-    if body.len() <= SMALL_BLOB_LIMIT {
+    if body.len() <= SMALL_LIMIT {
         let location = start(client).await?;
         finish(client, &location, digest, body).await?;
         progress.progress(total, total);
@@ -83,7 +83,7 @@ pub async fn upload<B: BlobProgress, Body: Into<Bytes>>(
     Ok(())
 }
 
-/// Stream a blob from `source` to `destination`, buffering at most `SMALL_BLOB_LIMIT` bytes.
+/// Stream a blob from `source` to `destination`, buffering at most `SMALL_LIMIT` bytes.
 ///
 /// # Errors
 ///
@@ -102,7 +102,7 @@ pub async fn transfer<B: BlobProgress>(
     let mut verifier = Verifier::new(digest)
         .map_err(|error| ClientError::Push(format!("blob {digest} cannot be verified: {error}")))?;
     let mut body = response.into_body();
-    let mut buffer = Vec::with_capacity(SMALL_BLOB_LIMIT);
+    let mut buffer = Vec::with_capacity(SMALL_LIMIT);
     let mut session: Option<String> = None;
     let mut offset = 0_usize;
     let mut sent = 0_u64;
@@ -149,7 +149,7 @@ async fn push(
         let limit = if session.is_some() {
             CHUNK_SIZE
         } else {
-            SMALL_BLOB_LIMIT
+            SMALL_LIMIT
         };
         if buffer.len() == limit {
             flush(client, session, offset, buffer).await?;

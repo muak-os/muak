@@ -84,14 +84,14 @@ where
         });
         let cached = fetch::cached_bytes(bytes, layer_idx);
         let mut reader = fetch::layer_reader(content, cached.as_deref(), layer)?;
-        extract_layer(&mut reader, layer_idx, whiteouts, on_entry)?;
+        extract(&mut reader, layer_idx, whiteouts, on_entry)?;
     }
 
     Ok(())
 }
 
 /// Iterate one layer's archive, skipping entries blocked by whiteouts.
-fn extract_layer<F>(
+fn extract<F>(
     reader: &mut download::LayerReader<'_>,
     layer_idx: usize,
     whiteouts: &HashMap<PathBuf, usize>,

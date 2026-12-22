@@ -10,8 +10,7 @@ use rustix::ioctl::{Updater, ioctl};
 use crate::error::{BtrfsError, Result};
 use crate::ioctl::{
     BTRFS_DEVICE_PATH_NAME_MAX, BTRFS_IOC_DEV_INFO, BTRFS_IOC_FS_INFO, BTRFS_IOC_SCRUB,
-    BTRFS_UUID_SIZE, BtrfsIoctlDevInfoArgs, BtrfsIoctlFsInfoArgs, BtrfsIoctlScrubArgs,
-    BtrfsScrubProgress,
+    BTRFS_UUID_SIZE, BtrfsDevInfoArgs, BtrfsFsInfoArgs, BtrfsScrubArgs, BtrfsScrubProgress,
 };
 
 /// Start a scrub on a single device.
@@ -25,10 +24,10 @@ pub fn scrub(mount_point: &str, devid: u64, readonly: bool) -> Result<BtrfsScrub
         Mode::empty(),
     )?;
 
-    let mut args = new_scrub_args(devid, readonly);
+    let mut args = new_args(devid, readonly);
 
-    // SAFETY: `BTRFS_IOC_SCRUB` updates `BtrfsIoctlScrubArgs` in place.
-    let updater = unsafe { Updater::<BTRFS_IOC_SCRUB, BtrfsIoctlScrubArgs>::new(&mut args) };
+    // SAFETY: `BTRFS_IOC_SCRUB` updates `BtrfsScrubArgs` in place.
+    let updater = unsafe { Updater::<BTRFS_IOC_SCRUB, BtrfsScrubArgs>::new(&mut args) };
 
     // SAFETY: The directory file descriptor is valid and the ioctl argument type matches.
     unsafe { ioctl(&fd, updater) }.map_err(|source| BtrfsError::Scrub {
@@ -51,7 +50,7 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
     )?;
 
     // Query filesystem info to learn device count and max device ID.
-    let mut fs_info = BtrfsIoctlFsInfoArgs {
+    let mut fs_info = BtrfsFsInfoArgs {
         max_id: 0,
         num_devices: 0,
         fsid: [0_u8; BTRFS_UUID_SIZE],
@@ -64,8 +63,8 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
         reserved: [0_u8; 888],
     };
 
-    // SAFETY: `BTRFS_IOC_FS_INFO` updates `BtrfsIoctlFsInfoArgs` in place.
-    let updater = unsafe { Updater::<BTRFS_IOC_FS_INFO, BtrfsIoctlFsInfoArgs>::new(&mut fs_info) };
+    // SAFETY: `BTRFS_IOC_FS_INFO` updates `BtrfsFsInfoArgs` in place.
+    let updater = unsafe { Updater::<BTRFS_IOC_FS_INFO, BtrfsFsInfoArgs>::new(&mut fs_info) };
 
     // SAFETY: The directory file descriptor is valid and the ioctl argument type matches.
     unsafe { ioctl(&fd, updater) }.map_err(|source| BtrfsError::Scrub {
@@ -78,7 +77,7 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
     let mut device_ids = Vec::with_capacity(device_count);
 
     for candidate_id in 1..=fs_info.max_id {
-        let mut dev_info = BtrfsIoctlDevInfoArgs {
+        let mut dev_info = BtrfsDevInfoArgs {
             devid: candidate_id,
             uuid: [0_u8; BTRFS_UUID_SIZE],
             bytes_used: 0,
@@ -87,9 +86,8 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
             path: [0_u8; BTRFS_DEVICE_PATH_NAME_MAX],
         };
 
-        // SAFETY: `BTRFS_IOC_DEV_INFO` updates `BtrfsIoctlDevInfoArgs` in place.
-        let info =
-            unsafe { Updater::<BTRFS_IOC_DEV_INFO, BtrfsIoctlDevInfoArgs>::new(&mut dev_info) };
+        // SAFETY: `BTRFS_IOC_DEV_INFO` updates `BtrfsDevInfoArgs` in place.
+        let info = unsafe { Updater::<BTRFS_IOC_DEV_INFO, BtrfsDevInfoArgs>::new(&mut dev_info) };
 
         // SAFETY: The directory file descriptor is valid and the ioctl argument type matches.
         let result = unsafe { ioctl(&fd, info) };
@@ -113,10 +111,10 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
     Ok(device_ids)
 }
 
-/// Build a zeroed `BtrfsIoctlScrubArgs` with the given device ID and flags.
+/// Build a zeroed `BtrfsScrubArgs` with the given device ID and flags.
 #[must_use = "dropping it leaves the ioctl with zeroed arguments"]
-fn new_scrub_args(devid: u64, readonly: bool) -> BtrfsIoctlScrubArgs {
-    BtrfsIoctlScrubArgs {
+fn new_args(devid: u64, readonly: bool) -> BtrfsScrubArgs {
+    BtrfsScrubArgs {
         devid,
         start: 0,
         end: u64::MAX,

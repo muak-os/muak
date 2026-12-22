@@ -1626,7 +1626,7 @@ mod tests {
             );
         }
         let registry = MockRegistry::start(routes).expect("start mock registry");
-        pull::parallel::set_parallel_downloads(2);
+        pull::parallel::set_limit(2);
 
         // ACT
         collect_files(&registry.reference("repo", "bounded"), Arch::Amd64);

@@ -37,38 +37,34 @@ pub(crate) struct VmProcess {
     pub pid: u32,
 }
 
-pub(crate) enum HypervisorImpl {
+pub(crate) enum Backend {
     Firecracker(FirecrackerDriver),
     CloudHypervisor(CloudHypervisorDriver),
     Qemu(QemuDriver),
 }
 
-impl HypervisorImpl {
+impl Backend {
     pub(crate) async fn start(&self, config: &VmStartConfig) -> Result<VmProcess> {
         match *self {
-            HypervisorImpl::Firecracker(ref hypervisor) => hypervisor.start(config).await,
-            HypervisorImpl::CloudHypervisor(ref hypervisor) => hypervisor.start(config),
-            HypervisorImpl::Qemu(ref hypervisor) => hypervisor.start(config),
+            Backend::Firecracker(ref hypervisor) => hypervisor.start(config).await,
+            Backend::CloudHypervisor(ref hypervisor) => hypervisor.start(config),
+            Backend::Qemu(ref hypervisor) => hypervisor.start(config),
         }
     }
 
     pub(crate) fn stop(&self, pid: u32, force: bool) -> Result<()> {
         match *self {
-            HypervisorImpl::Firecracker(_) => FirecrackerDriver::stop(pid, force),
-            HypervisorImpl::CloudHypervisor(_) => CloudHypervisorDriver::stop(pid, force),
-            HypervisorImpl::Qemu(_) => QemuDriver::stop(pid, force),
+            Backend::Firecracker(_) => FirecrackerDriver::stop(pid, force),
+            Backend::CloudHypervisor(_) => CloudHypervisorDriver::stop(pid, force),
+            Backend::Qemu(_) => QemuDriver::stop(pid, force),
         }
     }
 }
 
-pub(crate) fn create_hypervisor(hypervisor_type: HypervisorType) -> HypervisorImpl {
+pub(crate) fn create(hypervisor_type: HypervisorType) -> Backend {
     match hypervisor_type {
-        HypervisorType::Firecracker => HypervisorImpl::Firecracker(FirecrackerDriver::new()),
-        HypervisorType::CloudHypervisor => {
-            HypervisorImpl::CloudHypervisor(CloudHypervisorDriver::new())
-        }
-        HypervisorType::Qemu | HypervisorType::Unspecified => {
-            HypervisorImpl::Qemu(QemuDriver::new())
-        }
+        HypervisorType::Firecracker => Backend::Firecracker(FirecrackerDriver::new()),
+        HypervisorType::CloudHypervisor => Backend::CloudHypervisor(CloudHypervisorDriver::new()),
+        HypervisorType::Qemu | HypervisorType::Unspecified => Backend::Qemu(QemuDriver::new()),
     }
 }

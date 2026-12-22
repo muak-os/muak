@@ -59,10 +59,7 @@ pub(crate) fn inject(
 /// Returns an error when the manifest is not signed by the trusted key or
 /// the signature annotation cannot be decoded.
 #[cfg(feature = "pull")]
-pub(crate) fn check_signature(
-    manifest_json: &str,
-    verification: Option<&Verification<'_>>,
-) -> Result<()> {
+pub(crate) fn check(manifest_json: &str, verification: Option<&Verification<'_>>) -> Result<()> {
     let Some(verification) = verification else {
         return Ok(());
     };
@@ -408,7 +405,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn check_signature_verifies_a_signed_manifest_digest() {
+    async fn verifies_a_signed_manifest_digest() {
         // ARRANGE
         let key = generate_test_key();
 
@@ -442,14 +439,14 @@ mod tests {
         let pub_pem = public_key_pem(&key);
 
         // ACT
-        let result = check_signature(&manifest_signed_json, Some(&verification(&pub_pem)));
+        let result = check(&manifest_signed_json, Some(&verification(&pub_pem)));
 
         // ASSERT
         result.expect("verify manifest signature");
     }
 
     #[tokio::test]
-    async fn check_signature_rejects_a_tampered_manifest() {
+    async fn rejects_a_tampered_manifest() {
         // ARRANGE
         let key = generate_test_key();
 
@@ -480,7 +477,7 @@ mod tests {
         let pub_pem = public_key_pem(&key);
 
         // ACT
-        let result = check_signature(&tampered_json, Some(&verification(&pub_pem)));
+        let result = check(&tampered_json, Some(&verification(&pub_pem)));
 
         // ASSERT
         assert!(
@@ -490,24 +487,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn check_signature_skips_verification_without_requirements() {
+    async fn skips_verification_without_requirements() {
         // ARRANGE
         let manifest_json = r#"{"schemaVersion":2,"layers":[]}"#;
 
         // ACT
-        let result = check_signature(manifest_json, None);
+        let result = check(manifest_json, None);
 
         // ASSERT
         result.expect("verification should be skipped without a public key");
     }
 
     #[tokio::test]
-    async fn check_signature_requires_the_annotation_when_verifying() {
+    async fn requires_the_annotation_when_verifying() {
         // ARRANGE
         let manifest_json = r#"{"schemaVersion":2,"layers":[]}"#;
 
         // ACT
-        let error = check_signature(manifest_json, Some(&verification(TEST_PUBKEY_PEM)))
+        let error = check(manifest_json, Some(&verification(TEST_PUBKEY_PEM)))
             .expect_err("verification should fail");
 
         // ASSERT
@@ -515,14 +512,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn check_signature_rejects_invalid_base64_annotation() {
+    async fn rejects_invalid_base64_annotation() {
         // ARRANGE
         let manifest_json = format!(
             r#"{{"schemaVersion":2,"annotations":{{"{SIG_ANNOTATION}":"!!!"}},"layers":[]}}"#
         );
 
         // ACT
-        let error = check_signature(&manifest_json, Some(&verification(TEST_PUBKEY_PEM)))
+        let error = check(&manifest_json, Some(&verification(TEST_PUBKEY_PEM)))
             .expect_err("verification should fail");
 
         // ASSERT
@@ -530,10 +527,10 @@ mod tests {
     }
 
     #[test]
-    fn check_signature_rejects_invalid_manifest_json() {
+    fn rejects_invalid_manifest_json() {
         // ARRANGE
         // ACT
-        let error = check_signature("not json", Some(&verification(TEST_PUBKEY_PEM)))
+        let error = check("not json", Some(&verification(TEST_PUBKEY_PEM)))
             .expect_err("verification should fail");
 
         // ASSERT
@@ -541,14 +538,14 @@ mod tests {
     }
 
     #[test]
-    fn check_signature_rejects_invalid_public_key_pem() {
+    fn rejects_invalid_public_key_pem() {
         // ARRANGE
         let manifest_json = format!(
             r#"{{"schemaVersion":2,"annotations":{{"{SIG_ANNOTATION}":"AA"}},"layers":[]}}"#
         );
 
         // ACT
-        let error = check_signature(
+        let error = check(
             &manifest_json,
             Some(&verification(
                 "-----BEGIN PUBLIC KEY-----\n!!!\n-----END PUBLIC KEY-----\n",

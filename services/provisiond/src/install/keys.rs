@@ -14,7 +14,7 @@ pub(super) struct PkiResult {
     pub(super) server_pki: pki::Server,
 }
 
-pub(super) async fn generate_keys(
+pub(super) async fn generate(
     admin_csr_pem: &str,
     progress: &mpsc::Sender<InstallProgress>,
 ) -> Result<(Passphrase, PkiResult)> {

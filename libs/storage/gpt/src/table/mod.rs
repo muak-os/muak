@@ -9,7 +9,7 @@ use core::fmt;
 
 use self::geometry::{first_usable_lba_for, primary_gpt_region_size, validate_sector_size};
 use super::error::{GptError, Result};
-use super::header::GptHeader;
+use super::header::Gpt;
 use super::partition::{Partition, slot_range};
 
 /// Size in bytes of the GPT partition entries array.
@@ -229,8 +229,8 @@ impl<'a> Table<'a> {
 
     /// Returns the header fields used when encoding this table.
     #[must_use = "callers need the header to encode the table"]
-    pub(crate) fn to_header(&self) -> GptHeader {
-        GptHeader {
+    pub(crate) fn to_header(&self) -> Gpt {
+        Gpt {
             entries_lba: 2,
             first_usable_lba: self.first_usable_lba,
             last_usable_lba: self.last_usable_lba,

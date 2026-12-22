@@ -4,14 +4,14 @@ use crate::arena::ClusterRegions;
 
 /// Cluster ranges assigned to every directory, then to every file.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ClusterMap<'a> {
+pub(crate) struct Map<'a> {
     dir_starts: &'a [u64],
     dir_counts: &'a [u64],
     file_starts: &'a [u64],
     file_counts: &'a [u64],
 }
 
-impl<'a> ClusterMap<'a> {
+impl<'a> Map<'a> {
     /// Slices the regions down to the directories and files actually assigned.
     pub(crate) fn from_regions(regions: ClusterRegions<'a>, dirs: usize, files: usize) -> Self {
         let ClusterRegions {
@@ -41,17 +41,17 @@ impl<'a> ClusterMap<'a> {
 
     /// First cluster of a directory.
     pub(crate) fn dir_start(&self, dir_index: usize) -> Option<u32> {
-        word_as_cluster(self.dir_starts.get(dir_index).copied())
+        as_u32(self.dir_starts.get(dir_index).copied())
     }
 
     /// Clusters allocated to a directory.
     pub(crate) fn dir_count(&self, dir_index: usize) -> Option<u32> {
-        word_as_cluster(self.dir_counts.get(dir_index).copied())
+        as_u32(self.dir_counts.get(dir_index).copied())
     }
 
     /// First cluster of a file.
     pub(crate) fn file_start(&self, file_index: usize) -> Option<u32> {
-        word_as_cluster(self.file_starts.get(file_index).copied())
+        as_u32(self.file_starts.get(file_index).copied())
     }
 
     /// Clusters allocated to a file.
@@ -68,7 +68,7 @@ impl<'a> ClusterMap<'a> {
     }
 }
 
-fn word_as_cluster(word: Option<u64>) -> Option<u32> {
+fn as_u32(word: Option<u64>) -> Option<u32> {
     let word = word?;
 
     u32::try_from(word).ok()

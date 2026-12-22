@@ -16,7 +16,7 @@ use wizard::artifact::Artifact;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 use wizard::request::Request;
 
-use super::{UPDATE_DIR, failure, progress, snapshot, stage};
+use super::{DIR, failure, progress, snapshot, stage};
 use crate::ipc::proto::provision::PrepareUpdateProgress;
 use crate::{cache, disk, profile, secrets, streaming};
 
@@ -194,7 +194,7 @@ fn derive_install_profile(extensions: &[String]) -> Result<Profile> {
 }
 
 fn create_staging_dir() -> Result<PathBuf> {
-    let dir = PathBuf::from(UPDATE_DIR);
+    let dir = PathBuf::from(DIR);
     std::fs::create_dir_all(&dir).context("Failed to create update staging dir")?;
 
     Ok(dir)

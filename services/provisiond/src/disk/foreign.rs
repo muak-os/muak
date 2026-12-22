@@ -9,10 +9,10 @@ use crate::check::Check;
 
 /// Returns the checks refusing a disk used by foreign holders or active swap.
 pub(crate) fn checks<K: Kernel>(disk: &Disk, kernel: &K) -> Vec<Check> {
-    vec![foreign_holders(disk, kernel), swap(disk, kernel)]
+    vec![holders(disk, kernel), swap(disk, kernel)]
 }
 
-fn foreign_holders<K: Kernel>(disk: &Disk, kernel: &K) -> Check {
+fn holders<K: Kernel>(disk: &Disk, kernel: &K) -> Check {
     match holder_names(disk, kernel) {
         Ok(names) if names.is_empty() => Check::pass(
             "foreign_holders",

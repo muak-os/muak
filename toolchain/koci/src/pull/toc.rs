@@ -12,7 +12,7 @@ use crate::error::{KociError, Result};
 use crate::pull::{Strategy, cache, content, fetch};
 use crate::runtime;
 use crate::signature::Verification;
-use crate::stargz::toc::{FOOTER_SIZE, Record, TOC_NAME, Toc, parse_footer};
+use crate::stargz::toc::{FOOTER_SIZE, NAME, Record, Toc, parse_footer};
 
 /// The `(path, size)` of one regular-file layer entry, measured without decoding the layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +85,7 @@ async fn layer_entries(
     strategy: Strategy,
 ) -> Result<Vec<Record>> {
     let size = layer.size;
-    let fetched = fetch::fetch_one(content, client, &layer.digest, None, strategy).await?;
+    let fetched = fetch::download_blob(content, client, &layer.digest, None, strategy).await?;
 
     let decoded = match fetched {
         Some(bytes) => decode_from_bytes(&bytes, size),
@@ -104,7 +104,7 @@ fn decode_from_bytes(blob: &[u8], size: u64) -> Result<Vec<Record>> {
     let start = usize::try_from(offset).unwrap_or(0);
     let member = slice(blob, start, toc_end)?;
 
-    parse_toc_member(member)
+    parse_member(member)
 }
 
 fn decode_from_disk(content: &content::Content, digest: &str, size: u64) -> Result<Vec<Record>> {
@@ -120,7 +120,7 @@ fn decode_from_disk(content: &content::Content, digest: &str, size: u64) -> Resu
     let span = footer_start.saturating_sub(offset);
     skip(&reader, offset)?;
     let toc = fill_span(&reader, span)?;
-    parse_toc_member(&toc)
+    parse_member(&toc)
 }
 
 fn skip(mut reader: impl Read, count: u64) -> Result<()> {
@@ -149,28 +149,28 @@ fn parse_footer_offset(tail: &[u8]) -> Result<u64> {
     })
 }
 
-fn parse_toc_member(body: &[u8]) -> Result<Vec<Record>> {
+fn parse_member(body: &[u8]) -> Result<Vec<Record>> {
     let stream = GzDecoder::new(body);
     for entry in Archive::new(stream).entries()? {
         let mut entry = entry.map_err(KociError::IoError)?;
-        if entry.path_bytes().as_ref() == TOC_NAME.as_bytes() {
+        if entry.path_bytes().as_ref() == NAME.as_bytes() {
             let mut payload = Vec::new();
             entry
                 .read_to_end(&mut payload)
                 .map_err(KociError::IoError)?;
 
-            return decode_toc_payload(&payload);
+            return decode_payload(&payload);
         }
     }
 
     Err(KociError::Pull(format!(
-        "TOC member {TOC_NAME} missing from its tar member",
+        "TOC member {NAME} missing from its tar member",
     )))
 }
 
-fn decode_toc_payload(payload: &[u8]) -> Result<Vec<Record>> {
+fn decode_payload(payload: &[u8]) -> Result<Vec<Record>> {
     let toc: Toc = serde_json::from_slice(payload)
-        .map_err(|error| KociError::Pull(format!("decode {TOC_NAME}: {error}")))?;
+        .map_err(|error| KociError::Pull(format!("decode {NAME}: {error}")))?;
 
     Ok(toc.into_entries())
 }

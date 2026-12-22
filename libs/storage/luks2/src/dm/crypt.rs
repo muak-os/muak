@@ -15,7 +15,7 @@ use super::abi::{
 use super::table;
 use crate::error::{Luks2Error as Error, Result};
 
-pub(crate) struct CryptParams<'a> {
+pub(crate) struct Params<'a> {
     pub(crate) name: &'a str,
     pub(crate) dm_uuid: &'a str,
     pub(crate) backing_device: &'a str,
@@ -27,7 +27,7 @@ pub(crate) struct CryptParams<'a> {
 }
 
 /// Creates a new device mapper crypt target with the specified parameters.
-pub(crate) fn open(params: &CryptParams<'_>) -> Result<()> {
+pub(crate) fn open(params: &Params<'_>) -> Result<()> {
     let fd = open_fd(
         DM_CONTROL_PATH,
         OFlags::RDWR | OFlags::CLOEXEC,
@@ -50,7 +50,7 @@ pub(crate) fn close(name: &str) -> Result<()> {
     close_with_fd(&fd, name)
 }
 
-fn open_with_fd(fd: &OwnedFd, params: &CryptParams<'_>) -> Result<()> {
+fn open_with_fd(fd: &OwnedFd, params: &Params<'_>) -> Result<()> {
     let mut create_header =
         DmIoctl::with_name_and_uuid(params.name, params.dm_uuid, ioctl_header_size_u32()?)?;
     // SAFETY: `create_header` is a valid `dm_ioctl` payload for `DM_DEV_CREATE`.
@@ -93,7 +93,7 @@ fn close_with_fd(fd: &OwnedFd, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn load_table(fd: &OwnedFd, params: &CryptParams<'_>) -> Result<()> {
+fn load_table(fd: &OwnedFd, params: &Params<'_>) -> Result<()> {
     let mut buffer = table::build_buffer(params)?;
 
     let table_load = DmTableLoadIoctl {
@@ -142,8 +142,8 @@ fn ensure_dev_node(name: &str, dev: u64) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn test_params(sector_size: u32, volume_key: &[u8]) -> CryptParams<'_> {
-        CryptParams {
+    fn test_params(sector_size: u32, volume_key: &[u8]) -> Params<'_> {
+        Params {
             name: "crypt-test",
             dm_uuid: "CRYPT-LUKS2-deadbeef",
             backing_device: "/dev/loop0",

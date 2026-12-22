@@ -2,8 +2,7 @@
 
 use oci::digest::sha256_hex;
 use oci::media::{
-    DOCKER_MANIFEST_LIST_MEDIA_TYPE, DOCKER_MANIFEST_MEDIA_TYPE, OCI_IMAGE_INDEX_MEDIA_TYPE,
-    OCI_MANIFEST_MEDIA_TYPE,
+    DOCKER_MANIFEST_LIST_TYPE, DOCKER_MANIFEST_TYPE, OCI_IMAGE_INDEX_TYPE, OCI_MANIFEST_TYPE,
 };
 use oci_client::client::Client;
 use oci_client::manifest;
@@ -94,11 +93,11 @@ async fn repack_index(
         let platform_json = manifest::fetch(client, &source).await?;
         let (body, digest) = repack_manifest(client, &platform_json, reporter).await?;
         let size = body.len();
-        manifest::put(client, &digest, OCI_MANIFEST_MEDIA_TYPE, body).await?;
+        manifest::put(client, &digest, OCI_MANIFEST_TYPE, body).await?;
 
         line["digest"] = Value::String(digest);
         line["size"] = Value::from(size);
-        line["mediaType"] = Value::String(OCI_MANIFEST_MEDIA_TYPE.to_owned());
+        line["mediaType"] = Value::String(OCI_MANIFEST_TYPE.to_owned());
     }
 
     let bytes = serde_json::to_vec(&index)?;
@@ -130,13 +129,13 @@ async fn repack_manifest(
 
 fn media_type(json: &str) -> &'static str {
     let Ok(value) = serde_json::from_str::<Value>(json) else {
-        return OCI_MANIFEST_MEDIA_TYPE;
+        return OCI_MANIFEST_TYPE;
     };
 
     match value.get("mediaType").and_then(Value::as_str) {
-        Some(OCI_IMAGE_INDEX_MEDIA_TYPE) => OCI_IMAGE_INDEX_MEDIA_TYPE,
-        Some(DOCKER_MANIFEST_LIST_MEDIA_TYPE) => DOCKER_MANIFEST_LIST_MEDIA_TYPE,
-        Some(DOCKER_MANIFEST_MEDIA_TYPE) => DOCKER_MANIFEST_MEDIA_TYPE,
-        _ => OCI_MANIFEST_MEDIA_TYPE,
+        Some(OCI_IMAGE_INDEX_TYPE) => OCI_IMAGE_INDEX_TYPE,
+        Some(DOCKER_MANIFEST_LIST_TYPE) => DOCKER_MANIFEST_LIST_TYPE,
+        Some(DOCKER_MANIFEST_TYPE) => DOCKER_MANIFEST_TYPE,
+        _ => OCI_MANIFEST_TYPE,
     }
 }

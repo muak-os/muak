@@ -8,12 +8,12 @@ use tui::style::{AnsiColor, bold_fg, fg};
 use tui::text::{Line, Span};
 
 use super::PANEL_BODY_ROWS;
-use crate::state::{SystemState, SystemStatus};
+use crate::state::{Snapshot, SystemStatus};
 
 /// Draws the two-column status body between the separators.
 pub(super) fn draw<S: Screen>(
     screen: &mut S,
-    state: &SystemState,
+    state: &Snapshot,
     cols: u16,
     start_row: u16,
 ) -> io::Result<()> {
@@ -33,7 +33,7 @@ pub(super) fn draw<S: Screen>(
     Ok(())
 }
 
-fn build_left(state: &SystemState, col: u16) -> Vec<Line<'static>> {
+fn build_left(state: &Snapshot, col: u16) -> Vec<Line<'static>> {
     let (status_label, status_color) = match state.system_status {
         SystemStatus::Installed => ("INSTALLED", AnsiColor::Green),
         SystemStatus::Maintenance => ("MAINTENANCE", AnsiColor::Red),
@@ -90,7 +90,7 @@ const fn mismatch_note(mismatch: Mismatch) -> &'static str {
     }
 }
 
-fn build_right(state: &SystemState, col: u16) -> Vec<Line<'static>> {
+fn build_right(state: &Snapshot, col: u16) -> Vec<Line<'static>> {
     const KEY_WIDTH: u16 = 3;
     let val_col = col.saturating_add(KEY_WIDTH).saturating_add(1);
     let mut lines = Vec::new();
@@ -149,8 +149,8 @@ mod tests {
     use super::*;
     use crate::state::{CpuUsage, MemoryInfo, NetInterface, Uptime};
 
-    fn test_state() -> SystemState {
-        SystemState {
+    fn test_state() -> Snapshot {
+        Snapshot {
             hostname: "muak-test".to_owned(),
             version: "0.1.0".to_owned(),
             uptime: Uptime::default(),

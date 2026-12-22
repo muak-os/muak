@@ -35,7 +35,7 @@ pub(crate) fn rootfs() -> Result<()> {
     mount_image_file(&base_image, base_mount_str).context("Failed to mount base rootfs")?;
     lower_dirs.push(base_mount_str.to_owned());
 
-    let found = layers::discover_layers();
+    let found = layers::discover();
 
     if found.is_empty() {
         kmsg::info!("No layer images found, using base rootfs only");

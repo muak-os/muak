@@ -9,7 +9,7 @@ use sbolt::lifecycle::material::{self, Directory};
 use sbolt::lifecycle::reconcile;
 use uki::measure::{self, MeasuredSection};
 
-use super::{UPDATE_DIR, snapshot};
+use super::{DIR, snapshot};
 use crate::{cache, efi, secrets};
 
 /// Applies a staged update by deploying the UKI and resealing the LUKS key.
@@ -27,7 +27,7 @@ pub(super) async fn apply() -> Result<()> {
     .context("Failed to scan for partition devices")?;
     let efi_device = efi_device.ok_or_else(|| anyhow::anyhow!("EFI partition not found"))?;
 
-    let update_dir = Path::new(UPDATE_DIR);
+    let update_dir = Path::new(DIR);
     let assets_dir = update_dir.join("assets");
     let staged = update_dir.join("staged.efi");
     let signed_uki = assets_dir.join("uki.efi");

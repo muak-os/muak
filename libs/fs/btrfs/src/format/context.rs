@@ -1,17 +1,17 @@
 //! Btrfs filesystem creation orchestration.
 //!
-//! This module provides the main `MkfsContext` that coordinates the creation
+//! This module provides the main `Mkfs` that coordinates the creation
 //! of all btrfs trees and the superblock.
 
 use core::mem::size_of;
 
 use super::accessors::{write_disk_key, write_u16, write_u32, write_u64, write_uuid};
-use super::checksum::compute_checksum;
-use super::chunk::{BTRFS_BLOCK_GROUP_SYSTEM, ChunkBuilder};
+use super::checksum::compute;
+use super::chunk::{BTRFS_BLOCK_GROUP_SYSTEM, Builder};
 use super::layout::{
     BTRFS_DEFAULT_NODESIZE, BTRFS_DEFAULT_NODESIZE_USIZE, BTRFS_DEFAULT_SECTORSIZE,
     BTRFS_DEFAULT_SECTORSIZE_U64, BTRFS_DEFAULT_SECTORSIZE_USIZE, BTRFS_FIRST_CHUNK_TREE_OBJECTID,
-    BTRFS_MKFS_RESERVED_SIZE, BTRFS_MKFS_SYSTEM_DUP_SIZE, DiskLayout,
+    BTRFS_MKFS_RESERVED_SIZE, BTRFS_MKFS_SYSTEM_DUP_SIZE, Layout,
 };
 use super::node::LeafBuilder;
 use super::structures::{
@@ -99,7 +99,7 @@ const BTRFS_SUPER_FLAG_WRITTEN: u64 = 1 << 0;
 //
 // This struct orchestrates the creation of all btrfs structures
 // but delegates the actual tree building to specialized builders.
-pub(super) struct MkfsContext<'a, 'b, W: WriteAt> {
+pub(super) struct Mkfs<'a, 'b, W: WriteAt> {
     device: &'a mut W,
     device_size: u64,
     label: &'b str,
@@ -109,10 +109,10 @@ pub(super) struct MkfsContext<'a, 'b, W: WriteAt> {
     fs_uuid: [u8; BTRFS_UUID_SIZE],
     generation: u64,
     timestamp: u64,
-    layout: DiskLayout,
+    layout: Layout,
 }
 
-impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
+impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
     // Create a new mkfs context.
     //
     // # Arguments
@@ -131,7 +131,7 @@ impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
             .checked_div(BTRFS_DEFAULT_SECTORSIZE_U64)
             .unwrap_or(0)
             .saturating_mul(BTRFS_DEFAULT_SECTORSIZE_U64);
-        let layout = DiskLayout::new(device_size);
+        let layout = Layout::new(device_size);
         Self {
             device,
             device_size,
@@ -183,7 +183,7 @@ impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
         let checksum_input = node
             .get(BTRFS_CSUM_SIZE..)
             .ok_or_else(invalid_checksum_range)?;
-        let csum = compute_checksum(checksum_input);
+        let csum = compute(checksum_input);
         copy_into(node, 0, &csum)?;
 
         Ok(())
@@ -222,7 +222,7 @@ impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
         self.device.write_at(phys_0, &node)?;
         self.device.write_at(phys_1, &node)?;
 
-        let sys_chunk = ChunkBuilder::dup(
+        let sys_chunk = Builder::dup(
             BTRFS_MKFS_SYSTEM_DUP_SIZE,
             BTRFS_BLOCK_GROUP_SYSTEM,
             self.layout.sys_phys_0(),
@@ -283,7 +283,7 @@ impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
         let checksum_input = buf
             .get(BTRFS_CSUM_SIZE..len)
             .ok_or_else(invalid_superblock_checksum_range)?;
-        let csum = compute_checksum(checksum_input);
+        let csum = compute(checksum_input);
         copy_into(&mut buf, 0, &csum)?;
 
         self.device.write_at(bytenr, &buf)?;
@@ -315,7 +315,7 @@ impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
         );
         write_u64(&mut sb.chunk_root, self.layout.chunk_tree_logical());
         write_u64(&mut sb.total_bytes, self.device_size);
-        write_u64(&mut sb.bytes_used, DiskLayout::total_bytes_used());
+        write_u64(&mut sb.bytes_used, Layout::total_bytes_used());
         write_u64(&mut sb.root_dir_objectid, BTRFS_ROOT_TREE_DIR_OBJECTID);
         write_u64(&mut sb.num_devices, 1);
         write_u32(&mut sb.sectorsize, BTRFS_DEFAULT_SECTORSIZE);
@@ -402,7 +402,7 @@ impl<'a, 'b, W: WriteAt> MkfsContext<'a, 'b, W> {
         }
 
         let now = self.timestamp;
-        let mut sys_chunk = [0_u8; ChunkBuilder::MAX_BYTES];
+        let mut sys_chunk = [0_u8; Builder::MAX_BYTES];
         let sys_chunk_len = self.make_chunk_tree(&mut sys_chunk)?;
 
         self.make_trees(now)?;
@@ -520,7 +520,7 @@ mod tests {
         // ARRANGE
         let mut file = dev_null();
         let cfg = config("test");
-        let context = MkfsContext::new(&mut file, DEVICE_5G, cfg.label, &cfg);
+        let context = Mkfs::new(&mut file, DEVICE_5G, cfg.label, &cfg);
         let mut leaf = LeafBuilder::new();
         leaf.add_item(1, 84, 0, &[0xAB; 4]).unwrap();
         let mut node = [0_u8; BTRFS_DEFAULT_NODESIZE_USIZE];
@@ -549,10 +549,7 @@ mod tests {
         assert_eq!(u64::from_le_bytes(node[101..109].try_into().unwrap()), 1);
         assert_eq!(node.get(109), Some(&84));
         assert_eq!(node.get(16_380..0x4000), Some([0xAB; 4].as_slice()));
-        assert_eq!(
-            node.get(0..4),
-            Some(compute_checksum(&node[32..]).as_slice())
-        );
+        assert_eq!(node.get(0..4), Some(compute(&node[32..]).as_slice()));
     }
 
     #[test]
@@ -560,7 +557,7 @@ mod tests {
         // ARRANGE
         let mut file = dev_null();
         let cfg = config("test");
-        let mut context = MkfsContext::new(&mut file, DEVICE_5G, cfg.label, &cfg);
+        let mut context = Mkfs::new(&mut file, DEVICE_5G, cfg.label, &cfg);
 
         // ACT
         let result = context.make_btrfs();
@@ -575,7 +572,7 @@ mod tests {
         let label = "x".repeat(300);
         let mut file = dev_null();
         let cfg = config(&label);
-        let mut context = MkfsContext::new(&mut file, DEVICE_5G, cfg.label, &cfg);
+        let mut context = Mkfs::new(&mut file, DEVICE_5G, cfg.label, &cfg);
 
         // ACT
         let result = context.make_btrfs();
@@ -589,7 +586,7 @@ mod tests {
         // ARRANGE
         let mut file = dev_null();
         let cfg = config("small");
-        let mut context = MkfsContext::new(&mut file, 0x0010_0000, cfg.label, &cfg);
+        let mut context = Mkfs::new(&mut file, 0x0010_0000, cfg.label, &cfg);
 
         // ACT
         let result = context.make_btrfs();

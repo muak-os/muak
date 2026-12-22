@@ -7,7 +7,7 @@ use super::sizes::{block_size_usize, mul, usize_from_u32};
 use crate::checked::{add, u16_from_usize, write_byte, write_bytes};
 use crate::compress::{self, CompressedLayout, Compression};
 use crate::error::{ErofsError, Result};
-use crate::inode::{COMPACT_INODE_SIZE, Z_EROFS_COMPRESSION_ZSTD, Z_EROFS_MAP_HEADER_SIZE};
+use crate::inode::{COMPACT_SIZE, Z_EROFS_COMPRESSION_ZSTD, Z_EROFS_MAP_HEADER_SIZE};
 use crate::layout::{self, Inode};
 
 const ZERO_BLOCK: [u8; 4096] = [0_u8; 4096];
@@ -76,7 +76,7 @@ pub(super) fn write_metadata(buf: &mut [u8], inode: &Inode, slot_offset: usize) 
         .as_ref()
         .ok_or(ErofsError::Internal("compressed data present"))?;
     let xattr_size = inode.xattr_payload.len();
-    let inode_header_end = add(slot_offset, COMPACT_INODE_SIZE)
+    let inode_header_end = add(slot_offset, COMPACT_SIZE)
         .and_then(|offset| add(offset, xattr_size))
         .ok_or(ErofsError::Internal(
             "compressed inode header offset overflow",
@@ -121,7 +121,7 @@ pub(super) fn write_metadata(buf: &mut [u8], inode: &Inode, slot_offset: usize) 
     )
 }
 
-pub(super) fn compressed_blocks<W: Write>(
+pub(super) fn blocks<W: Write>(
     writer: &mut W,
     inode: &Inode,
     reader: &mut dyn Read,
@@ -469,8 +469,8 @@ mod tests {
         two_entry_pack, write_indexes, write_pack,
     };
     use crate::compress::{self, CompressedLayout};
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
-    use crate::inode::COMPACT_INODE_SIZE;
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
+    use crate::inode::COMPACT_SIZE;
     use crate::source::{SizedFile, TreeEntry};
     use crate::{SLOT_SIZE, layout};
 
@@ -539,7 +539,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -599,7 +599,7 @@ mod tests {
             .expect("found");
         let slot_off = usize::try_from(file.nid).expect("nid fits usize") * SLOT_SIZE;
         let xattr_size = file.xattr_payload.len();
-        let map_off = super::align8(slot_off + COMPACT_INODE_SIZE + xattr_size);
+        let map_off = super::align8(slot_off + COMPACT_SIZE + xattr_size);
         assert_eq!(*image.get(map_off + 6).expect("algorithm byte"), 3);
         assert_eq!(*image.get(map_off + 7).expect("clusterbits byte"), 0);
     }
@@ -652,7 +652,7 @@ mod tests {
             .expect("found");
         let cf = file.compressed.as_ref().expect("compressed");
         let slot_off = usize::try_from(file.nid).expect("nid fits usize") * SLOT_SIZE;
-        let map_off = super::align8(slot_off + COMPACT_INODE_SIZE + file.xattr_payload.len());
+        let map_off = super::align8(slot_off + COMPACT_SIZE + file.xattr_payload.len());
         let h_advise = u16::from_le_bytes(
             image
                 .get(map_off + 4..map_off + 6)

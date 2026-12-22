@@ -3,7 +3,7 @@
 use core::fmt;
 
 /// Namespace for `PK`, `KEK`, `SetupMode`, and `SecureBoot`.
-pub const EFI_GLOBAL_VARIABLE: Guid = Guid::from_bytes([
+pub const EFI_GLOBAL_GUID: Guid = Guid::from_bytes([
     0x61, 0xdf, 0xe4, 0x8b, 0xca, 0x93, 0xd2, 0x11, 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c,
 ]);
 
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn guid_display_uses_the_efi_text_form() {
         // ARRANGE
-        let global = EFI_GLOBAL_VARIABLE;
+        let global = EFI_GLOBAL_GUID;
         let database = EFI_IMAGE_SECURITY_DATABASE;
 
         // ACT

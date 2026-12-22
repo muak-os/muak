@@ -10,7 +10,7 @@ use tui::size::Size;
 use crate::log::buffer::Buffer;
 use crate::log::{reader, view};
 use crate::render::{self, FOOTER_ROWS, PANEL_ROWS, ScrollMode};
-use crate::state::{self, PollState};
+use crate::state::{self, Poll};
 use crate::tty::Tty;
 
 const SEPARATOR_CHAR: &str = "─";
@@ -18,7 +18,7 @@ const SEPARATOR_CHAR: &str = "─";
 pub(crate) struct App {
     tty: Tty,
     logs: Buffer,
-    poll_state: PollState,
+    poll_state: Poll,
     separator: String,
     separator_cols: u16,
     full_dirty: bool,
@@ -28,7 +28,7 @@ pub(crate) struct App {
 impl App {
     pub(crate) fn new(mut tty: Tty) -> Result<Self> {
         let size = tty.size();
-        let mut poll_state = PollState::default();
+        let mut poll_state = Poll::default();
         let sys_state = state::collect(&mut poll_state);
         let separator = SEPARATOR_CHAR.repeat(usize::from(size.cols));
         let mut screen = Ansi::new(&mut tty, size);

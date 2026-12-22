@@ -17,7 +17,7 @@ use error::RbacError;
 #[cfg(test)]
 use generated::{KNOWN_METHODS, MAINTENANCE_METHODS, UNAUTHENTICATED_METHODS};
 pub(crate) use generated::{MethodRequirement, method_permission};
-use user::AuthenticatedUser;
+use user::Authenticated;
 
 /// Checks if a request is authorized based on the path and client fingerprint.
 ///
@@ -45,7 +45,7 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
                 .find(|user| user.fingerprint == fingerprint)
                 .ok_or(RbacError::UnknownCertificate)?;
 
-            let user = AuthenticatedUser::from(auth_user);
+            let user = Authenticated::from(auth_user);
 
             if !user.has_permission(required) {
                 return Err(RbacError::PermissionDenied { required });

@@ -36,13 +36,13 @@ impl TofuState {
 
 /// TLS connector that captures the server certificate fingerprint on first use.
 #[derive(Clone)]
-pub(super) struct TofuTlsConnector {
+pub(super) struct TofuTls {
     tls_connector: tokio_rustls::TlsConnector,
     server_name: ServerName<'static>,
     server_addr: SocketAddr,
 }
 
-impl TofuTlsConnector {
+impl TofuTls {
     pub(super) fn new(server: &str, state: TofuState) -> Result<Self> {
         let server_addr: SocketAddr = server
             .parse()
@@ -74,7 +74,7 @@ impl TofuTlsConnector {
     }
 }
 
-impl Service<Uri> for TofuTlsConnector {
+impl Service<Uri> for TofuTls {
     type Response = TokioIo<TlsStream<TcpStream>>;
     type Error = IoError;
     type Future =
@@ -104,13 +104,13 @@ impl Service<Uri> for TofuTlsConnector {
 
 /// TLS connector that only accepts a server with a specific certificate fingerprint.
 #[derive(Clone)]
-pub(super) struct PinnedTlsConnector {
+pub(super) struct PinnedTls {
     tls_connector: tokio_rustls::TlsConnector,
     server_name: ServerName<'static>,
     server_addr: SocketAddr,
 }
 
-impl PinnedTlsConnector {
+impl PinnedTls {
     pub(super) fn new(server: &str, fingerprint: &str) -> Result<Self> {
         let server_addr: SocketAddr = server
             .parse()
@@ -142,7 +142,7 @@ impl PinnedTlsConnector {
     }
 }
 
-impl Service<Uri> for PinnedTlsConnector {
+impl Service<Uri> for PinnedTls {
     type Response = TokioIo<TlsStream<TcpStream>>;
     type Error = IoError;
     type Future =

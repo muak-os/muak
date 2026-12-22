@@ -38,7 +38,7 @@ impl NamedEntries for ExtensionDocument {
 ///
 /// Returns an error when a pin references an unknown identity or an
 /// introduction lacks its source or repository.
-pub(crate) fn apply_pins(bases: &mut Bases, pins: &[Pinned]) -> Result<()> {
+pub(crate) fn pin_bases(bases: &mut Bases, pins: &[Pinned]) -> Result<()> {
     for pin in pins {
         if pin.identity == "stub" {
             retag_slot(bases, "stub", pin)?;
@@ -60,7 +60,7 @@ pub(crate) fn apply_pins(bases: &mut Bases, pins: &[Pinned]) -> Result<()> {
 }
 
 /// Mirror the pins into the planned entries for reporting.
-pub(crate) fn apply_entries(entries: &mut [PlannedEntry], pins: &[Pinned]) {
+pub(crate) fn fill_entries(entries: &mut [PlannedEntry], pins: &[Pinned]) {
     for pin in pins {
         let Some(entry) = entries
             .iter_mut()

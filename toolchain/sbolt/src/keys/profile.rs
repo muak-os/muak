@@ -12,7 +12,7 @@ use x509_cert::ext::{Extension, ToExtension as _};
 use x509_cert::name::Name;
 
 /// Unified profile for all Secure Boot certificate types (PK, KEK, db).
-pub(super) struct SecureBootProfile {
+pub(super) struct SecureBoot {
     pub issuer: Option<Name>,
     pub subject: Name,
     pub ca: bool,
@@ -21,7 +21,7 @@ pub(super) struct SecureBootProfile {
     pub code_signing: bool,
 }
 
-impl SecureBootProfile {
+impl SecureBoot {
     /// Platform Key: self-signed CA root of trust.
     pub(super) const fn pk(subject: Name) -> Self {
         Self {
@@ -59,7 +59,7 @@ impl SecureBootProfile {
     }
 }
 
-impl BuilderProfile for SecureBootProfile {
+impl BuilderProfile for SecureBoot {
     fn get_issuer(&self, subject: &Name) -> Name {
         self.issuer.clone().unwrap_or_else(|| subject.clone())
     }

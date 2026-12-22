@@ -11,7 +11,7 @@ use crate::error::{ErofsError, Result};
 /// Default zstd compression level used for compressed EROFS data.
 pub const DEFAULT_ZSTD_COMPRESSION_LEVEL: i32 = 3;
 
-pub(super) const CHUNK_MAX: usize = chunk::CHUNK_MAX;
+pub(super) const CHUNK_MAX: usize = chunk::MAX;
 
 /// One independently-decompressible pcluster.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +65,7 @@ impl Default for Compression {
 }
 
 /// Measure file data into layout-only pclusters without retaining bytes (pass 1).
-pub(crate) fn compress_file(
+pub(crate) fn encode(
     reader: &mut dyn Read,
     size: usize,
     path: &str,

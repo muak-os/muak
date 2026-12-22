@@ -271,7 +271,7 @@ const fn default_miimon() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::{Codec as _, TomlCodec};
+    use crate::codec::{Codec as _, Toml};
 
     fn vlan_interface_toml(id: &str) -> String {
         let body =
@@ -362,7 +362,7 @@ dns = ["9.9.9.9", "2620:fe::fe"]
 "#;
 
         // ACT
-        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let config: crate::system::Config = Toml::decode(toml_str).unwrap();
         let v4: Vec<Ipv4Addr> = config.network.ipv4_dns().collect();
         let v6: Vec<Ipv6Addr> = config.network.ipv6_dns().collect();
 
@@ -383,7 +383,7 @@ dns = ["not-an-ip"]
 "#;
 
         // ACT & ASSERT
-        TomlCodec::decode::<crate::system::Config>(toml_str).unwrap_err();
+        Toml::decode::<crate::system::Config>(toml_str).unwrap_err();
     }
 
     #[test]
@@ -400,7 +400,7 @@ ipv4.gateway = "192.168.1.1"
 "#;
 
         // ACT
-        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let config: crate::system::Config = Toml::decode(toml_str).unwrap();
         let iface = config.network.interfaces.first().unwrap();
         let ipv4 = iface.ipv4.as_ref().unwrap();
 
@@ -434,7 +434,7 @@ vlan.id = 100
 "#;
 
         // ACT
-        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let config: crate::system::Config = Toml::decode(toml_str).unwrap();
         let iface = config.network.interfaces.first().unwrap();
 
         // ASSERT
@@ -450,7 +450,7 @@ vlan.id = 100
         let toml_str = vlan_interface_toml("0");
 
         // ACT
-        let error = TomlCodec::decode::<crate::system::Config>(&toml_str).unwrap_err();
+        let error = Toml::decode::<crate::system::Config>(&toml_str).unwrap_err();
 
         // ASSERT
         assert!(error.to_string().contains("outside 1..=4094"), "{error}");
@@ -462,7 +462,7 @@ vlan.id = 100
         let toml_str = vlan_interface_toml("4095");
 
         // ACT
-        let error = TomlCodec::decode::<crate::system::Config>(&toml_str).unwrap_err();
+        let error = Toml::decode::<crate::system::Config>(&toml_str).unwrap_err();
 
         // ASSERT
         assert!(error.to_string().contains("outside 1..=4094"), "{error}");
@@ -481,7 +481,7 @@ ipv4.dhcp = true
 "#;
 
         // ACT
-        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let config: crate::system::Config = Toml::decode(toml_str).unwrap();
         let ipv4 = config
             .network
             .interfaces
@@ -580,7 +580,7 @@ ipv6.gateway = "2001:db8::1"
 "#;
 
         // ACT
-        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let config: crate::system::Config = Toml::decode(toml_str).unwrap();
         let iface = config.network.interfaces.first().unwrap();
         let ipv6 = iface.ipv6.as_ref().unwrap();
 
@@ -615,7 +615,7 @@ ipv6.autoconf = true
 "#;
 
         // ACT
-        let config: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
+        let config: crate::system::Config = Toml::decode(toml_str).unwrap();
         let iface = config.network.interfaces.first().unwrap();
 
         // ASSERT
@@ -637,7 +637,7 @@ type = "ethernet"
 "#;
 
         // ACT
-        let error = TomlCodec::decode::<crate::system::Config>(toml_str).unwrap_err();
+        let error = Toml::decode::<crate::system::Config>(toml_str).unwrap_err();
 
         // ASSERT
         let message = error.to_string();
@@ -657,7 +657,7 @@ type = "ethernet"
 "#;
 
         // ACT
-        let error = TomlCodec::decode::<crate::system::Config>(toml_str).unwrap_err();
+        let error = Toml::decode::<crate::system::Config>(toml_str).unwrap_err();
 
         // ASSERT
         assert!(error.to_string().contains("contains a NUL byte"));
@@ -680,10 +680,10 @@ bridge.port = ["eth0", "eth1"]
 "#;
 
         // ACT
-        let decoded: crate::system::Config = TomlCodec::decode(toml_str).unwrap();
-        let encoded = TomlCodec::encode(&decoded).unwrap();
+        let decoded: crate::system::Config = Toml::decode(toml_str).unwrap();
+        let encoded = Toml::encode(&decoded).unwrap();
         let document: toml::Value = toml::from_str(&encoded).unwrap();
-        let round_tripped: crate::system::Config = TomlCodec::decode(&encoded).unwrap();
+        let round_tripped: crate::system::Config = Toml::decode(&encoded).unwrap();
 
         // ASSERT
         let interfaces = document

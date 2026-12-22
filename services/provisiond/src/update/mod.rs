@@ -22,11 +22,11 @@ use wizard::Strategy;
 use crate::journal::{self, ChangeKind, Entry};
 
 /// Staging directory for update operations.
-pub(crate) const UPDATE_DIR: &str = "/run/state/update";
+pub(crate) const DIR: &str = "/run/state/update";
 
-/// Status of a system update.
+/// State of a system update.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum UpdateStatus {
+pub(crate) enum State {
     Unknown,
     Pending,
     Committed,
@@ -34,7 +34,7 @@ pub(crate) enum UpdateStatus {
 }
 
 /// Returns the current status of a given update ID.
-pub(crate) fn status(update_id: &str) -> UpdateStatus {
+pub(crate) fn status(update_id: &str) -> State {
     resolve_status(
         update_id,
         journal::find(update_id).as_ref(),
@@ -43,7 +43,7 @@ pub(crate) fn status(update_id: &str) -> UpdateStatus {
 }
 
 pub(crate) fn check_and_handle_pending_validation() {
-    let marked = has_update_marker();
+    let marked = has_marker();
     if !marked {
         prune::stale_tokens();
     }
@@ -121,26 +121,26 @@ pub(crate) fn signal_cli_contact() {
     validation::signal_cli_contact();
 }
 
-fn resolve_status(update_id: &str, entry: Option<&Entry>, pending: bool) -> UpdateStatus {
+fn resolve_status(update_id: &str, entry: Option<&Entry>, pending: bool) -> State {
     if let Some(entry) = entry
         && entry.kind() == &ChangeKind::Rollback
     {
-        return UpdateStatus::RolledBack(entry.reason().unwrap_or("Unknown error").to_owned());
+        return State::RolledBack(entry.reason().unwrap_or("Unknown error").to_owned());
     }
 
     if pending {
-        return UpdateStatus::Pending;
+        return State::Pending;
     }
 
     let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
     if cmdline.contains(&format!("muak.update_id={update_id}")) {
-        return UpdateStatus::Committed;
+        return State::Committed;
     }
 
-    UpdateStatus::Unknown
+    State::Unknown
 }
 
-fn has_update_marker() -> bool {
+fn has_marker() -> bool {
     match std::fs::read_to_string("/proc/cmdline") {
         Ok(cmdline) => cmdline.contains("muak.update_id="),
         Err(error) => {
@@ -151,7 +151,7 @@ fn has_update_marker() -> bool {
 }
 
 fn cleanup_stale() {
-    if let Err(e) = std::fs::remove_dir_all(Path::new(UPDATE_DIR)) {
+    if let Err(e) = std::fs::remove_dir_all(Path::new(DIR)) {
         eprintln!("Failed to cleanup stale update dir: {e}");
     }
 }
@@ -160,7 +160,7 @@ fn cleanup_stale() {
 mod tests {
     use wizard::Strategy;
 
-    use super::{UpdateStatus, already_current, resolve_status, resolve_target, strategy};
+    use super::{State, already_current, resolve_status, resolve_target, strategy};
     use crate::journal::{ChangeKind, Entry};
 
     const INSTALLED: &str = "host = { name = \"alpha\" }\n";
@@ -282,6 +282,6 @@ mod tests {
         let status = resolve_status(update_id, Some(&entry), false);
 
         // ASSERT
-        assert_eq!(status, UpdateStatus::Unknown);
+        assert_eq!(status, State::Unknown);
     }
 }

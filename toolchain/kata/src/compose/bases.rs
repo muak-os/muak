@@ -82,7 +82,7 @@ pub(crate) fn output_documents(dir: &Path, release: &str) -> Result<Bases> {
 ///
 /// Returns an error when the parent has no core document or a document
 /// exists under the wrong kind.
-pub(crate) fn parent_bases(root: &Path, line: &str) -> Result<Bases> {
+pub(crate) fn parents(root: &Path, line: &str) -> Result<Bases> {
     let core = match optional(Kind::Core, root, line)? {
         Some(Document::Core(core)) => Some(core),
         Some(_) => return Err(unexpected_kind(Kind::Core, line)),
@@ -128,7 +128,7 @@ fn unexpected_kind(kind: Kind, line: &str) -> KataError {
 mod tests {
     use tempfile::TempDir;
 
-    use super::{output_documents, parent_bases, parent_line};
+    use super::{output_documents, parent_line, parents};
     use crate::repository;
     use crate::schema::documents::{CoreDocument, Document};
     use crate::schema::entries::SourcedEntry;
@@ -239,7 +239,7 @@ mod tests {
         let root = TempDir::new().expect("create temp dir");
 
         // ACT / ASSERT
-        let error = parent_bases(root.path(), "v1.0.0").expect_err("missing parent core");
+        let error = parents(root.path(), "v1.0.0").expect_err("missing parent core");
         assert!(error.to_string().contains("no core document for v1.0.0"));
     }
 

@@ -15,11 +15,11 @@ use koci::pull;
 
 use crate::artifact::Artifact;
 use crate::error::{Result, WizardError};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::NodePorts;
 
 /// Generates the `NodeKind` enum, its `ALL` table, and the descriptor dispatch from the single node registry.
@@ -67,11 +67,10 @@ impl NodeKind {
 
 /// One node kind's full contract.
 pub(crate) struct NodeDescriptor {
-    pub(crate) dependencies: fn(NodeKind, &BuildContext<'_, '_>) -> Vec<Dependency>,
-    pub(crate) produces: fn(NodeKind, &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)>,
-    pub(crate) preflight: fn(&mut Graph, NodeId, &BuildContext<'_, '_>) -> Result<()>,
-    pub(crate) run:
-        fn(NodeKind, &mut NodePorts<'_, '_>, &BuildContext<'_, '_>) -> Result<NodeReport>,
+    pub(crate) dependencies: fn(NodeKind, &Inputs<'_, '_>) -> Vec<Dependency>,
+    pub(crate) produces: fn(NodeKind, &Inputs<'_, '_>) -> Vec<(PortId, Artifact)>,
+    pub(crate) preflight: fn(&mut Graph, Id, &Inputs<'_, '_>) -> Result<()>,
+    pub(crate) run: fn(NodeKind, &mut NodePorts<'_, '_>, &Inputs<'_, '_>) -> Result<NodeReport>,
 }
 
 node_registry! {
@@ -90,12 +89,12 @@ node_registry! {
 }
 
 /// Declared inputs of a planned kind, read from its descriptor.
-pub(crate) fn dependencies(kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+pub(crate) fn dependencies(kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     (descriptor(kind).dependencies)(kind, ctx)
 }
 
 /// Declared artifact outputs of a planned kind: which port yields which artifact.
-pub(crate) fn produces(kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+pub(crate) fn produces(kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     (descriptor(kind).produces)(kind, ctx)
 }
 
@@ -184,8 +183,8 @@ mod tests {
         )
     }
 
-    fn context(build: &ResolvedBuild) -> BuildContext<'_, '_> {
-        BuildContext {
+    fn context(build: &ResolvedBuild) -> Inputs<'_, '_> {
+        Inputs {
             build,
             profile: b"",
             signing: None,
@@ -223,14 +222,14 @@ mod tests {
             (NodeKind::KernelPull, (kernel::CMDLINE, Artifact::Cmdline)),
             (
                 NodeKind::Concat,
-                (initramfs::concat::CONCAT_OUTPUT, Artifact::Initramfs),
+                (initramfs::concat::OUTPUT, Artifact::Initramfs),
             ),
-            (NodeKind::Uki, (uki::UKI_OUTPUT, Artifact::Uki)),
-            (NodeKind::Iso, (media::MEDIA_OUTPUT, Artifact::Iso)),
-            (NodeKind::Raw, (media::MEDIA_OUTPUT, Artifact::Raw)),
+            (NodeKind::Uki, (uki::OUTPUT, Artifact::Uki)),
+            (NodeKind::Iso, (media::OUTPUT, Artifact::Iso)),
+            (NodeKind::Raw, (media::OUTPUT, Artifact::Raw)),
             (
                 NodeKind::OverlayTar,
-                (overlay::tar::TAR_OUTPUT, Artifact::Overlays),
+                (overlay::tar::OUTPUT, Artifact::Overlays),
             ),
         ];
 
@@ -262,7 +261,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sources,
-            vec![(uki::UKI_OUTPUT, Artifact::Uki)],
+            vec![(uki::OUTPUT, Artifact::Uki)],
             "unsigned planning must route Uki through the Uki node only"
         );
     }
@@ -276,7 +275,7 @@ mod tests {
             signer: &signer,
             certificate: &certificate,
         };
-        let ctx = BuildContext {
+        let ctx = Inputs {
             build: &build,
             profile: b"",
             signing: Some(&signing),
@@ -295,7 +294,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sources,
-            vec![(sign::SIGN_OUTPUT, Artifact::Uki)],
+            vec![(sign::OUTPUT, Artifact::Uki)],
             "signed planning must route Uki through the Sign node only"
         );
     }

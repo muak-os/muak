@@ -57,7 +57,7 @@ pub(crate) fn classify(
         let key = selection.key();
         if entries
             .iter()
-            .any(|entry| selection::selection_matches(key, &entry.identity))
+            .any(|entry| selection::matches(key, &entry.identity))
         {
             continue;
         }

@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use ip_method::{Event, Intent};
 
-use super::state::AddressState;
+use super::state::Status;
 use super::{Action, intent};
 use crate::{RTR_SOLICITATION_INTERVAL, Slaac};
 
@@ -36,10 +36,10 @@ pub(crate) fn due(method: &Slaac, now: Instant) -> bool {
 
 pub(crate) fn handle_expiration(method: &mut Slaac, now: Instant) {
     if let Some(address) = method.address.as_mut()
-        && address.state == AddressState::Preferred
+        && address.state == Status::Preferred
         && !address.is_preferred(now)
     {
-        address.state = AddressState::Deprecated;
+        address.state = Status::Deprecated;
         return;
     }
 
@@ -72,7 +72,7 @@ pub(crate) fn handle_expiration(method: &mut Slaac, now: Instant) {
 fn next_deadline(method: &Slaac) -> Option<Instant> {
     let address = method.address.as_ref();
     let preferred = address
-        .filter(|address| address.state == AddressState::Preferred)
+        .filter(|address| address.state == Status::Preferred)
         .map(|address| address.preferred_until);
     let valid = address.map(|address| address.valid_until);
     let router = method.router.as_ref().map(|router| router.expires_at);

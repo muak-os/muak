@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use super::semantic::Role;
 use crate::style::{AnsiColor, Style, bold, bold_fg, dim, fg};
 
-pub(crate) fn should_color(
+pub(crate) fn is_enabled(
     terminal: bool,
     no_color: Option<&OsStr>,
     clicolor: Option<&OsStr>,

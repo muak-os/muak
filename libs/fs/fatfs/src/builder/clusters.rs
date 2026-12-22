@@ -1,7 +1,7 @@
 //! Cluster allocation for the FAT image.
 
 use crate::arena::ClusterRegions;
-use crate::cluster::ClusterMap;
+use crate::cluster::Map;
 use crate::error::{FatError, Result};
 use crate::types::{FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
 
@@ -12,13 +12,13 @@ use crate::types::{FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
 /// Returns [`FatError::FileTooLarge`], [`FatError::ClusterIndexOutOfRange`],
 /// [`FatError::ClusterCountOverflow`], [`FatError::ClusterOverflow`] or
 /// [`FatError::NeedClusters`] when the payload does not fit the volume.
-pub(crate) fn assign_clusters<'s>(
+pub(crate) fn assign<'s>(
     files: &[FileMeta<'_>],
     layout: &FatLayout,
     dir_sizes: impl Iterator<Item = u64>,
     regions: ClusterRegions<'s>,
     dirs: usize,
-) -> Result<ClusterMap<'s>> {
+) -> Result<Map<'s>> {
     let cluster_bytes = layout.spc.wrapping_mul(SECTOR_SIZE);
     let mut next_cluster = u64::from(ROOT_CLUSTER);
     let mut assigned = 0_usize;
@@ -61,7 +61,7 @@ pub(crate) fn assign_clusters<'s>(
         });
     }
 
-    Ok(ClusterMap::from_regions(regions, dirs, files.len()))
+    Ok(Map::from_regions(regions, dirs, files.len()))
 }
 
 fn check_directory_slots(assigned: usize, dirs: usize) {
@@ -112,7 +112,7 @@ mod tests {
         let mut store = [0_u64; 8];
 
         // ACT
-        let map = assign_clusters(
+        let map = assign(
             files,
             &layout(1024),
             [3072_u64, 1024].into_iter(),
@@ -144,7 +144,7 @@ mod tests {
         let mut store = [0_u64; 6];
 
         // ACT
-        let map = assign_clusters(
+        let map = assign(
             files,
             &layout(1024),
             [64_u64].into_iter(),
@@ -174,14 +174,14 @@ mod tests {
         };
 
         // ACT
-        let accepted = assign_clusters(
+        let accepted = assign(
             files,
             &exact,
             [512_u64].into_iter(),
             regions(&mut exact_store, 1, 1),
             1,
         );
-        let rejected = assign_clusters(
+        let rejected = assign(
             files,
             &FatLayout {
                 data_cluster_count: 1,
@@ -213,7 +213,7 @@ mod tests {
         let mut store = [0_u64; 4];
 
         // ACT
-        let result = assign_clusters(
+        let result = assign(
             files,
             &layout(2),
             [1024_u64].into_iter(),
@@ -242,7 +242,7 @@ mod tests {
         let mut store = [0_u64; 2];
 
         // ACT
-        let result = assign_clusters(
+        let result = assign(
             files,
             &layout(1024),
             core::iter::empty(),

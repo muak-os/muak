@@ -23,12 +23,12 @@ pub fn convert(config: &network::Config) -> netmodel::Config {
         interfaces: config
             .interfaces
             .iter()
-            .map(|interface| interface_config(&dns, config.ipv6, interface))
+            .map(|interface| to_interface(&dns, config.ipv6, interface))
             .collect(),
     }
 }
 
-fn interface_config(
+fn to_interface(
     dns: &Dns,
     ipv6_enabled: bool,
     source: &network::InterfaceConfig,
@@ -36,17 +36,14 @@ fn interface_config(
     netmodel::InterfaceConfig {
         name: source.name,
         kind: kind(&source.kind),
-        ipv4: source
-            .ipv4
-            .as_ref()
-            .and_then(|ipv4| ipv4_config(&dns.v4, ipv4)),
+        ipv4: source.ipv4.as_ref().and_then(|ipv4| to_ipv4(&dns.v4, ipv4)),
         ipv6: source
             .ipv6
             .as_ref()
-            .and_then(|ipv6| ipv6_config(ipv6_enabled, &dns.v6, ipv6)),
-        bridge: source.bridge.as_ref().map(bridge_config),
-        vlan: source.vlan.as_ref().map(vlan_config),
-        bond: source.bond.as_ref().map(bond_config),
+            .and_then(|ipv6| to_ipv6(ipv6_enabled, &dns.v6, ipv6)),
+        bridge: source.bridge.as_ref().map(to_bridge),
+        vlan: source.vlan.as_ref().map(to_vlan),
+        bond: source.bond.as_ref().map(to_bond),
     }
 }
 
@@ -59,21 +56,21 @@ const fn kind(kind: &network::InterfaceKind) -> netmodel::InterfaceKind {
     }
 }
 
-fn bridge_config(config: &network::BridgeConfig) -> netmodel::BridgeConfig {
+fn to_bridge(config: &network::BridgeConfig) -> netmodel::BridgeConfig {
     netmodel::BridgeConfig {
         port: Vec::from_iter(config.port.iter().copied()),
         stp: config.stp,
     }
 }
 
-const fn vlan_config(config: &network::VlanConfig) -> netmodel::VlanConfig {
+const fn to_vlan(config: &network::VlanConfig) -> netmodel::VlanConfig {
     netmodel::VlanConfig {
         parent: config.parent,
         id: config.id,
     }
 }
 
-fn bond_config(config: &network::BondConfig) -> netmodel::bond::Config {
+fn to_bond(config: &network::BondConfig) -> netmodel::bond::Config {
     netmodel::bond::Config {
         port: Vec::from_iter(config.port.iter().copied()),
         mode: config.mode,
@@ -87,7 +84,7 @@ fn bond_config(config: &network::BondConfig) -> netmodel::bond::Config {
 }
 
 #[cfg(feature = "ipv4")]
-fn ipv4_config(
+fn to_ipv4(
     dns: &[Ipv4Addr],
     source: &network::Ipv4InterfaceConfig,
 ) -> Option<netmodel::Ipv4Config> {
@@ -116,7 +113,7 @@ fn ipv4_config(
 }
 
 #[cfg(not(feature = "ipv4"))]
-fn ipv4_config(
+fn to_ipv4(
     _dns: &[Ipv4Addr],
     _source: &network::Ipv4InterfaceConfig,
 ) -> Option<netmodel::Ipv4Config> {
@@ -124,7 +121,7 @@ fn ipv4_config(
 }
 
 #[cfg(feature = "ipv6")]
-fn ipv6_config(
+fn to_ipv6(
     ipv6_enabled: bool,
     dns: &[Ipv6Addr],
     source: &network::Ipv6InterfaceConfig,
@@ -154,7 +151,7 @@ fn ipv6_config(
 }
 
 #[cfg(not(feature = "ipv6"))]
-fn ipv6_config(
+fn to_ipv6(
     _ipv6_enabled: bool,
     _dns: &[Ipv6Addr],
     _source: &network::Ipv6InterfaceConfig,

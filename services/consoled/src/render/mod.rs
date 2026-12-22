@@ -9,7 +9,7 @@ use std::io;
 use tui::screen::Screen;
 use tui::text::Line;
 
-use crate::state::SystemState;
+use crate::state::Snapshot;
 
 /// Total fixed height of the top panel: 1 header + 1 separator + 6 body + 1 separator.
 pub(crate) const PANEL_ROWS: u16 = 9;
@@ -34,7 +34,7 @@ pub(crate) enum ScrollMode {
 /// Renders the final presentation of the interface.
 pub(crate) fn draw<S: Screen>(
     screen: &mut S,
-    state: &SystemState,
+    state: &Snapshot,
     scroll_mode: ScrollMode,
     cols: u16,
     rows: u16,
@@ -76,8 +76,8 @@ mod tests {
     use super::*;
     use crate::state::{CpuUsage, MemoryInfo, NetInterface, SystemStatus, Uptime};
 
-    fn test_state() -> SystemState {
-        SystemState {
+    fn test_state() -> Snapshot {
+        Snapshot {
             hostname: "muak-test".to_owned(),
             version: "0.1.0".to_owned(),
             uptime: Uptime {
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn draw_empty_state() {
         // ARRANGE
-        let state = SystemState {
+        let state = Snapshot {
             hostname: String::new(),
             version: String::new(),
             uptime: Uptime::default(),

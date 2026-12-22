@@ -46,14 +46,14 @@ pub(crate) async fn run(
     .await?;
     let enroll_secureboot = verify_secureboot(config)?;
     let booted_profile = profile::load().context("failed to load booted profile")?;
-    let install_profile = derive_install_profile(&booted_profile, &config.host.extensions)?;
+    let install_profile = derive_profile(&booted_profile, &config.host.extensions)?;
     preflight::verify_registry(&install_profile, config, &progress).await?;
-    let (luks_key, pki_result) = keys::generate_keys(admin_csr_pem, &progress).await?;
+    let (luks_key, pki_result) = keys::generate(admin_csr_pem, &progress).await?;
 
     let partitions = volumes::partition(&targets, &progress).await?;
     volumes::format_luks(&partitions, &luks_key, &progress).await?;
 
-    let installed = install_volumes(
+    let installed = write_volumes(
         &partitions,
         &luks_key,
         pki_result,
@@ -73,7 +73,7 @@ pub(crate) async fn run(
     Ok(client_result)
 }
 
-async fn install_volumes(
+async fn write_volumes(
     partitions: &volumes::PartitionInfo,
     luks_key: &Passphrase,
     pki_result: PkiResult,
@@ -148,7 +148,7 @@ async fn validate_disks(
     Ok(())
 }
 
-fn derive_install_profile(booted: &Profile, extensions: &[String]) -> Result<Profile> {
+fn derive_profile(booted: &Profile, extensions: &[String]) -> Result<Profile> {
     let customization =
         CustomizationSpec::new(extensions.to_vec()).context("invalid extensions")?;
 

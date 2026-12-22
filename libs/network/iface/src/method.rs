@@ -9,25 +9,25 @@ use ip_method::{Input, LinkInfo, Method, Step};
 use crate::{V4View, V6View};
 
 #[cfg(feature = "ipv4")]
-type DhcpMethod = dhcp_client::Dhcp;
+type Dhcp = dhcp_client::Dhcp;
 #[cfg(not(feature = "ipv4"))]
-type DhcpMethod = core::convert::Infallible;
+type Dhcp = core::convert::Infallible;
 
 #[cfg(feature = "ipv6")]
-type SlaacMethod = slaac::Slaac;
+type Slaac = slaac::Slaac;
 #[cfg(not(feature = "ipv6"))]
-type SlaacMethod = core::convert::Infallible;
+type Slaac = core::convert::Infallible;
 
 /// Exactly one IPv4 provisioning method active on the interface.
 pub(crate) struct V4Slot {
     static_method: Option<ip_static::Static>,
-    dhcp: Option<DhcpMethod>,
+    dhcp: Option<Dhcp>,
 }
 
 /// Exactly one IPv6 provisioning method active on the interface.
 pub(crate) struct V6Slot {
     static_method: Option<ip_static::Static>,
-    slaac: Option<SlaacMethod>,
+    slaac: Option<Slaac>,
 }
 
 /// Methods a deferred reconfigure installs once the outgoing ones stop.

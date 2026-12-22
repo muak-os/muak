@@ -5,12 +5,12 @@ use core::io::Write;
 use crate::error::Result;
 
 /// Bytes buffered before a write reaches the sink.
-pub(crate) const SECTOR_BYTES: usize = 512;
+pub(crate) const BYTES: usize = 512;
 
 /// Buffers small writes into whole sectors and tracks the byte count.
 pub(crate) struct Sink<'w, W: Write> {
     writer: &'w mut W,
-    sector: [u8; SECTOR_BYTES],
+    sector: [u8; BYTES],
     len: usize,
     written: u64,
 }
@@ -20,7 +20,7 @@ impl<'w, W: Write> Sink<'w, W> {
     pub(crate) const fn new(writer: &'w mut W) -> Self {
         Self {
             writer,
-            sector: [0_u8; SECTOR_BYTES],
+            sector: [0_u8; BYTES],
             len: 0,
             written: 0,
         }
@@ -45,7 +45,7 @@ impl<'w, W: Write> Sink<'w, W> {
     }
 
     fn flush_full(&mut self) -> Result<()> {
-        if self.len == SECTOR_BYTES {
+        if self.len == BYTES {
             self.flush()?;
         }
 
@@ -53,7 +53,7 @@ impl<'w, W: Write> Sink<'w, W> {
     }
 
     fn fill<'b>(&mut self, bytes: &'b [u8]) -> &'b [u8] {
-        let room = SECTOR_BYTES.saturating_sub(self.len);
+        let room = BYTES.saturating_sub(self.len);
         let take = bytes.len().min(room);
         let (chunk, tail) = bytes.split_at(take);
         let end = self.len.saturating_add(take);
@@ -136,7 +136,7 @@ mod tests {
         // ARRANGE
         let mut out = Vec::new();
         let mut sink = Sink::new(&mut out);
-        let payload = [0xAB_u8; SECTOR_BYTES];
+        let payload = [0xAB_u8; BYTES];
 
         // ACT
         sink.push(&payload).expect("push must succeed");
@@ -152,7 +152,7 @@ mod tests {
         // ARRANGE
         let mut out = Vec::new();
         let mut sink = Sink::new(&mut out);
-        let payload = [0xAB_u8; 2 * SECTOR_BYTES];
+        let payload = [0xAB_u8; 2 * BYTES];
 
         // ACT
         sink.push(&payload).expect("push must succeed");

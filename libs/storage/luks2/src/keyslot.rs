@@ -137,11 +137,7 @@ fn af_diffuse(data: &mut [u8]) -> Result<()> {
 }
 
 /// Encrypts a volume key into keyslot binary data ready to be written to disk.
-pub(crate) fn encrypt_keyslot(
-    passphrase: &[u8],
-    volume_key: &[u8],
-    keyslot: &Keyslot,
-) -> Result<Vec<u8>> {
+pub(crate) fn encrypt(passphrase: &[u8], volume_key: &[u8], keyslot: &Keyslot) -> Result<Vec<u8>> {
     let mut derived_key = derive_key(passphrase, keyslot)?;
     let mut striped = af_split(volume_key, keyslot.af.stripes)?;
 
@@ -154,11 +150,7 @@ pub(crate) fn encrypt_keyslot(
 }
 
 /// Decrypts keyslot binary data in place to recover a volume key candidate.
-pub(crate) fn decrypt_keyslot(
-    passphrase: &[u8],
-    keyslot: &Keyslot,
-    data: &mut [u8],
-) -> Result<Vec<u8>> {
+pub(crate) fn decrypt(passphrase: &[u8], keyslot: &Keyslot, data: &mut [u8]) -> Result<Vec<u8>> {
     let mut derived_key = derive_key(passphrase, keyslot)?;
 
     let tweak = [0_u8; 16];
@@ -352,8 +344,8 @@ mod tests {
         let volume_key = vec![0xAB_u8; 64];
 
         // ACT
-        let mut encrypted = encrypt_keyslot(passphrase, &volume_key, &keyslot).unwrap();
-        let decrypted = decrypt_keyslot(passphrase, &keyslot, &mut encrypted).unwrap();
+        let mut encrypted = encrypt(passphrase, &volume_key, &keyslot).unwrap();
+        let decrypted = decrypt(passphrase, &keyslot, &mut encrypted).unwrap();
 
         // ASSERT
         assert_eq!(decrypted, volume_key);
@@ -367,11 +359,11 @@ mod tests {
         let wrong_passphrase = b"wrong_password";
         let volume_key = vec![0xAB_u8; 64];
 
-        let mut encrypted = encrypt_keyslot(correct_passphrase, &volume_key, &keyslot).unwrap();
+        let mut encrypted = encrypt(correct_passphrase, &volume_key, &keyslot).unwrap();
         let ciphertext = encrypted.clone();
 
         // ACT
-        let result = decrypt_keyslot(wrong_passphrase, &keyslot, &mut encrypted);
+        let result = decrypt(wrong_passphrase, &keyslot, &mut encrypted);
 
         // ASSERT
         assert!(!matches!(result, Ok(decrypted) if decrypted == volume_key));
@@ -400,8 +392,8 @@ mod tests {
         let volume_key = vec![0xAB_u8; 64];
 
         // ACT
-        let encrypted1 = encrypt_keyslot(passphrase, &volume_key, &keyslot).unwrap();
-        let encrypted2 = encrypt_keyslot(passphrase, &volume_key, &keyslot).unwrap();
+        let encrypted1 = encrypt(passphrase, &volume_key, &keyslot).unwrap();
+        let encrypted2 = encrypt(passphrase, &volume_key, &keyslot).unwrap();
 
         // ASSERT
         assert_ne!(encrypted1, encrypted2);

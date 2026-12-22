@@ -20,7 +20,7 @@ impl ServiceStateService for Adapter {
         _request: Request<ListServiceStatesRequest>,
     ) -> Result<Response<ListServiceStatesResponse>, Status> {
         let snapshot = self.rx.borrow().clone();
-        let states = snapshot.into_iter().map(to_proto_state).collect();
+        let states = snapshot.into_iter().map(to_proto).collect();
 
         Ok(Response::new(ListServiceStatesResponse { states }))
     }
@@ -30,7 +30,7 @@ pub(crate) fn service(rx: watch::Receiver<Snapshot>) -> ServiceStateServiceServe
     ServiceStateServiceServer::new(Adapter { rx })
 }
 
-fn to_proto_state(state: State) -> ProtoState {
+fn to_proto(state: State) -> ProtoState {
     ProtoState {
         name: state.name,
         status: state.status.to_string(),

@@ -12,7 +12,7 @@ use tui::screen::Screen as _;
 use tui::screen::ansi::Ansi;
 use tui::size::{self, Size};
 
-const TTY_PATH: &str = "/dev/tty0";
+const PATH: &str = "/dev/tty0";
 
 /// A raw TTY handle with terminal mode management.
 pub(crate) struct Tty {
@@ -25,7 +25,7 @@ impl Tty {
     /// Opens the virtual console in raw mode if possible.
     pub(crate) fn open() -> Result<Option<Self>> {
         let fd = match open(
-            TTY_PATH,
+            PATH,
             OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY,
             Mode::empty(),
         ) {
@@ -33,7 +33,7 @@ impl Tty {
             Err(Errno::NOENT) => return Ok(None),
             Err(e) => {
                 return Err(anyhow::Error::from(e))
-                    .with_context(|| format!("failed to open {TTY_PATH}"));
+                    .with_context(|| format!("failed to open {PATH}"));
             }
         };
 
@@ -43,7 +43,7 @@ impl Tty {
                 .context("failed to duplicate tty descriptor for buffered output")?,
         );
         let original = raw::enable(file.as_fd())
-            .with_context(|| format!("failed to set terminal attributes for {TTY_PATH}"))?;
+            .with_context(|| format!("failed to set terminal attributes for {PATH}"))?;
 
         Ok(Some(Self {
             file,

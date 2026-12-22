@@ -13,7 +13,7 @@ use sandbox::cgroup::v2::Tree;
 use sandbox::spawn::{self, Cmd};
 use sandbox::{cgroup, probe};
 
-use super::service::ServiceState;
+use super::service::Instance;
 
 /// Descriptor the child expects its prebound listener on.
 const LISTENER_FD: RawFd = 3;
@@ -27,7 +27,7 @@ pub(crate) struct SpawnResult {
 
 /// Abstraction over spawning a supervised child process.
 pub(crate) trait Spawn {
-    fn spawn(&mut self, state: &mut ServiceState) -> Result<SpawnResult>;
+    fn spawn(&mut self, state: &mut Instance) -> Result<SpawnResult>;
 }
 
 /// Spawns real OS processes under the policy of the service file.
@@ -43,7 +43,7 @@ impl Spawner {
 }
 
 impl Spawn for Spawner {
-    fn spawn(&mut self, state: &mut ServiceState) -> Result<SpawnResult> {
+    fn spawn(&mut self, state: &mut Instance) -> Result<SpawnResult> {
         let sandbox = state
             .service
             .sandbox
@@ -161,8 +161,8 @@ mod tests {
     use super::*;
     use crate::supervisor::service::Service;
 
-    fn make_state(document: &str) -> ServiceState {
-        ServiceState::new(toml::from_str::<Service>(document).expect("service document"))
+    fn make_state(document: &str) -> Instance {
+        Instance::new(toml::from_str::<Service>(document).expect("service document"))
     }
 
     fn spawner() -> Spawner {

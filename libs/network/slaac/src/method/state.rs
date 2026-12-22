@@ -6,7 +6,7 @@ use std::time::Instant;
 
 /// Tracks whether an address is still preferred or already deprecated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AddressState {
+pub(crate) enum Status {
     Preferred,
     Deprecated,
 }
@@ -26,7 +26,7 @@ pub(crate) type ManagedDns = Expiring<Ipv6Addr>;
 pub(crate) struct ManagedAddress {
     pub(crate) address: Ipv6Addr,
     pub(crate) prefix_len: u8,
-    pub(crate) state: AddressState,
+    pub(crate) state: Status,
     pub(crate) valid_until: Instant,
     pub(crate) preferred_until: Instant,
     pub(crate) router: Ipv6Addr,
@@ -61,7 +61,7 @@ impl ManagedAddress {
         Self {
             address,
             prefix_len,
-            state: AddressState::Preferred,
+            state: Status::Preferred,
             valid_until: deadline(u64::from(valid_lifetime_secs), now),
             preferred_until: deadline(u64::from(preferred_lifetime_secs), now),
             router,
@@ -88,7 +88,7 @@ impl ManagedAddress {
         self.preferred_until = new_preferred;
 
         if self.preferred_until > now {
-            self.state = AddressState::Preferred;
+            self.state = Status::Preferred;
         }
     }
 
@@ -97,7 +97,7 @@ impl ManagedAddress {
     }
 
     pub(crate) fn is_preferred(&self, now: Instant) -> bool {
-        self.state == AddressState::Preferred && now < self.preferred_until
+        self.state == Status::Preferred && now < self.preferred_until
     }
 }
 
@@ -112,7 +112,7 @@ mod tests {
     use core::time::Duration;
     use std::time::Instant;
 
-    use super::{AddressState, Expiring, ManagedAddress};
+    use super::{Expiring, ManagedAddress, Status};
 
     const ADDRESS: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 2);
     const ROUTER: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
@@ -163,7 +163,7 @@ mod tests {
         let deprecated = address.is_preferred(at(now, 10));
 
         // ASSERT
-        assert_eq!(address.state, AddressState::Preferred);
+        assert_eq!(address.state, Status::Preferred);
         assert!(preferred);
         assert!(!deprecated);
     }

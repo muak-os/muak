@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use std::path::Path;
 
 use crate::checked::align_up;
-use crate::dir::{EROFS_FT_DIR, Entry};
+use crate::dir::{EROFS_FT_DIRECTORY, Entry};
 use crate::layout::Inode;
 
 pub(super) fn find_parent_nid(
@@ -48,12 +48,12 @@ pub(super) fn sorted_entries(
         Entry {
             name: b".".to_vec(),
             nid: inode.nid,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
         },
         Entry {
             name: b"..".to_vec(),
             nid: parent_nid,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
         },
     ];
 
@@ -84,8 +84,8 @@ mod tests {
     use std::io;
 
     use super::{find_parent_nid, sorted_entries};
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE};
-    use crate::inode::EROFS_INODE_FLAT_PLAIN;
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
+    use crate::inode::EROFS_FLAT_PLAIN;
     use crate::layout::{self, Inode};
     use crate::source::{SizedFile, TreeEntry};
 
@@ -106,7 +106,7 @@ mod tests {
         let files = &mut [SizedFile {
             entry: TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -138,7 +138,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -153,7 +153,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/subdir".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -217,7 +217,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -310,9 +310,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -345,9 +345,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,

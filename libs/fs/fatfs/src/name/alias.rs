@@ -6,7 +6,7 @@ use crate::tree::DirIndex;
 use crate::types::FileMeta;
 
 /// Number of `u64` words one 8.3 alias occupies.
-const ALIAS_WORDS: usize = 2;
+const WORDS: usize = 2;
 /// Highest numeric tail the allocator tries before giving up.
 const MAX_TAIL: u32 = 999_999;
 
@@ -35,13 +35,13 @@ impl<'a> Aliases<'a> {
 }
 
 /// Allocates the unique 8.3 aliases of one directory into an arena region.
-pub(crate) struct AliasAllocator<'a> {
+pub(crate) struct Allocator<'a> {
     slots: &'a mut [u64],
     sorted: &'a mut [u64],
     filled: usize,
 }
 
-impl<'a> AliasAllocator<'a> {
+impl<'a> Allocator<'a> {
     /// Creates an allocator over an empty `slots` region holding `slots.len() / 2` aliases and a
     /// reusable `sorted` scratch region of the same capacity.
     pub(crate) const fn new(slots: &'a mut [u64], sorted: &'a mut [u64]) -> Self {
@@ -89,8 +89,8 @@ impl<'a> AliasAllocator<'a> {
 
     fn push(&mut self, alias: [u8; short::NAME_LEN]) {
         debug_assert!(
-            self.filled < self.slots.len().saturating_div(ALIAS_WORDS)
-                && self.filled < self.sorted.len().saturating_div(ALIAS_WORDS),
+            self.filled < self.slots.len().saturating_div(WORDS)
+                && self.filled < self.sorted.len().saturating_div(WORDS),
             "the alias regions must hold one slot per directory entry"
         );
         let index = self.filled;
@@ -99,11 +99,11 @@ impl<'a> AliasAllocator<'a> {
         }
 
         let at = position(self.sorted, self.filled, &alias);
-        let start = at.saturating_mul(ALIAS_WORDS);
-        let end = self.filled.saturating_mul(ALIAS_WORDS);
+        let start = at.saturating_mul(WORDS);
+        let end = self.filled.saturating_mul(WORDS);
         let source_len = end.saturating_sub(start);
-        if let Some(region) = self.sorted.get_mut(start..end.saturating_add(ALIAS_WORDS)) {
-            region.copy_within(..source_len, ALIAS_WORDS);
+        if let Some(region) = self.sorted.get_mut(start..end.saturating_add(WORDS)) {
+            region.copy_within(..source_len, WORDS);
         }
         if let Some(slot) = slot_mut(self.sorted, at) {
             store(slot, &alias);
@@ -144,7 +144,7 @@ pub(crate) fn assign<'a, 's>(
         let region = names
             .get_mut(start.saturating_mul(2)..end.saturating_mul(2))
             .unwrap_or_default();
-        let mut allocator = AliasAllocator::new(region, &mut *sorted);
+        let mut allocator = Allocator::new(region, &mut *sorted);
         for (name, _) in tree.entries(files, dir_index) {
             allocator.assign(name)?;
         }
@@ -176,14 +176,14 @@ fn position(sorted: &[u64], filled: usize, alias: &[u8; short::NAME_LEN]) -> usi
 }
 
 fn slot(slots: &[u64], index: usize) -> &[u64] {
-    let at = index.saturating_mul(ALIAS_WORDS);
-    slots.get(at..at.saturating_add(ALIAS_WORDS)).unwrap_or(&[])
+    let at = index.saturating_mul(WORDS);
+    slots.get(at..at.saturating_add(WORDS)).unwrap_or(&[])
 }
 
 fn slot_mut(slots: &mut [u64], index: usize) -> Option<&mut [u64]> {
-    let at = index.saturating_mul(ALIAS_WORDS);
+    let at = index.saturating_mul(WORDS);
 
-    slots.get_mut(at..at.saturating_add(ALIAS_WORDS))
+    slots.get_mut(at..at.saturating_add(WORDS))
 }
 
 fn store(slot: &mut [u64], alias: &[u8; short::NAME_LEN]) {
@@ -226,7 +226,7 @@ mod tests {
     fn codec_round_trips_nul_and_ff_bytes() {
         // ARRANGE
         let alias = *b"A\x00\xFFB      C";
-        let mut words = [u64::MAX; ALIAS_WORDS];
+        let mut words = [u64::MAX; WORDS];
 
         // ACT
         store(&mut words, &alias);
@@ -240,9 +240,9 @@ mod tests {
     fn colliding_names_get_sequential_tails() {
         // ARRANGE
         let names = ["bcm2711-rpi-4-b.dtb", "bcm2711-rpi-4-b-plus.dtb"];
-        let mut words = [0_u64; 2 * ALIAS_WORDS];
-        let mut sorted = [u64::MAX; 2 * ALIAS_WORDS];
-        let mut allocator = AliasAllocator::new(&mut words, &mut sorted);
+        let mut words = [0_u64; 2 * WORDS];
+        let mut sorted = [u64::MAX; 2 * WORDS];
+        let mut allocator = Allocator::new(&mut words, &mut sorted);
 
         // ACT
         let first = allocator
@@ -266,9 +266,9 @@ mod tests {
             "MMMMMM~1.TXT",
             "AAAAAA-long-name.txt",
         ];
-        let mut words = [0_u64; 4 * ALIAS_WORDS];
-        let mut sorted = [0_u64; 4 * ALIAS_WORDS];
-        let mut allocator = AliasAllocator::new(&mut words, &mut sorted);
+        let mut words = [0_u64; 4 * WORDS];
+        let mut sorted = [0_u64; 4 * WORDS];
+        let mut allocator = Allocator::new(&mut words, &mut sorted);
 
         // ACT
         let aliases: Vec<[u8; short::NAME_LEN]> = names

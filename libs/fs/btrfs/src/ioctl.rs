@@ -5,7 +5,7 @@ use core::mem::size_of;
 use rustix::ioctl::{Opcode, opcode};
 
 /// Btrfs ioctl magic number.
-pub const BTRFS_IOCTL_MAGIC: u8 = 0x94;
+pub const BTRFS_MAGIC: u8 = 0x94;
 
 /// Maximum path name length for subvolume operations.
 pub const BTRFS_PATH_NAME_MAX: usize = 4087;
@@ -15,13 +15,13 @@ pub const BTRFS_PATH_NAME_MAX: usize = 4087;
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Ioctl for creating a subvolume.
-pub const BTRFS_IOC_SUBVOL_CREATE: Opcode = opcode::write::<VolArgs>(BTRFS_IOCTL_MAGIC, 14);
+pub const BTRFS_IOC_SUBVOL_CREATE: Opcode = opcode::write::<VolArgs>(BTRFS_MAGIC, 14);
 
 /// Ioctl for destroying (deleting) a subvolume/snapshot.
-pub const BTRFS_IOC_SNAP_DESTROY: Opcode = opcode::write::<VolArgs>(BTRFS_IOCTL_MAGIC, 15);
+pub const BTRFS_IOC_SNAP_DESTROY: Opcode = opcode::write::<VolArgs>(BTRFS_MAGIC, 15);
 
 /// Ioctl for quota control operations.
-pub const BTRFS_IOC_QUOTA_CTL: Opcode = opcode::read_write::<QuotaCtlArgs>(BTRFS_IOCTL_MAGIC, 40);
+pub const BTRFS_IOC_QUOTA_CTL: Opcode = opcode::read_write::<QuotaCtlArgs>(BTRFS_MAGIC, 40);
 
 /// Enable quota command.
 pub const BTRFS_QUOTA_CTL_ENABLE: u64 = 1;
@@ -30,13 +30,13 @@ pub const BTRFS_QUOTA_CTL_ENABLE: u64 = 1;
 ///
 /// Kernel defines this as `_IOR(0x94, 43)` but it actually writes data
 /// from userspace to kernel -- a known btrfs encoding inconsistency.
-pub const BTRFS_IOC_QGROUP_LIMIT: Opcode = opcode::read::<QgroupLimitArgs>(BTRFS_IOCTL_MAGIC, 43);
+pub const BTRFS_IOC_QGROUP_LIMIT: Opcode = opcode::read::<QgroupLimitArgs>(BTRFS_MAGIC, 43);
 
 /// Flag: apply `max_rfer` limit.
 pub const BTRFS_QGROUP_LIMIT_MAX_RFER: u64 = 1 << 0;
 
 /// Ioctl for inode lookup.
-pub const BTRFS_IOC_INO_LOOKUP: Opcode = opcode::read_write::<InoLookupArgs>(BTRFS_IOCTL_MAGIC, 18);
+pub const BTRFS_IOC_INO_LOOKUP: Opcode = opcode::read_write::<InoLookupArgs>(BTRFS_MAGIC, 18);
 
 /// First free object ID -- used as `objectid` input to get the subvolume ID.
 pub const BTRFS_FIRST_FREE_OBJECTID: u64 = 256;
@@ -44,7 +44,7 @@ pub const BTRFS_FIRST_FREE_OBJECTID: u64 = 256;
 const BTRFS_INO_LOOKUP_PATH_MAX: usize = 4080;
 
 /// Ioctl for tree search (v1).
-pub const BTRFS_IOC_TREE_SEARCH: Opcode = opcode::read_write::<SearchArgs>(BTRFS_IOCTL_MAGIC, 17);
+pub const BTRFS_IOC_TREE_SEARCH: Opcode = opcode::read_write::<SearchArgs>(BTRFS_MAGIC, 17);
 
 /// Quota tree object ID.
 pub const BTRFS_QUOTA_TREE_OBJECTID: u64 = 8;
@@ -59,18 +59,16 @@ pub const BTRFS_QGROUP_LIMIT_KEY: u32 = 244;
 pub const BTRFS_SEARCH_ARGS_BUFSIZE: usize = 4096 - size_of::<SearchKey>();
 
 /// Ioctl for starting a scrub operation.
-pub const BTRFS_IOC_SCRUB: Opcode =
-    opcode::read_write::<BtrfsIoctlScrubArgs>(BTRFS_IOCTL_MAGIC, 27);
+pub const BTRFS_IOC_SCRUB: Opcode = opcode::read_write::<BtrfsScrubArgs>(BTRFS_MAGIC, 27);
 
 /// Padding element count (109).
 const SCRUB_ARGS_UNUSED: usize = 109;
 
 /// Ioctl for querying filesystem info.
-pub const BTRFS_IOC_FS_INFO: Opcode = opcode::read::<BtrfsIoctlFsInfoArgs>(BTRFS_IOCTL_MAGIC, 31);
+pub const BTRFS_IOC_FS_INFO: Opcode = opcode::read::<BtrfsFsInfoArgs>(BTRFS_MAGIC, 31);
 
 /// Ioctl for querying device info.
-pub const BTRFS_IOC_DEV_INFO: Opcode =
-    opcode::read_write::<BtrfsIoctlDevInfoArgs>(BTRFS_IOCTL_MAGIC, 30);
+pub const BTRFS_IOC_DEV_INFO: Opcode = opcode::read_write::<BtrfsDevInfoArgs>(BTRFS_MAGIC, 30);
 
 /// Maximum UUID size in bytes.
 pub const BTRFS_UUID_SIZE: usize = 16;
@@ -306,7 +304,7 @@ impl BtrfsScrubProgress {
 
 /// Arguments for the scrub ioctls.
 #[repr(C)]
-pub struct BtrfsIoctlScrubArgs {
+pub struct BtrfsScrubArgs {
     /// Device ID.
     pub devid: u64,
     /// Start byte offset.
@@ -327,7 +325,7 @@ pub struct BtrfsIoctlScrubArgs {
 
 /// Filesystem info returned by `BTRFS_IOC_FS_INFO`.
 #[repr(C)]
-pub struct BtrfsIoctlFsInfoArgs {
+pub struct BtrfsFsInfoArgs {
     /// Maximum device ID.
     pub max_id: u64,
     /// Number of devices.
@@ -352,7 +350,7 @@ pub struct BtrfsIoctlFsInfoArgs {
 
 /// Device info returned by `BTRFS_IOC_DEV_INFO`.
 #[repr(C)]
-pub struct BtrfsIoctlDevInfoArgs {
+pub struct BtrfsDevInfoArgs {
     /// Device ID.
     pub devid: u64,
     /// Device UUID.

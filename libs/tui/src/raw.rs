@@ -32,7 +32,7 @@ pub fn capture<Fd: AsFd>(fd: Fd) -> io::Result<Original> {
 pub fn enable<Fd: AsFd>(fd: Fd) -> io::Result<Original> {
     let original = capture(&fd)?;
     let mut raw = original.termios.clone();
-    make_raw(&mut raw);
+    configure(&mut raw);
     tcsetattr(fd, OptionalActions::Flush, &raw).map_err(io::Error::from)?;
 
     Ok(original)
@@ -47,7 +47,7 @@ pub fn restore<Fd: AsFd>(fd: Fd, original: &Original) -> io::Result<()> {
     tcsetattr(fd, OptionalActions::Flush, &original.termios).map_err(io::Error::from)
 }
 
-fn make_raw(termios: &mut Termios) {
+fn configure(termios: &mut Termios) {
     termios.input_modes &= !(InputModes::IGNBRK
         | InputModes::BRKINT
         | InputModes::PARMRK

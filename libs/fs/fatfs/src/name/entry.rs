@@ -4,10 +4,10 @@ use super::{lfn, short};
 use crate::types::{ATTR_DIRECTORY, ATTR_VOLUME_ID};
 
 /// Length in bytes of one directory entry on disk.
-pub(crate) const ENTRY_LEN: u64 = 32;
+pub(crate) const LEN: u64 = 32;
 
 /// Bytes in one directory entry.
-pub(crate) const ENTRY_BYTES: usize = 32;
+pub(crate) const BYTES: usize = 32;
 /// Bytes in the `.` and `..` entry pair.
 const DOT_BYTES: usize = 64;
 /// Fixed creation, access and write date: 1980-01-01, the FAT epoch.
@@ -22,7 +22,7 @@ pub(crate) fn entries<'a>(
     attr: u8,
     cluster: u32,
     size: u32,
-) -> impl Iterator<Item = [u8; ENTRY_BYTES]> + 'a {
+) -> impl Iterator<Item = [u8; BYTES]> + 'a {
     (!short::fits(alias, name))
         .then(|| lfn::fragments(name, lfn::checksum(alias)))
         .into_iter()
@@ -31,21 +31,21 @@ pub(crate) fn entries<'a>(
 }
 
 /// Predicts the number of bytes `entries` yields for `name`.
-pub(crate) fn entry_bytes_len(name: &str, alias: &[u8; short::NAME_LEN]) -> u64 {
+pub(crate) fn bytes_len(name: &str, alias: &[u8; short::NAME_LEN]) -> u64 {
     if short::fits(alias, name) {
-        return ENTRY_LEN;
+        return LEN;
     }
 
-    ENTRY_LEN.saturating_mul(lfn::fragment_count(name).saturating_add(1))
+    LEN.saturating_mul(lfn::fragment_count(name).saturating_add(1))
 }
 
 /// Encodes the `.` and `..` entries of a directory.
 pub(crate) fn dot_entries(me: u32, parent: u32) -> [u8; DOT_BYTES] {
     let mut entries = [0_u8; DOT_BYTES];
-    if let Some(slot) = entries.get_mut(..ENTRY_BYTES) {
+    if let Some(slot) = entries.get_mut(..BYTES) {
         slot.copy_from_slice(&entry(&dotted(b"."), ATTR_DIRECTORY, me, 0));
     }
-    if let Some(slot) = entries.get_mut(ENTRY_BYTES..) {
+    if let Some(slot) = entries.get_mut(BYTES..) {
         slot.copy_from_slice(&entry(&dotted(b".."), ATTR_DIRECTORY, parent, 0));
     }
 
@@ -53,12 +53,12 @@ pub(crate) fn dot_entries(me: u32, parent: u32) -> [u8; DOT_BYTES] {
 }
 
 /// Encodes the volume label entry of the root directory.
-pub(crate) fn label_entry(label: &[u8; short::NAME_LEN]) -> [u8; ENTRY_BYTES] {
+pub(crate) fn volume_label(label: &[u8; short::NAME_LEN]) -> [u8; BYTES] {
     entry(label, ATTR_VOLUME_ID, 0, 0)
 }
 
-fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> [u8; ENTRY_BYTES] {
-    let mut encoded = [0_u8; ENTRY_BYTES];
+fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> [u8; BYTES] {
+    let mut encoded = [0_u8; BYTES];
     if let Some(slot) = encoded.get_mut(..short::NAME_LEN) {
         slot.copy_from_slice(name);
     }
@@ -85,13 +85,13 @@ fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> [u8
     encoded
 }
 
-fn put_u16(buf: &mut [u8; ENTRY_BYTES], offset: usize, value: u16) {
+fn put_u16(buf: &mut [u8; BYTES], offset: usize, value: u16) {
     if let Some(slot) = buf.get_mut(offset..offset.saturating_add(2)) {
         slot.copy_from_slice(&value.to_le_bytes());
     }
 }
 
-fn put_u32(buf: &mut [u8; ENTRY_BYTES], offset: usize, value: u32) {
+fn put_u32(buf: &mut [u8; BYTES], offset: usize, value: u32) {
     if let Some(slot) = buf.get_mut(offset..offset.saturating_add(4)) {
         slot.copy_from_slice(&value.to_le_bytes());
     }
@@ -113,14 +113,14 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
-    use crate::name::alias::AliasAllocator;
+    use crate::name::alias::Allocator;
     use crate::types::ATTR_ARCHIVE;
 
     fn alias(name: &str) -> [u8; short::NAME_LEN] {
         let mut words = [0_u64; 2];
         let mut sorted = [0_u64; 2];
 
-        AliasAllocator::new(&mut words, &mut sorted)
+        Allocator::new(&mut words, &mut sorted)
             .assign(name)
             .expect("alias must be assigned")
     }
@@ -179,7 +179,7 @@ mod tests {
         let entries = dot_entries(9, 2);
 
         // ACT
-        let (dot, dotdot) = entries.split_at(ENTRY_BYTES);
+        let (dot, dotdot) = entries.split_at(BYTES);
 
         // ASSERT
         assert_eq!(dot.get(..3), Some(&b".  "[..]), "`.` name");
@@ -196,7 +196,7 @@ mod tests {
         let label = crate::types::VolumeLabel::DEFAULT;
 
         // ACT
-        let encoded = label_entry(label.as_bytes());
+        let encoded = volume_label(label.as_bytes());
 
         // ASSERT
         assert_eq!(
@@ -223,10 +223,9 @@ mod tests {
         for (name, wants_lfn) in cases {
             let short = alias(name);
 
-            let encoded: Vec<[u8; ENTRY_BYTES]> =
-                entries(name, &short, ATTR_ARCHIVE, 2, 0).collect();
-            let len = u64::try_from(encoded.len().saturating_mul(ENTRY_BYTES)).unwrap_or(u64::MAX);
-            assert_eq!(len, entry_bytes_len(name, &short), "length of {name}");
+            let encoded: Vec<[u8; BYTES]> = entries(name, &short, ATTR_ARCHIVE, 2, 0).collect();
+            let len = u64::try_from(encoded.len().saturating_mul(BYTES)).unwrap_or(u64::MAX);
+            assert_eq!(len, bytes_len(name, &short), "length of {name}");
             assert_eq!(encoded.len() > 1, wants_lfn, "LFN of {name}");
         }
     }

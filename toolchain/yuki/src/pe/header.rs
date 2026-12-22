@@ -10,19 +10,19 @@ use super::section::{self, Table};
 use crate::error::{Result, YukiError};
 
 const COFF_NUMBER_OF_SECTIONS_OFFSET: usize = offset_of!(ImageFileHeader, number_of_sections);
-const OPT_HEADER_SIZE_OF_IMAGE_OFFSET: usize = offset_of!(ImageOptionalHeader64, size_of_image);
+const OPT_SIZE_OF_IMAGE_OFFSET: usize = offset_of!(ImageOptionalHeader64, size_of_image);
 
 pub(crate) fn patch(prefix: &mut [u8], metadata: &Metadata, table: &Table) -> Result<()> {
     let appended = u16::try_from(table.sections.len()).map_err(|_source| {
         YukiError::InvalidPeStructure("appended section count does not fit in u16".to_owned())
     })?;
     let total_sections = metadata.existing_section_count.saturating_add(appended);
-    header_fields(prefix, metadata, table, total_sections)?;
+    fields(prefix, metadata, table, total_sections)?;
 
     section_headers(prefix, metadata, table)
 }
 
-fn header_fields(
+fn fields(
     prefix: &mut [u8],
     metadata: &Metadata,
     table: &Table,
@@ -83,7 +83,7 @@ const fn section_count_offset(metadata: &Metadata) -> usize {
 const fn size_of_image_offset(metadata: &Metadata) -> usize {
     metadata
         .optional_header_offset
-        .saturating_add(OPT_HEADER_SIZE_OF_IMAGE_OFFSET)
+        .saturating_add(OPT_SIZE_OF_IMAGE_OFFSET)
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use base64ct::{Base64, Encoding as _};
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
-use crate::codec::{Codec as _, TomlCodec};
+use crate::codec::{Codec as _, Toml};
 
 const CONFIG_FILE: &str = "config.toml";
 
@@ -82,7 +82,7 @@ impl ClientConfig {
         let contents = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read config from {}", path.display()))?;
 
-        TomlCodec::decode(&contents)
+        Toml::decode(&contents)
             .with_context(|| format!("Failed to parse config from {}", path.display()))
     }
 
@@ -99,7 +99,7 @@ impl ClientConfig {
                 .with_context(|| format!("Failed to create config dir {}", parent.display()))?;
         }
 
-        let contents = TomlCodec::encode(self).context("Failed to serialize config")?;
+        let contents = Toml::encode(self).context("Failed to serialize config")?;
 
         AtomicFile::new(&path, AllowOverwrite)
             .write(|file| file.write_all(contents.as_bytes()))

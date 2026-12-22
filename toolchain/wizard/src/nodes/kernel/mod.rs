@@ -12,11 +12,11 @@ use crate::artifact::Artifact;
 use crate::error::{Result, WizardError};
 use crate::nodes::layers::Layer;
 use crate::nodes::{NodeDescriptor, NodeKind, measured_sizes};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::{NodePorts, OutputStream};
 
 pub(crate) const KERNEL: PortId = PortId(0);
@@ -41,17 +41,17 @@ const MODULE_FILE_CONTEXTS: &[u8] = b"/lib/modules    system_u:object_r:modules_
 const MODULE_LAYER_NAME: &str = "modules";
 
 /// Source node meaning no dependencies.
-const fn dependencies(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
 /// The kernel image and the cmdline file.
-fn produces(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     vec![(KERNEL, Artifact::Kernel), (CMDLINE, Artifact::Cmdline)]
 }
 
 /// Exact kernel and cmdline sizes, measured from the image's eStargz TOC.
-fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
+fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let source = ctx.build.kernel().source();
 
     let sizes = measured_sizes(source, ctx.build.arch(), ctx.strategy)?;
@@ -82,11 +82,7 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 }
 
 /// Pulls the kernel package once and routes known files to their output streams.
-fn run(
-    kind: NodeKind,
-    ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
-) -> Result<NodeReport> {
+fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let source = ctx.build.kernel().source();
     let mut outputs: Vec<(PortId, OutputStream<'_>)> = ports.output_pairs_from(PortId(0), None)?;
     let mut seen_cmdline = false;
@@ -112,7 +108,7 @@ fn run(
 }
 
 /// The kernel modules initramfs layer: only the files under `lib/modules`.
-pub(crate) fn module_layer(ctx: &BuildContext<'_, '_>) -> Result<Layer> {
+pub(crate) fn module_layer(ctx: &Inputs<'_, '_>) -> Result<Layer> {
     Ok(Layer {
         name: MODULE_LAYER_NAME.to_owned(),
         source: ctx.build.kernel().source().to_owned(),

@@ -6,15 +6,15 @@ use sbolt::signature;
 use crate::artifact::Artifact;
 use crate::error::{Result, WizardError};
 use crate::nodes::{NodeDescriptor, NodeKind, uki};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::NodePorts;
 
-pub(crate) const SIGN_INPUT: PortId = PortId(0);
-pub(crate) const SIGN_OUTPUT: PortId = PortId(1);
+pub(crate) const INPUT: PortId = PortId(0);
+pub(crate) const OUTPUT: PortId = PortId(1);
 
 pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     dependencies,
@@ -24,27 +24,27 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
 };
 
 /// The unsigned UKI stream from the Uki node.
-fn dependencies(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
-    vec![Dependency::new(NodeKind::Uki, uki::UKI_OUTPUT, SIGN_INPUT)]
+fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
+    vec![Dependency::new(NodeKind::Uki, uki::OUTPUT, INPUT)]
 }
 
 /// The signed UKI.
-fn produces(_kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+fn produces(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     match ctx.signing {
-        Some(_) => vec![(SIGN_OUTPUT, Artifact::Uki)],
+        Some(_) => vec![(OUTPUT, Artifact::Uki)],
         None => Vec::new(),
     }
 }
 
 /// The signed output size of the unsigned input.
-fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
-    let input = graph.node(id)?.input(SIGN_INPUT)?;
+fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
+    let input = graph.node(id)?.input(INPUT)?;
     let unsigned = graph.stream(input)?.size;
     let signing = ctx
         .signing
         .ok_or_else(|| WizardError::BuildError("sign node requires a signing pair".to_owned()))?;
     let total = signed_size(unsigned, signing)?;
-    let output = graph.stream_mut(graph.node(id)?.output(SIGN_OUTPUT)?)?;
+    let output = graph.stream_mut(graph.node(id)?.output(OUTPUT)?)?;
     output.size = total;
     "uki.efi".clone_into(&mut output.name);
 
@@ -52,13 +52,9 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 }
 
 /// Streams the unsigned UKI through sbolt into the final output.
-fn run(
-    _kind: NodeKind,
-    ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
-) -> Result<NodeReport> {
-    let mut input = ports.input(SIGN_INPUT)?;
-    let mut output = ports.output(SIGN_OUTPUT)?;
+fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
+    let mut input = ports.input(INPUT)?;
+    let mut output = ports.output(OUTPUT)?;
     let signing = ctx
         .signing
         .ok_or_else(|| WizardError::BuildError("sign node requires a signing pair".to_owned()))?;

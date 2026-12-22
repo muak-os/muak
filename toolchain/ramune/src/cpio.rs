@@ -12,7 +12,7 @@ const TRAILER: &str = "TRAILER!!!";
 
 /// Fields for a CPIO `newc` format header entry.
 #[derive(Debug, Default)]
-struct CpioHeader {
+struct Header {
     ino: u32,
     mode: u32,
     uid: u32,
@@ -42,13 +42,13 @@ pub(crate) fn write_entry<W: Write>(
 
     let mut position = write_header(
         writer,
-        &CpioHeader {
+        &Header {
             ino,
             mode,
             nlink: 1,
             filesize: size,
             namesize,
-            ..CpioHeader::default()
+            ..Header::default()
         },
     )?;
 
@@ -93,7 +93,7 @@ pub(crate) const fn trailer_size() -> u64 {
     124
 }
 
-fn write_header<W: Write>(writer: &mut W, header: &CpioHeader) -> Result<usize> {
+fn write_header<W: Write>(writer: &mut W, header: &Header) -> Result<usize> {
     let header_text = header_string(header);
     writer
         .write_all(header_text.as_bytes())
@@ -102,7 +102,7 @@ fn write_header<W: Write>(writer: &mut W, header: &CpioHeader) -> Result<usize> 
     Ok(header_text.len())
 }
 
-fn header_string(header: &CpioHeader) -> String {
+fn header_string(header: &Header) -> String {
     format!(
         "{NEWC_MAGIC}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}",
         header.ino,

@@ -11,20 +11,20 @@ use anyhow::{Context as _, Result, anyhow};
 use rustix::fs::sync;
 use rustix::system::{RebootCommand, reboot};
 
-use super::{UPDATE_DIR, snapshot};
+use super::{DIR, snapshot};
 
 #[cfg(target_arch = "x86_64")]
-const SYS_KEXEC_FILE_LOAD: libc::c_long = 320;
+const SYS_FILE_LOAD: libc::c_long = 320;
 
 #[cfg(target_arch = "aarch64")]
-const SYS_KEXEC_FILE_LOAD: libc::c_long = 294;
+const SYS_FILE_LOAD: libc::c_long = 294;
 
 #[cfg(target_arch = "riscv64")]
-const SYS_KEXEC_FILE_LOAD: libc::c_long = 294;
+const SYS_FILE_LOAD: libc::c_long = 294;
 
 /// Loads the staged kernel via kexec and reboots into it.
 pub(crate) fn run(update_id: &str) -> Result<()> {
-    let update_dir = Path::new(UPDATE_DIR);
+    let update_dir = Path::new(DIR);
     let kernel_path = update_dir.join("assets").join("kernel");
     let initrd_path = update_dir.join("assets").join("initramfs");
 
@@ -62,7 +62,7 @@ fn load(kernel_path: &Path, initrd_path: &Path, update_id: &str) -> Result<()> {
     // SAFETY: kexec_file_load syscall with valid file descriptors and null-terminated string
     let res = unsafe {
         libc::syscall(
-            SYS_KEXEC_FILE_LOAD,
+            SYS_FILE_LOAD,
             kernel.as_raw_fd(),
             initrd.as_raw_fd(),
             libc::size_t::try_from(cmdline.as_bytes_with_nul().len()).unwrap_or(0),

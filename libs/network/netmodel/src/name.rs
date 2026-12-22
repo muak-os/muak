@@ -127,15 +127,15 @@ impl Serialize for Name {
 #[cfg(feature = "serde")]
 impl<'de> Deserialize<'de> for Name {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_str(NameVisitor)
+        deserializer.deserialize_str(Visitor)
     }
 }
 
 #[cfg(feature = "serde")]
-struct NameVisitor;
+struct Visitor;
 
 #[cfg(feature = "serde")]
-impl serde::de::Visitor<'_> for NameVisitor {
+impl serde::de::Visitor<'_> for Visitor {
     type Value = Name;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

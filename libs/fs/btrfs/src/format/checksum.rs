@@ -20,7 +20,7 @@ pub(super) fn btrfs_name_hash(name: &[u8]) -> u64 {
 }
 
 // Compute checksum and write to buffer as little-endian.
-pub(super) fn compute_checksum(data: &[u8]) -> [u8; 4] {
+pub(super) fn compute(data: &[u8]) -> [u8; 4] {
     crc32c_append(0, data).to_le_bytes()
 }
 
@@ -54,24 +54,24 @@ mod tests {
     }
 
     #[test]
-    fn compute_checksum_matches_crc32c_reference_vector() {
+    fn matches_crc32c_reference_vector() {
         // ARRANGE
         let data = b"123456789";
 
         // ACT
-        let checksum = compute_checksum(data);
+        let checksum = compute(data);
 
         // ASSERT
         assert_eq!(checksum, [0x83, 0x92, 0x06, 0xE3]);
     }
 
     #[test]
-    fn compute_checksum_of_empty_input_is_zero() {
+    fn of_empty_input_is_zero() {
         // ARRANGE
         let data: &[u8] = b"";
 
         // ACT
-        let checksum = compute_checksum(data);
+        let checksum = compute(data);
 
         // ASSERT
         assert_eq!(checksum, [0, 0, 0, 0]);

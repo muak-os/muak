@@ -11,7 +11,7 @@ use super::builders::{
 };
 use super::chunk::{
     BTRFS_BLOCK_GROUP_DATA, BTRFS_BLOCK_GROUP_DUP, BTRFS_BLOCK_GROUP_METADATA,
-    BTRFS_BLOCK_GROUP_SYSTEM, ChunkBuilder,
+    BTRFS_BLOCK_GROUP_SYSTEM, Builder,
 };
 use super::layout::{
     self, BTRFS_BLOCK_GROUP_TREE_OBJECTID, BTRFS_CHUNK_TREE_OBJECTID, BTRFS_CSUM_TREE_OBJECTID,
@@ -19,7 +19,7 @@ use super::layout::{
     BTRFS_DEV_TREE_OBJECTID, BTRFS_EXTENT_TREE_OBJECTID, BTRFS_FIRST_CHUNK_TREE_OBJECTID,
     BTRFS_FREE_SPACE_TREE_OBJECTID, BTRFS_FS_TREE_OBJECTID, BTRFS_MKFS_DATA_GROUP_SIZE,
     BTRFS_MKFS_METADATA_TREE_BLOCK_COUNT, BTRFS_MKFS_SYSTEM_DUP_SIZE, BTRFS_ROOT_TREE_OBJECTID,
-    BTRFS_UUID_TREE_OBJECTID, DiskLayout,
+    BTRFS_UUID_TREE_OBJECTID, Layout,
 };
 use super::node::LeafBuilder;
 use super::structures::{
@@ -97,7 +97,7 @@ const DIR_ITEM_BUFFER_SIZE: usize = size_of::<BtrfsDirItem>() + 16;
 // Context for building trees.
 #[derive(Debug)]
 pub(super) struct TreeContext<'a> {
-    pub layout: &'a DiskLayout,
+    pub layout: &'a Layout,
     pub fsid: &'a [u8; BTRFS_UUID_SIZE],
     pub chunk_uuid: &'a [u8; BTRFS_UUID_SIZE],
     pub dev_uuid: &'a [u8; BTRFS_UUID_SIZE],
@@ -110,7 +110,7 @@ impl<'a> TreeContext<'a> {
     // Create a new tree context.
     #[must_use = "the context must be used to write the tree"]
     pub(super) const fn new(
-        layout: &'a DiskLayout,
+        layout: &'a Layout,
         fsid: &'a [u8; BTRFS_UUID_SIZE],
         chunk_uuid: &'a [u8; BTRFS_UUID_SIZE],
         dev_uuid: &'a [u8; BTRFS_UUID_SIZE],
@@ -178,7 +178,7 @@ impl TreeBuilder for ChunkTreeBuilder {
         builder.add_struct(BTRFS_DEV_ITEMS_OBJECTID, BTRFS_DEV_ITEM_KEY, 1, &dev_item)?;
 
         // Data chunk (SINGLE)
-        let data_chunk = ChunkBuilder::single(
+        let data_chunk = Builder::single(
             BTRFS_MKFS_DATA_GROUP_SIZE,
             BTRFS_BLOCK_GROUP_DATA,
             ctx.layout.data_phys(),
@@ -192,7 +192,7 @@ impl TreeBuilder for ChunkTreeBuilder {
         )?;
 
         // System chunk (DUP)
-        let sys_chunk = ChunkBuilder::dup(
+        let sys_chunk = Builder::dup(
             BTRFS_MKFS_SYSTEM_DUP_SIZE,
             BTRFS_BLOCK_GROUP_SYSTEM,
             ctx.layout.sys_phys_0(),
@@ -207,7 +207,7 @@ impl TreeBuilder for ChunkTreeBuilder {
         )?;
 
         // Metadata chunk (DUP)
-        let meta_chunk = ChunkBuilder::dup(
+        let meta_chunk = Builder::dup(
             ctx.layout.meta_stripe_size(),
             BTRFS_BLOCK_GROUP_METADATA,
             ctx.layout.meta_phys_0(),
@@ -371,7 +371,7 @@ impl TreeBuilder for BlockGroupTreeBuilder {
             builder,
             ctx.layout.meta_logical(),
             ctx.layout.meta_stripe_size(),
-            DiskLayout::meta_bytes_used(),
+            Layout::meta_bytes_used(),
             BTRFS_BLOCK_GROUP_METADATA | BTRFS_BLOCK_GROUP_DUP,
         )?;
 
@@ -769,9 +769,9 @@ fn add_chunk_item(
     ctx: &TreeContext<'_>,
     objectid: u64,
     offset: u64,
-    chunk: &ChunkBuilder,
+    chunk: &Builder,
 ) -> Result<()> {
-    let mut buf = [0_u8; ChunkBuilder::MAX_BYTES];
+    let mut buf = [0_u8; Builder::MAX_BYTES];
     let len = chunk.build_into(ctx.dev_uuid, &mut buf)?;
     let payload = buf
         .get(..len)
@@ -940,7 +940,7 @@ mod tests {
     }
 
     struct Fixture {
-        layout: DiskLayout,
+        layout: Layout,
         fsid: [u8; BTRFS_UUID_SIZE],
         chunk_uuid: [u8; BTRFS_UUID_SIZE],
         dev_uuid: [u8; BTRFS_UUID_SIZE],
@@ -963,7 +963,7 @@ mod tests {
 
     fn fixture() -> Fixture {
         Fixture {
-            layout: DiskLayout::new(DEVICE_5G),
+            layout: Layout::new(DEVICE_5G),
             fsid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0x01],
             chunk_uuid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0x02],
             dev_uuid: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0x03],

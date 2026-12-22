@@ -160,12 +160,12 @@ mod tests {
     use alloc::{format, vec};
 
     use super::*;
-    use crate::name::alias::AliasAllocator;
+    use crate::name::alias::Allocator;
 
     fn assigned(names: &[&str]) -> Vec<String> {
         let mut words = vec![0_u64; names.len().saturating_mul(2)];
         let mut sorted = vec![0_u64; names.len().saturating_mul(2)];
-        let mut allocator = AliasAllocator::new(&mut words, &mut sorted);
+        let mut allocator = Allocator::new(&mut words, &mut sorted);
 
         names
             .iter()
@@ -297,7 +297,7 @@ mod tests {
         // ARRANGE
         let mut words = [0_u64; 4];
         let mut sorted = [0_u64; 4];
-        let mut allocator = AliasAllocator::new(&mut words, &mut sorted);
+        let mut allocator = Allocator::new(&mut words, &mut sorted);
         let identity = allocator.assign("CONFIG.TXT").expect("alias");
         let tailed = allocator.assign("config.txt").expect("alias");
 

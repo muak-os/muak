@@ -18,7 +18,7 @@ pub(crate) struct PlannedPartition {
 }
 
 /// Everything the install will resolve, create and destroy.
-pub(crate) struct InstallPlan {
+pub(crate) struct Plan {
     pub system: Disk,
     pub wipe: bool,
     pub partitions: Vec<PlannedPartition>,
@@ -29,7 +29,7 @@ pub(crate) async fn resolve(
     config: &system::Config,
     force: bool,
     allow_system_disk: bool,
-) -> Result<InstallPlan> {
+) -> Result<Plan> {
     let inventory = disk::list_disks().await?;
     let targets = disk::target::resolve_with(&config.disk, &inventory)?;
     let doc = disk::load_document()?;
@@ -46,7 +46,7 @@ pub(crate) async fn resolve(
     .await
     .context("preflight task")??;
 
-    Ok(InstallPlan {
+    Ok(Plan {
         system,
         wipe: doc.wipe(),
         partitions: partitions_for(&targets.system, &layout),

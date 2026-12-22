@@ -7,10 +7,10 @@ use tui::style::{AnsiColor, bold_fg};
 use tui::text::{Line, Span};
 use tui::units;
 
-use crate::state::SystemState;
+use crate::state::Snapshot;
 
 /// Draws the summary header line and returns the next row.
-pub(super) fn draw<S: Screen>(screen: &mut S, state: &SystemState, row: u16) -> io::Result<u16> {
+pub(super) fn draw<S: Screen>(screen: &mut S, state: &Snapshot, row: u16) -> io::Result<u16> {
     let uptime = &state.uptime;
     let total = units::bytes(state.memory.total_kb.saturating_mul(1024));
 
@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn version_is_rendered_without_an_extra_prefix() {
         // ARRANGE
-        let state = SystemState {
+        let state = Snapshot {
             hostname: "muak".to_owned(),
             version: "v1.1.0-nightly.2026-10-30.gce1327e3".to_owned(),
             uptime: Uptime::default(),

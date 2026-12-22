@@ -8,7 +8,7 @@ use dhcp_proto::ParsedOptions;
 
 use crate::Lease;
 
-const DEFAULT_LEASE_SECS: u32 = 3600;
+const DEFAULT_SECS: u32 = 3600;
 const DEFAULT_PREFIX_LEN: u8 = 24;
 
 impl Lease {
@@ -26,7 +26,7 @@ impl Lease {
         server_ip: Ipv4Addr,
         options: ParsedOptions<'_>,
     ) -> Self {
-        let lease_seconds = options.lease_time.unwrap_or(DEFAULT_LEASE_SECS);
+        let lease_seconds = options.lease_time.unwrap_or(DEFAULT_SECS);
         let prefix_len = options.subnet_mask.map_or(DEFAULT_PREFIX_LEN, |mask| {
             let ones = mask.octets().into_iter().map(u8::count_ones).sum::<u32>();
             u8::try_from(ones).unwrap_or(DEFAULT_PREFIX_LEN)
@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(lease.prefix_len, DEFAULT_PREFIX_LEN);
         assert_eq!(
             lease.lease_time,
-            Duration::from_secs(u64::from(DEFAULT_LEASE_SECS))
+            Duration::from_secs(u64::from(DEFAULT_SECS))
         );
         assert!(lease.gateway.is_none());
         assert_eq!(lease.dns_servers, Vec::<Ipv4Addr>::new());

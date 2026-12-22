@@ -35,7 +35,7 @@ pub enum Action {
 pub(crate) fn handle(action: Action, console: &Console) -> Result<()> {
     match action {
         Action::List => list(console),
-        Action::Use { name } => use_context(&name, console),
+        Action::Use { name } => switch(&name, console),
         Action::Info => info(console),
         Action::Add {
             name,
@@ -83,7 +83,7 @@ fn list(console: &Console) -> Result<()> {
 }
 
 /// Switches to the specified context.
-fn use_context(name: &str, console: &Console) -> Result<()> {
+fn switch(name: &str, console: &Console) -> Result<()> {
     let mut config = ClientConfig::load()?;
     config.set_current(name)?;
     config.save()?;

@@ -15,12 +15,12 @@ use crate::error::{Result, UkiError};
 /// Length in bytes of one PE section table entry.
 pub(crate) const SECTION_HEADER_LEN: usize = IMAGE_SIZEOF_SECTION_HEADER;
 /// Length in bytes of the DOS header up to and including the PE pointer.
-pub(crate) const DOS_LEN: usize = DOS_PE_POINTER_RANGE.end;
+pub(crate) const DOS_LEN: usize = DOS_POINTER_RANGE.end;
 /// Byte range of the PE header pointer (`e_lfanew`) within the DOS header.
-pub(crate) const DOS_PE_POINTER_RANGE: Range<usize> =
-    DOS_PE_POINTER_OFFSET..DOS_PE_POINTER_OFFSET + size_of::<u32>();
+pub(crate) const DOS_POINTER_RANGE: Range<usize> =
+    DOS_POINTER_OFFSET..DOS_POINTER_OFFSET + size_of::<u32>();
 
-const DOS_PE_POINTER_OFFSET: usize = 0x3C;
+const DOS_POINTER_OFFSET: usize = 0x3C;
 const DOS_MAGIC_RANGE: Range<usize> = 0..size_of::<u16>();
 const SECTION_COUNT_RANGE: Range<usize> =
     offset_of!(ImageFileHeader, number_of_sections)..offset_of!(ImageFileHeader, time_date_stamp);
@@ -106,7 +106,7 @@ impl Image<'_> {
 
 /// Returns the file offset of the NT headers recorded in the DOS header.
 pub(crate) fn nt_headers_offset(dos: &[u8]) -> Result<u64> {
-    let offset = u32::from_le_bytes(word(dos, DOS_PE_POINTER_RANGE)?);
+    let offset = u32::from_le_bytes(word(dos, DOS_POINTER_RANGE)?);
 
     Ok(u64::from(offset))
 }

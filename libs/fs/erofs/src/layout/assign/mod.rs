@@ -13,9 +13,9 @@ use super::Inode;
 use crate::SLOT_SIZE;
 use crate::checked::align_up;
 use crate::compress::Compression;
-use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
 use crate::error::Result;
-use crate::inode::COMPACT_INODE_SIZE;
+use crate::inode::COMPACT_SIZE;
 use crate::source::SizedFile;
 use crate::superblock::EROFS_SUPER_OFFSET;
 
@@ -62,7 +62,7 @@ pub(super) fn nids_and_layouts(
     let bs = sizes::block_size();
     let do_compress = compression.is_enabled();
     let mut meta_offset = meta_start(do_compress);
-    let visit_order = order::bfs_order(inodes, path_to_idx);
+    let visit_order = order::bfs(inodes, path_to_idx);
 
     for i in visit_order {
         let slot_offset = meta_offset;
@@ -73,10 +73,12 @@ pub(super) fn nids_and_layouts(
             continue;
         };
         let xattr_size = inode.xattr_payload.len();
-        let inode_header = COMPACT_INODE_SIZE.saturating_add(xattr_size);
+        let inode_header = COMPACT_SIZE.saturating_add(xattr_size);
 
         let advance = match inode.file_type {
-            EROFS_FT_DIR => dir::layout(inodes, i, nid, slot_offset, inode_header, path_to_idx, bs),
+            EROFS_FT_DIRECTORY => {
+                dir::layout(inodes, i, nid, slot_offset, inode_header, path_to_idx, bs)
+            }
             EROFS_FT_SYMLINK => file::symlink(inodes, i, nid, slot_offset, inode_header, bs),
             EROFS_FT_REG_FILE => file::regular(
                 inodes,
@@ -100,7 +102,7 @@ pub(super) fn nids_and_layouts(
 
 /// Assign data block addresses after all NIDs are computed.
 pub(super) fn data_block_addrs(inodes: &mut [Inode], do_compress: bool) {
-    data::data_block_addrs(inodes, do_compress);
+    data::block_addrs(inodes, do_compress);
 }
 
 /// Compute the total image size from the layout.
@@ -121,8 +123,8 @@ mod tests {
     use super::nids_and_layouts;
     use crate::SLOT_SIZE;
     use crate::compress::Compression;
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
-    use crate::inode::EROFS_INODE_FLAT_PLAIN;
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+    use crate::inode::EROFS_FLAT_PLAIN;
     use crate::layout::{ImagePlan, Inode, plan};
     use crate::source::{SizedFile, TreeEntry};
 
@@ -154,7 +156,7 @@ mod tests {
         let inodes = &planned.inodes;
         let root = inodes.first().expect("root inode");
         assert_eq!(root.nid, 36);
-        assert_eq!(root.file_type, EROFS_FT_DIR);
+        assert_eq!(root.file_type, EROFS_FT_DIRECTORY);
         assert_eq!(
             inodes
                 .iter()
@@ -202,7 +204,7 @@ mod tests {
             nlink: 1,
             file_type,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -225,7 +227,7 @@ mod tests {
         // ARRANGE
         let entry = TreeEntry {
             rel_path: "/".to_owned(),
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
             mode: 0o40755,
             uid: 0,
@@ -259,7 +261,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -327,7 +329,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -372,7 +374,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/subdir".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -415,7 +417,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0o40755,
                     uid: 0,
@@ -480,7 +482,7 @@ mod tests {
     #[test]
     fn assign_nids_special_file_gets_flat_plain() {
         // ARRANGE
-        let mut root = flat_plain_inode("/", EROFS_FT_DIR);
+        let mut root = flat_plain_inode("/", EROFS_FT_DIRECTORY);
         root.children = vec!["/dev".to_owned()];
         let mut special = flat_plain_inode("/dev", 3);
         special.rdev = 0x0501;
@@ -492,7 +494,7 @@ mod tests {
             SizedFile {
                 entry: TreeEntry {
                     rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIR,
+                    file_type: EROFS_FT_DIRECTORY,
                     size: 0,
                     mode: 0,
                     uid: 0,
@@ -527,7 +529,7 @@ mod tests {
 
         // ASSERT
         let special = inodes.get(1).expect("special inode");
-        assert_eq!(special.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(special.datalayout, EROFS_FLAT_PLAIN);
         assert_ne!(special.nid, 0);
     }
 }

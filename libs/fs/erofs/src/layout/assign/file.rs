@@ -8,8 +8,7 @@ use crate::checked::align_up;
 use crate::compress::{self, Compression};
 use crate::error::{ErofsError, Result};
 use crate::inode::{
-    EROFS_INODE_COMPRESSED_COMPACT, EROFS_INODE_FLAT_INLINE, EROFS_INODE_FLAT_PLAIN,
-    Z_EROFS_MAP_HEADER_SIZE,
+    EROFS_COMPRESSED_COMPACT, EROFS_FLAT_INLINE, EROFS_FLAT_PLAIN, Z_EROFS_MAP_HEADER_SIZE,
 };
 use crate::layout::Inode;
 use crate::source::SizedFile;
@@ -32,10 +31,10 @@ pub(super) fn symlink(
     inode.size = truncate_usize_to_u32(target_len);
 
     if target_len > 0 && inline_fits(slot_offset, inode_header, target_len, bs) {
-        inode.datalayout = EROFS_INODE_FLAT_INLINE;
+        inode.datalayout = EROFS_FLAT_INLINE;
         padded_slots(inode_header, target_len)
     } else {
-        inode.datalayout = EROFS_INODE_FLAT_PLAIN;
+        inode.datalayout = EROFS_FLAT_PLAIN;
         inode.data_blocks = truncate_usize_to_u32(target_len.div_ceil(bs));
 
         header_only_padded(inode_header)
@@ -76,15 +75,15 @@ pub(super) fn regular(
     inode.nid = slot.nid;
 
     if file_size == 0 {
-        inode.datalayout = EROFS_INODE_FLAT_PLAIN;
+        inode.datalayout = EROFS_FLAT_PLAIN;
         return Ok(header_only_padded(slot.header));
     }
 
     if can_inline {
-        inode.datalayout = EROFS_INODE_FLAT_INLINE;
+        inode.datalayout = EROFS_FLAT_INLINE;
         Ok(padded_slots(slot.header, file_size))
     } else {
-        inode.datalayout = EROFS_INODE_FLAT_PLAIN;
+        inode.datalayout = EROFS_FLAT_PLAIN;
         inode.data_blocks = truncate_usize_to_u32(file_size.div_ceil(slot.block_size));
 
         Ok(header_only_padded(slot.header))
@@ -106,7 +105,7 @@ fn compressed_regular(
     let sized = files
         .get_mut(i)
         .ok_or(ErofsError::Internal("file index out of bounds"))?;
-    let Some(cf) = compress::compress_file(sized.reader, file_size, &rel_path, level)? else {
+    let Some(cf) = compress::encode(sized.reader, file_size, &rel_path, level)? else {
         return Ok(None);
     };
 
@@ -134,7 +133,7 @@ fn compressed_regular(
         return Ok(None);
     };
     inode.nid = nid;
-    inode.datalayout = EROFS_INODE_COMPRESSED_COMPACT;
+    inode.datalayout = EROFS_COMPRESSED_COMPACT;
     inode.data_blocks = pclusters;
     inode.compressed = Some(cf);
 
@@ -146,7 +145,7 @@ pub(super) fn special(inodes: &mut [Inode], i: usize, nid: u64, inode_header: us
         return 0;
     };
     inode.nid = nid;
-    inode.datalayout = EROFS_INODE_FLAT_PLAIN;
+    inode.datalayout = EROFS_FLAT_PLAIN;
 
     header_only_padded(inode_header)
 }
@@ -160,10 +159,9 @@ mod tests {
     use super::super::Slot;
     use super::{regular, special, symlink};
     use crate::compress::{Compression, pcluster_blocks};
-    use crate::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+    use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
     use crate::inode::{
-        COMPACT_INODE_SIZE, EROFS_INODE_COMPRESSED_COMPACT, EROFS_INODE_FLAT_INLINE,
-        EROFS_INODE_FLAT_PLAIN,
+        COMPACT_SIZE, EROFS_COMPRESSED_COMPACT, EROFS_FLAT_INLINE, EROFS_FLAT_PLAIN,
     };
     use crate::layout::{Inode, plan};
     use crate::source::{self, SizedFile, TreeEntry};
@@ -192,7 +190,8 @@ mod tests {
     }
 
     fn open_reader(dir_path: &Path, ent: &TreeEntry) -> Box<dyn Read> {
-        if ent.file_type == EROFS_FT_DIR || ent.file_type == EROFS_FT_SYMLINK || ent.size == 0 {
+        if ent.file_type == EROFS_FT_DIRECTORY || ent.file_type == EROFS_FT_SYMLINK || ent.size == 0
+        {
             return Box::new(std::io::empty());
         }
         let full = dir_path.join(ent.rel_path.trim_prefix('/'));
@@ -240,7 +239,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -288,7 +287,7 @@ mod tests {
             .iter()
             .find(|inode| inode.rel_path == "/small")
             .expect("found");
-        assert_eq!(file_inode.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(file_inode.datalayout, EROFS_FLAT_INLINE);
         assert_eq!(file_inode.size, 5);
     }
 
@@ -298,7 +297,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -346,7 +345,7 @@ mod tests {
             .iter()
             .find(|inode| inode.rel_path == "/large")
             .expect("found");
-        assert_eq!(file.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(file.datalayout, EROFS_FLAT_PLAIN);
         assert_eq!(file.data_blocks, 2);
     }
 
@@ -358,7 +357,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -399,7 +398,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(sym.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(sym.datalayout, EROFS_FLAT_INLINE);
         assert_eq!(sym.file_type, EROFS_FT_SYMLINK);
     }
 
@@ -411,7 +410,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -452,7 +451,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(link.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(link.datalayout, EROFS_FLAT_INLINE);
         assert_eq!(link.data_blocks, 0);
     }
 
@@ -464,7 +463,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -505,7 +504,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(link.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(link.datalayout, EROFS_FLAT_PLAIN);
         assert!(link.data_blocks > 0);
     }
 
@@ -517,7 +516,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -558,7 +557,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(empty.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(empty.datalayout, EROFS_FLAT_PLAIN);
         assert_eq!(empty.data_blocks, 0);
         assert_eq!(empty.size, 0);
     }
@@ -569,7 +568,7 @@ mod tests {
         let entries = [
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -613,7 +612,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(tiny.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(tiny.datalayout, EROFS_FLAT_INLINE);
         assert_eq!(tiny.data_blocks, 0);
     }
 
@@ -645,7 +644,7 @@ mod tests {
         let entries = [
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -689,7 +688,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_ne!(file.datalayout, EROFS_INODE_COMPRESSED_COMPACT);
+        assert_ne!(file.datalayout, EROFS_COMPRESSED_COMPACT);
         assert!(file.compressed.is_none());
     }
 
@@ -701,7 +700,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -742,7 +741,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(file.datalayout, EROFS_INODE_FLAT_PLAIN);
+        assert_eq!(file.datalayout, EROFS_FLAT_PLAIN);
         assert!(file.compressed.is_none());
     }
 
@@ -754,7 +753,7 @@ mod tests {
         let entries = [
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -798,7 +797,7 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(file.datalayout, EROFS_INODE_FLAT_INLINE);
+        assert_eq!(file.datalayout, EROFS_FLAT_INLINE);
         assert!(file.compressed.is_none());
     }
 
@@ -810,7 +809,7 @@ mod tests {
         let entries = [
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -877,7 +876,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -940,9 +939,9 @@ mod tests {
             .expect("found");
 
         // ACT & ASSERT
-        assert_eq!(comp.datalayout, EROFS_INODE_COMPRESSED_COMPACT);
+        assert_eq!(comp.datalayout, EROFS_COMPRESSED_COMPACT);
         assert!(comp.compressed.is_some());
-        assert_ne!(rand.datalayout, EROFS_INODE_COMPRESSED_COMPACT);
+        assert_ne!(rand.datalayout, EROFS_COMPRESSED_COMPACT);
         assert!(rand.compressed.is_none());
     }
 
@@ -961,7 +960,7 @@ mod tests {
             nlink: 1,
             file_type: EROFS_FT_REG_FILE,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -987,21 +986,21 @@ mod tests {
             reader: Box::leak(Box::new(std::io::empty())),
         }];
 
-        let symlink_advance = symlink(&mut inodes, 9, 1, 0, COMPACT_INODE_SIZE, 4096);
+        let symlink_advance = symlink(&mut inodes, 9, 1, 0, COMPACT_SIZE, 4096);
         let regular_advance = regular(
             &mut inodes,
             9,
             Slot {
                 offset: 0,
                 nid: 1,
-                header: COMPACT_INODE_SIZE,
+                header: COMPACT_SIZE,
                 block_size: 4096,
             },
             Compression::None,
             &mut files,
         )
         .expect("regular for missing index");
-        let special_advance = special(&mut inodes, 9, 1, COMPACT_INODE_SIZE);
+        let special_advance = special(&mut inodes, 9, 1, COMPACT_SIZE);
 
         // ACT & ASSERT
         assert_eq!(symlink_advance, 0);

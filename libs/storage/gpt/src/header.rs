@@ -6,7 +6,7 @@ use core::ops::Range;
 use super::error::{GptError, Result};
 
 /// Size of the GPT header in bytes (the CRC-protected region).
-pub(crate) const GPT_HEADER_SIZE: usize = 92;
+pub(crate) const GPT_SIZE: usize = 92;
 
 // GPT header field offsets within the 92-byte header.
 const HDR_SIGNATURE: Range<usize> = 0..8;
@@ -25,7 +25,7 @@ const HDR_ENTRIES_CRC: Range<usize> = 88..92;
 
 /// The decoded fields of a GPT header.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct GptHeader {
+pub(crate) struct Gpt {
     /// LBA where the primary partition entries array starts.
     pub entries_lba: u64,
     /// First LBA usable by partitions.
@@ -40,7 +40,7 @@ pub(crate) struct GptHeader {
     pub entries_size: u32,
 }
 
-impl GptHeader {
+impl Gpt {
     /// Parses a 512-byte GPT header sector, returning the header and the recorded entries CRC.
     ///
     /// # Errors
@@ -59,13 +59,13 @@ impl GptHeader {
         }
 
         let header_size = le_u32(sector, HDR_SIZE)?;
-        if header_size < u32::try_from(GPT_HEADER_SIZE).unwrap_or(0) {
+        if header_size < u32::try_from(GPT_SIZE).unwrap_or(0) {
             return Err(GptError::HeaderTooSmall(header_size));
         }
 
         let header_crc = le_u32(sector, HDR_CRC)?;
-        let mut crc_buffer = [0_u8; GPT_HEADER_SIZE];
-        crc_buffer.copy_from_slice(field(sector, 0..GPT_HEADER_SIZE)?);
+        let mut crc_buffer = [0_u8; GPT_SIZE];
+        crc_buffer.copy_from_slice(field(sector, 0..GPT_SIZE)?);
         if let Some(crc) = crc_buffer.get_mut(HDR_CRC) {
             crc.copy_from_slice(&[0_u8; 4]);
         }
@@ -102,13 +102,13 @@ impl GptHeader {
         sector_size: u64,
         entries_crc: u32,
     ) -> [u8; 512] {
-        let mut header = [0_u8; GPT_HEADER_SIZE];
+        let mut header = [0_u8; GPT_SIZE];
         put(&mut header, HDR_SIGNATURE, b"EFI PART");
         put(&mut header, HDR_REVISION, &0x0001_0000_u32.to_le_bytes());
         put(
             &mut header,
             HDR_SIZE,
-            &u32::try_from(GPT_HEADER_SIZE).unwrap_or(0).to_le_bytes(),
+            &u32::try_from(GPT_SIZE).unwrap_or(0).to_le_bytes(),
         );
 
         let (current_lba, backup_lba) = if backup {
@@ -156,7 +156,7 @@ impl GptHeader {
         put(&mut header, HDR_CRC, &header_crc.to_le_bytes());
 
         let mut sector = [0_u8; 512];
-        if let Some(dst) = sector.get_mut(..GPT_HEADER_SIZE) {
+        if let Some(dst) = sector.get_mut(..GPT_SIZE) {
             dst.copy_from_slice(&header);
         }
 
@@ -187,7 +187,7 @@ fn le_u64(sector: &[u8; 512], range: Range<usize>) -> Result<u64> {
     Ok(u64::from_le_bytes(bytes))
 }
 
-fn put(header: &mut [u8; GPT_HEADER_SIZE], range: Range<usize>, bytes: &[u8]) {
+fn put(header: &mut [u8; GPT_SIZE], range: Range<usize>, bytes: &[u8]) {
     if let Some(dst) = header.get_mut(range) {
         dst.copy_from_slice(bytes);
     }
@@ -201,8 +201,8 @@ mod tests {
 
     use super::*;
 
-    fn sample_header() -> GptHeader {
-        GptHeader {
+    fn sample_header() -> Gpt {
+        Gpt {
             entries_lba: 2,
             first_usable_lba: 34,
             last_usable_lba: 16_318,
@@ -220,7 +220,7 @@ mod tests {
 
         // ACT
         let sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
-        let (decoded, entries_crc) = GptHeader::parse(&sector).expect("header must parse");
+        let (decoded, entries_crc) = Gpt::parse(&sector).expect("header must parse");
 
         // ASSERT
         assert_eq!(decoded.entries_lba, header.entries_lba);
@@ -243,7 +243,7 @@ mod tests {
         if let Some(byte) = sector.get_mut(40) {
             *byte = byte.wrapping_add(1);
         }
-        let result = GptHeader::parse(&sector);
+        let result = Gpt::parse(&sector);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::HeaderCrc { .. })));
@@ -258,7 +258,7 @@ mod tests {
         sector[0] = b'X';
 
         // ACT
-        let result = GptHeader::parse(&sector);
+        let result = Gpt::parse(&sector);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::InvalidSignature)));
@@ -275,7 +275,7 @@ mod tests {
         if let Some(revision) = sector.get_mut(8..12) {
             revision.copy_from_slice(&0x0000_0001_u32.to_le_bytes());
         }
-        let result = GptHeader::parse(&sector);
+        let result = Gpt::parse(&sector);
 
         // ASSERT
         assert!(matches!(
@@ -295,7 +295,7 @@ mod tests {
         if let Some(size) = sector.get_mut(12..16) {
             size.copy_from_slice(&64_u32.to_le_bytes());
         }
-        let result = GptHeader::parse(&sector);
+        let result = Gpt::parse(&sector);
 
         // ASSERT
         assert!(matches!(result, Err(GptError::HeaderTooSmall(64))));
@@ -310,7 +310,7 @@ mod tests {
         let debug = format!("{header:?}");
 
         // ASSERT
-        assert!(debug.contains("GptHeader"));
+        assert!(debug.contains("Gpt"));
     }
 
     #[test]

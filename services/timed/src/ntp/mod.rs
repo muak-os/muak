@@ -13,35 +13,35 @@ use tokio::time::timeout;
 use crate::clock;
 
 /// NTP packet size in bytes (fixed 48-byte structure).
-const NTP_PACKET_SIZE: usize = 48;
+const PACKET_SIZE: usize = 48;
 
 /// NTP port per RFC 4330.
-const NTP_PORT: u16 = 123;
+const PORT: u16 = 123;
 
 /// Timeout for a single NTP request/response exchange.
-const NTP_TIMEOUT: Duration = Duration::from_secs(5);
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// NTP epoch offset: seconds between 1900-01-01 and 1970-01-01 (UNIX epoch).
-const NTP_EPOCH_OFFSET: u64 = 2_208_988_800;
+const EPOCH_OFFSET: u64 = 2_208_988_800;
 
 /// NTP version 4.
-const NTP_VERSION: u8 = 4;
+const VERSION: u8 = 4;
 
 /// NTP client mode (3).
 const MODE_CLIENT: u8 = 3;
 
 /// Build a 48-byte SNTP client request packet.
-const fn build_request() -> [u8; NTP_PACKET_SIZE] {
-    let mut packet = [0_u8; NTP_PACKET_SIZE];
+const fn build_request() -> [u8; PACKET_SIZE] {
+    let mut packet = [0_u8; PACKET_SIZE];
 
     // LI = 0 (no warning), VN = 4 (NTPv4), Mode = 3 (client)
-    packet[field::LI_VN_MODE] = (NTP_VERSION << 3_u8) | MODE_CLIENT;
+    packet[field::LI_VN_MODE] = (VERSION << 3_u8) | MODE_CLIENT;
 
     packet
 }
 
 /// Parse the transmit timestamp from an NTP response packet into a UNIX `Timespec`.
-fn parse_response(packet: &[u8; NTP_PACKET_SIZE]) -> Result<Timespec> {
+fn parse_response(packet: &[u8; PACKET_SIZE]) -> Result<Timespec> {
     let secs = u32::from_be_bytes([
         packet[field::TX_TIMESTAMP_SECS],
         packet[field::TX_TIMESTAMP_SECS + 1],
@@ -61,7 +61,7 @@ fn parse_response(packet: &[u8; NTP_PACKET_SIZE]) -> Result<Timespec> {
     }
 
     let unix_secs = u64::from(secs)
-        .checked_sub(NTP_EPOCH_OFFSET)
+        .checked_sub(EPOCH_OFFSET)
         .ok_or_else(|| anyhow::anyhow!("NTP timestamp before Unix epoch"))?;
 
     let nanos = ((u64::from(frac)) * 1_000_000_000) >> 32_u64;
@@ -74,7 +74,7 @@ fn parse_response(packet: &[u8; NTP_PACKET_SIZE]) -> Result<Timespec> {
 
 /// Perform a single SNTP time synchronization against a given server.
 pub(crate) async fn sync(server: &str) -> Result<Duration> {
-    let addr = format!("{server}:{NTP_PORT}")
+    let addr = format!("{server}:{PORT}")
         .to_socket_addrs()?
         .next()
         .ok_or_else(|| anyhow::anyhow!("Failed to resolve NTP server: {server}"))?;
@@ -91,11 +91,11 @@ pub(crate) async fn sync(server: &str) -> Result<Duration> {
     let request = build_request();
     socket.send(&request).await?;
 
-    let mut buf = [0_u8; NTP_PACKET_SIZE];
-    let n = timeout(NTP_TIMEOUT, socket.recv(&mut buf)).await??;
+    let mut buf = [0_u8; PACKET_SIZE];
+    let n = timeout(TIMEOUT, socket.recv(&mut buf)).await??;
 
-    if n < NTP_PACKET_SIZE {
-        bail!("Received truncated NTP response ({n} bytes, expected {NTP_PACKET_SIZE})");
+    if n < PACKET_SIZE {
+        bail!("Received truncated NTP response ({n} bytes, expected {PACKET_SIZE})");
     }
 
     let server_time = parse_response(&buf)?;
@@ -115,8 +115,8 @@ mod tests {
         let packet = build_request();
         assert_eq!(
             packet.len(),
-            NTP_PACKET_SIZE,
-            "packet should be {NTP_PACKET_SIZE} bytes"
+            PACKET_SIZE,
+            "packet should be {PACKET_SIZE} bytes"
         );
 
         // ACT
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn parse_response_valid() {
         // ARRANGE
-        let mut packet = [0_u8; NTP_PACKET_SIZE];
+        let mut packet = [0_u8; PACKET_SIZE];
 
         let ntp_secs: u32 = 3_913_056_000;
         packet[field::TX_TIMESTAMP_SECS..field::TX_TIMESTAMP_SECS + 4]
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn parse_response_with_fraction() {
         // ARRANGE
-        let mut packet = [0_u8; NTP_PACKET_SIZE];
+        let mut packet = [0_u8; PACKET_SIZE];
 
         let ntp_secs: u32 = 3_913_056_000;
         packet[field::TX_TIMESTAMP_SECS..field::TX_TIMESTAMP_SECS + 4]
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn parse_response_zero_timestamp() {
         // ARRANGE
-        let packet = [0_u8; NTP_PACKET_SIZE];
+        let packet = [0_u8; PACKET_SIZE];
 
         // ACT
         let result = parse_response(&packet);

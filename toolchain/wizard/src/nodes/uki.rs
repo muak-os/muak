@@ -10,18 +10,18 @@ use yuki::write::Input;
 use crate::artifact::Artifact;
 use crate::error::{Result, WizardError};
 use crate::nodes::{NodeDescriptor, NodeKind, initramfs, kernel, stub};
-use crate::pipeline::context::BuildContext;
+use crate::pipeline::context::Inputs;
 use crate::pipeline::dependency::Dependency;
 use crate::pipeline::execute::NodeReport;
 use crate::pipeline::graph::Graph;
-use crate::pipeline::node::{NodeId, PortId};
+use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::{InputStream, NodePorts};
 
-pub(crate) const UKI_STUB: PortId = PortId(0);
-pub(crate) const UKI_CMDLINE: PortId = PortId(1);
-pub(crate) const UKI_KERNEL: PortId = PortId(2);
-pub(crate) const UKI_INITRAMFS: PortId = PortId(3);
-pub(crate) const UKI_OUTPUT: PortId = PortId(4);
+pub(crate) const STUB: PortId = PortId(0);
+pub(crate) const CMDLINE: PortId = PortId(1);
+pub(crate) const KERNEL: PortId = PortId(2);
+pub(crate) const INITRAMFS: PortId = PortId(3);
+pub(crate) const OUTPUT: PortId = PortId(4);
 
 pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     dependencies,
@@ -31,36 +31,32 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
 };
 
 /// Lower bound on the UKI size in bytes; below this the ESP image cannot be formatted as FAT32.
-const MIN_UKI_BYTES: u64 = 32 << 20;
+const MIN_BYTES: u64 = 32 << 20;
 
 /// Upper bound on the UKI size in bytes; above this the payload exceeds the FAT32 ceiling.
-const MAX_UKI_BYTES: u64 = 512 << 20;
+const MAX_BYTES: u64 = 512 << 20;
 
 /// Stub and initramfs from the installer and kernel and cmdline from their sources.
-fn dependencies(_kind: NodeKind, _ctx: &BuildContext<'_, '_>) -> Vec<Dependency> {
+fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     vec![
-        Dependency::new(NodeKind::StubPull, stub::STUB, UKI_STUB),
-        Dependency::new(NodeKind::KernelPull, kernel::KERNEL, UKI_KERNEL),
-        Dependency::new(NodeKind::KernelPull, kernel::CMDLINE, UKI_CMDLINE),
-        Dependency::new(
-            NodeKind::Concat,
-            initramfs::concat::CONCAT_OUTPUT,
-            UKI_INITRAMFS,
-        ),
+        Dependency::new(NodeKind::StubPull, stub::STUB, STUB),
+        Dependency::new(NodeKind::KernelPull, kernel::KERNEL, KERNEL),
+        Dependency::new(NodeKind::KernelPull, kernel::CMDLINE, CMDLINE),
+        Dependency::new(NodeKind::Concat, initramfs::concat::OUTPUT, INITRAMFS),
     ]
 }
 
 /// The unsigned UKI.
-fn produces(_kind: NodeKind, ctx: &BuildContext<'_, '_>) -> Vec<(PortId, Artifact)> {
+fn produces(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     if ctx.signing.is_some() {
         Vec::new()
     } else {
-        vec![(UKI_OUTPUT, Artifact::Uki)]
+        vec![(OUTPUT, Artifact::Uki)]
     }
 }
 
 /// Probes the bounded stub header prefix and plans the UKI layout to get the size.
-fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Result<()> {
+fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let build = ctx.build;
     let kind = graph.node(id)?.kind;
 
@@ -92,11 +88,11 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
     };
     let manifest = yuki::prepare::prepare(
         probed,
-        input(UKI_STUB)?,
+        input(STUB)?,
         Components {
-            cmdline: input(UKI_CMDLINE)?,
-            kernel: input(UKI_KERNEL)?,
-            initramfs: input(UKI_INITRAMFS)?,
+            cmdline: input(CMDLINE)?,
+            kernel: input(KERNEL)?,
+            initramfs: input(INITRAMFS)?,
             osrel: osrel_size(build.version())?,
         },
     )
@@ -106,7 +102,7 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 
     check_bounds(total_size)?;
 
-    let output = graph.stream_mut(graph.node(id)?.output(UKI_OUTPUT)?)?;
+    let output = graph.stream_mut(graph.node(id)?.output(OUTPUT)?)?;
     output.size = total_size;
     "uki.efi".clone_into(&mut output.name);
 
@@ -114,16 +110,12 @@ fn preflight(graph: &mut Graph, id: NodeId, ctx: &BuildContext<'_, '_>) -> Resul
 }
 
 /// Builds the unsigned UKI from the live input streams.
-fn run(
-    _kind: NodeKind,
-    ports: &mut NodePorts<'_, '_>,
-    ctx: &BuildContext<'_, '_>,
-) -> Result<NodeReport> {
-    let mut stub = ports.input(UKI_STUB)?;
-    let mut cmdline = ports.input(UKI_CMDLINE)?;
-    let mut kernel = ports.input(UKI_KERNEL)?;
-    let mut initramfs = ports.input(UKI_INITRAMFS)?;
-    let mut output = ports.output(UKI_OUTPUT)?;
+fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
+    let mut stub = ports.input(STUB)?;
+    let mut cmdline = ports.input(CMDLINE)?;
+    let mut kernel = ports.input(KERNEL)?;
+    let mut initramfs = ports.input(INITRAMFS)?;
+    let mut output = ports.output(OUTPUT)?;
 
     let osrel_len = osrel_size(ctx.build.version())?;
     let osrel_text = osrel(ctx.build.version());
@@ -194,9 +186,9 @@ fn to_measured_sections(sections: Vec<Section>) -> Vec<MeasuredSection> {
 }
 
 fn check_bounds(total_size: u64) -> Result<()> {
-    if !(MIN_UKI_BYTES..=MAX_UKI_BYTES).contains(&total_size) {
+    if !(MIN_BYTES..=MAX_BYTES).contains(&total_size) {
         return Err(WizardError::BuildError(format!(
-            "UKI size {total_size} outside [{MIN_UKI_BYTES}, {MAX_UKI_BYTES}] bytes (FAT32 bounds)"
+            "UKI size {total_size} outside [{MIN_BYTES}, {MAX_BYTES}] bytes (FAT32 bounds)"
         )));
     }
 
@@ -210,8 +202,8 @@ mod tests {
     #[test]
     fn bounds_accept_in_range_size() {
         // ARRANGE / ACT
-        let result = check_bounds(MIN_UKI_BYTES);
-        let upper = check_bounds(MAX_UKI_BYTES);
+        let result = check_bounds(MIN_BYTES);
+        let upper = check_bounds(MAX_BYTES);
 
         // ASSERT
         result.expect("lower bound must pass");
@@ -221,7 +213,7 @@ mod tests {
     #[test]
     fn bounds_reject_undersized_uki() {
         // ARRANGE / ACT
-        let result = check_bounds(MIN_UKI_BYTES.saturating_sub(1));
+        let result = check_bounds(MIN_BYTES.saturating_sub(1));
 
         // ASSERT
         assert!(
@@ -234,7 +226,7 @@ mod tests {
     #[test]
     fn bounds_reject_oversized_uki() {
         // ARRANGE / ACT
-        let result = check_bounds(MAX_UKI_BYTES.saturating_add(1));
+        let result = check_bounds(MAX_BYTES.saturating_add(1));
 
         // ASSERT
         assert!(

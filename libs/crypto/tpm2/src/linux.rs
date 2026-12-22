@@ -10,7 +10,7 @@ use crate::blob::Sealed;
 use crate::error::{Result, Tpm2Error};
 use crate::operations::{self, SealResult};
 use crate::pcr::Digest;
-use crate::response::{RESPONSE_HEADER_SIZE, ResponseReader};
+use crate::response::{HEADER_SIZE, Reader};
 use crate::transport::Transport;
 
 const TPM_DEVICE: &str = "/dev/tpmrm0";
@@ -87,7 +87,7 @@ pub(crate) fn open(path: Option<&Path>) -> Result<Device> {
 }
 
 fn read_response<'b>(reader: &mut impl Read, buffer: &'b mut [u8]) -> Result<&'b [u8]> {
-    let mut header = [0_u8; RESPONSE_HEADER_SIZE];
+    let mut header = [0_u8; HEADER_SIZE];
     reader.read_exact(&mut header)?;
 
     let size = response_size(&header)?;
@@ -99,7 +99,7 @@ fn read_response<'b>(reader: &mut impl Read, buffer: &'b mut [u8]) -> Result<&'b
     }
 
     let (response, _) = buffer.split_at_mut(size);
-    let (head, body) = response.split_at_mut(RESPONSE_HEADER_SIZE);
+    let (head, body) = response.split_at_mut(HEADER_SIZE);
     head.copy_from_slice(&header);
     reader.read_exact(body)?;
 
@@ -107,13 +107,13 @@ fn read_response<'b>(reader: &mut impl Read, buffer: &'b mut [u8]) -> Result<&'b
 }
 
 fn response_size(header: &[u8]) -> Result<usize> {
-    let mut reader = ResponseReader::new(header);
+    let mut reader = Reader::new(header);
     let _tag = reader.read_u16()?;
     let size = usize::try_from(reader.read_u32()?).unwrap_or(usize::MAX);
 
-    if size < RESPONSE_HEADER_SIZE {
+    if size < HEADER_SIZE {
         return Err(Tpm2Error::ResponseTooShort {
-            expected: RESPONSE_HEADER_SIZE,
+            expected: HEADER_SIZE,
             actual: size,
         });
     }
@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn read_response_rejects_oversized_response() {
         // ARRANGE
-        let mut data = [0_u8; RESPONSE_HEADER_SIZE];
+        let mut data = [0_u8; HEADER_SIZE];
         data.get_mut(..2)
             .expect("tag range should exist")
             .copy_from_slice(&TPM2_ST_NO_SESSIONS.to_be_bytes());
@@ -265,18 +265,10 @@ mod tests {
             0x80_u8, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x01, 0x7B,
         ];
         let expected = response(TPM2_ST_NO_SESSIONS, 0, &[0xAA, 0xBB, 0xCC]);
-        peer.write_all(
-            expected
-                .get(..RESPONSE_HEADER_SIZE)
-                .expect("header should exist"),
-        )
-        .expect("response header should reach the peer");
-        peer.write_all(
-            expected
-                .get(RESPONSE_HEADER_SIZE..)
-                .expect("body should exist"),
-        )
-        .expect("response body should reach the peer");
+        peer.write_all(expected.get(..HEADER_SIZE).expect("header should exist"))
+            .expect("response header should reach the peer");
+        peer.write_all(expected.get(HEADER_SIZE..).expect("body should exist"))
+            .expect("response body should reach the peer");
 
         // ACT
         let result = Transport::transact(&mut device, &request);

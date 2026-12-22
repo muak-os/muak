@@ -31,7 +31,7 @@ use crate::serial::generate as generate_serial;
 pub fn generate(cn: &str, organization: &str) -> Result<(String, String)> {
     let subject = Name::from_str(&format!("CN={cn},O={organization}"))?;
     let signer = Signer::generate()?;
-    let csr = build_csr(subject, &signer)?;
+    let csr = build(subject, &signer)?;
     let key_pem = encode_pkcs8(signer.pkcs8_der())?;
     let csr_pem = csr.to_pem(LineEnding::LF)?;
 
@@ -101,7 +101,7 @@ pub fn compute_fingerprint(csr_pem: &str) -> Result<String> {
     Ok(encode_string(digest.as_ref()))
 }
 
-fn build_csr(subject: Name, signer: &Signer) -> Result<CertReq> {
+fn build(subject: Name, signer: &Signer) -> Result<CertReq> {
     RequestBuilder::new(subject)
         .and_then(|builder| builder.build::<_, Signature>(signer))
         .map_err(PkiError::from)

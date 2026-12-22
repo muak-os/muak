@@ -116,7 +116,7 @@ pub(crate) fn classify_tar_entry<'a>(
 /// # Errors
 ///
 /// Returns an error when an entry cannot be classified.
-pub(crate) fn scan_whiteouts<R: Read>(data: R) -> Result<Vec<PathBuf>> {
+pub(crate) fn collect_whiteouts<R: Read>(data: R) -> Result<Vec<PathBuf>> {
     let mut whiteouts: Vec<PathBuf> = Vec::new();
     let mut scratch = Scratch::new();
 

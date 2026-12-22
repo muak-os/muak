@@ -21,8 +21,8 @@ use crate::constants;
 /// # Errors
 ///
 /// Returns an error if the certificate, key, or CA files cannot be read.
-pub fn load_tls_config() -> Result<TlsAcceptor> {
-    load_tls_config_with_paths(
+pub fn load_config() -> Result<TlsAcceptor> {
+    load_config_with_paths(
         constants::CA_CERT_PATH,
         constants::SERVER_CERT_PATH,
         constants::SERVER_KEY_PATH,
@@ -34,7 +34,7 @@ pub fn load_tls_config() -> Result<TlsAcceptor> {
 /// # Errors
 ///
 /// Returns an error if the certificate, key, or CA files cannot be read.
-pub fn load_tls_config_with_paths(
+pub fn load_config_with_paths(
     ca_cert_path: &str,
     server_cert_path: &str,
     server_key_path: &str,
@@ -84,7 +84,7 @@ pub fn load_tls_config_with_paths(
 ///
 /// Returns an error if the ephemeral CA or server certificate cannot be
 /// generated.
-pub fn generate_ephemeral_tls_config() -> Result<TlsAcceptor> {
+pub fn generate_ephemeral_config() -> Result<TlsAcceptor> {
     let (ca_signer, ca_cert) =
         cert::generate_ca("Muak Ephemeral CA", "Muak").context("Failed to generate CA")?;
 
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn generate_ephemeral_tls_config_succeeds() {
         // ACT
-        let result = generate_ephemeral_tls_config();
+        let result = generate_ephemeral_config();
 
         // ASSERT
         assert!(
@@ -214,7 +214,7 @@ mod tests {
             .expect("Failed to write server key");
 
         // ACT
-        let result = load_tls_config_with_paths(
+        let result = load_config_with_paths(
             ca_file.path().to_str().unwrap(),
             server_cert_file.path().to_str().unwrap(),
             server_key_file.path().to_str().unwrap(),
@@ -229,14 +229,14 @@ mod tests {
     }
 
     #[test]
-    fn load_tls_config_with_missing_ca() {
+    fn load_config_with_missing_ca() {
         // ARRANGE
         let ca_path = "/nonexistent/ca.crt";
         let server_cert_path = "/nonexistent/server.crt";
         let server_key_path = "/nonexistent/server.key";
 
         // ACT
-        let result = load_tls_config_with_paths(ca_path, server_cert_path, server_key_path);
+        let result = load_config_with_paths(ca_path, server_cert_path, server_key_path);
 
         // ASSERT
         assert!(result.is_err(), "Should fail with missing CA cert");

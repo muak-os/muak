@@ -69,7 +69,7 @@ impl ArgvBuilder {
 }
 
 /// Runtime state for a single supervised service.
-pub(crate) struct ServiceState {
+pub(crate) struct Instance {
     pub service: Service,
     pub pid: Option<i32>,
     pub status: Status,
@@ -79,7 +79,7 @@ pub(crate) struct ServiceState {
     pub last_status: Option<(String, Health)>,
 }
 
-impl ServiceState {
+impl Instance {
     pub(crate) const fn new(service: Service) -> Self {
         Self {
             service,

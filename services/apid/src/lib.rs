@@ -91,9 +91,9 @@ fn resolve_listen_addr(configured_port: Option<u16>) -> String {
 /// Returns an error if the TLS configuration cannot be loaded or generated.
 pub fn setup_tls(maintenance_mode: bool) -> Result<TlsAcceptor> {
     if maintenance_mode {
-        tls::generate_ephemeral_tls_config()
+        tls::generate_ephemeral_config()
     } else {
-        tls::load_tls_config()
+        tls::load_config()
     }
 }
 

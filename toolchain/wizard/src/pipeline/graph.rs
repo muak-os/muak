@@ -2,7 +2,7 @@
 
 use crate::error::{Result, WizardError};
 use crate::nodes::NodeKind;
-use crate::pipeline::node::{Node, NodeId, PortBinding, PortId, Stream, StreamId};
+use crate::pipeline::node::{Id, Node, PortBinding, PortId, Stream, StreamId};
 
 /// The logical build DAG: nodes plus the streams between them.
 #[derive(Clone, Debug, Default)]
@@ -19,8 +19,8 @@ impl Graph {
     }
 
     /// Appends a node and returns its id.
-    pub(crate) fn add_node(&mut self, kind: NodeKind) -> NodeId {
-        let id = NodeId(self.nodes.len());
+    pub(crate) fn add_node(&mut self, kind: NodeKind) -> Id {
+        let id = Id(self.nodes.len());
         self.nodes.push(Node {
             id,
             kind,
@@ -32,7 +32,7 @@ impl Graph {
     }
 
     /// Creates a stream produced by `node` and binds it to `port`.
-    pub(crate) fn add_output(&mut self, node: NodeId, port: PortId) -> Result<StreamId> {
+    pub(crate) fn add_output(&mut self, node: Id, port: PortId) -> Result<StreamId> {
         let id = StreamId(self.streams.len());
         self.streams.push(Stream {
             id,
@@ -53,12 +53,7 @@ impl Graph {
     }
 
     /// Binds an input port of `node` to an existing stream.
-    pub(crate) fn bind_input(
-        &mut self,
-        node: NodeId,
-        port: PortId,
-        stream: StreamId,
-    ) -> Result<()> {
+    pub(crate) fn bind_input(&mut self, node: Id, port: PortId, stream: StreamId) -> Result<()> {
         let node_ref = self.node_mut(node)?;
         if node_ref.inputs.iter().any(|binding| binding.port == port) {
             return Err(WizardError::BuildError(format!(
@@ -72,12 +67,12 @@ impl Graph {
     }
 
     /// Returns the node with the given id.
-    pub(crate) fn node(&self, id: NodeId) -> Result<&Node> {
+    pub(crate) fn node(&self, id: Id) -> Result<&Node> {
         Self::get(&self.nodes, "node", id.0)
     }
 
     /// Returns the node with the given id, mutably.
-    pub(crate) fn node_mut(&mut self, id: NodeId) -> Result<&mut Node> {
+    pub(crate) fn node_mut(&mut self, id: Id) -> Result<&mut Node> {
         Self::get_mut(&mut self.nodes, "node", id.0)
     }
 

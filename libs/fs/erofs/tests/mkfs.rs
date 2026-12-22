@@ -7,7 +7,7 @@ mod tests {
     use std::path::Path;
 
     use erofs::compress::{Compression, DEFAULT_ZSTD_COMPRESSION_LEVEL};
-    use erofs::dir::{EROFS_FT_DIR, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
+    use erofs::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
     use erofs::filecontexts::FileContexts;
     use erofs::source::{self, SizedFile, TreeEntry};
     use erofs::{BLOCK_SIZE, MkfsConfig, SLOT_SIZE, error, layout, mkfs, writer};
@@ -295,7 +295,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -340,7 +340,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -352,7 +352,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/subdir".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 1000,
@@ -433,7 +433,7 @@ mod tests {
             },
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -463,7 +463,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,
@@ -507,7 +507,7 @@ mod tests {
         let entries = vec![
             TreeEntry {
                 rel_path: "/".to_owned(),
-                file_type: EROFS_FT_DIR,
+                file_type: EROFS_FT_DIRECTORY,
                 size: 0,
                 mode: 0o40755,
                 uid: 0,

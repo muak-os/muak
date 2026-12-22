@@ -18,7 +18,7 @@ use x509_cert::ext::pkix::{
 use x509_cert::ext::{Extension, ToExtension};
 use x509_cert::name::Name;
 
-enum ProfileExtension<'a> {
+enum ExtensionSpec<'a> {
     AuthorityKeyIdentifier(&'a AuthorityKeyIdentifier),
     BasicConstraints(&'a BasicConstraints),
     KeyUsage(&'a KeyUsage),
@@ -61,10 +61,10 @@ impl BuilderProfile for Ca {
         let key_usage = KeyUsage(KeyUsages::KeyCertSign | KeyUsages::CRLSign);
 
         let extension_specs = [
-            ProfileExtension::AuthorityKeyIdentifier(&authority_key_identifier),
-            ProfileExtension::BasicConstraints(&basic_constraints),
-            ProfileExtension::KeyUsage(&key_usage),
-            ProfileExtension::SubjectKeyIdentifier(&ski),
+            ExtensionSpec::AuthorityKeyIdentifier(&authority_key_identifier),
+            ExtensionSpec::BasicConstraints(&basic_constraints),
+            ExtensionSpec::KeyUsage(&key_usage),
+            ExtensionSpec::SubjectKeyIdentifier(&ski),
         ];
         push_extensions(&mut extensions, tbs.subject(), &extension_specs)?;
 
@@ -109,11 +109,11 @@ impl BuilderProfile for Server {
         let san_names = collect_dns_names(&self.dns_names);
 
         let extension_specs = [
-            ProfileExtension::AuthorityKeyIdentifier(&authority_key_identifier),
-            ProfileExtension::BasicConstraints(&basic_constraints),
-            ProfileExtension::KeyUsage(&key_usage),
-            ProfileExtension::SubjectKeyIdentifier(&ski),
-            ProfileExtension::ExtendedKeyUsage(&extended_key_usage),
+            ExtensionSpec::AuthorityKeyIdentifier(&authority_key_identifier),
+            ExtensionSpec::BasicConstraints(&basic_constraints),
+            ExtensionSpec::KeyUsage(&key_usage),
+            ExtensionSpec::SubjectKeyIdentifier(&ski),
+            ExtensionSpec::ExtendedKeyUsage(&extended_key_usage),
         ];
         push_extensions(&mut extensions, tbs.subject(), &extension_specs)?;
         push_san_extensions(&mut extensions, san_names, tbs.subject())?;
@@ -156,11 +156,11 @@ impl BuilderProfile for Client {
         let extended_key_usage = ExtendedKeyUsage(vec![ID_KP_CLIENT_AUTH]);
 
         let extension_specs = [
-            ProfileExtension::AuthorityKeyIdentifier(&authority_key_identifier),
-            ProfileExtension::BasicConstraints(&basic_constraints),
-            ProfileExtension::KeyUsage(&key_usage),
-            ProfileExtension::SubjectKeyIdentifier(&ski),
-            ProfileExtension::ExtendedKeyUsage(&extended_key_usage),
+            ExtensionSpec::AuthorityKeyIdentifier(&authority_key_identifier),
+            ExtensionSpec::BasicConstraints(&basic_constraints),
+            ExtensionSpec::KeyUsage(&key_usage),
+            ExtensionSpec::SubjectKeyIdentifier(&ski),
+            ExtensionSpec::ExtendedKeyUsage(&extended_key_usage),
         ];
         push_extensions(&mut extensions, tbs.subject(), &extension_specs)?;
 
@@ -194,28 +194,28 @@ where
     value.to_extension(subject, extensions).map_err(Into::into)
 }
 
-fn profile_extension(
-    value: &ProfileExtension<'_>,
+fn apply_extension(
+    value: &ExtensionSpec<'_>,
     subject: &Name,
     extensions: &[Extension],
 ) -> BuilderResult<Extension> {
     match *value {
-        ProfileExtension::AuthorityKeyIdentifier(value) => extension(value, subject, extensions),
-        ProfileExtension::BasicConstraints(value) => extension(value, subject, extensions),
-        ProfileExtension::KeyUsage(value) => extension(value, subject, extensions),
-        ProfileExtension::SubjectKeyIdentifier(value) => extension(value, subject, extensions),
-        ProfileExtension::ExtendedKeyUsage(value) => extension(value, subject, extensions),
-        ProfileExtension::SubjectAltName(value) => extension(value, subject, extensions),
+        ExtensionSpec::AuthorityKeyIdentifier(value) => extension(value, subject, extensions),
+        ExtensionSpec::BasicConstraints(value) => extension(value, subject, extensions),
+        ExtensionSpec::KeyUsage(value) => extension(value, subject, extensions),
+        ExtensionSpec::SubjectKeyIdentifier(value) => extension(value, subject, extensions),
+        ExtensionSpec::ExtendedKeyUsage(value) => extension(value, subject, extensions),
+        ExtensionSpec::SubjectAltName(value) => extension(value, subject, extensions),
     }
 }
 
 fn push_extensions(
     extensions: &mut Vec<Extension>,
     subject: &Name,
-    values: &[ProfileExtension<'_>],
+    values: &[ExtensionSpec<'_>],
 ) -> BuilderResult<()> {
     values.iter().try_for_each(|value| {
-        profile_extension(value, subject, extensions).map(|extension| extensions.push(extension))
+        apply_extension(value, subject, extensions).map(|extension| extensions.push(extension))
     })
 }
 
@@ -233,6 +233,6 @@ fn push_san_extensions(
     push_extensions(
         extensions,
         subject,
-        &[ProfileExtension::SubjectAltName(&subject_alt_name)],
+        &[ExtensionSpec::SubjectAltName(&subject_alt_name)],
     )
 }

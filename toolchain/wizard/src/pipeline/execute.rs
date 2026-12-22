@@ -9,7 +9,7 @@ use crate::codec::Codec;
 use crate::error::Result;
 use crate::metadata::Metadata;
 use crate::nodes;
-use crate::pipeline::context::{BuildContext, TargetWriters};
+use crate::pipeline::context::{Inputs, TargetWriters};
 use crate::pipeline::graph::Graph;
 use crate::pipeline::preflight;
 use crate::pipeline::prepare::{PreparedNode, bind_nodes};
@@ -19,7 +19,7 @@ use crate::progress::{Event, NodeState};
 pub(crate) type NodeReport = Option<Vec<MeasuredSection>>;
 
 impl PreparedNode<'_, '_> {
-    fn run(self, ctx: &BuildContext<'_, '_>) -> Result<NodeReport> {
+    fn run(self, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
         let PreparedNode { kind, mut ports } = self;
         let node = nodes::descriptor(kind);
 
@@ -34,19 +34,19 @@ impl PreparedNode<'_, '_> {
 /// Returns the first meaningful node error after joining every thread.
 pub(crate) fn execute(
     graph: Graph,
-    ctx: &BuildContext<'_, '_>,
+    ctx: &Inputs<'_, '_>,
     writers: &mut TargetWriters<'_>,
 ) -> Result<Metadata> {
     let graph = preflight::preflight(graph, ctx)?;
     let (artifacts, bytes) = artifact_totals(&graph, ctx.codec);
     ctx.progress.report(Event::Sized { artifacts, bytes });
 
-    execute_blocking(&graph, ctx, writers)
+    blocking(&graph, ctx, writers)
 }
 
-fn execute_blocking(
+fn blocking(
     graph: &Graph,
-    ctx: &BuildContext<'_, '_>,
+    ctx: &Inputs<'_, '_>,
     writers: &mut TargetWriters<'_>,
 ) -> Result<Metadata> {
     let nodes = bind_nodes(graph, writers)?;
@@ -65,7 +65,7 @@ fn execute_blocking(
 fn run_node(
     node: PreparedNode<'_, '_>,
     kind: nodes::NodeKind,
-    ctx: &BuildContext<'_, '_>,
+    ctx: &Inputs<'_, '_>,
 ) -> Result<NodeReport> {
     ctx.progress.report(Event::Node {
         node: kind.title(),

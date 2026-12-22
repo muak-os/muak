@@ -208,7 +208,7 @@ mod tests {
     use alloc::vec;
 
     use super::*;
-    use crate::variable::EFI_GLOBAL_VARIABLE;
+    use crate::variable::EFI_GLOBAL_GUID;
 
     struct Context {
         root: tempfile::TempDir,
@@ -235,7 +235,7 @@ mod tests {
     }
 
     fn sample() -> Id {
-        Id::new("PK", EFI_GLOBAL_VARIABLE)
+        Id::new("PK", EFI_GLOBAL_GUID)
     }
 
     fn write_var(efivarfs_path: &Path, id: &Id, payload: &[u8]) -> Result<()> {
@@ -318,7 +318,7 @@ mod tests {
         let name = filename(&id);
 
         // ASSERT
-        assert_eq!(name, format!("PK-{EFI_GLOBAL_VARIABLE}"));
+        assert_eq!(name, format!("PK-{EFI_GLOBAL_GUID}"));
     }
 
     #[test]

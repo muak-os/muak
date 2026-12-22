@@ -43,7 +43,7 @@ pub struct Metadata {
 /// `size_of_headers` field.
 pub fn peek_size_of_headers(data: &[u8]) -> Result<u32> {
     let e_lfanew = u32::from_le_bytes(
-        data.get(pe::DOS_PE_POINTER_RANGE)
+        data.get(pe::DOS_POINTER_RANGE)
             .and_then(|slice| <[u8; 4]>::try_from(slice).ok())
             .ok_or(UkiError::InvalidPe("missing e_lfanew"))?,
     );

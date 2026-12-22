@@ -3,10 +3,10 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
-use crate::dir::EROFS_FT_DIR;
+use crate::dir::EROFS_FT_DIRECTORY;
 use crate::layout::Inode;
 
-pub(super) fn bfs_order(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>) -> Vec<usize> {
+pub(super) fn bfs(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>) -> Vec<usize> {
     let mut order = Vec::with_capacity(inodes.len());
     let mut queue = VecDeque::new();
 
@@ -55,7 +55,7 @@ fn enqueue_children(
         order.push(idx);
         if inodes
             .get(idx)
-            .is_some_and(|inode| inode.file_type == EROFS_FT_DIR)
+            .is_some_and(|inode| inode.file_type == EROFS_FT_DIRECTORY)
         {
             queue.push_back(idx);
         }
@@ -66,9 +66,9 @@ fn enqueue_children(
 mod tests {
     use alloc::collections::BTreeMap;
 
-    use super::bfs_order;
-    use crate::dir::EROFS_FT_DIR;
-    use crate::inode::EROFS_INODE_FLAT_PLAIN;
+    use super::bfs;
+    use crate::dir::EROFS_FT_DIRECTORY;
+    use crate::inode::EROFS_FLAT_PLAIN;
     use crate::layout::Inode;
 
     #[test]
@@ -78,7 +78,7 @@ mod tests {
         let path_to_idx: BTreeMap<String, usize> = BTreeMap::new();
 
         // ACT
-        let order = bfs_order(&inodes, &path_to_idx);
+        let order = bfs(&inodes, &path_to_idx);
 
         // ASSERT
         assert_eq!(order, Vec::<usize>::new());
@@ -97,9 +97,9 @@ mod tests {
             mtime: 0,
             mtime_nsec: 0,
             nlink: 1,
-            file_type: EROFS_FT_DIR,
+            file_type: EROFS_FT_DIRECTORY,
             size: 0,
-            datalayout: EROFS_INODE_FLAT_PLAIN,
+            datalayout: EROFS_FLAT_PLAIN,
             xattr_payload: Vec::new(),
             xattr_icount: 0,
             data_blkaddr: 0,
@@ -112,7 +112,7 @@ mod tests {
         let path_to_idx = BTreeMap::new();
 
         // ACT
-        let order = bfs_order(&[inode], &path_to_idx);
+        let order = bfs(&[inode], &path_to_idx);
 
         // ASSERT
         assert_eq!(order, Vec::<usize>::new());

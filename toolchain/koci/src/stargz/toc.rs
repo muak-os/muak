@@ -8,13 +8,13 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 
 /// Name of the TOC tar entry inside the layer blob.
-pub const TOC_NAME: &str = "stargz.index.json";
+pub const NAME: &str = "stargz.index.json";
 
 /// Byte length of the footer appended after the final gzip member.
 pub const FOOTER_SIZE: usize = 51;
 
 /// Layer descriptor annotation carrying the digest of the TOC JSON payload.
-pub const TOC_DIGEST_ANNOTATION: &str = "containerd.io/snapshot/stargz/toc.digest";
+pub const DIGEST_ANNOTATION: &str = "containerd.io/snapshot/stargz/toc.digest";
 
 /// Layer descriptor annotation carrying the layer's uncompressed byte count.
 pub const UNCOMPRESSED_SIZE_ANNOTATION: &str = "io.containers.estargz.uncompressed-size";
@@ -90,7 +90,7 @@ pub struct Record {
 /// Returns whether `annotations` mark a layer as eStargz.
 #[must_use = "callers must branch on whether the layer is eStargz"]
 pub fn is_estargz<S: BuildHasher>(annotations: &HashMap<String, String, S>) -> bool {
-    annotations.contains_key(TOC_DIGEST_ANNOTATION)
+    annotations.contains_key(DIGEST_ANNOTATION)
 }
 
 /// Encodes the 51-byte footer member pointing at `offset`.
@@ -161,7 +161,7 @@ mod tests {
     fn is_estargz_reads_the_toc_digest_annotation() {
         // ARRANGE
         let mut annotated = HashMap::new();
-        annotated.insert(TOC_DIGEST_ANNOTATION.to_owned(), "sha256:x".to_owned());
+        annotated.insert(DIGEST_ANNOTATION.to_owned(), "sha256:x".to_owned());
 
         // ACT / ASSERT
         assert!(is_estargz(&annotated));

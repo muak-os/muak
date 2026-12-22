@@ -3,7 +3,7 @@
 use alloc::io::Read;
 
 use super::super::error::{GptError, Result};
-use super::super::header::GptHeader;
+use super::super::header::Gpt;
 use super::super::table::geometry::{
     entries_region_bytes, entries_sector_count, first_usable_lba_for, validate_sector_size,
 };
@@ -28,7 +28,7 @@ pub(crate) fn read<'a, R: Read>(
 
     let mut buffer = [0_u8; 512];
     reader.read_exact(&mut buffer)?;
-    let (header, entries_crc) = GptHeader::parse(&buffer)?;
+    let (header, entries_crc) = Gpt::parse(&buffer)?;
     validate_geometry(&header, sector_count, sector_size)?;
 
     let computed_crc = crc32fast::hash(entries);
@@ -48,7 +48,7 @@ pub(crate) fn read<'a, R: Read>(
     )
 }
 
-fn validate_geometry(header: &GptHeader, sector_count: u64, sector_size: u64) -> Result<()> {
+fn validate_geometry(header: &Gpt, sector_count: u64, sector_size: u64) -> Result<()> {
     validate_entries_geometry(header)?;
 
     let expected_entries_lba = sector_count

@@ -17,7 +17,7 @@ use super::proto::auth::{
     ListPendingCsrsResponse, ListUsersRequest, ListUsersResponse, PendingCsr, RevokeCertRequest,
     RevokeCertResponse, SubmitCsrRequest, SubmitCsrResponse,
 };
-use crate::secrets::SECRETS_DIR;
+use crate::secrets::DIR;
 
 pub(crate) struct ServiceImpl;
 
@@ -172,7 +172,7 @@ impl AuthService for ServiceImpl {
             perms
         };
 
-        add_user_to_auth(&cert_fingerprint, parsed_permissions)
+        add_user(&cert_fingerprint, parsed_permissions)
             .map_err(|e| Status::internal(format!("Failed to update auth config: {e}")))?;
 
         let _removed = fs::remove_file(&pending_path).await;
@@ -261,15 +261,15 @@ impl AuthService for ServiceImpl {
 }
 
 fn pending_dir() -> PathBuf {
-    Path::new(SECRETS_DIR).join("pending")
+    Path::new(DIR).join("pending")
 }
 
 fn staging_dir() -> PathBuf {
-    Path::new(SECRETS_DIR).join("staging")
+    Path::new(DIR).join("staging")
 }
 
 fn ca_cert_path() -> PathBuf {
-    Path::new(SECRETS_DIR).join("ca.crt")
+    Path::new(DIR).join("ca.crt")
 }
 
 fn epoch_seconds_string(timestamp: std::time::SystemTime) -> String {
@@ -279,7 +279,7 @@ fn epoch_seconds_string(timestamp: std::time::SystemTime) -> String {
 }
 
 fn ca_key_path() -> PathBuf {
-    Path::new(SECRETS_DIR).join("ca.key")
+    Path::new(DIR).join("ca.key")
 }
 
 pub(crate) fn service() -> AuthServiceServer<ServiceImpl> {
@@ -411,10 +411,7 @@ fn load_staging_cert(fingerprint: &str) -> Result<(String, String)> {
 }
 
 /// Adds a user to the auth config and writes it to disk.
-fn add_user_to_auth(
-    fingerprint: &str,
-    permissions: Vec<config::permission::Permission>,
-) -> Result<()> {
+fn add_user(fingerprint: &str, permissions: Vec<config::permission::Permission>) -> Result<()> {
     let mut auth = match config::auth::try_current() {
         Ok(Some(auth)) => (*auth).clone(),
         Ok(None) => config::auth::State::default(),
@@ -429,7 +426,7 @@ fn add_user_to_auth(
     });
 
     let auth_str = config::auth::serialize(&auth)?;
-    AtomicFile::new(Path::new(config::auth::AUTH_PATH), AllowOverwrite)
+    AtomicFile::new(Path::new(config::auth::STATE_PATH), AllowOverwrite)
         .write(|file| file.write_all(auth_str.as_bytes()))?;
 
     Ok(())
@@ -452,7 +449,7 @@ fn revoke_user(fingerprint: &str) -> Result<()> {
     }
 
     let auth_str = config::auth::serialize(&auth)?;
-    AtomicFile::new(Path::new(config::auth::AUTH_PATH), AllowOverwrite)
+    AtomicFile::new(Path::new(config::auth::STATE_PATH), AllowOverwrite)
         .write(|file| file.write_all(auth_str.as_bytes()))?;
 
     Ok(())

@@ -58,7 +58,7 @@ pub(crate) async fn platform_manifest(
     let manifest_json =
         fetch_cached_manifest(client, cache, &client.image().manifest_ref, strategy).await?;
     let manifest = oci::manifest::parse(&manifest_json)?;
-    signature::check_signature(&manifest_json, verification)?;
+    signature::check(&manifest_json, verification)?;
 
     if manifest.manifests.is_empty() {
         ensure_platform(client, content, &manifest, arch, strategy).await?;
@@ -69,7 +69,7 @@ pub(crate) async fn platform_manifest(
 
     let selected = oci::manifest::select_platform(&manifest.manifests, arch.as_str())?;
     let platform_json = fetch_cached_manifest(client, cache, &selected.digest, strategy).await?;
-    signature::check_signature(&platform_json, verification)?;
+    signature::check(&platform_json, verification)?;
 
     Ok((platform_json, selected.digest.clone()))
 }

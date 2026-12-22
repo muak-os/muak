@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use tokens::Tpm2Token;
 
 use crate::error::{Luks2Error, Result};
-use crate::header::DEFAULT_HEADER_SIZE;
-use crate::key::VOLUME_KEY_SIZE_U32;
+use crate::header::DEFAULT_SIZE;
+use crate::key::VOLUME_LEN_U32;
 
 const AF_STRIPES: u32 = 4000;
 pub(crate) const CIPHER_SPEC: &str = "aes-xts-plain64";
@@ -110,7 +110,7 @@ impl Metadata {
             String::from("0"),
             Segment {
                 r#type: String::from("crypt"),
-                offset: DEFAULT_HEADER_SIZE.to_string(),
+                offset: DEFAULT_SIZE.to_string(),
                 iv_tweak: String::from("0"),
                 size: String::from("dynamic"),
                 encryption: CIPHER_SPEC.to_owned(),
@@ -134,7 +134,7 @@ impl Metadata {
     pub(crate) fn add_keyslot(&mut self, id: &str, kdf_salt: &[u8]) {
         let keyslot = Keyslot {
             r#type: String::from("luks2"),
-            key_size: VOLUME_KEY_SIZE_U32,
+            key_size: VOLUME_LEN_U32,
             kdf: Kdf {
                 // NOTE: Those parameters are fine because the entropy of the key is already 512
                 // bits due to random key generation of 64 bytes created during install
@@ -154,7 +154,7 @@ impl Metadata {
                 offset: DEFAULT_KEYSLOT_AREA_OFFSET.to_string(),
                 size: DEFAULT_KEYSLOT_AREA_SIZE.to_string(),
                 encryption: CIPHER_SPEC.to_owned(),
-                key_size: VOLUME_KEY_SIZE_U32,
+                key_size: VOLUME_LEN_U32,
             },
         };
 
@@ -243,7 +243,7 @@ mod tests {
 
         assert_eq!(meta.segments.len(), 1);
         let segment = &meta.segments["0"];
-        assert_eq!(segment.offset, DEFAULT_HEADER_SIZE.to_string());
+        assert_eq!(segment.offset, DEFAULT_SIZE.to_string());
         assert_eq!(segment.r#type, "crypt");
         assert_eq!(segment.encryption, CIPHER_SPEC);
         assert_eq!(segment.sector_size, sector_size);
@@ -267,7 +267,7 @@ mod tests {
         let keyslot = &meta.keyslots["0"];
 
         assert_eq!(keyslot.r#type, "luks2");
-        assert_eq!(keyslot.key_size, VOLUME_KEY_SIZE_U32);
+        assert_eq!(keyslot.key_size, VOLUME_LEN_U32);
         assert_eq!(keyslot.kdf.r#type, "argon2id");
         assert_eq!(keyslot.af.stripes, AF_STRIPES);
         assert_eq!(keyslot.af.hash, "sha256");
@@ -374,7 +374,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(segment.r#type, "crypt");
-        assert_eq!(segment.offset, DEFAULT_HEADER_SIZE.to_string());
+        assert_eq!(segment.offset, DEFAULT_SIZE.to_string());
         assert_eq!(segment.iv_tweak, "0");
         assert_eq!(segment.size, "dynamic");
         assert_eq!(segment.encryption, CIPHER_SPEC);
@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(keyslot.area.offset, DEFAULT_KEYSLOT_AREA_OFFSET.to_string());
         assert_eq!(keyslot.area.size, DEFAULT_KEYSLOT_AREA_SIZE.to_string());
         assert_eq!(keyslot.area.encryption, CIPHER_SPEC);
-        assert_eq!(keyslot.area.key_size, VOLUME_KEY_SIZE_U32);
+        assert_eq!(keyslot.area.key_size, VOLUME_LEN_U32);
     }
 
     #[test]

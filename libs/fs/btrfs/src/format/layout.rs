@@ -111,7 +111,7 @@ const BTRFS_MKFS_TEMP_META_SIZE: u64 = 8 * 1024 * 1024;
 // [293MiB, 549MiB)  Metadata DUP stripe 1 (256MiB)
 // ```
 #[derive(Debug, Clone)]
-pub(super) struct DiskLayout {
+pub(super) struct Layout {
     data_logical: u64,
     data_phys: u64,
 
@@ -131,7 +131,7 @@ pub(super) struct DiskLayout {
     meta_blocks: [u64; META_BLOCK_COUNT],
 }
 
-impl DiskLayout {
+impl Layout {
     // Create a new disk layout for the given device size.
     pub(super) fn new(device_size: u64) -> Self {
         let meta_stripe_size = compute_dup_meta_stripe_size(device_size);
@@ -284,7 +284,7 @@ impl DiskLayout {
 
 // Tree block logical offsets with their owner tree IDs (all 10 blocks including chunk tree).
 #[must_use = "ignoring it leaves tree blocks uninitialised"]
-pub(super) fn all_tree_blocks(layout: &DiskLayout) -> [(u64, u64); 10] {
+pub(super) fn all_tree_blocks(layout: &Layout) -> [(u64, u64); 10] {
     [
         (layout.chunk_tree_logical(), BTRFS_CHUNK_TREE_OBJECTID),
         (
@@ -362,7 +362,7 @@ mod tests {
         BTRFS_CHUNK_TREE_OBJECTID, BTRFS_CSUM_TREE_OBJECTID, BTRFS_DATA_RELOC_TREE_OBJECTID,
         BTRFS_DEV_TREE_OBJECTID, BTRFS_EXTENT_TREE_OBJECTID, BTRFS_FREE_SPACE_TREE_OBJECTID,
         BTRFS_FS_TREE_OBJECTID, BTRFS_MKFS_RESERVED_SIZE, BTRFS_MKFS_SYSTEM_DUP_SIZE,
-        BTRFS_ROOT_TREE_OBJECTID, BTRFS_UUID_TREE_OBJECTID, DiskLayout, all_tree_blocks,
+        BTRFS_ROOT_TREE_OBJECTID, BTRFS_UUID_TREE_OBJECTID, Layout, all_tree_blocks,
         compute_data_logical_offset, compute_dup_meta_stripe_size, compute_meta_logical_offset,
         compute_system_logical_offset,
     };
@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn layout_offsets_match_sequential_btrfs_progs_allocation() {
         // ARRANGE
-        let layout = DiskLayout::new(DEVICE_5G);
+        let layout = Layout::new(DEVICE_5G);
 
         // ACT + ASSERT
         assert_eq!(layout.data_logical(), 13_631_488);
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn meta_blocks_are_sequential_nodesize_steps() {
         // ARRANGE
-        let layout = DiskLayout::new(DEVICE_5G);
+        let layout = Layout::new(DEVICE_5G);
 
         // ACT + ASSERT
         assert_eq!(layout.meta_block(BLK_BLOCK_GROUP), 30_408_704);
@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn all_tree_blocks_pair_offsets_with_owner_objectids() {
         // ARRANGE
-        let layout = DiskLayout::new(DEVICE_5G);
+        let layout = Layout::new(DEVICE_5G);
 
         // ACT
         let blocks = all_tree_blocks(&layout);
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn logical_to_phys_maps_into_first_stripe() {
         // ARRANGE
-        let layout = DiskLayout::new(DEVICE_5G);
+        let layout = Layout::new(DEVICE_5G);
 
         // ACT + ASSERT
         assert_eq!(
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn byte_accounting_matches_documented_allocation() {
         // ARRANGE
-        let layout = DiskLayout::new(DEVICE_5G);
+        let layout = Layout::new(DEVICE_5G);
 
         // ACT + ASSERT
         assert_eq!(layout.dev_bytes_used(), 562_036_736);
@@ -509,7 +509,7 @@ mod tests {
                 .saturating_add(BTRFS_MKFS_SYSTEM_DUP_SIZE.saturating_mul(2))
                 .saturating_add(0x1000_0000_u64.saturating_mul(2))
         );
-        assert_eq!(DiskLayout::total_bytes_used(), 163_840);
-        assert_eq!(DiskLayout::meta_bytes_used(), 147_456);
+        assert_eq!(Layout::total_bytes_used(), 163_840);
+        assert_eq!(Layout::meta_bytes_used(), 147_456);
     }
 }
