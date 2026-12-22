@@ -11,7 +11,7 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["signal", "fs", "io-util", "sync"] }
+tokio = { workspace = true, features = ["signal", "fs", "io-util", "net", "sync"] }
 
 # Encoding
 serde = { workspace = true }

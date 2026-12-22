@@ -97,10 +97,10 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         self.start_ready_services();
         status::publish(&self.services, &self.status);
 
-        let mut tick = tokio::time::interval(Duration::from_millis(100));
         let mut sweep = tokio::time::interval(Duration::from_secs(5));
 
         loop {
+            let next_due = self.restart_queue.next_due();
             tokio::select! {
                 biased;
 
@@ -116,10 +116,9 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
                     kmsg::warn!("Received SIGINT");
                 }
 
-                _ = tick.tick() => {
-                    self.process_notifications();
-                    self.process_pending_restarts();
-                }
+                () = self.notify_listener.wait_readable() => self.process_notifications(),
+
+                () = restart::wait(next_due), if next_due.is_some() => self.process_pending_restarts(),
 
                 _ = sweep.tick() => {
                     let exits = self.reaper.reap_all();
@@ -209,11 +208,10 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
     }
 
     fn process_notifications(&mut self) {
-        let notifications = self.notify_listener.poll();
-        let received = !notifications.is_empty();
-        for notification in notifications {
-            notify::apply(self, notification);
-        }
+        let services = &mut self.services;
+        let received = self
+            .notify_listener
+            .drain(|notification| notify::apply(services, notification));
 
         self.start_ready_services();
 
@@ -425,7 +423,7 @@ mod tests {
         TRACKED_PID
     }
 
-    fn notification(sender: i32, kind: ServiceNotification) -> notify::Notification {
+    fn notification(sender: i32, kind: ServiceNotification<'_>) -> notify::Notification<'_> {
         notify::Notification { sender, kind }
     }
 
@@ -655,11 +653,11 @@ mod tests {
 
         // ACT
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::Ready {
-                    service_name: "svc".to_owned(),
+                    service_name: "svc",
                 },
             ),
         );
@@ -682,11 +680,11 @@ mod tests {
 
         // ACT
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 1,
                 ServiceNotification::Ready {
-                    service_name: "ghost".to_owned(),
+                    service_name: "ghost",
                 },
             ),
         );
@@ -711,22 +709,22 @@ mod tests {
         let stale = notification(
             pid + 1_i32,
             ServiceNotification::Ready {
-                service_name: "svc".to_owned(),
+                service_name: "svc",
             },
         );
         let live = notification(
             pid,
             ServiceNotification::Ready {
-                service_name: "svc".to_owned(),
+                service_name: "svc",
             },
         );
 
         // ACT
-        notify::apply(&mut sup, stale);
+        notify::apply(&mut sup.services, stale);
         let after_stale = sup
             .state("svc")
             .map(|state| (state.status.clone(), state.restart_count));
-        notify::apply(&mut sup, live);
+        notify::apply(&mut sup.services, live);
 
         // ASSERT
         assert_eq!(after_stale, Some((Status::Pending, 3)));
@@ -750,12 +748,12 @@ mod tests {
 
         // ACT
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::StatusUpdate {
-                    service_name: "svc".to_owned(),
-                    status_text: "Sync failed".to_owned(),
+                    service_name: "svc",
+                    status_text: "Sync failed",
                     health: Health::Degraded,
                 },
             ),
@@ -781,12 +779,12 @@ mod tests {
 
         // ACT
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::StatusUpdate {
-                    service_name: "svc".to_owned(),
-                    status_text: "Synchronized".to_owned(),
+                    service_name: "svc",
+                    status_text: "Synchronized",
                     health: Health::Healthy,
                 },
             ),
@@ -813,29 +811,29 @@ mod tests {
         let status_update = notification(
             pid,
             ServiceNotification::StatusUpdate {
-                service_name: "svc".to_owned(),
-                status_text: "Synchronized".to_owned(),
+                service_name: "svc",
+                status_text: "Synchronized",
                 health: Health::Healthy,
             },
         );
         let repeated = notification(
             pid,
             ServiceNotification::StatusUpdate {
-                service_name: "svc".to_owned(),
-                status_text: "Synchronized".to_owned(),
+                service_name: "svc",
+                status_text: "Synchronized",
                 health: Health::Healthy,
             },
         );
 
         // ACT
-        notify::apply(&mut sup, status_update);
+        notify::apply(&mut sup.services, status_update);
         let first = sup
             .services
             .get("svc")
             .expect("svc exists")
             .last_status
             .clone();
-        notify::apply(&mut sup, repeated);
+        notify::apply(&mut sup.services, repeated);
 
         // ASSERT
         let state = sup.services.get("svc").expect("svc exists");
@@ -853,12 +851,12 @@ mod tests {
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
         let pid = track_pid(&mut sup, "svc");
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::StatusUpdate {
-                    service_name: "svc".to_owned(),
-                    status_text: "Sync failed".to_owned(),
+                    service_name: "svc",
+                    status_text: "Sync failed",
                     health: Health::Degraded,
                 },
             ),
@@ -866,12 +864,12 @@ mod tests {
 
         // ACT
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::StatusUpdate {
-                    service_name: "svc".to_owned(),
-                    status_text: "Synchronized".to_owned(),
+                    service_name: "svc",
+                    status_text: "Synchronized",
                     health: Health::Healthy,
                 },
             ),
@@ -897,11 +895,11 @@ mod tests {
 
         // ACT
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::Stopping {
-                    service_name: "svc".to_owned(),
+                    service_name: "svc",
                 },
             ),
         );
@@ -923,11 +921,11 @@ mod tests {
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
         let pid = track_pid(&mut sup, "svc");
         notify::apply(
-            &mut sup,
+            &mut sup.services,
             notification(
                 pid,
                 ServiceNotification::Stopping {
-                    service_name: "svc".to_owned(),
+                    service_name: "svc",
                 },
             ),
         );
@@ -1156,7 +1154,7 @@ mod tests {
         let pid = track_pid(&mut sup, "svc");
 
         // ACT
-        let state = notify::attributed(&mut sup, "svc", pid);
+        let state = notify::attributed(&mut sup.services, "svc", pid);
 
         // ASSERT
         assert_eq!(state.map(|state| state.service.name.as_str()), Some("svc"));
@@ -1173,7 +1171,7 @@ mod tests {
         let pid = track_pid(&mut sup, "svc");
 
         // ACT
-        let state = notify::attributed(&mut sup, "svc", pid + 1);
+        let state = notify::attributed(&mut sup.services, "svc", pid + 1);
 
         // ASSERT
         assert!(state.is_none());
@@ -1189,7 +1187,7 @@ mod tests {
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
 
         // ACT
-        let state = notify::attributed(&mut sup, "svc", TRACKED_PID);
+        let state = notify::attributed(&mut sup.services, "svc", TRACKED_PID);
 
         // ASSERT
         assert!(state.is_none());
@@ -1204,7 +1202,7 @@ mod tests {
         let mut sup = make_supervisor(vec![], spawner, reaper, &dir).expect("supervisor");
 
         // ACT
-        let state = notify::attributed(&mut sup, "ghost", TRACKED_PID);
+        let state = notify::attributed(&mut sup.services, "ghost", TRACKED_PID);
 
         // ASSERT
         assert!(state.is_none());

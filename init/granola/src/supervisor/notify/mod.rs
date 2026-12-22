@@ -1,5 +1,8 @@
+mod datagram;
+
 use core::mem::MaybeUninit;
-use std::io::IoSliceMut;
+use std::collections::HashMap;
+use std::io::{self, IoSliceMut};
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 
@@ -8,51 +11,48 @@ use granola_api::Health;
 use granola_api::service::Status;
 use rustix::cmsg_space;
 use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, sockopt};
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
 
-use super::Supervisor;
-use super::reaper::Reap;
 use super::service::Instance;
-use super::spawner::Spawn;
 
 /// Maximum size of a notification datagram.
 const MAX_DATAGRAM_SIZE: usize = 4096;
 
 /// Processed notification together with the kernel-verified pid that sent it.
-pub(super) struct Notification {
+pub(super) struct Notification<'a> {
     pub(super) sender: i32,
-    pub(super) kind: ServiceNotification,
+    pub(super) kind: ServiceNotification<'a>,
 }
 
 /// Processed notification ready for the supervisor to act on.
-pub(super) enum ServiceNotification {
+pub(super) enum ServiceNotification<'a> {
     Ready {
-        service_name: String,
+        service_name: &'a str,
     },
     StatusUpdate {
-        service_name: String,
-        status_text: String,
+        service_name: &'a str,
+        status_text: &'a str,
         health: Health,
     },
     Stopping {
-        service_name: String,
+        service_name: &'a str,
     },
 }
 
-impl ServiceNotification {
-    fn service_name(&self) -> &str {
+impl ServiceNotification<'_> {
+    const fn service_name(&self) -> &str {
         match self {
-            &Self::Ready { ref service_name }
-            | &Self::StatusUpdate {
-                ref service_name, ..
-            }
-            | &Self::Stopping { ref service_name } => service_name,
+            &Self::Ready { service_name }
+            | &Self::StatusUpdate { service_name, .. }
+            | &Self::Stopping { service_name } => service_name,
         }
     }
 }
 
 /// Listens for notifications from supervised services over a UNIX datagram socket.
 pub(super) struct Listener {
-    socket: UnixDatagram,
+    socket: AsyncFd<UnixDatagram>,
 }
 
 impl Listener {
@@ -70,29 +70,68 @@ impl Listener {
 
         kmsg::info!("Supervisor listening on {}", socket_path.display());
 
+        // SAFETY: `socket` uniquely owns the descriptor and stays open for the lifetime of
+        // the `AsyncFd`, so the registered descriptor remains valid and unchanged.
+        let socket = unsafe { AsyncFd::register(socket) }.map_err(io::Error::from)?;
+
         Ok(Self { socket })
     }
 
-    /// Drains all pending notifications from the socket, each tagged with its sender pid.
-    pub(super) fn poll(&self) -> Vec<Notification> {
-        let mut buf = [0_u8; MAX_DATAGRAM_SIZE];
-        let mut notifications = Vec::new();
-
-        while let Some((len, sender)) = receive(&self.socket, &mut buf) {
-            notifications.extend(decode(&buf, len, sender));
+    /// Resolves once at least one notification datagram is pending on the socket.
+    pub(super) async fn wait_readable(&self) {
+        if let Err(error) = self.socket.readable().await {
+            kmsg::error!("Failed to wait for notify readiness: {error}");
         }
+    }
 
-        notifications
+    /// Drains all pending datagrams, applying each one, and reports whether any was applied.
+    pub(super) fn drain<F>(&self, mut apply: F) -> bool
+    where
+        F: FnMut(Notification<'_>),
+    {
+        let mut buf = [0_u8; MAX_DATAGRAM_SIZE];
+        let mut received = false;
+
+        // Ends on `WouldBlock`, which clears readiness so the next `wait_readable` blocks.
+        let _readiness: io::Result<()> = self.socket.try_io(Interest::READABLE, |socket| {
+            received = drain_ready(socket, &mut buf, &mut apply);
+
+            Err(io::ErrorKind::WouldBlock.into())
+        });
+
+        received
     }
 }
 
+fn drain_ready<F>(socket: &UnixDatagram, buf: &mut [u8], apply: &mut F) -> bool
+where
+    F: FnMut(Notification<'_>),
+{
+    let mut received = false;
+    while let Some(message) = receive(socket, buf) {
+        received |= deliver(buf, message, apply);
+    }
+
+    received
+}
+
+fn deliver<F>(buf: &[u8], message: (usize, Option<i32>), apply: &mut F) -> bool
+where
+    F: FnMut(Notification<'_>),
+{
+    let (len, sender) = message;
+    let Some(notification) = decode(buf, len, sender) else {
+        return false;
+    };
+    apply(notification);
+
+    true
+}
+
 /// Applies a single service notification to the corresponding service state.
-pub(super) fn apply<S: Spawn, R: Reap>(
-    supervisor: &mut Supervisor<S, R>,
-    notification: Notification,
-) {
+pub(super) fn apply(services: &mut HashMap<String, Instance>, notification: Notification<'_>) {
     let Notification { sender, kind } = notification;
-    let Some(state) = attributed(supervisor, kind.service_name(), sender) else {
+    let Some(state) = attributed(services, kind.service_name(), sender) else {
         return;
     };
     match kind {
@@ -101,18 +140,18 @@ pub(super) fn apply<S: Spawn, R: Reap>(
             status_text,
             health,
             ..
-        } => apply_status_update(state, &status_text, health),
+        } => apply_status_update(state, status_text, health),
         ServiceNotification::Stopping { .. } => apply_stopping(state),
     }
 }
 
 /// Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
-pub(super) fn attributed<'a, S: Spawn, R: Reap>(
-    supervisor: &'a mut Supervisor<S, R>,
+pub(super) fn attributed<'a>(
+    services: &'a mut HashMap<String, Instance>,
     service_name: &str,
     sender: i32,
 ) -> Option<&'a mut Instance> {
-    let Some(state) = supervisor.services.get_mut(service_name) else {
+    let Some(state) = services.get_mut(service_name) else {
         kmsg::warn!("Notification from unknown service: {service_name}");
         return None;
     };
@@ -143,12 +182,12 @@ fn receive(socket: &UnixDatagram, buf: &mut [u8]) -> Option<(usize, Option<i32>)
     Some((message.bytes, sender))
 }
 
-fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification> {
+fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification<'_>> {
     let Some(sender) = sender else {
         kmsg::warn!("Dropping notification without kernel credentials");
         return None;
     };
-    let kind = parse_notification(core::str::from_utf8(buf.get(..len)?).ok()?)?;
+    let kind = datagram::parse(core::str::from_utf8(buf.get(..len)?).ok()?)?;
 
     Some(Notification { sender, kind })
 }
@@ -185,66 +224,41 @@ const fn apply_stopping(state: &mut Instance) {
     state.status = Status::Stopping;
 }
 
-fn parse_notification(text: &str) -> Option<ServiceNotification> {
-    let mut service_name: Option<&str> = None;
-    let mut ready_pid: Option<u32> = None;
-    let mut status_msg: Option<&str> = None;
-    let mut health: Option<Health> = None;
-    let mut stopping_reason: Option<&str> = None;
-    let mut is_watchdog = false;
-
-    for line in text.lines() {
-        if let Some(name) = line.strip_prefix("SERVICE_NAME=") {
-            service_name = Some(name);
-        } else if let Some(pid_text) = line.strip_prefix("READY=") {
-            ready_pid = pid_text.parse().ok();
-        } else if let Some(status_text) = line.strip_prefix("STATUS=") {
-            status_msg = Some(status_text);
-        } else if let Some(health_text) = line.strip_prefix("HEALTH=") {
-            health = health_text.parse().ok();
-        } else if let Some(reason) = line.strip_prefix("STOPPING=") {
-            stopping_reason = Some(reason);
-        } else if line == "WATCHDOG=1" {
-            is_watchdog = true;
-        } else {
-            // Unknown fields are ignored for forward compatibility.
-        }
-    }
-
-    let name = service_name?.to_owned();
-
-    if ready_pid.is_some() {
-        kmsg::info!("Service {} ready", name);
-        return Some(ServiceNotification::Ready { service_name: name });
-    }
-
-    if let Some(msg) = status_msg {
-        let health = health.unwrap_or(Health::Healthy);
-        return Some(ServiceNotification::StatusUpdate {
-            service_name: name,
-            status_text: msg.to_owned(),
-            health,
-        });
-    }
-
-    if let Some(reason) = stopping_reason {
-        kmsg::info!("Service {} stopping: {}", name, reason);
-        return Some(ServiceNotification::Stopping { service_name: name });
-    }
-
-    if is_watchdog {
-        return None;
-    }
-
-    None
-}
-
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
+
+    use super::datagram::parse as parse_notification;
     use super::*;
 
-    #[test]
-    fn poll_reports_kernel_verified_sender() {
+    fn ignore(_notification: Notification<'_>) {}
+
+    fn capture_first(listener: &Listener) -> (bool, i32, String, bool) {
+        let mut sender = 0_i32;
+        let mut service_name = String::new();
+        let mut is_ready = false;
+        let received = listener.drain(|notification| {
+            sender = notification.sender;
+            service_name = notification.kind.service_name().to_owned();
+            is_ready = matches!(notification.kind, ServiceNotification::Ready { .. });
+        });
+
+        (received, sender, service_name, is_ready)
+    }
+
+    fn capture_count_and_last(listener: &Listener) -> (bool, u32, String) {
+        let mut count = 0_u32;
+        let mut last_name = String::new();
+        let received = listener.drain(|notification| {
+            count = count.saturating_add(1);
+            last_name = notification.kind.service_name().to_owned();
+        });
+
+        (received, count, last_name)
+    }
+
+    #[tokio::test]
+    async fn drain_reports_kernel_verified_sender() {
         // ARRANGE
         let dir = tempfile::TempDir::new().expect("tempdir");
         let listener = Listener::new(dir.path()).expect("listener");
@@ -252,22 +266,80 @@ mod tests {
         let sender_socket = UnixDatagram::unbound().expect("sender socket");
         let expected_pid = i32::try_from(std::process::id()).expect("pid fits in i32");
         let claimed_pid = 999_999_i32;
-
-        // ACT
         sender_socket
             .send_to(b"SERVICE_NAME=myservice\nREADY=999999", &socket_path)
             .expect("send notification");
-        let notifications = listener.poll();
+
+        // ACT
+        listener.wait_readable().await;
+        let (received, sender, service_name, is_ready) = capture_first(&listener);
 
         // ASSERT
-        assert_eq!(notifications.len(), 1);
-        let notification = notifications.first().expect("one notification");
-        assert_eq!(notification.sender, expected_pid);
-        assert_ne!(notification.sender, claimed_pid);
-        assert!(matches!(
-            notification.kind,
-            ServiceNotification::Ready { .. }
-        ));
+        assert!(received);
+        assert_eq!(sender, expected_pid);
+        assert_ne!(sender, claimed_pid);
+        assert_eq!(service_name, "myservice");
+        assert!(is_ready);
+    }
+
+    #[tokio::test]
+    async fn wait_readable_pends_without_datagrams() {
+        // ARRANGE
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let listener = Listener::new(dir.path()).expect("listener");
+        let wait = tokio::time::timeout(Duration::from_millis(50), listener.wait_readable());
+
+        // ACT
+        let outcome = wait.await;
+
+        // ASSERT
+        assert!(
+            outcome.is_err(),
+            "readiness must not fire without a pending datagram"
+        );
+    }
+
+    #[tokio::test]
+    async fn drain_applies_every_pending_datagram() {
+        // ARRANGE
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let listener = Listener::new(dir.path()).expect("listener");
+        let socket_path = dir.path().join("granola-notify.sock");
+        let sender_socket = UnixDatagram::unbound().expect("sender socket");
+        sender_socket
+            .send_to(b"SERVICE_NAME=one\nREADY=1", &socket_path)
+            .expect("send first notification");
+        sender_socket
+            .send_to(b"SERVICE_NAME=two\nREADY=1", &socket_path)
+            .expect("send second notification");
+
+        // ACT
+        listener.wait_readable().await;
+        let (received, count, last_name) = capture_count_and_last(&listener);
+
+        // ASSERT
+        assert!(received);
+        assert_eq!(count, 2);
+        assert!(last_name == "one" || last_name == "two", "got {last_name}");
+    }
+
+    #[tokio::test]
+    async fn drain_reports_nothing_for_an_ignored_datagram() {
+        // ARRANGE
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let listener = Listener::new(dir.path()).expect("listener");
+        let socket_path = dir.path().join("granola-notify.sock");
+        let sender_socket = UnixDatagram::unbound().expect("sender socket");
+        sender_socket
+            .send_to(b"SERVICE_NAME=myservice\nWATCHDOG=1", &socket_path)
+            .expect("send watchdog");
+
+        // ACT
+        listener.wait_readable().await;
+        let received = listener.drain(ignore);
+
+        // ASSERT
+        assert!(!received);
     }
 
     #[test]
