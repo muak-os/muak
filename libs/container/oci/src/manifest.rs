@@ -12,7 +12,16 @@ use crate::model::{Descriptor, Manifest, Platform};
 ///
 /// Returns an error when the JSON does not describe a valid manifest.
 pub fn parse(json: &str) -> Result<Manifest> {
-    serde_json::from_str(json)
+    parse_bytes(json.as_bytes())
+}
+
+/// Parse manifest JSON bytes into a [`Manifest`], without a text copy.
+///
+/// # Errors
+///
+/// Returns an error when the bytes do not describe a valid manifest.
+pub fn parse_bytes(json: &[u8]) -> Result<Manifest> {
+    serde_json::from_slice(json)
         .map_err(|error| OciError::Parse(format!("Failed to parse manifest: {error}")))
 }
 
@@ -109,6 +118,32 @@ mod tests {
     fn parse_invalid_manifest_returns_error() {
         // ARRANGE / ACT
         let result = parse("not json");
+
+        // ASSERT
+        assert!(matches!(result, Err(OciError::Parse(_))));
+    }
+
+    #[test]
+    fn parse_bytes_reads_the_same_manifest_as_parse() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"config":{"digest":"sha256:cfg"},"layers":[]}"#;
+
+        // ACT
+        let from_bytes = parse_bytes(manifest_json.as_bytes()).expect("parse manifest bytes");
+        let from_text = parse(manifest_json).expect("parse manifest text");
+
+        // ASSERT
+        assert_eq!(from_bytes.config, from_text.config);
+        assert_eq!(from_bytes.layers.len(), from_text.layers.len());
+    }
+
+    #[test]
+    fn parse_bytes_rejects_non_utf8_bytes() {
+        // ARRANGE
+        let manifest_bytes = b"{\"layers\":[{\"digest\":\"\xff\"}]}";
+
+        // ACT
+        let result = parse_bytes(manifest_bytes);
 
         // ASSERT
         assert!(matches!(result, Err(OciError::Parse(_))));

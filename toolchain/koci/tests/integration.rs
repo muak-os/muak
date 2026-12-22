@@ -1840,7 +1840,10 @@ mod tests {
         .expect_err("stream should fail");
 
         // ASSERT
-        assert!(matches!(error, KociError::Client(ClientError::Network(_))));
+        assert!(
+            matches!(&error, KociError::Pull(message) if message.contains("not UTF-8")),
+            "non-UTF-8 manifests must be rejected as bad content, got {error}"
+        );
     }
 
     #[test]

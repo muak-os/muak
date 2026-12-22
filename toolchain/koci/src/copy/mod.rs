@@ -21,7 +21,7 @@ const MAX_INDEX_DEPTH: usize = 8;
 #[derive(Debug, Clone)]
 struct CopiedManifest {
     media_type: String,
-    bytes: String,
+    bytes: Vec<u8>,
 }
 
 /// Copy `source` to `destination` byte-for-byte, preserving every digest.
@@ -44,7 +44,9 @@ async fn copy(source: &str, destination: &str, reporter: &dyn Reporter) -> Resul
         operation: Operation::Copy,
         subject: &subject,
     });
-    let root = manifest::fetch(&src, src.image().manifest_ref.as_str()).await?;
+    let root = manifest::fetch(&src, src.image().manifest_ref.as_str())
+        .await?
+        .to_vec();
     let (root_digest, manifests, blobs) = collect_tree(&src, root).await?;
     reporter.report(Event::Collected {
         manifests: manifests.len(),
@@ -112,7 +114,9 @@ async fn copy(source: &str, destination: &str, reporter: &dyn Reporter) -> Resul
     )
     .await?;
 
-    let served = manifest::fetch(&dst, dst.image().manifest_ref.as_str()).await?;
+    let served = manifest::fetch(&dst, dst.image().manifest_ref.as_str())
+        .await?
+        .to_vec();
     if served != root_manifest.bytes {
         return Err(KociError::CopyError(format!(
             "destination serves different bytes for {}; copy is not digest-faithful",
@@ -128,7 +132,7 @@ async fn copy(source: &str, destination: &str, reporter: &dyn Reporter) -> Resul
 
 async fn collect_tree(
     src: &Client,
-    root: String,
+    root: Vec<u8>,
 ) -> Result<(
     String,
     BTreeMap<String, CopiedManifest>,
@@ -159,7 +163,7 @@ async fn collect_tree(
             continue;
         }
 
-        let bytes = manifest::fetch(src, &digest).await?;
+        let bytes = manifest::fetch(src, &digest).await?.to_vec();
         let media_type = tree::media_type(&bytes)?;
         manifests.insert(
             digest.clone(),
@@ -183,7 +187,7 @@ async fn collect_tree(
     Ok((root_digest, manifests, blobs))
 }
 
-fn extend_blobs(blobs: &mut BTreeMap<String, u64>, manifest: &str) -> Result<()> {
+fn extend_blobs(blobs: &mut BTreeMap<String, u64>, manifest: &[u8]) -> Result<()> {
     for (digest, size) in tree::blobs(manifest)? {
         blobs.insert(digest, size);
     }
@@ -193,15 +197,15 @@ fn extend_blobs(blobs: &mut BTreeMap<String, u64>, manifest: &str) -> Result<()>
 
 fn record_manifest(
     manifests: &mut BTreeMap<String, CopiedManifest>,
-    bytes: &str,
+    bytes: &[u8],
 ) -> Result<String> {
     let media_type = tree::media_type(bytes)?;
-    let digest = format!("sha256:{}", sha256_hex(bytes.as_bytes()));
+    let digest = format!("sha256:{}", sha256_hex(bytes));
     manifests.insert(
         digest.clone(),
         CopiedManifest {
             media_type,
-            bytes: bytes.to_owned(),
+            bytes: bytes.to_vec(),
         },
     );
 

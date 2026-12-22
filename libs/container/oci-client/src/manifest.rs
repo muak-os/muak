@@ -21,12 +21,15 @@ pub fn build_url(image: &Image, reference: &str) -> String {
     )
 }
 
-/// Fetch and return the raw manifest JSON from the registry.
+/// Fetch and return the raw manifest bytes from the registry.
+///
+/// The bytes are handed over without a text copy; callers decide whether they
+/// need text and parse them in place.
 ///
 /// # Errors
 ///
-/// Returns an error when the request fails or the body is not UTF-8.
-pub async fn fetch(client: &Client, manifest_ref: &str) -> Result<String> {
+/// Returns an error when the request fails or the body cannot be collected.
+pub async fn fetch(client: &Client, manifest_ref: &str) -> Result<Bytes> {
     let url = build_url(client.image(), manifest_ref);
     let resp = get(
         client.http(),
@@ -35,15 +38,8 @@ pub async fn fetch(client: &Client, manifest_ref: &str) -> Result<String> {
         OCI_MANIFEST_ACCEPT_HEADERS,
     )
     .await?;
-    let body = collect_body(resp, &url).await?;
-    match core::str::from_utf8(&body) {
-        Ok(text) => Ok(text.to_owned()),
-        Err(error) => Err(ClientError::network(
-            &url,
-            "Manifest response is not UTF-8",
-            &error,
-        )),
-    }
+
+    collect_body(resp, &url).await
 }
 
 /// Read the registry digest of a manifest or tag via HEAD.

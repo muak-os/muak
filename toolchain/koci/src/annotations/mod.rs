@@ -48,18 +48,19 @@ pub fn sign(reference: &str, privkey_pem: &str, annotation: &str) -> Result<()> 
 
 async fn rewrite(reference: &str, mutation: Mutation<'_>) -> Result<()> {
     let client = registry::connect(reference, Access::PullPush).await?;
-    let root_json = manifest::fetch(&client, &client.image().manifest_ref).await?;
-    let parsed = oci::manifest::parse(&root_json)?;
+    let root_bytes = manifest::fetch(&client, &client.image().manifest_ref).await?;
+    let root_json = registry::manifest_text(&root_bytes)?;
+    let parsed = oci::manifest::parse(root_json)?;
 
     if parsed.manifests.is_empty() {
-        let (body, content_type) = mutation.transform(&client, &root_json)?;
+        let (body, content_type) = mutation.transform(&client, root_json)?;
 
         return Ok(
             manifest::put(&client, &client.image().manifest_ref, &content_type, body).await?,
         );
     }
 
-    let mut index: serde_json::Value = serde_json::from_str(&root_json).map_err(|error| {
+    let mut index: serde_json::Value = serde_json::from_str(root_json).map_err(|error| {
         KociError::Oci(OciError::Parse(format!(
             "Failed to parse manifest JSON: {error}"
         )))
@@ -74,8 +75,9 @@ async fn rewrite(reference: &str, mutation: Mutation<'_>) -> Result<()> {
         })?;
 
     for (entry, descriptor) in entries.iter_mut().zip(&parsed.manifests) {
-        let platform_json = manifest::fetch(&client, &descriptor.digest).await?;
-        let (body, content_type) = mutation.transform(&client, &platform_json)?;
+        let platform_bytes = manifest::fetch(&client, &descriptor.digest).await?;
+        let platform_json = registry::manifest_text(&platform_bytes)?;
+        let (body, content_type) = mutation.transform(&client, platform_json)?;
         let digest = format!("sha256:{}", sha256_hex(&body));
         let size = body.len();
         manifest::put(&client, &digest, &content_type, body).await?;
