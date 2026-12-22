@@ -56,10 +56,9 @@ impl ResolutionId {
         arch: &str,
         policy: &str,
     ) -> Self {
-        let mut sorted = inputs.to_vec();
-        sorted.sort_by(|left, right| {
-            (&left.kind, &left.identity).cmp(&(&right.kind, &right.identity))
-        });
+        let mut sorted: Vec<&ResolvedInput> = inputs.iter().collect();
+        sorted
+            .sort_by(|left, right| (left.kind, &left.identity).cmp(&(right.kind, &right.identity)));
 
         let mut context = Sha256::new();
         context.update(RESOLUTION_API_VERSION.as_bytes());
@@ -182,6 +181,24 @@ mod tests {
 
         // ASSERT
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn equal_sort_keys_keep_input_order() {
+        // ARRANGE
+        let profile = ProfileId::new(b"data");
+        let forward = [
+            input(Role::Kernel, "muak-os/linux", "sha256:1111"),
+            input(Role::Kernel, "muak-os/linux", "sha256:2222"),
+        ];
+        let reversed = [forward[1].clone(), forward[0].clone()];
+
+        // ACT
+        let first = ResolutionId::compute(&profile, &forward, "amd64", "default");
+        let second = ResolutionId::compute(&profile, &reversed, "amd64", "default");
+
+        // ASSERT
+        assert_ne!(first, second);
     }
 
     #[test]
