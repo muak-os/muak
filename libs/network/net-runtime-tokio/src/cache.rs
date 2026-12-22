@@ -37,9 +37,6 @@ impl Index {
     }
 
     /// Drops the cached index of a link the event reports as added or removed.
-    ///
-    /// Entries are dropped both by the reported name and by the reported identifier, so a renamed link does not keep
-    /// its index cached under the old name.
     pub(crate) async fn forget_event(&self, event: &LinkEvent) {
         match *event {
             LinkEvent::Added { name, id, .. } | LinkEvent::Deleted { name, id } => {

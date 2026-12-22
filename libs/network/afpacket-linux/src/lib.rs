@@ -81,8 +81,6 @@ impl AsRawFd for Socket {
 
 /// Opens an `AF_PACKET`/`SOCK_DGRAM` socket bound to `link` and filtered to IPv4.
 ///
-/// The returned socket keeps the interface index of `link`, so later sends and receives do not have to query it again.
-///
 /// # Errors
 ///
 /// Returns [`AfpacketError::Sys`] when the link name cannot be applied or its index cannot be resolved,
