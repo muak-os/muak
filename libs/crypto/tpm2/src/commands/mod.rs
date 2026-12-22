@@ -6,7 +6,7 @@ mod session;
 mod template;
 
 pub(crate) use object::{CreateCommand, CreatePrimaryCommand, LoadCommand, UnsealCommand};
-pub(crate) use persistence::{EvictControlCommand, HandleExistsCommand};
+pub(crate) use persistence::EvictControlCommand;
 pub(crate) use session::{FlushContextCommand, PolicyPcrCommand, StartAuthCommand};
 
 use crate::buffer::Encoder;
@@ -78,7 +78,7 @@ mod tests {
         }
 
         fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
-            body.read_u32()
+            body.read_param_size()
         }
     }
 

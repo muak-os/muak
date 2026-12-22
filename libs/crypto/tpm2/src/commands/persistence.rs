@@ -1,4 +1,4 @@
-//! TPM persistence and capability commands.
+//! TPM persistence commands.
 
 use super::TpmCommand;
 use crate::auth::Area;
@@ -6,42 +6,9 @@ use crate::buffer::Encoder;
 use crate::error::Result;
 use crate::handles::{HierarchyHandle, PersistentHandle, TransientHandle};
 use crate::response::Body;
-use crate::tags::{TPM2_ST_NO_SESSIONS, TPM2_ST_SESSIONS};
+use crate::tags::TPM2_ST_SESSIONS;
 
 const TPM2_CC_EVICT_CONTROL: u32 = 0x0000_0120;
-const TPM2_CC_GET_CAPABILITY: u32 = 0x0000_017A;
-const TPM2_CAP_HANDLES: u32 = 0x0000_0001;
-
-pub(crate) struct HandleExistsCommand {
-    pub(crate) handle: PersistentHandle,
-}
-
-impl TpmCommand for HandleExistsCommand {
-    type Output<'a> = bool;
-
-    const TAG: u16 = TPM2_ST_NO_SESSIONS;
-    const COMMAND_CODE: u32 = TPM2_CC_GET_CAPABILITY;
-
-    fn encode(&self, encoder: &mut Encoder) -> Result<()> {
-        encoder.write_u32(TPM2_CAP_HANDLES)?;
-        encoder.write_handle(self.handle)?;
-        encoder.write_u32(1)?;
-        Ok(())
-    }
-
-    fn decode<'a>(&self, body: &mut Body<'a>) -> Result<Self::Output<'a>> {
-        let _more = body.read_u8()?;
-        let _cap = body.read_u32()?;
-        let count = body.read_u32()?;
-
-        if count == 0 {
-            return Ok(false);
-        }
-
-        let found_handle = body.read_handle::<PersistentHandle>()?;
-        Ok(found_handle == self.handle)
-    }
-}
 
 pub(crate) struct EvictControlCommand {
     pub(crate) auth: HierarchyHandle,
@@ -84,44 +51,6 @@ mod tests {
         response.extend_from_slice(&0_u32.to_be_bytes());
         response.extend_from_slice(body);
         response
-    }
-
-    #[test]
-    fn handle_exists_command_encodes_and_decodes() {
-        // ARRANGE
-        let command = HandleExistsCommand {
-            handle: PersistentHandle::new(0x8100_0001),
-        };
-        let mut buffer = Encoder::new(HandleExistsCommand::TAG, HandleExistsCommand::COMMAND_CODE);
-        let found_response = response_bytes(
-            TPM2_ST_NO_SESSIONS,
-            &[
-                0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x81, 0x00, 0x00, 0x01,
-            ],
-        );
-        let mut found_body = Body::from_response(&found_response).expect("response should parse");
-        let missing_response = response_bytes(
-            TPM2_ST_NO_SESSIONS,
-            &[0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00],
-        );
-        let mut missing_body =
-            Body::from_response(&missing_response).expect("response should parse");
-
-        // ACT
-        let encode_result = command.encode(&mut buffer);
-        let finalized = buffer.finalize();
-        let found = command.decode(&mut found_body);
-        let missing = command.decode(&mut missing_body);
-
-        // ASSERT
-        assert!(encode_result.is_ok(), "handle exists should encode");
-        assert!(finalized.is_ok(), "handle exists should finalize");
-        assert_eq!(found.ok(), Some(true), "matching handle should be detected");
-        assert_eq!(
-            missing.ok(),
-            Some(false),
-            "empty handle list should be false"
-        );
     }
 
     #[test]

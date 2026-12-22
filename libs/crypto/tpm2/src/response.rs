@@ -17,11 +17,6 @@ impl<'a> Reader<'a> {
         Self { data, pos: 0 }
     }
 
-    pub(crate) fn read_u8(&mut self) -> Result<u8> {
-        let bytes = self.read_array::<1>()?;
-        Ok(bytes[0])
-    }
-
     pub(crate) fn read_u16(&mut self) -> Result<u16> {
         let bytes = self.read_array::<2>()?;
         Ok(u16::from_be_bytes(bytes))
@@ -85,14 +80,6 @@ impl<'a> Body<'a> {
         Ok(Self {
             reader: Reader::new(body),
         })
-    }
-
-    pub(crate) fn read_u8(&mut self) -> Result<u8> {
-        self.reader.read_u8()
-    }
-
-    pub(crate) fn read_u32(&mut self) -> Result<u32> {
-        self.reader.read_u32()
     }
 
     pub(crate) fn read_handle<H>(&mut self) -> Result<H>
@@ -200,21 +187,18 @@ mod tests {
     #[test]
     fn reads_values_in_order() {
         // ARRANGE
-        let data = [0x01, 0x02, 0x03, 0x04, 0x05, 0x00, 0x02, 0xAA, 0xBB];
+        let data = [0x02, 0x03, 0x04, 0x05, 0x00, 0x02, 0xAA, 0xBB];
         let mut reader = Reader::new(&data);
 
         // ACT
-        let byte = reader.read_u8();
         let word = reader.read_u16();
         let bytes = reader.read_bytes(2);
         let sized = reader.read_sized();
 
         // ASSERT
-        assert!(byte.is_ok(), "u8 read should succeed");
         assert!(word.is_ok(), "u16 read should succeed");
         assert!(bytes.is_ok(), "bytes read should succeed");
         assert!(sized.is_ok(), "sized read should succeed");
-        assert_eq!(byte.ok(), Some(0x01), "u8 should be read first");
         assert_eq!(word.ok(), Some(0x0203), "u16 should be big-endian");
         assert_eq!(
             bytes.ok(),
