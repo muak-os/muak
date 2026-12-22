@@ -94,8 +94,6 @@ pub fn unseal<'a, T: Transport>(
     result
 }
 
-// Runs `command` against the SRK, creating the SRK and retrying once when the
-// TPM reports the persistent handle as missing.
 fn with_srk<'t, T, C>(transport: &'t mut T, command: &C) -> Result<C::Output<'t>>
 where
     T: Transport,
@@ -111,7 +109,6 @@ where
     commands::execute(transport, command)
 }
 
-// Creates the SRK at the well-known persistent handle.
 fn create_srk<T: Transport>(transport: &mut T) -> Result<()> {
     let transient_handle = commands::execute(transport, &CreatePrimaryCommand)?;
 
@@ -124,8 +121,6 @@ fn create_srk<T: Transport>(transport: &mut T) -> Result<()> {
         },
     );
     let result = match persisted {
-        // A concurrent creation may have persisted the handle first; the SRK is
-        // then already in place, so the caller's retry can proceed.
         Err(Tpm2Error::TpmError(TPM_RC_NV_DEFINED)) => Ok(()),
         persisted => persisted,
     };
@@ -174,8 +169,6 @@ fn copy_out<'a>(data: &[u8], out: &'a mut [u8]) -> Result<&'a [u8]> {
     Ok(target)
 }
 
-// Returns true when the TPM rejected a command because a handle was missing,
-// regardless of which handle index the response carries.
 const fn is_missing_handle(error: &Tpm2Error) -> bool {
     matches!(error, Tpm2Error::TpmError(rc) if *rc & TPM_RC_FORMAT_ONE_MASK == TPM_RC_HANDLE)
 }
