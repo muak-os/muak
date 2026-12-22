@@ -334,4 +334,30 @@ mod tests {
         // ASSERT
         assert_eq!(output, "NAME  STATUS\nabcd  ok\n");
     }
+
+    #[test]
+    fn owned_string_rows_render_like_borrowed_rows() {
+        // ARRANGE
+        let parent: Vec<String> = vec!["parent".to_owned(), "ok".to_owned()];
+        let child: Vec<String> = vec!["child".to_owned(), "ok".to_owned()];
+        let borrowed = Table::new()
+            .header(&["NAME", "STATUS"])
+            .row(&["parent", "ok"])
+            .sub_row("└", &["child", "ok"]);
+        let owned = Table::new()
+            .header(&["NAME", "STATUS"])
+            .row(&parent)
+            .sub_row("└", &child);
+
+        // ACT
+        let borrowed_output = render(&borrowed, Theme::plain());
+        let owned_output = render(&owned, Theme::plain());
+
+        // ASSERT
+        assert_eq!(owned_output, borrowed_output);
+        assert_eq!(
+            owned_output,
+            "NAME       STATUS\nparent     ok\n  └ child  ok\n"
+        );
+    }
 }

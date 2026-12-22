@@ -7,7 +7,7 @@ use tui::style::Role;
 use tui::table::Table;
 use tui::units;
 
-use super::{column_refs, field_table, mount, text};
+use super::{field_table, mount, text};
 use crate::client::provision_service::{DiskInfo, PartitionInfo, PreflightCheck, WipeDiskResponse};
 
 const PARTITION_COLUMNS: [&str; 3] = ["GPT NAME", "SIZE", "MOUNT"];
@@ -35,7 +35,7 @@ fn partitions_table(disk: &DiskInfo) -> Table {
     partition_rows(disk)
         .into_iter()
         .fold(Table::new().header(&PARTITION_COLUMNS), |table, row| {
-            table.row(&column_refs(&row))
+            table.row(&row)
         })
 }
 
@@ -43,8 +43,7 @@ fn checks_table(checks: &[PreflightCheck]) -> Table {
     checks
         .iter()
         .fold(Table::new().header(&CHECK_COLUMNS), |table, check| {
-            let row = check_row(check);
-            table.row(&column_refs(&row))
+            table.row(&check_row(check))
         })
 }
 

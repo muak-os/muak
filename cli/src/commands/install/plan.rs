@@ -41,8 +41,7 @@ fn table(headers: &[&str], rows: Vec<Vec<String>>) -> Table {
     let mut table = Table::new().header(headers);
 
     for row in rows {
-        let cells: Vec<&str> = row.iter().map(String::as_str).collect();
-        table = table.row(&cells);
+        table = table.row(&row);
     }
 
     table

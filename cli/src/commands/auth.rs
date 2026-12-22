@@ -19,7 +19,7 @@ use crate::client::auth_service::{
 };
 use crate::client::{connect_tls_insecure, connect_tls_pinned};
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     Requests,
     Approve {

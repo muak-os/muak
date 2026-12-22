@@ -10,7 +10,7 @@ use tui::console::Console;
 
 use crate::client::vm_service::vm_service_client::VmServiceClient;
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     Create {
         #[arg(long)]
