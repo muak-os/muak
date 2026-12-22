@@ -157,6 +157,23 @@ mod tests {
     }
 
     #[test]
+    fn auth_reload_reads_revocation_written_to_disk() {
+        // ARRANGE
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("auth.toml");
+        fs::write(&path, "revoked = []\n").unwrap();
+        let before = auth::load_from_path(&path).unwrap();
+
+        // ACT
+        fs::write(&path, "revoked = [\"dead_fp\"]\n").unwrap();
+        let after = auth::load_from_path(&path).unwrap();
+
+        // ASSERT
+        assert_eq!(before.revoked, Vec::<String>::new());
+        assert_eq!(after.revoked, vec!["dead_fp"]);
+    }
+
+    #[test]
     fn try_config_returns_none_before_init() {
         // ACT & ASSERT
         assert!(system::try_config().is_none());
