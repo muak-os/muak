@@ -1,8 +1,8 @@
-use alloc::fmt;
 use std::os::fd::OwnedFd;
 use std::time::Instant;
 
-use granola::runtime::notify::Health;
+use granola_api::Health;
+use granola_api::service::Status;
 use serde::Deserialize;
 
 use crate::confinement::Sandbox;
@@ -68,36 +68,11 @@ impl ArgvBuilder {
     }
 }
 
-/// Lifecycle state of a supervised service.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ServiceStatus {
-    Pending,
-    Starting,
-    Ready,
-    Degraded,
-    Stopping,
-    Failed,
-}
-
-impl fmt::Display for ServiceStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let wire = match *self {
-            Self::Pending => "pending",
-            Self::Starting => "starting",
-            Self::Ready => "ready",
-            Self::Degraded => "degraded",
-            Self::Stopping => "stopping",
-            Self::Failed => "failed",
-        };
-        f.write_str(wire)
-    }
-}
-
 /// Runtime state for a single supervised service.
 pub(crate) struct ServiceState {
     pub service: Service,
     pub pid: Option<i32>,
-    pub status: ServiceStatus,
+    pub status: Status,
     pub listener_fd: Option<OwnedFd>,
     pub restart_count: u32,
     pub last_restart: Option<Instant>,
@@ -109,7 +84,7 @@ impl ServiceState {
         Self {
             service,
             pid: None,
-            status: ServiceStatus::Pending,
+            status: Status::Pending,
             listener_fd: None,
             restart_count: 0,
             last_restart: None,

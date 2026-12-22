@@ -8,11 +8,12 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Error, Result, bail};
+use granola_api::service::Status;
 use sandbox::cgroup::v2::Tree;
 use sandbox::spawn::{self, Cmd};
 use sandbox::{cgroup, probe};
 
-use super::service::{ServiceState, ServiceStatus};
+use super::service::ServiceState;
 
 /// Descriptor the child expects its prebound listener on.
 const LISTENER_FD: RawFd = 3;
@@ -104,7 +105,7 @@ impl Spawn for Spawner {
 
         let pid = child.pid().as_raw_nonzero().get();
         state.pid = Some(pid);
-        state.status = ServiceStatus::Starting;
+        state.status = Status::Starting;
 
         kmsg::info!("Spawned {} with PID {}", state.service.name, pid);
 

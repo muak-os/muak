@@ -1,13 +1,15 @@
 use std::collections::HashMap;
 
-use super::service::{Service, ServiceState, ServiceStatus};
+use granola_api::service::Status;
+
+use super::service::{Service, ServiceState};
 
 /// Checks if all dependencies of a service definition are in the `Ready` state.
 pub(super) fn are_satisfied(service: &Service, services: &HashMap<String, ServiceState>) -> bool {
     service.depends_on.iter().all(|dep| {
         services
             .get(dep)
-            .is_some_and(|state| state.status == ServiceStatus::Ready)
+            .is_some_and(|state| state.status == Status::Ready)
     })
 }
 
@@ -16,7 +18,7 @@ pub(super) fn collect_startable(services: &HashMap<String, ServiceState>) -> Vec
     services
         .iter()
         .filter(|&(_, state)| {
-            state.status == ServiceStatus::Pending && are_satisfied(&state.service, services)
+            state.status == Status::Pending && are_satisfied(&state.service, services)
         })
         .map(|(name, _)| name.clone())
         .collect()
@@ -35,7 +37,7 @@ mod tests {
         }
     }
 
-    fn make_state(service: Service, status: ServiceStatus) -> ServiceState {
+    fn make_state(service: Service, status: Status) -> ServiceState {
         let mut state = ServiceState::new(service);
         state.status = status;
         state
@@ -54,7 +56,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
         assert!(are_satisfied(&svc, &map));
     }
@@ -65,7 +67,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Pending),
+            make_state(make_service("a", &[]), Status::Pending),
         );
         assert!(!are_satisfied(&svc, &map));
     }
@@ -83,11 +85,11 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
         map.insert(
             "b".to_owned(),
-            make_state(make_service("b", &[]), ServiceStatus::Pending),
+            make_state(make_service("b", &[]), Status::Pending),
         );
         assert!(!are_satisfied(&svc, &map));
     }
@@ -103,7 +105,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Pending),
+            make_state(make_service("a", &[]), Status::Pending),
         );
         let startable = collect_startable(&map);
         assert_eq!(startable, vec!["a".to_owned()]);
@@ -114,7 +116,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
         assert_eq!(collect_startable(&map), Vec::<String>::new());
     }
@@ -124,11 +126,11 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Pending),
+            make_state(make_service("a", &[]), Status::Pending),
         );
         map.insert(
             "b".to_owned(),
-            make_state(make_service("b", &["a"]), ServiceStatus::Pending),
+            make_state(make_service("b", &["a"]), Status::Pending),
         );
         let mut startable = collect_startable(&map);
         startable.sort_unstable();
@@ -140,11 +142,11 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), ServiceStatus::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
         map.insert(
             "b".to_owned(),
-            make_state(make_service("b", &["a"]), ServiceStatus::Pending),
+            make_state(make_service("b", &["a"]), Status::Pending),
         );
         let startable = collect_startable(&map);
         assert_eq!(startable, vec!["b".to_owned()]);

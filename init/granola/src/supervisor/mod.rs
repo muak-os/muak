@@ -14,12 +14,12 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow};
+use granola_api::service::{Snapshot, Status};
 use logger::LogWriter;
 use notify::NotifyListener;
 use reaper::{Reap, Reaper};
-use service::{Service, ServiceState, ServiceStatus};
+use service::{Service, ServiceState};
 use spawner::{Spawn, Spawner};
-use status::Snapshot;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 
@@ -165,7 +165,7 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         state.last_status = None;
 
         if restart::is_clean(exit_code, signal) {
-            state.status = ServiceStatus::Stopping;
+            state.status = Status::Stopping;
             kmsg::info!("Service {} exited cleanly, will not restart", name);
         } else if restart::RestartQueue::should_restart(state) {
             self.restart_queue.schedule(state);
@@ -244,16 +244,15 @@ mod tests {
     use std::sync::Mutex;
 
     use anyhow::{Result, bail};
-    use granola::runtime::notify::Health;
+    use granola_api::Health;
+    use granola_api::service::{State, Status};
     use tempfile::TempDir;
     use tokio::sync::Notify;
 
     use super::*;
     use crate::supervisor::notify::ServiceNotification;
     use crate::supervisor::reaper::{ChildExit, Reap};
-    use crate::supervisor::service::ServiceStatus;
     use crate::supervisor::spawner::{Spawn, SpawnResult};
-    use crate::supervisor::status::View;
 
     const TRACKED_PID: i32 = 4242;
 
@@ -278,7 +277,7 @@ mod tests {
             self.spawned.push((state.service.name.clone(), pid));
 
             state.pid = Some(pid);
-            state.status = ServiceStatus::Starting;
+            state.status = Status::Starting;
 
             let (r1, _w1) = std::io::pipe()?;
             let (r2, _w2) = std::io::pipe()?;
@@ -464,11 +463,11 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("alpha").map(|state| &state.status),
-            Some(&ServiceStatus::Starting)
+            Some(&Status::Starting)
         );
         assert_eq!(
             sup.state("beta").map(|state| &state.status),
-            Some(&ServiceStatus::Starting)
+            Some(&Status::Starting)
         );
         assert!(sup.state("alpha").is_some_and(|state| state.pid.is_some()));
         assert!(sup.state("beta").is_some_and(|state| state.pid.is_some()));
@@ -489,11 +488,11 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("dep").map(|state| &state.status),
-            Some(&ServiceStatus::Starting)
+            Some(&Status::Starting)
         );
         assert_eq!(
             sup.state("child").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert!(sup.state("dep").is_some_and(|state| state.pid.is_some()));
         assert!(sup.state("child").is_some_and(|state| state.pid.is_none()));
@@ -516,7 +515,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
@@ -538,7 +537,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Stopping)
+            Some(&Status::Stopping)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
     }
@@ -561,7 +560,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Failed)
+            Some(&Status::Failed)
         );
     }
 
@@ -583,7 +582,7 @@ mod tests {
         assert!(sup.restart_queue.is_queued("svc"));
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
@@ -610,7 +609,7 @@ mod tests {
         assert_eq!(sup.spawner.attempts, restart::MAX_RESTART_ATTEMPTS);
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Failed)
+            Some(&Status::Failed)
         );
         assert!(!sup.restart_queue.is_queued("svc"));
         assert!(due.is_empty(), "a failed service must not stay queued");
@@ -628,17 +627,17 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("child").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
 
         // ACT
-        sup.services.get_mut("dep").expect("dep exists").status = ServiceStatus::Ready;
+        sup.services.get_mut("dep").expect("dep exists").status = Status::Ready;
         sup.start_ready_services();
 
         // ASSERT
         assert_eq!(
             sup.state("child").map(|state| &state.status),
-            Some(&ServiceStatus::Starting)
+            Some(&Status::Starting)
         );
     }
 
@@ -668,7 +667,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Ready)
+            Some(&Status::Ready)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
     }
@@ -730,10 +729,10 @@ mod tests {
         notify::apply(&mut sup, live);
 
         // ASSERT
-        assert_eq!(after_stale, Some((ServiceStatus::Pending, 3)));
+        assert_eq!(after_stale, Some((Status::Pending, 3)));
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Ready)
+            Some(&Status::Ready)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
     }
@@ -765,7 +764,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Degraded)
+            Some(&Status::Degraded)
         );
     }
 
@@ -795,7 +794,7 @@ mod tests {
 
         // ASSERT
         let state = sup.services.get("svc").expect("svc exists");
-        assert_eq!(state.status, ServiceStatus::Pending);
+        assert_eq!(state.status, Status::Pending);
         assert_eq!(
             state.last_status,
             Some(("Synchronized".to_owned(), Health::Healthy))
@@ -881,7 +880,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Ready)
+            Some(&Status::Ready)
         );
     }
 
@@ -910,7 +909,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Stopping)
+            Some(&Status::Stopping)
         );
     }
 
@@ -941,7 +940,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert!(sup.restart_queue.is_queued("svc"));
     }
@@ -962,7 +961,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Stopping)
+            Some(&Status::Stopping)
         );
         assert!(!sup.restart_queue.is_queued("svc"));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
@@ -984,7 +983,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
@@ -1004,7 +1003,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
@@ -1050,7 +1049,7 @@ mod tests {
         assert!(sup.state("svc").is_some_and(|state| state.pid.is_none()));
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(2));
         assert!(sup.restart_queue.is_queued("svc"));
@@ -1070,7 +1069,7 @@ mod tests {
         sup.process_exits(exits).await;
         assert_eq!(
             sup.state("svc").map(|state| &state.status),
-            Some(&ServiceStatus::Pending)
+            Some(&Status::Pending)
         );
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
 
@@ -1085,7 +1084,7 @@ mod tests {
         // ASSERT
         let status = sup.state("svc").map(|state| state.status.clone());
         assert!(
-            status == Some(ServiceStatus::Starting) || status == Some(ServiceStatus::Pending),
+            status == Some(Status::Starting) || status == Some(Status::Pending),
             "unexpected status: {status:?}"
         );
     }
@@ -1130,16 +1129,16 @@ mod tests {
         // ASSERT
         assert_eq!(
             after_start,
-            vec![View {
+            vec![State {
                 name: "svc".to_owned(),
-                status: ServiceStatus::Starting,
+                status: Status::Starting,
                 restarts: 0,
                 pid: Some(1_000_i32),
                 health: None,
                 last_message: None,
             }]
         );
-        assert_eq!(after_exit[0].status, ServiceStatus::Pending);
+        assert_eq!(after_exit[0].status, Status::Pending);
         assert_eq!(after_exit[0].restarts, 1);
         assert_eq!(after_exit[0].pid, None);
         assert_eq!(after_exit[0].health, None);

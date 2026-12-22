@@ -1,12 +1,12 @@
 use tonic::{Request, Response, Status};
 
-use super::proto::process::process_service_server::{ProcessService, ProcessServiceServer};
-use super::proto::process::{ListProcessesRequest, ListProcessesResponse, ProcessInfo};
+use crate::proto::process::process_service_server::{ProcessService, ProcessServiceServer};
+use crate::proto::process::{ListProcessesRequest, ListProcessesResponse, ProcessInfo};
 
-pub(crate) struct ServiceImpl;
+pub(crate) struct Adapter;
 
 #[tonic::async_trait]
-impl ProcessService for ServiceImpl {
+impl ProcessService for Adapter {
     async fn list_processes(
         &self,
         _request: Request<ListProcessesRequest>,
@@ -59,8 +59,8 @@ async fn read_process_info(pid: i32) -> Result<ProcessInfo, std::io::Error> {
     })
 }
 
-pub(crate) fn service() -> ProcessServiceServer<ServiceImpl> {
-    ProcessServiceServer::new(ServiceImpl)
+pub(crate) fn service() -> ProcessServiceServer<Adapter> {
+    ProcessServiceServer::new(Adapter)
 }
 
 fn parse_process_status(stat: &str) -> String {

@@ -1,20 +1,20 @@
+use granola_api::service::{Snapshot, State};
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
-use super::proto::service::service_state_service_server::{
+use crate::proto::service::service_state_service_server::{
     ServiceStateService, ServiceStateServiceServer,
 };
-use super::proto::service::{
+use crate::proto::service::{
     ListServiceStatesRequest, ListServiceStatesResponse, ServiceState as ProtoState,
 };
-use crate::supervisor::status::{Snapshot, View};
 
-pub(crate) struct ServiceImpl {
+pub(crate) struct Adapter {
     rx: watch::Receiver<Snapshot>,
 }
 
 #[tonic::async_trait]
-impl ServiceStateService for ServiceImpl {
+impl ServiceStateService for Adapter {
     async fn list_service_states(
         &self,
         _request: Request<ListServiceStatesRequest>,
@@ -26,58 +26,56 @@ impl ServiceStateService for ServiceImpl {
     }
 }
 
-pub(crate) fn service(rx: watch::Receiver<Snapshot>) -> ServiceStateServiceServer<ServiceImpl> {
-    ServiceStateServiceServer::new(ServiceImpl { rx })
+pub(crate) fn service(rx: watch::Receiver<Snapshot>) -> ServiceStateServiceServer<Adapter> {
+    ServiceStateServiceServer::new(Adapter { rx })
 }
 
-fn to_proto_state(view: View) -> ProtoState {
+fn to_proto_state(state: State) -> ProtoState {
     ProtoState {
-        name: view.name,
-        status: view.status.to_string(),
-        restarts: view.restarts,
-        pid: view.pid,
-        health: view
+        name: state.name,
+        status: state.status.to_string(),
+        restarts: state.restarts,
+        pid: state.pid,
+        health: state
             .health
             .map_or_else(String::new, |health| health.as_str().to_owned()),
-        last_message: view.last_message.unwrap_or_default(),
+        last_message: state.last_message.unwrap_or_default(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use granola::runtime::notify::Health;
+    use granola_api::Health;
+    use granola_api::service::Status;
     use tonic::Request;
 
     use super::*;
-    use crate::supervisor::service::ServiceStatus;
-    use crate::supervisor::status;
 
     #[tokio::test]
     async fn list_service_states_reports_snapshot() {
         // ARRANGE
-        let (tx, rx) = status::channel();
-        tx.send_replace(vec![
-            View {
+        let (_tx, rx) = watch::channel(vec![
+            State {
                 name: "alpha".to_owned(),
-                status: ServiceStatus::Ready,
+                status: Status::Ready,
                 restarts: 2,
                 pid: Some(42_i32),
                 health: Some(Health::Healthy),
                 last_message: Some("ready to serve".to_owned()),
             },
-            View {
+            State {
                 name: "beta".to_owned(),
-                status: ServiceStatus::Failed,
+                status: Status::Failed,
                 restarts: 0,
                 pid: None,
                 health: None,
                 last_message: None,
             },
         ]);
-        let service = ServiceImpl { rx };
+        let adapter = Adapter { rx };
 
         // ACT
-        let response = service
+        let response = adapter
             .list_service_states(Request::new(ListServiceStatesRequest {}))
             .await
             .expect("list_service_states failed");
@@ -120,11 +118,11 @@ mod tests {
     #[tokio::test]
     async fn list_service_states_returns_empty_for_empty_snapshot() {
         // ARRANGE
-        let (_tx, rx) = status::channel();
-        let service = ServiceImpl { rx };
+        let (_tx, rx) = watch::channel(Snapshot::new());
+        let adapter = Adapter { rx };
 
         // ACT
-        let response = service
+        let response = adapter
             .list_service_states(Request::new(ListServiceStatesRequest {}))
             .await
             .expect("list_service_states failed");

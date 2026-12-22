@@ -4,6 +4,8 @@ members = [
     "e2e",
 
     "init/granola",
+    "init/granola-api",
+    "init/granola-api-grpc",
     "init/granola-macros",
     "init/millefeuille",
 
@@ -112,6 +114,8 @@ volume = { path = "domain/volume" }
 
 ## Libraries
 granola = { path = "init/granola" }
+granola-api = { path = "init/granola-api" }
+granola-api-grpc = { path = "init/granola-api-grpc" }
 granola-macros = { path = "init/granola-macros" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }

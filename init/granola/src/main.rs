@@ -4,19 +4,16 @@ extern crate alloc;
 
 mod cgroup;
 mod confinement;
-mod ipc;
 mod loader;
 mod supervisor;
 
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use granola_api::service::Snapshot;
 use supervisor::logger::LogReader;
 use supervisor::{Supervisor, status};
-use tokio::net::UnixListener;
 use tokio::sync::watch;
-use tokio_stream::wrappers::UnixListenerStream;
-use tonic::transport::Server;
 
 const GRPC_SOCKET_PATH: &str = "/run/services/granola.sock";
 
@@ -48,29 +45,8 @@ async fn main() -> Result<()> {
 }
 
 /// Logs gRPC server failures without taking the supervisor down.
-async fn grpc_server_task(reader: LogReader, status_rx: watch::Receiver<status::Snapshot>) {
-    if let Err(e) = run_grpc_server(reader, status_rx).await {
+async fn grpc_server_task(reader: LogReader, status_rx: watch::Receiver<Snapshot>) {
+    if let Err(e) = granola_api_grpc::serve(Path::new(GRPC_SOCKET_PATH), reader, status_rx).await {
         kmsg::error!("gRPC server error: {e}");
     }
-}
-
-/// Runs the gRPC server for internal service communication.
-async fn run_grpc_server(
-    reader: LogReader,
-    status_rx: watch::Receiver<status::Snapshot>,
-) -> Result<()> {
-    if Path::new(GRPC_SOCKET_PATH).exists() {
-        std::fs::remove_file(GRPC_SOCKET_PATH)?;
-    }
-
-    let listener = UnixListener::bind(GRPC_SOCKET_PATH)?;
-
-    Server::builder()
-        .add_service(ipc::process::service())
-        .add_service(ipc::log::service(reader))
-        .add_service(ipc::services::service(status_rx))
-        .serve_with_incoming(UnixListenerStream::new(listener))
-        .await?;
-
-    Ok(())
 }

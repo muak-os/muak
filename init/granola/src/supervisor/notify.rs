@@ -4,13 +4,14 @@ use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use granola::runtime::notify::Health;
+use granola_api::Health;
+use granola_api::service::Status;
 use rustix::cmsg_space;
 use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, sockopt};
 
 use super::Supervisor;
 use super::reaper::Reap;
-use super::service::{ServiceState, ServiceStatus};
+use super::service::ServiceState;
 use super::spawner::Spawn;
 
 /// Maximum size of a notification datagram.
@@ -153,7 +154,7 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification> {
 }
 
 const fn apply_ready(state: &mut ServiceState) {
-    state.status = ServiceStatus::Ready;
+    state.status = Status::Ready;
     state.restart_count = 0;
 }
 
@@ -172,16 +173,16 @@ fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Heal
     }
     state.last_status = Some((status_text.to_owned(), health));
     if health == Health::Healthy {
-        if state.status == ServiceStatus::Degraded {
-            state.status = ServiceStatus::Ready;
+        if state.status == Status::Degraded {
+            state.status = Status::Ready;
         }
     } else {
-        state.status = ServiceStatus::Degraded;
+        state.status = Status::Degraded;
     }
 }
 
 const fn apply_stopping(state: &mut ServiceState) {
-    state.status = ServiceStatus::Stopping;
+    state.status = Status::Stopping;
 }
 
 fn parse_notification(text: &str) -> Option<ServiceNotification> {

@@ -1,10 +1,6 @@
-pub(crate) mod log;
-pub(crate) mod process;
-pub(crate) mod services;
-
 // The module below contains machine-generated protobuf/tonic code, so the
 // strict workspace lints are expected here rather than in the generated output.
-#[expect(
+#![expect(
     clippy::absolute_paths,
     clippy::allow_attributes,
     clippy::allow_attributes_without_reason,
@@ -28,14 +24,15 @@ pub(crate) mod services;
     unused_qualifications,
     reason = "generated protobuf code"
 )]
-pub(crate) mod proto {
-    pub(crate) mod process {
-        tonic::include_proto!("muak.process.v1");
-    }
-    pub(crate) mod log {
-        tonic::include_proto!("muak.log.v1");
-    }
-    pub(crate) mod service {
-        tonic::include_proto!("muak.service.v1");
-    }
+
+pub(crate) mod process {
+    tonic::include_proto!("muak.process.v1");
+}
+
+pub(crate) mod log {
+    tonic::include_proto!("muak.log.v1");
+}
+
+pub(crate) mod service {
+    tonic::include_proto!("muak.service.v1");
 }
