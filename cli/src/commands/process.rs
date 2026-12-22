@@ -9,7 +9,7 @@ use crate::client::process_service::ListProcessesRequest;
 use crate::client::process_service::process_service_client::ProcessServiceClient;
 use crate::format::time::format_timestamp;
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     List,
 }

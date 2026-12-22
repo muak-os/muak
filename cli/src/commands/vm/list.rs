@@ -74,6 +74,14 @@ fn vm_rows(table: Table, vm: &VmInfo) -> Table {
     let mem_str = memory_mb.to_string();
 
     table.row(&[
-        &vm.vm_id, &vm.name, state_str, vmm_str, &cpus_str, &mem_str, &disk_str, &pid_str, &created,
+        vm.vm_id.as_str(),
+        vm.name.as_str(),
+        state_str,
+        vmm_str,
+        cpus_str.as_str(),
+        mem_str.as_str(),
+        disk_str.as_str(),
+        pid_str.as_str(),
+        created.as_str(),
     ])
 }

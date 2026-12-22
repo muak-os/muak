@@ -7,7 +7,7 @@ use tui::style::Role;
 use tui::table::Table;
 use tui::units;
 
-use super::{column_refs, fetch, field_table, fstype, mount, role, text, transport, yes_no};
+use super::{fetch, field_table, fstype, mount, role, text, transport, yes_no};
 use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
 use crate::client::provision_service::{DiskInfo, PartitionInfo};
 
@@ -84,8 +84,7 @@ fn partitions_table(disk: &DiskInfo) -> Table {
     disk.partitions
         .iter()
         .fold(Table::new().header(&PARTITION_COLUMNS), |table, part| {
-            let cells = partition_cells(part);
-            table.row(&column_refs(&cells))
+            table.row(&partition_cells(part))
         })
 }
 

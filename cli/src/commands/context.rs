@@ -1,6 +1,6 @@
 //! Context management commands.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use config::user::{ClientConfig, ServerContext};
@@ -8,7 +8,7 @@ use tui::console::Console;
 use tui::style::Role;
 
 /// Context subcommands.
-#[derive(Clone, clap::Subcommand)]
+#[derive(clap::Subcommand)]
 pub enum Action {
     List,
     Use {
@@ -32,19 +32,26 @@ pub enum Action {
 }
 
 /// Handle context commands.
-pub(crate) fn handle(action: Action, console: &Console) -> Result<()> {
-    match action {
+pub(crate) fn handle(action: &Action, console: &Console) -> Result<()> {
+    match *action {
         Action::List => list(console),
-        Action::Use { name } => switch(&name, console),
+        Action::Use { ref name } => switch(name, console),
         Action::Info => info(console),
         Action::Add {
+            ref name,
+            ref endpoint,
+            ref ca,
+            ref crt,
+            ref key,
+        } => add(
             name,
             endpoint,
-            ca,
-            crt,
-            key,
-        } => add(&name, &endpoint, ca, crt, key, console),
-        Action::Remove { name } => remove(&name, console),
+            ca.as_deref(),
+            crt.as_deref(),
+            key.as_deref(),
+            console,
+        ),
+        Action::Remove { ref name } => remove(name, console),
     }
 }
 
@@ -131,21 +138,21 @@ fn info(console: &Console) -> Result<()> {
 fn add(
     name: &str,
     endpoint: &str,
-    ca: Option<PathBuf>,
-    crt: Option<PathBuf>,
-    key: Option<PathBuf>,
+    ca: Option<&Path>,
+    crt: Option<&Path>,
+    key: Option<&Path>,
     console: &Console,
 ) -> Result<()> {
     let mut config = ClientConfig::load()?;
 
     let ctx = match (ca, crt, key) {
         (Some(ca_path), Some(crt_path), Some(key_path)) => {
-            let ca_pem = std::fs::read_to_string(&ca_path)
+            let ca_pem = std::fs::read_to_string(ca_path)
                 .with_context(|| format!("Failed to read CA file: {}", ca_path.display()))?;
-            let crt_pem = std::fs::read_to_string(&crt_path).with_context(|| {
+            let crt_pem = std::fs::read_to_string(crt_path).with_context(|| {
                 format!("Failed to read certificate file: {}", crt_path.display())
             })?;
-            let key_pem = std::fs::read(&key_path)
+            let key_pem = std::fs::read(key_path)
                 .with_context(|| format!("Failed to read key file: {}", key_path.display()))?;
 
             ServerContext::from_pem(endpoint, &ca_pem, &crt_pem, &key_pem)

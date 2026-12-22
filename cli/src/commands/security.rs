@@ -9,7 +9,7 @@ use crate::client::security_service::{
     GetSecurityStateRequest, GetSecurityStateResponse, SecureBootDeviation, SecureBootState,
 };
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     State,
 }

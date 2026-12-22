@@ -28,7 +28,7 @@ const PARTITION_COLUMNS: [&str; 3] = ["FS", "NAME", "MOUNT"];
 const FIELD_COLUMNS: [&str; 2] = ["FIELD", "VALUE"];
 
 /// Disk subcommands.
-#[derive(clap::Subcommand, Clone)]
+#[derive(clap::Subcommand)]
 pub enum Action {
     /// Lists available disks on the system.
     List,
@@ -76,11 +76,6 @@ pub(crate) fn text(value: &str) -> String {
     }
 }
 
-/// Borrows every cell of a table row as a column reference.
-pub(crate) fn column_refs(cells: &[String]) -> Vec<&str> {
-    cells.iter().map(String::as_str).collect()
-}
-
 fn dispatch(action: Option<Action>) -> Action {
     action.unwrap_or(Action::List)
 }
@@ -112,8 +107,7 @@ async fn list(
 }
 
 fn render(table: Table, disk: &DiskInfo, wide: bool) -> Table {
-    let row = row_cells(disk, wide);
-    let table = table.row(&column_refs(&row));
+    let table = table.row(&row_cells(disk, wide));
 
     partition_rows(table, disk, wide)
 }
@@ -183,9 +177,7 @@ fn partition_rows(mut table: Table, disk: &DiskInfo, wide: bool) -> Table {
         } else {
             "\u{251C}\u{2500}"
         };
-        let cells = partition_cells(part, wide);
-
-        table = table.sub_row(prefix, &column_refs(&cells));
+        table = table.sub_row(prefix, &partition_cells(part, wide));
     }
 
     table
@@ -231,7 +223,7 @@ fn mount(part: &PartitionInfo) -> String {
 pub(crate) fn field_table(rows: Vec<(&'static str, String)>) -> Table {
     rows.into_iter().fold(
         Table::new().header(&FIELD_COLUMNS),
-        |table, (name, value)| table.row(&[name, &value]),
+        |table, (name, value)| table.row(&[name, value.as_str()]),
     )
 }
 

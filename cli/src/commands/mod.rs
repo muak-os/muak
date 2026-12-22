@@ -143,14 +143,14 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
 
 /// Handles commands that don't require a server connection.
 async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
-    match cli.command.clone() {
+    match cli.command {
         Commands::Config {
             action: config::Action::Generate,
         } if !cli.insecure => {
             console.write(&::config::system::serialize_default())?;
             Ok(true)
         }
-        Commands::Context { action } => {
+        Commands::Context { ref action } => {
             context::handle(action, console)?;
             Ok(true)
         }
@@ -169,7 +169,9 @@ async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
             Ok(true)
         }
         Commands::Update {
-            version, config, ..
+            ref version,
+            ref config,
+            ..
         } => {
             update::ensure_target(version.as_deref(), config.as_deref())?;
             Ok(false)

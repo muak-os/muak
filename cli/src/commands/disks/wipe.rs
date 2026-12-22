@@ -23,7 +23,7 @@ pub enum Method {
 }
 
 /// Arguments of the wipe subcommand.
-#[derive(clap::Args, Clone)]
+#[derive(clap::Args)]
 pub struct Args {
     /// Kernel name (sda) or device path (/dev/sda).
     pub id: String,

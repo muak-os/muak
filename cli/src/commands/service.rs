@@ -13,7 +13,7 @@ const COLUMNS: [&str; 6] = ["SERVICE", "STATE", "HEALTH", "PID", "RESTARTS", "ME
 const ABSENT: &str = "-";
 
 /// Service subcommands.
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     /// Lists every supervised service.
     List,
@@ -83,8 +83,7 @@ fn print(states: &[ServiceState], console: &Console) -> Result<()> {
     let mut table = Table::new().header(&COLUMNS);
 
     for row in rows(states) {
-        let cells = row.each_ref().map(String::as_str);
-        table = table.row(&cells);
+        table = table.row(&row);
     }
 
     console.table(&table)?;

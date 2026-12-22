@@ -9,7 +9,7 @@ use crate::client::provision_service::GetRollbackHistoryRequest;
 use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
 use crate::format::time::format_timestamp;
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     History {
         #[arg(long, short, default_value = "10")]

@@ -11,7 +11,7 @@ use crate::client::provision_service::{
     DiskInfo, FactoryResetRequest, GetConfigRequest, PartitionInfo,
 };
 use crate::commands::consent;
-use crate::commands::disks::{self, column_refs, text};
+use crate::commands::disks::{self, text};
 
 const CONFIRM_PHRASE: &str = "FACTORY RESET";
 const PLAN_COLUMNS: [&str; 4] = ["PARTITION", "ROLE", "SIZE", "MOUNT"];
@@ -27,9 +27,7 @@ impl Plan<'_> {
     fn table(&self) -> Table {
         let table = Table::new().header(&PLAN_COLUMNS);
 
-        self.rows
-            .iter()
-            .fold(table, |table, row| table.row(&column_refs(row)))
+        self.rows.iter().fold(table, |table, row| table.row(row))
     }
 
     fn context_message(&self) -> Option<String> {

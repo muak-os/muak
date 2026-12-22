@@ -69,7 +69,7 @@ impl From<OutputFlags> for Flags {
     }
 }
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Commands {
     Auth {
         #[command(subcommand)]

@@ -14,7 +14,7 @@ use crate::client::provision_service::{
     GetConfigRequest, GetConfigSnapshotRequest, GetDefaultConfigRequest,
 };
 
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Action {
     Generate,
     Get {

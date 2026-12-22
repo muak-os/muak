@@ -81,10 +81,13 @@ impl Table {
         self
     }
 
-    /// Adds a data row.
+    /// Adds a data row from borrowed or owned cell text.
     #[must_use = "dropping it discards the row just added"]
-    pub fn row(mut self, columns: &[&str]) -> Self {
-        let cells: Vec<Cell> = columns.iter().map(|column| Cell::plain(*column)).collect();
+    pub fn row<T: AsRef<str>>(mut self, columns: &[T]) -> Self {
+        let cells: Vec<Cell> = columns
+            .iter()
+            .map(|column| Cell::plain(column.as_ref()))
+            .collect();
         self.include(&cells);
         self.rows.push(cells);
 
@@ -102,8 +105,11 @@ impl Table {
 
     /// Adds a row whose first cell is prefixed with `prefix`.
     #[must_use = "dropping it discards the row just added"]
-    pub fn sub_row(mut self, prefix: &str, columns: &[&str]) -> Self {
-        let mut cells: Vec<Cell> = columns.iter().map(|column| Cell::plain(*column)).collect();
+    pub fn sub_row<T: AsRef<str>>(mut self, prefix: &str, columns: &[T]) -> Self {
+        let mut cells: Vec<Cell> = columns
+            .iter()
+            .map(|column| Cell::plain(column.as_ref()))
+            .collect();
 
         if let Some(first) = cells.first_mut() {
             first.spans.insert(0, Span::plain(format!("  {prefix} ")));
