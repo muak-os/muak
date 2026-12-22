@@ -13,6 +13,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/rbac_rules.rs"));
 }
 
+use config::permission::Permission;
 use error::RbacError;
 #[cfg(test)]
 use generated::{KNOWN_METHODS, MAINTENANCE_METHODS, UNAUTHENTICATED_METHODS};
@@ -35,31 +36,39 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
 
             let auth = config::auth::current().map_err(|_config| RbacError::Internal)?;
 
-            if auth.revoked.contains(&fingerprint.to_owned()) {
-                return Err(RbacError::CertificateRevoked);
-            }
-
-            let auth_user = auth
-                .users
-                .iter()
-                .find(|user| user.fingerprint == fingerprint)
-                .ok_or(RbacError::UnknownCertificate)?;
-
-            let user = Authenticated::from(auth_user);
-
-            if !user.has_permission(required) {
-                return Err(RbacError::PermissionDenied { required });
-            }
-
-            Ok(())
+            authorize(&auth, fingerprint, required)
         }
     }
 }
 
+fn authorize(
+    auth: &config::auth::State,
+    fingerprint: &str,
+    required: Permission,
+) -> Result<(), RbacError> {
+    if auth
+        .revoked
+        .iter()
+        .any(|revoked| revoked.as_str() == fingerprint)
+    {
+        return Err(RbacError::CertificateRevoked);
+    }
+
+    let auth_user = auth
+        .users
+        .iter()
+        .find(|user| user.fingerprint == fingerprint)
+        .ok_or(RbacError::UnknownCertificate)?;
+
+    if !Authenticated::from(auth_user).has_permission(required) {
+        return Err(RbacError::PermissionDenied { required });
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use config::permission::Permission;
-
     use super::*;
 
     #[test]
@@ -206,6 +215,84 @@ mod tests {
                 "Maintenance method {method} is not a known method",
             );
         }
+    }
+
+    fn state(users: &[(&str, &[Permission])], revoked: &[&str]) -> config::auth::State {
+        config::auth::State {
+            users: users
+                .iter()
+                .map(|&(fingerprint, permissions)| config::auth::User {
+                    fingerprint: fingerprint.to_owned(),
+                    permissions: permissions.to_vec(),
+                })
+                .collect(),
+            revoked: revoked.iter().map(|fp| (*fp).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn authorize_allows_granted_permission() {
+        // ARRANGE
+        let auth = state(&[("fp", &[Permission::VmRead])], &[]);
+
+        // ACT
+        let result = authorize(&auth, "fp", Permission::VmRead);
+
+        // ASSERT
+        result.unwrap();
+    }
+
+    #[test]
+    fn authorize_denies_missing_permission() {
+        // ARRANGE
+        let auth = state(&[("fp", &[Permission::VmRead])], &[]);
+
+        // ACT
+        let result = authorize(&auth, "fp", Permission::VmDelete);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(RbacError::PermissionDenied {
+                required: Permission::VmDelete
+            })
+        ));
+    }
+
+    #[test]
+    fn authorize_allows_admin_for_any_permission() {
+        // ARRANGE
+        let auth = state(&[("fp", &[Permission::Admin])], &[]);
+
+        // ACT
+        let result = authorize(&auth, "fp", Permission::VmDelete);
+
+        // ASSERT
+        result.unwrap();
+    }
+
+    #[test]
+    fn authorize_denies_revoked_fingerprint() {
+        // ARRANGE
+        let auth = state(&[("fp", &[Permission::Admin])], &["other", "fp"]);
+
+        // ACT
+        let result = authorize(&auth, "fp", Permission::VmRead);
+
+        // ASSERT
+        assert!(matches!(result, Err(RbacError::CertificateRevoked)));
+    }
+
+    #[test]
+    fn authorize_denies_unknown_fingerprint() {
+        // ARRANGE
+        let auth = state(&[("fp", &[Permission::Admin])], &[]);
+
+        // ACT
+        let result = authorize(&auth, "unknown", Permission::VmRead);
+
+        // ASSERT
+        assert!(matches!(result, Err(RbacError::UnknownCertificate)));
     }
 
     #[test]

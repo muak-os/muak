@@ -1,28 +1,21 @@
 //! Authenticated user wrapper with permission checking helpers.
 
-use std::collections::HashSet;
-
 use config::permission::Permission;
 
 /// Represents an authenticated user with their permissions.
 ///
-/// This is a lightweight wrapper that provides permission checking helpers
-/// and abstracts away the underlying permission storage.
-#[derive(Debug, Clone)]
-pub(super) struct Authenticated {
-    permissions: HashSet<Permission>,
+/// This is a lightweight view over the permissions already stored in the auth
+/// state, so building it per request borrows instead of allocating.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Authenticated<'a> {
+    permissions: &'a [Permission],
 }
 
-impl Authenticated {
-    /// Creates a new authenticated user from a permission list.
+impl Authenticated<'_> {
+    /// Creates a new authenticated user from a permission slice.
     #[cfg(test)]
-    pub(super) fn new<I>(permissions: I) -> Self
-    where
-        I: IntoIterator<Item = Permission>,
-    {
-        Self {
-            permissions: permissions.into_iter().collect(),
-        }
+    pub(super) const fn new(permissions: &[Permission]) -> Authenticated<'_> {
+        Authenticated { permissions }
     }
 
     /// Checks if the user has a specific permission.
@@ -30,7 +23,9 @@ impl Authenticated {
     /// Admin users automatically bypass permission checks.
     #[must_use = "callers must branch on whether the request is allowed"]
     pub(super) fn has_permission(&self, permission: Permission) -> bool {
-        self.permissions.contains(&permission) || self.permissions.contains(&Permission::Admin)
+        self.permissions
+            .iter()
+            .any(|granted| *granted == permission || *granted == Permission::Admin)
     }
 
     /// Checks if the user has the admin permission.
@@ -40,19 +35,19 @@ impl Authenticated {
         self.permissions.contains(&Permission::Admin)
     }
 
-    /// Returns the number of permissions this user has.
+    /// Returns the number of permission entries granted to this user.
     #[cfg(test)]
     #[must_use = "callers need the count to report the user's scope"]
-    pub(super) fn permission_count(&self) -> usize {
+    pub(super) const fn permission_count(&self) -> usize {
         self.permissions.len()
     }
 }
 
 /// Converts from `config::auth::User` to our `Authenticated`.
-impl From<&config::auth::User> for Authenticated {
-    fn from(user: &config::auth::User) -> Self {
+impl<'a> From<&'a config::auth::User> for Authenticated<'a> {
+    fn from(user: &'a config::auth::User) -> Self {
         Self {
-            permissions: user.permissions.iter().copied().collect(),
+            permissions: &user.permissions,
         }
     }
 }
@@ -64,7 +59,7 @@ mod tests {
     #[test]
     fn has_permission() {
         // ARRANGE
-        let user = Authenticated::new(vec![Permission::VmRead, Permission::VmCreate]);
+        let user = Authenticated::new(&[Permission::VmRead, Permission::VmCreate]);
 
         // ACT & ASSERT
         assert!(user.has_permission(Permission::VmRead));
@@ -77,7 +72,7 @@ mod tests {
     #[test]
     fn admin_has_all_permissions() {
         // ARRANGE
-        let admin_user = Authenticated::new(vec![Permission::Admin]);
+        let admin_user = Authenticated::new(&[Permission::Admin]);
 
         // ACT & ASSERT
         assert!(admin_user.has_permission(Permission::VmRead));
@@ -92,7 +87,7 @@ mod tests {
     #[test]
     fn regular_user_limited_access() {
         // ARRANGE
-        let regular_user = Authenticated::new(vec![Permission::VmRead]);
+        let regular_user = Authenticated::new(&[Permission::VmRead]);
 
         // ACT & ASSERT
         assert!(regular_user.has_permission(Permission::VmRead));
@@ -105,8 +100,8 @@ mod tests {
     #[test]
     fn is_admin() {
         // ARRANGE
-        let regular = Authenticated::new(vec![Permission::VmRead]);
-        let admin = Authenticated::new(vec![Permission::Admin]);
+        let regular = Authenticated::new(&[Permission::VmRead]);
+        let admin = Authenticated::new(&[Permission::Admin]);
 
         // ACT & ASSERT
         assert!(!regular.is_admin());
@@ -116,17 +111,45 @@ mod tests {
     #[test]
     fn permission_count() {
         // ARRANGE
-        let user = Authenticated::new(vec![
-            Permission::VmRead,
-            Permission::VmCreate,
-            Permission::VmRead, // Duplicate
-        ]);
+        let user = Authenticated::new(&[Permission::VmRead, Permission::VmCreate]);
 
         // ACT
         let count = user.permission_count();
 
         // ASSERT
-        // HashSet deduplicates
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn converts_from_config_user() {
+        // ARRANGE
+        let config_user = config::auth::User {
+            fingerprint: "fp".to_owned(),
+            permissions: vec![Permission::VmRead],
+        };
+
+        // ACT
+        let user = Authenticated::from(&config_user);
+
+        // ASSERT
+        assert!(user.has_permission(Permission::VmRead));
+        assert!(!user.has_permission(Permission::VmDelete));
+        assert_eq!(user.permission_count(), config_user.permissions.len());
+    }
+
+    #[test]
+    fn config_user_admin_bypasses_permission() {
+        // ARRANGE
+        let config_user = config::auth::User {
+            fingerprint: "fp".to_owned(),
+            permissions: vec![Permission::Admin],
+        };
+
+        // ACT
+        let user = Authenticated::from(&config_user);
+
+        // ASSERT
+        assert!(user.has_permission(Permission::VmDelete));
+        assert!(user.is_admin());
     }
 }

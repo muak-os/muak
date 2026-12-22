@@ -17,7 +17,8 @@ pub const STATE_EXTENSION: &str = "toml";
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
 
-/// Cached auth state with mtime-based invalidation.
+const READ_ATTEMPTS: usize = 4;
+
 struct Cache {
     data: RwLock<State>,
     mtime: AtomicU64,
@@ -86,16 +87,7 @@ pub fn try_current() -> Result<Option<RwLockReadGuard<'static, State>>> {
         return Ok(None);
     };
 
-    let current_mtime = file_mtime(Path::new(STATE_PATH));
-    let cached_mtime = cache.mtime.load(Ordering::Relaxed);
-
-    if current_mtime != cached_mtime {
-        let (config, mtime) = load_with_mtime(Path::new(STATE_PATH))?;
-        if let Ok(mut data) = cache.data.write() {
-            *data = config;
-            cache.mtime.store(mtime, Ordering::Relaxed);
-        }
-    }
+    reload_if_stale(cache, Path::new(STATE_PATH))?;
 
     Ok(cache.data.read().ok())
 }
@@ -132,25 +124,53 @@ pub fn load_from_path(path: &Path) -> Result<State> {
     }
 }
 
-// Loads the auth config and its mtime from `path`.
-fn load_with_mtime(path: &Path) -> Result<(State, u64)> {
-    let (config, mtime) = if path.exists() {
-        (load_from_path(path)?, file_mtime(path))
-    } else {
-        (State::default(), 0)
-    };
+fn reload_if_stale(cache: &Cache, path: &Path) -> Result<()> {
+    let current_mtime = file_mtime(path);
+    let cached_mtime = cache.mtime.load(Ordering::Relaxed);
 
-    Ok((config, mtime))
+    if current_mtime == cached_mtime {
+        return Ok(());
+    }
+
+    let (config, mtime) = load_with_mtime(path)?;
+    if let Ok(mut data) = cache.data.write() {
+        *data = config;
+        cache.mtime.store(mtime, Ordering::Relaxed);
+    }
+
+    Ok(())
 }
 
-/// Returns the mtime of a file as seconds since epoch, or 0 if unavailable.
+// Loads the auth config and its mtime from `path`.
+fn load_with_mtime(path: &Path) -> Result<(State, u64)> {
+    if !path.exists() {
+        return Ok((State::default(), 0));
+    }
+
+    let mut mtime = file_mtime(path);
+    for _ in 0..READ_ATTEMPTS {
+        let contents = std::fs::read_to_string(path)?;
+        let after = file_mtime(path);
+        if after == mtime {
+            return Ok((Toml::decode(&contents)?, after));
+        }
+        mtime = after;
+    }
+
+    let contents = std::fs::read_to_string(path)?;
+
+    Ok((Toml::decode(&contents)?, mtime))
+}
+
 fn file_mtime(path: &Path) -> u64 {
     std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())
         .map_or(0, |modified| {
             modified
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_secs())
+                .map_or(0, |elapsed| {
+                    u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
+                })
         })
 }
 
@@ -351,6 +371,66 @@ mod tests {
 
         // ASSERT
         assert!(mtime > 0);
+    }
+
+    fn cache_from(path: &Path) -> Cache {
+        let (config, mtime) = load_with_mtime(path).unwrap();
+
+        Cache {
+            data: RwLock::new(config),
+            mtime: AtomicU64::new(mtime),
+        }
+    }
+
+    #[test]
+    fn file_mtime_distinguishes_rewrites_within_a_second() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.toml");
+        std::fs::write(&path, "revoked = []\n").unwrap();
+        let first = file_mtime(&path);
+
+        // ACT
+        std::fs::write(&path, "revoked = [\"fp1\"]\n").unwrap();
+        let second = file_mtime(&path);
+
+        // ASSERT
+        assert!(second > first);
+    }
+
+    #[test]
+    fn reload_if_stale_picks_up_revocations_written_since_load() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.toml");
+        std::fs::write(&path, "revoked = []\n").unwrap();
+        let cache = cache_from(&path);
+        let previous = file_mtime(&path);
+
+        // ACT
+        std::fs::write(&path, "revoked = [\"fp1\"]\n").unwrap();
+        let written = file_mtime(&path);
+        reload_if_stale(&cache, &path).unwrap();
+
+        // ASSERT
+        assert!(written > previous);
+        assert_eq!(cache.data.read().unwrap().revoked, vec!["fp1"]);
+        assert_eq!(cache.mtime.load(Ordering::Relaxed), written);
+    }
+
+    #[test]
+    fn reload_if_stale_loads_a_file_that_appeared_after_init() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.toml");
+        let cache = cache_from(&path);
+
+        // ACT
+        std::fs::write(&path, "revoked = [\"late_fp\"]\n").unwrap();
+        reload_if_stale(&cache, &path).unwrap();
+
+        // ASSERT
+        assert_eq!(cache.data.read().unwrap().revoked, vec!["late_fp"]);
     }
 
     #[test]
