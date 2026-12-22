@@ -120,11 +120,9 @@ pub(crate) async fn connected<'a>(
     slot: &'a mut Option<ApiClient>,
     socket: &Path,
 ) -> Result<&'a mut ApiClient, RuntimeError> {
-    if slot.is_none() {
-        let client = ApiClient::connect(socket).await?;
-        *slot = Some(client);
+    if let Some(client) = slot.as_mut() {
+        return Ok(client);
     }
 
-    slot.as_mut()
-        .ok_or_else(|| RuntimeError::Other(String::from("client connection unavailable")))
+    Ok(slot.insert(ApiClient::connect(socket).await?))
 }

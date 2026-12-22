@@ -36,7 +36,7 @@ async fn reconcile<H: Handler>(
     socket: &Path,
 ) -> Result<Step, RuntimeError> {
     let api = connected(client, socket).await?;
-    let context = Context::new(api, kind.clone());
+    let context = Context::new(api, kind);
     let outcome = adapter.0.reconcile(resource, context).await?;
 
     Ok(match outcome {

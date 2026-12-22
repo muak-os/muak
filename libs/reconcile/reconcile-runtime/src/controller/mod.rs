@@ -30,14 +30,14 @@ pub enum Outcome {
 /// Borrowed client context passed to controller callbacks for latest-resource writes.
 pub struct Context<'a> {
     client: &'a mut ApiClient,
-    kind: ResolvedKind,
+    kind: &'a ResolvedKind,
 }
 
 impl<'a> Context<'a> {
     /// Returns the resolved kind whose resource is being reconciled.
     #[must_use = "returns the resolved kind"]
     pub const fn kind(&self) -> &ResolvedKind {
-        &self.kind
+        self.kind
     }
 
     /// Fetches the newest resource object by name.
@@ -46,7 +46,7 @@ impl<'a> Context<'a> {
     ///
     /// Returns [`RuntimeError`] when the GET request fails or returns an error envelope.
     pub async fn get(&mut self, name: &str) -> Result<Resource, RuntimeError> {
-        self.client.get_resource(&self.kind, name).await
+        self.client.get_resource(self.kind, name).await
     }
 
     /// Replaces full status preserving caller-built fields, pinned to the resource version.
@@ -62,7 +62,7 @@ impl<'a> Context<'a> {
     ) -> Result<u64, RuntimeError> {
         self.client
             .update_status(
-                &self.kind,
+                self.kind,
                 resource.name(),
                 resource.precondition(),
                 observed_generation,
@@ -83,7 +83,7 @@ impl<'a> Context<'a> {
     ) -> Result<u64, RuntimeError> {
         self.client
             .update_finalizers(
-                &self.kind,
+                self.kind,
                 resource.name(),
                 resource.precondition(),
                 finalizers,
@@ -98,12 +98,12 @@ impl<'a> Context<'a> {
     /// Returns [`RuntimeError`] when the delete fails, including conflict envelopes.
     pub async fn delete(&mut self, resource: &Resource) -> Result<(), RuntimeError> {
         self.client
-            .delete_resource(&self.kind, resource.name(), resource.precondition())
+            .delete_resource(self.kind, resource.name(), resource.precondition())
             .await
     }
 
     /// Creates a callback context borrowing a client and resolved kind.
-    pub(crate) const fn new(client: &'a mut ApiClient, kind: ResolvedKind) -> Self {
+    pub(crate) const fn new(client: &'a mut ApiClient, kind: &'a ResolvedKind) -> Self {
         Self { client, kind }
     }
 }
