@@ -29,11 +29,7 @@ const HEADER_CAPACITY: usize = 64 * 1024;
 // Stack buffer reused to stream section and trailing bytes without allocating.
 const STREAM_CHUNK_SIZE: usize = 4 * 1024;
 
-// Zeroed template for the header scratch buffer, copied onto the stack by
-// [`sign`] so signing never allocates. A direct 64KiB array literal trips the
-// clippy `large_stack_arrays` lint against its default 16384-byte
-// `array-size-threshold`, so the buffer is materialized from this static
-// template instead of being suppressed with a lint attribute.
+// Copied onto the stack by [`sign`]; a direct literal trips `large_stack_arrays`.
 static EMPTY_HEADER: [u8; HEADER_CAPACITY] = [0_u8; HEADER_CAPACITY];
 
 /// Exact size of the `WIN_CERTIFICATE` table appended by [`sign`], aligned to

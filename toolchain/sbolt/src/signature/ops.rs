@@ -33,8 +33,6 @@ pub(super) fn hash_range_excluding<const N: usize>(
     end: usize,
     exclusions: &[(usize, usize); N],
 ) -> Result<()> {
-    // (offset, input position, length). The position tiebreaks equal offsets so
-    // the ordering matches a stable sort of the input.
     let mut ordered = [(0_usize, 0_usize, 0_usize); N];
     let mut count = 0_usize;
     let in_range = exclusions
