@@ -23,9 +23,6 @@ pub fn build_url(image: &Image, reference: &str) -> String {
 
 /// Fetch and return the raw manifest bytes from the registry.
 ///
-/// The bytes are handed over without a text copy; callers decide whether they
-/// need text and parse them in place.
-///
 /// # Errors
 ///
 /// Returns an error when the request fails or the body cannot be collected.
