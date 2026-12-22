@@ -1,5 +1,7 @@
 //! High-level layout planning pipeline from sized file entries to assigned inodes.
 
+use std::io::Read;
+
 use super::{ImagePlan, assign, collect, indices};
 use crate::MkfsConfig;
 use crate::error::Result;
@@ -7,14 +9,19 @@ use crate::source::{SizedFile, TreeEntry};
 
 /// Plan the full image layout from sized file entries.
 pub(super) fn plan(files: &mut [SizedFile<'_>], config: &MkfsConfig<'_>) -> Result<ImagePlan> {
-    let entries: Vec<TreeEntry> = files.iter().map(|sized| sized.entry.clone()).collect();
+    let (entries, mut readers) = split(files);
     let mut inodes = collect::initial_inodes(&entries, config)?;
     let idx = indices::build_from_entries(&entries, &inodes);
 
     indices::apply_nlinks(&mut inodes, &idx.nlink_map, &idx.path_to_idx);
     indices::apply_children(&mut inodes, &idx.dir_children, &idx.path_to_idx);
     indices::assign_inos(&mut inodes, &idx.path_to_idx, &idx.dir_children);
-    assign::nids_and_layouts(&mut inodes, &idx.path_to_idx, config.compression, files)?;
+    assign::nids_and_layouts(
+        &mut inodes,
+        &idx.path_to_idx,
+        config.compression,
+        &mut readers,
+    )?;
     assign::data_block_addrs(&mut inodes, config.compression.is_enabled());
 
     let total_size = assign::total_image_size(&inodes, config.compression.is_enabled());
@@ -25,6 +32,20 @@ pub(super) fn plan(files: &mut [SizedFile<'_>], config: &MkfsConfig<'_>) -> Resu
         total_size,
         do_compress,
     })
+}
+
+// Borrow entries and readers separately so entry paths are not cloned.
+fn split<'a, 'r>(
+    files: &'a mut [SizedFile<'r>],
+) -> (Vec<&'a TreeEntry>, Vec<&'a mut (dyn Read + 'r)>) {
+    let mut entries = Vec::with_capacity(files.len());
+    let mut readers = Vec::with_capacity(files.len());
+
+    for file in files.iter_mut() {
+        entries.push(&file.entry);
+        readers.push(&mut *file.reader);
+    }
+    (entries, readers)
 }
 
 #[cfg(test)]

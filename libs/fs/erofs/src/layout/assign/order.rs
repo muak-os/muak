@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::dir::EROFS_FT_DIRECTORY;
 use crate::layout::Inode;
 
-pub(super) fn bfs(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>) -> Vec<usize> {
+pub(super) fn bfs(inodes: &[Inode], path_to_idx: &BTreeMap<&str, usize>) -> Vec<usize> {
     let mut order = Vec::with_capacity(inodes.len());
     let mut queue = VecDeque::new();
 
@@ -23,12 +23,12 @@ pub(super) fn bfs(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>) -> Ve
     order
 }
 
-fn sorted_children(inodes: &[Inode], dir_idx: usize) -> Vec<String> {
+fn sorted_children(inodes: &[Inode], dir_idx: usize) -> Vec<&str> {
     let Some(dir_inode) = inodes.get(dir_idx) else {
         return Vec::new();
     };
 
-    let mut children = dir_inode.children.clone();
+    let mut children: Vec<&str> = dir_inode.children.iter().map(String::as_str).collect();
     children.sort_by(|left, right| {
         let left_name = Path::new(left)
             .file_name()
@@ -42,14 +42,14 @@ fn sorted_children(inodes: &[Inode], dir_idx: usize) -> Vec<String> {
 }
 
 fn enqueue_children(
-    sorted: &[String],
+    sorted: &[&str],
     inodes: &[Inode],
-    path_to_idx: &BTreeMap<String, usize>,
+    path_to_idx: &BTreeMap<&str, usize>,
     order: &mut Vec<usize>,
     queue: &mut VecDeque<usize>,
 ) {
     for child_rel in sorted {
-        let Some(&idx) = path_to_idx.get(child_rel.as_str()) else {
+        let Some(&idx) = path_to_idx.get(*child_rel) else {
             continue;
         };
         order.push(idx);
@@ -75,7 +75,7 @@ mod tests {
     fn bfs_order_empty_path_to_idx_returns_empty() {
         // ARRANGE
         let inodes: Vec<Inode> = Vec::new();
-        let path_to_idx: BTreeMap<String, usize> = BTreeMap::new();
+        let path_to_idx: BTreeMap<&str, usize> = BTreeMap::new();
 
         // ACT
         let order = bfs(&inodes, &path_to_idx);

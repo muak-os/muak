@@ -5,8 +5,6 @@ pub(crate) mod collect;
 mod indices;
 mod planner;
 
-use std::path::Path;
-
 pub(crate) use assign::index_layout;
 
 use crate::MkfsConfig;
@@ -79,20 +77,18 @@ pub fn plan(files: &mut [SizedFile<'_>], config: &MkfsConfig<'_>) -> Result<Imag
     planner::plan(files, config)
 }
 
-/// Compute parent relative path from a child relative path.
-pub(super) fn parent_rel(rel: &str) -> String {
-    if rel == "/" {
-        return "/".to_owned();
-    }
-    let parent = Path::new(rel)
-        .parent()
-        .unwrap_or(Path::new("/"))
-        .to_string_lossy()
-        .to_string();
-    if parent.is_empty() {
-        "/".to_owned()
-    } else {
-        parent
+/// Compute parent relative path for an absolute normalized `rel`.
+///
+/// `rel` is expected to start with `/` and to carry no trailing slash, no `.`
+/// or `..` segments, and no repeated separators, so that the parent exists in
+/// the source tree. The result borrows from `rel` as a subslice, or is the `"/"`
+/// literal for direct children of the root; a `rel` without any separator is
+/// returned unchanged.
+pub(super) fn parent_rel(rel: &str) -> &str {
+    match rel.rsplit_once('/') {
+        None => rel,
+        Some(("", _)) => "/",
+        Some((head, _)) => head,
     }
 }
 
@@ -123,5 +119,23 @@ mod tests {
         assert_eq!(parent_rel("/a"), "/");
         assert_eq!(parent_rel("/a/b"), "/a");
         assert_eq!(parent_rel("/a/b/c"), "/a/b");
+    }
+
+    #[test]
+    fn parent_rel_empty_path_is_empty() {
+        // ARRANGE & ACT & ASSERT
+        assert_eq!(parent_rel(""), "");
+    }
+
+    #[test]
+    fn parent_rel_trailing_slash_drops_last_separator() {
+        // ARRANGE & ACT & ASSERT
+        assert_eq!(parent_rel("/a/"), "/a");
+    }
+
+    #[test]
+    fn parent_rel_relative_path_is_unchanged() {
+        // ARRANGE & ACT & ASSERT
+        assert_eq!(parent_rel("a"), "a");
     }
 }
