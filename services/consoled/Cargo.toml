@@ -21,7 +21,7 @@ anyhow = { workspace = true }
 
 # Internal
 firmware = { workspace = true, features = ["linux"] }
-granola = { workspace = true }
+granola-runtime = { workspace = true }
 kmsg = { workspace = true }
 config = { workspace = true }
 medium = { workspace = true }

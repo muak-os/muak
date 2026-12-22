@@ -1,0 +1,28 @@
+[package]
+name = "granola-runtime"
+description = "Service runtime for granola-managed daemons"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net", "signal"] }
+
+# Error handling
+anyhow = { workspace = true }
+
+# Internal
+granola-api = { workspace = true }
+granola-macros = { workspace = true }
+kmsg = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }

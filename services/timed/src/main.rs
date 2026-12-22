@@ -18,7 +18,7 @@ mod source;
 use core::time::Duration;
 
 use anyhow::{Context as _, bail};
-use granola::runtime::notify::Health;
+use granola_runtime::notify::Health;
 use source::Source;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::timeout;
@@ -32,7 +32,7 @@ const INITIAL_RETRY_MAX: Duration = Duration::from_secs(30);
 // Poll interval after the first successful NTP synchronization.
 const STEADY_STATE_INTERVAL: Duration = Duration::from_hours(1);
 
-#[granola::service("timed")]
+#[granola_runtime::service("timed")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     config::init().context("Failed to initialize system configuration")?;

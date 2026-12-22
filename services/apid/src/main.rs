@@ -1,8 +1,8 @@
 //! API Gateway Daemon entry point.
-use granola::runtime::signal::shutdown;
+use granola_runtime::signal;
 use tokio::net::TcpListener;
 
-#[granola::service("apid")]
+#[granola_runtime::service("apid")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     config::init()?;
@@ -16,7 +16,13 @@ async fn main(notifier: NotifyClient) -> Result<()> {
     kmsg::info!("API daemon ready, listening on {}", addr);
     notifier.ready()?;
 
-    apid::run(&listener, &tls_acceptor, shutdown(), args.maintenance_mode).await;
+    apid::run(
+        &listener,
+        &tls_acceptor,
+        signal::shutdown(),
+        args.maintenance_mode,
+    )
+    .await;
 
     Ok(())
 }

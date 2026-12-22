@@ -45,9 +45,8 @@ pub mod proto {
 use actor::start_vm_actor;
 use anyhow::{Context as _, Result};
 use config::system::network::InterfaceKind;
-use granola::runtime::notify::Health;
-use granola::runtime::signal::shutdown;
-use granola::runtime::socket::socket;
+use granola_runtime::notify::Health;
+use granola_runtime::{signal, socket};
 use ipc::VmServiceImpl;
 use rustix::process::{WaitOptions, wait};
 use tokio::fs::create_dir_all;
@@ -55,7 +54,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::transport::Server;
 
-#[granola::service("workloadd")]
+#[granola_runtime::service("workloadd")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     config::init()?;
@@ -91,7 +90,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     let vm_handle = start_vm_actor(runtime, bridge_name, kvm_available, auto_restart).await;
 
-    let stream = UnixListenerStream::new(socket()?);
+    let stream = UnixListenerStream::new(socket::listener()?);
 
     notifier.ready()?;
 
@@ -101,7 +100,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     let server = Server::builder()
         .add_service(proto::vm::vm_service_server::VmServiceServer::new(service))
-        .serve_with_incoming_shutdown(stream, shutdown());
+        .serve_with_incoming_shutdown(stream, signal::shutdown());
 
     let sigchld_handle = tokio::spawn(async move {
         while sigchld.recv().await.is_some() {

@@ -24,11 +24,10 @@ mod update;
 use std::path::Path;
 
 use anyhow::Context as _;
-use granola::runtime::signal::shutdown;
-use granola::runtime::socket::socket;
+use granola_runtime::{signal, socket};
 use tonic::transport::Server;
 
-#[granola::service("provisiond")]
+#[granola_runtime::service("provisiond")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     update::resolve_pending_config();
@@ -37,7 +36,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     let is_installed = Path::new(config::system::CONFIG_PATH).exists();
 
-    let stream = tokio_stream::wrappers::UnixListenerStream::new(socket()?);
+    let stream = tokio_stream::wrappers::UnixListenerStream::new(socket::listener()?);
 
     notifier.ready()?;
 
@@ -57,7 +56,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         .add_service(ipc::provision::service())
         .add_service(ipc::security::service())
         .add_service(ipc::version::service())
-        .serve_with_incoming_shutdown(stream, shutdown())
+        .serve_with_incoming_shutdown(stream, signal::shutdown())
         .await?;
 
     Ok(())
