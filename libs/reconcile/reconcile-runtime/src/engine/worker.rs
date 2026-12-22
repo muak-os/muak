@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use reconcile_client_unix::transport::ApiClient;
 use reconcile_queue::limiter::TokenBucket;
 
 use super::{Config, Step, Worker, work};
@@ -10,7 +11,6 @@ use crate::discovery::ResolvedKind;
 use crate::failure::RuntimeError;
 use crate::feed::{Event, connected};
 use crate::scheduler::WorkQueue;
-use crate::transport::ApiClient;
 use crate::wire::identity::ResourceKey;
 use crate::wire::object::Resource;
 use crate::wire::store::Cache;

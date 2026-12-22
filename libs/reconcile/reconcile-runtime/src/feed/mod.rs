@@ -5,13 +5,13 @@ mod stream;
 
 use std::path::Path;
 
+use reconcile_client_unix::transport::ApiClient;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::clock::Timer;
 use crate::discovery::ResolvedKind;
 use crate::failure::RuntimeError;
-use crate::transport::ApiClient;
 use crate::wire::identity::ResourceKey;
 use crate::wire::object::Resource;
 

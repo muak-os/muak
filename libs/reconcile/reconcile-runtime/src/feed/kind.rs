@@ -2,13 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
+use reconcile_client_unix::events::WatchStream;
+use reconcile_client_unix::transport::{ApiClient, ListSnapshot};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::stream::{self, End};
 use super::{Config, Event, connected};
 use crate::clock::{Timer, backoff_ms};
 use crate::discovery::ResolvedKind;
-use crate::transport::{ApiClient, ListSnapshot, WatchStream};
 use crate::wire::store::Cache;
 
 enum Initial {

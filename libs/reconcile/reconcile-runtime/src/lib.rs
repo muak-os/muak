@@ -13,7 +13,6 @@ pub mod executor;
 pub mod failure;
 pub mod feed;
 mod scheduler;
-pub mod transport;
 pub mod wire;
 
 use tokio::task::JoinHandle;
