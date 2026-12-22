@@ -84,20 +84,9 @@ pub fn size(entries: &[Entry]) -> u64 {
     if entries.is_empty() {
         return 0;
     }
-    let mut order: Vec<usize> = (0..entries.len()).collect();
-    order.sort_unstable_by(|&left, &right| {
-        entries
-            .get(left)
-            .zip(entries.get(right))
-            .map_or(core::cmp::Ordering::Equal, |(left_entry, right_entry)| {
-                left_entry.path.cmp(&right_entry.path)
-            })
-    });
-
-    order
+    entries
         .iter()
-        .filter_map(|&i| entries.get(i))
-        .map(|e| cpio::entry_size(&e.path, e.len))
+        .map(|entry| cpio::entry_size(&entry.path, entry.len))
         .sum::<u64>()
         .saturating_add(cpio::trailer_size())
 }
@@ -415,6 +404,33 @@ mod tests {
 
         // ASSERT
         assert!(result.is_err_and(|e| e.to_string().contains("ended early")));
+    }
+
+    #[test]
+    fn raw_size_sums_unsorted_entries() {
+        // ARRANGE
+        let unsorted = [
+            Entry {
+                path: "zzz".into(),
+                mode: 0o100_644,
+                len: 5,
+            },
+            Entry {
+                path: "a".into(),
+                mode: 0o100_644,
+                len: 0,
+            },
+        ];
+        let expected = cpio::entry_size("zzz", 5)
+            .saturating_add(cpio::entry_size("a", 0))
+            .saturating_add(cpio::trailer_size());
+
+        // ACT
+        let total = size(&unsorted);
+
+        // ASSERT
+        assert_eq!(total, expected);
+        assert_ne!(total, 0);
     }
 
     #[test]
