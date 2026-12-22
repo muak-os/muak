@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn rejects_guid_of_wrong_length() {
         // ARRANGE
-        let guid = "C12A7328-F81F-11D2-BA4B-00A0C93EC93";
+        let guid = "C12A7328-F81F-11D2-B4B-00A0C93EC93B";
 
         // ACT
         let result = is_esp(guid);
