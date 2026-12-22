@@ -13,7 +13,7 @@ categories = ["os::linux-apis"]
 thiserror = { workspace = true }
 
 # System/platform APIs
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["stdio"] }
 
 [features]
 default = []
