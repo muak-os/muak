@@ -51,6 +51,7 @@ mod tests {
     use serde_json::json;
 
     use super::{apply_event, duration_ms, find_kind};
+    use crate::Config;
     use crate::cache::Cache;
     use crate::feed::Event;
     use crate::scheduler::WorkQueue;
@@ -96,7 +97,15 @@ mod tests {
     fn apply_event_dedups_keys_and_updates_latest_cache() {
         // ARRANGE
         let mut cache = Cache::new();
-        let mut queue = WorkQueue::new(4, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 4,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                ..Config::default()
+            },
+            0,
+        );
         let item_key = key("one");
 
         // ACT
@@ -140,7 +149,15 @@ mod tests {
     fn apply_event_deleted_removes_cache_and_discards_overflow_key() {
         // ARRANGE
         let mut cache = Cache::new();
-        let mut queue = WorkQueue::new(1, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 1,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                ..Config::default()
+            },
+            0,
+        );
         let item_key = key("one");
         let pending_key = key("two");
         cache.insert(item_key.clone(), resource("one", 1));
@@ -177,7 +194,7 @@ mod tests {
         let pending_after_delete = queue.pending_len();
         let queued_after_delete = queue.len();
         let _popped = queue.pop_ready(0).unwrap();
-        queue.done(&item_key, 0);
+        queue.done(&item_key);
 
         // ASSERT
         assert_eq!(pending_after_delete, 0);
@@ -190,7 +207,15 @@ mod tests {
     fn apply_event_deleted_removes_cache_without_queueing() {
         // ARRANGE
         let mut cache = Cache::new();
-        let mut queue = WorkQueue::new(4, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 4,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                ..Config::default()
+            },
+            0,
+        );
         let item_key = key("one");
         cache.insert(item_key.clone(), resource("one", 1));
 

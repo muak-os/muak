@@ -4,25 +4,27 @@ use reconcile_client::wire::identity::ResourceKey;
 use reconcile_queue::Queue;
 use reconcile_queue::limiter::TokenBucket;
 
-/// Bounded work queue delegating overflow retention and rescheduling to `reconcile_queue`.
+/// Bounded work queue delegating overflow retention, rescheduling, and conflict limiting.
 pub(crate) struct WorkQueue {
     queue: Queue<ResourceKey>,
+    conflicts: TokenBucket,
 }
 
 impl WorkQueue {
-    /// Creates a work queue with capacity, backoff bounds, and optional attempt limit.
-    pub(crate) const fn new(
-        capacity: usize,
-        base_delay_ms: u64,
-        max_delay_ms: u64,
-        max_attempts: Option<u32>,
-    ) -> Self {
-        let mut queue = Queue::new(capacity, base_delay_ms, max_delay_ms);
-        if let Some(max_attempts) = max_attempts {
+    /// Creates a work queue and conflict bucket from the controller configuration.
+    pub(crate) const fn new(config: &crate::Config, now_ms: u64) -> Self {
+        let mut queue = Queue::new(
+            config.queue_capacity,
+            config.base_delay_ms,
+            config.max_delay_ms,
+        );
+        if let Some(max_attempts) = config.max_attempts {
             queue = queue.with_max_attempts(max_attempts);
         }
+        let conflicts =
+            TokenBucket::new(config.conflict_rate_per_sec, config.conflict_burst, now_ms);
 
-        Self { queue }
+        Self { queue, conflicts }
     }
 
     /// Inserts a key immediately or retains it as pending overflow when full.
@@ -41,7 +43,7 @@ impl WorkQueue {
     }
 
     /// Completes an in-flight key and promotes any pending overflow keys.
-    pub(crate) fn done(&mut self, key: &ResourceKey, _now_ms: u64) {
+    pub(crate) fn done(&mut self, key: &ResourceKey) {
         if self.queue.done(key).is_err() {
             let _removed = self.queue.discard_pending(key);
         }
@@ -56,23 +58,15 @@ impl WorkQueue {
 
     /// Requeues an in-flight key with backoff or drops it when retries are exhausted.
     pub(crate) fn requeue_backoff(&mut self, key: &ResourceKey, now_ms: u64) {
-        let result = match self.queue.requeue(key, now_ms) {
-            Ok(()) => Ok(()),
-            Err(_) => self.queue.done(key),
-        };
-        if result.is_err() {
+        if self.queue.requeue(key, now_ms).is_err() {
+            self.done(key);
             let _removed = self.queue.discard_pending(key);
         }
     }
 
     /// Requeues a conflict immediately while tokens remain, then falls back to backoff.
-    pub(crate) fn requeue_conflict(
-        &mut self,
-        key: &ResourceKey,
-        now_ms: u64,
-        bucket: &mut TokenBucket,
-    ) {
-        if bucket.try_acquire(now_ms) {
+    pub(crate) fn requeue_conflict(&mut self, key: &ResourceKey, now_ms: u64) {
+        if self.conflicts.try_acquire(now_ms) {
             self.reschedule(key, now_ms, 0);
         } else {
             self.requeue_backoff(key, now_ms);
@@ -112,9 +106,9 @@ impl WorkQueue {
 #[cfg(test)]
 mod tests {
     use reconcile_client::wire::identity::ResourceKey;
-    use reconcile_queue::limiter::TokenBucket;
 
     use super::WorkQueue;
+    use crate::Config;
 
     fn key(name: &str) -> ResourceKey {
         ResourceKey {
@@ -127,7 +121,15 @@ mod tests {
     #[test]
     fn overflow_keys_reenqueue_after_done_frees_capacity() {
         // ARRANGE
-        let mut queue = WorkQueue::new(1, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 1,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                ..Config::default()
+            },
+            0,
+        );
         queue.enqueue(key("a"), 0);
         queue.enqueue(key("b"), 0);
         queue.enqueue(key("b"), 0);
@@ -136,9 +138,9 @@ mod tests {
         // ACT
         let first = queue.pop_ready(0);
         let while_full = queue.pop_ready(0);
-        queue.done(&key("a"), 0);
+        queue.done(&key("a"));
         let second = queue.pop_ready(0);
-        queue.done(&key("b"), 0);
+        queue.done(&key("b"));
 
         // ASSERT
         assert_eq!(pending_before, 1);
@@ -152,7 +154,15 @@ mod tests {
     #[test]
     fn reschedule_resets_attempts_and_preserves_overflow_key() {
         // ARRANGE
-        let mut queue = WorkQueue::new(1, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 1,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                ..Config::default()
+            },
+            0,
+        );
         let item_key = key("one");
         queue.enqueue(item_key.clone(), 0);
         let _popped = queue.pop_ready(0).unwrap();
@@ -170,14 +180,23 @@ mod tests {
         assert_eq!(due, Some(item_key.clone()));
         assert_eq!(queue.attempts(&item_key), Some(0));
         assert_eq!(queue.pending_len(), 1);
-        queue.done(&item_key, 260);
+        queue.done(&item_key);
         assert_eq!(queue.pop_ready(260), Some(key("two")));
     }
 
     #[test]
     fn backoff_requeue_drains_pending_after_exhaustion() {
         // ARRANGE
-        let mut queue = WorkQueue::new(1, 10, 100, Some(1));
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 1,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                max_attempts: Some(1),
+                ..Config::default()
+            },
+            0,
+        );
         let item_key = key("one");
         queue.enqueue(item_key.clone(), 0);
         let _popped = queue.pop_ready(0).unwrap();
@@ -199,39 +218,64 @@ mod tests {
     #[test]
     fn conflict_requeue_uses_bucket_then_backoff() {
         // ARRANGE
-        let mut queue = WorkQueue::new(4, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 4,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                conflict_rate_per_sec: 1,
+                conflict_burst: 1,
+                ..Config::default()
+            },
+            0,
+        );
         let item_key = key("one");
         queue.enqueue(item_key.clone(), 0);
         let _popped = queue.pop_ready(0).unwrap();
-        let mut empty_bucket = TokenBucket::new(1, 0, 100);
 
         // ACT
-        queue.requeue_conflict(&item_key, 100, &mut empty_bucket);
-        let backoff_due = queue.next_due_ms(100);
-        let _popped = queue.pop_ready(110).unwrap();
-        let mut ready_bucket = TokenBucket::new(1, 1, 110);
-        queue.requeue_conflict(&item_key, 110, &mut ready_bucket);
-        let immediate_due = queue.next_due_ms(110);
-        let popped = queue.pop_ready(110);
+        queue.requeue_conflict(&item_key, 0);
+        let immediate_due = queue.next_due_ms(0);
+        let _popped = queue.pop_ready(0).unwrap();
+        queue.requeue_conflict(&item_key, 0);
+        let backoff_due = queue.next_due_ms(0);
+        let backoff_attempts = queue.attempts(&item_key);
+        let early = queue.pop_ready(9);
+        let _popped = queue.pop_ready(10).unwrap();
+        queue.requeue_conflict(&item_key, 1_000);
+        let refilled_due = queue.next_due_ms(1_000);
+        let refilled_attempts = queue.attempts(&item_key);
+        let refilled_pop = queue.pop_ready(1_000);
 
         // ASSERT
-        assert_eq!(backoff_due, Some(110));
-        assert_eq!(queue.attempts(&item_key), Some(0));
-        assert_eq!(immediate_due, Some(110));
-        assert_eq!(popped, Some(item_key));
+        assert_eq!(immediate_due, Some(0));
+        assert_eq!(backoff_attempts, Some(1));
+        assert_eq!(backoff_due, Some(10));
+        assert_eq!(early, None);
+        assert_eq!(refilled_due, Some(1_000));
+        assert_eq!(refilled_attempts, Some(0));
+        assert_eq!(refilled_pop, Some(item_key));
     }
 
     #[test]
     fn discard_pending_removes_deleted_keys_without_touching_active_queue() {
         // ARRANGE
-        let mut queue = WorkQueue::new(1, 10, 100, None);
+        let mut queue = WorkQueue::new(
+            &Config {
+                queue_capacity: 1,
+                base_delay_ms: 10,
+                max_delay_ms: 100,
+                ..Config::default()
+            },
+            0,
+        );
         queue.enqueue(key("a"), 0);
         queue.enqueue(key("b"), 0);
 
         // ACT
         queue.discard_pending(&key("b"));
         let _popped = queue.pop_ready(0).unwrap();
-        queue.done(&key("a"), 0);
+        queue.done(&key("a"));
 
         // ASSERT
         assert_eq!(queue.pending_len(), 0);

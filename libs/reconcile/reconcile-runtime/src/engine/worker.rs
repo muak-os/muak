@@ -7,7 +7,6 @@ use reconcile_client::wire::identity::ResourceKey;
 use reconcile_client::wire::object::Resource;
 use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
-use reconcile_queue::limiter::TokenBucket;
 
 use super::{Config, Step, Worker, work};
 use crate::cache::Cache;
@@ -22,7 +21,6 @@ pub(super) struct State<H: Worker> {
     queue: WorkQueue,
     cache: Cache,
     client: Option<ApiClient>,
-    conflicts: TokenBucket,
 }
 
 impl<H: Worker> State<H> {
@@ -37,19 +35,9 @@ impl<H: Worker> State<H> {
             socket,
             kinds,
             handler,
-            queue: WorkQueue::new(
-                config.queue_capacity,
-                config.base_delay_ms,
-                config.max_delay_ms,
-                config.max_attempts,
-            ),
+            queue: WorkQueue::new(config, now_ms),
             cache: Cache::new(),
             client: None,
-            conflicts: TokenBucket::new(
-                config.conflict_rate_per_sec,
-                config.conflict_burst,
-                now_ms,
-            ),
         }
     }
 
@@ -67,7 +55,7 @@ impl<H: Worker> State<H> {
 
     pub(super) async fn process_key<T: Timer>(&mut self, key: ResourceKey, timer: &mut T) {
         let Some(kind) = work::find_kind(&self.kinds, &key) else {
-            self.queue.done(&key, timer.now_ms());
+            self.queue.done(&key);
             return;
         };
         let Some(resource) = self.resolve_resource(&key, &kind, timer).await else {
@@ -79,7 +67,7 @@ impl<H: Worker> State<H> {
             .await;
 
         match result {
-            Ok(Step::Done) => self.queue.done(&key, timer.now_ms()),
+            Ok(Step::Done) => self.queue.done(&key),
             Ok(Step::RequeueAfter(duration)) => {
                 let now = timer.now_ms();
                 self.queue
@@ -94,7 +82,7 @@ impl<H: Worker> State<H> {
             }
             Err(error) if error.is_not_found() => {
                 self.cache.remove(&key);
-                self.queue.done(&key, timer.now_ms());
+                self.queue.done(&key);
             }
             Err(error) => {
                 self.on_error(&key, &error, timer.now_ms());
@@ -113,7 +101,7 @@ impl<H: Worker> State<H> {
         }
         if !H::FETCH_MISSING {
             self.cache.remove(key);
-            self.queue.done(key, timer.now_ms());
+            self.queue.done(key);
             return None;
         }
 
@@ -124,7 +112,7 @@ impl<H: Worker> State<H> {
             }
             Ok(None) => {
                 self.cache.remove(key);
-                self.queue.done(key, timer.now_ms());
+                self.queue.done(key);
                 None
             }
             Err(error) => {
@@ -144,11 +132,11 @@ impl<H: Worker> State<H> {
             Ok(Some(resource)) => {
                 self.cache.insert(key.clone(), resource);
                 let now = timer.now_ms();
-                self.queue.requeue_conflict(&key, now, &mut self.conflicts);
+                self.queue.requeue_conflict(&key, now);
             }
             Ok(None) => {
                 self.cache.remove(&key);
-                self.queue.done(&key, timer.now_ms());
+                self.queue.done(&key);
             }
             Err(error) => {
                 self.on_error(&key, &error, timer.now_ms());

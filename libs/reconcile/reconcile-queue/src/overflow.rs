@@ -3,15 +3,14 @@
 use super::{InsertOutcome, Queue, QueueError, State};
 
 pub(super) fn enqueue<K: Ord + Clone>(queue: &mut Queue<K>, key: K, now_ms: u64) -> InsertOutcome {
-    if queue.records.contains_key(&key) || queue.pending.contains(&key) {
+    if queue.contains(&key) {
         return InsertOutcome::Duplicate;
     }
-    if queue.records.len() >= queue.capacity {
+    if queue.is_full() {
         let _inserted = queue.pending.insert(key);
         return InsertOutcome::Pending;
     }
     insert_record(queue, key, now_ms, 0);
-    promote_pending(queue, now_ms);
 
     InsertOutcome::Inserted
 }
@@ -73,19 +72,19 @@ pub(super) fn insert_record<K: Ord + Clone>(
     queue.delayed.insert((due_ms, seq, key));
 }
 
-pub(super) fn promote_pending<K: Ord + Clone>(queue: &mut Queue<K>, now_ms: u64) {
-    while promote_next_pending(queue, now_ms) {}
+pub(super) fn promote_pending<K: Ord + Clone>(queue: &mut Queue<K>) {
+    while promote_next_pending(queue) {}
 }
 
-fn promote_next_pending<K: Ord + Clone>(queue: &mut Queue<K>, now_ms: u64) -> bool {
-    if queue.records.len() >= queue.capacity {
+fn promote_next_pending<K: Ord + Clone>(queue: &mut Queue<K>) -> bool {
+    if queue.is_full() {
         return false;
     }
     let Some(key) = queue.pending.iter().next().cloned() else {
         return false;
     };
     let _removed = queue.pending.remove(&key);
-    insert_record(queue, key, now_ms, 0);
+    insert_record(queue, key, 0, 0);
 
     true
 }

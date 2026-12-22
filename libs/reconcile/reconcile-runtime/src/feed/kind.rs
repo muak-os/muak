@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use reconcile_client::catalog::ResolvedKind;
 use reconcile_client_unix::events::WatchStream;
 use reconcile_client_unix::transport::{ApiClient, ListSnapshot};
+use reconcile_queue::backoff;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::stream::{self, End};
 use super::{Config, Event, connected};
 use crate::cache::Cache;
-use crate::clock::{Timer, backoff_ms};
+use crate::clock::Timer;
 
 enum Initial {
     Opened(WatchStream),
@@ -124,7 +125,7 @@ impl<T: Timer> Watch<T> {
     }
 
     async fn sleep_backoff(&mut self, failures: u32) {
-        let delay = backoff_ms(
+        let delay = backoff::delay_ms(
             self.config.base_delay_ms,
             self.config.max_delay_ms,
             failures,

@@ -6,6 +6,7 @@
 
 extern crate alloc;
 
+pub mod backoff;
 pub mod limiter;
 mod overflow;
 
@@ -102,10 +103,10 @@ impl<K: Ord + Clone> Queue<K> {
         now_ms: u64,
         delay_ms: u64,
     ) -> Result<InsertOutcome, QueueError> {
-        if self.records.contains_key(&key) || self.pending.contains(&key) {
+        if self.contains(&key) {
             return Ok(InsertOutcome::Duplicate);
         }
-        if self.records.len() >= self.capacity {
+        if self.is_full() {
             return Err(QueueError::Full);
         }
         overflow::insert_record(self, key, now_ms, delay_ms);
@@ -147,8 +148,7 @@ impl<K: Ord + Clone> Queue<K> {
     /// [`QueueError::Exhausted`] when the attempt limit was reached.
     pub fn requeue(&mut self, key: &K, now_ms: u64) -> Result<(), QueueError> {
         let next_attempts = self.next_attempts(key)?;
-        let delay_ms = self.backoff_ms(next_attempts);
-        let due_ms = now_ms.saturating_add(delay_ms);
+        let due_ms = now_ms.saturating_add(self.backoff_ms(next_attempts));
         let seq = self.take_seq();
         let Some(record) = self.records.get_mut(key) else {
             return Err(QueueError::Invalid);
@@ -187,7 +187,7 @@ impl<K: Ord + Clone> Queue<K> {
             return Err(QueueError::Invalid);
         }
         self.records.remove(key);
-        overflow::promote_pending(self, 0);
+        overflow::promote_pending(self);
 
         Ok(())
     }
@@ -278,12 +278,17 @@ impl<K: Ord + Clone> Queue<K> {
     }
 
     fn backoff_ms(&self, attempts: u32) -> u64 {
-        let shift = attempts.saturating_sub(1);
-        let factor = 1_u64.checked_shl(shift).unwrap_or(u64::MAX);
+        let exponent = attempts.saturating_sub(1);
 
-        self.base_delay_ms
-            .saturating_mul(factor)
-            .min(self.max_delay_ms)
+        backoff::delay_ms(self.base_delay_ms, self.max_delay_ms, exponent)
+    }
+
+    fn contains(&self, key: &K) -> bool {
+        self.records.contains_key(key) || self.pending.contains(key)
+    }
+
+    fn is_full(&self) -> bool {
+        self.records.len() >= self.capacity
     }
 }
 
