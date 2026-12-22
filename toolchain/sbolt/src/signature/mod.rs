@@ -26,6 +26,16 @@ pub(super) const PE_ALIGNMENT: usize = 8;
 // bound yuki::probe accepts for the EFI stub headers.
 const HEADER_CAPACITY: usize = 64 * 1024;
 
+// Stack buffer reused to stream section and trailing bytes without allocating.
+const STREAM_CHUNK_SIZE: usize = 4 * 1024;
+
+// Zeroed template for the header scratch buffer, copied onto the stack by
+// [`sign`] so signing never allocates. A direct 64KiB array literal trips the
+// clippy `large_stack_arrays` lint against its default 16384-byte
+// `array-size-threshold`, so the buffer is materialized from this static
+// template instead of being suppressed with a lint attribute.
+static EMPTY_HEADER: [u8; HEADER_CAPACITY] = [0_u8; HEADER_CAPACITY];
+
 /// Exact size of the `WIN_CERTIFICATE` table appended by [`sign`], aligned to
 /// 8 bytes.
 ///
@@ -50,7 +60,7 @@ pub fn sign<R: Read, W: Write>(
     certificate: &Certificate,
     writer: &mut W,
 ) -> Result<()> {
-    let mut header = vec![0_u8; HEADER_CAPACITY];
+    let mut header = EMPTY_HEADER;
     let (header_buf, meta) = metadata::from_reader(reader, header.as_mut_slice())?;
     let size_of_headers = usize::try_from(meta.size_of_headers)
         .map_err(|_size_error| SboltError::Context("SizeOfHeaders exceeds usize"))?;
@@ -108,9 +118,9 @@ pub fn sign<R: Read, W: Write>(
     writer.write_all(header_buf)?;
 
     let expected = pe_size.saturating_sub(size_of_headers);
-    let mut section_written = stream_sections(reader, writer, &mut hash_ctx, expected)?;
+    let mut chunk = [0_u8; STREAM_CHUNK_SIZE];
+    let mut section_written = stream_sections(reader, writer, &mut hash_ctx, expected, &mut chunk)?;
 
-    let mut chunk = vec![0_u8; 4096];
     loop {
         let n = reader.read(chunk.as_mut_slice())?;
         if n == 0 {
@@ -135,10 +145,10 @@ fn stream_sections<W: Write>(
     writer: &mut W,
     hash: &mut Sha256,
     expected: usize,
+    chunk: &mut [u8],
 ) -> Result<usize> {
     let mut remaining = expected;
     let mut total_written = 0_usize;
-    let mut chunk = vec![0_u8; 4096];
     while remaining > 0 {
         let to_read = remaining.min(chunk.len());
         let buf = chunk
@@ -258,6 +268,10 @@ mod tests {
     }
 
     fn build_signable_pe() -> Vec<u8> {
+        build_signable_pe_with_section(512)
+    }
+
+    fn build_signable_pe_with_section(section_len: usize) -> Vec<u8> {
         let pe_offset: u32 = 0x40;
         let pe_offset_usize = usize::try_from(pe_offset).expect("PE offset fits usize");
         let coff_offset = pe_offset_usize.checked_add(4).expect("COFF offset");
@@ -274,7 +288,7 @@ mod tests {
             .checked_mul(file_alignment)
             .expect("headers size overflow");
 
-        let section_data: [u8; 512] = [0xCC; 512];
+        let section_data = vec![0xCC_u8; section_len];
         let section_raw_offset = size_of_headers;
         let section_raw_offset_usize =
             usize::try_from(section_raw_offset).expect("section offset fits usize");
@@ -449,6 +463,25 @@ mod tests {
             signed_pe.get(0x200..0x400).expect("signed section bytes"),
             pe.get(0x200..).expect("section bytes"),
             "the section bytes must follow the headers unchanged"
+        );
+    }
+
+    #[test]
+    fn sign_streams_oversized_sections_and_trailing_bytes() {
+        // ARRANGE
+        let mut pe = build_signable_pe_with_section(9000);
+        pe.extend_from_slice(&[0xAB_u8; 5000]);
+        let (signer, cert) = signer_and_cert();
+
+        // ACT
+        let mut signed_pe = Vec::new();
+        sign(&mut pe.as_slice(), &signer, &cert, &mut signed_pe).expect("sign should succeed");
+
+        // ASSERT
+        assert_eq!(
+            signed_pe.get(0x200..pe.len()),
+            pe.get(0x200..),
+            "sections spanning several chunks and trailing bytes must stream unchanged"
         );
     }
 

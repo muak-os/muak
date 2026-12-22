@@ -26,22 +26,32 @@ pub(super) fn build_win_certificate(pkcs7_der: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Hash a range of data, excluding specified regions.
-pub(super) fn hash_range_excluding(
+pub(super) fn hash_range_excluding<const N: usize>(
     ctx: &mut Sha256,
     data: &[u8],
     start: usize,
     end: usize,
-    exclusions: &[(usize, usize)],
+    exclusions: &[(usize, usize); N],
 ) -> Result<()> {
-    let mut exclusions: Vec<_> = exclusions
+    // (offset, input position, length). The position tiebreaks equal offsets so
+    // the ordering matches a stable sort of the input.
+    let mut ordered = [(0_usize, 0_usize, 0_usize); N];
+    let mut count = 0_usize;
+    let in_range = exclusions
         .iter()
-        .filter(|&&(off, _)| off >= start && off < end)
-        .copied()
-        .collect();
-    exclusions.sort_by_key(|&(off, _)| off);
+        .enumerate()
+        .filter(|&(_, &(off, _))| off >= start && off < end);
+    for (slot, (index, &(off, len))) in ordered.iter_mut().zip(in_range) {
+        *slot = (off, index, len);
+        count = count.saturating_add(1);
+    }
+    let ordered = ordered
+        .get_mut(..count)
+        .ok_or(SboltError::Context("exclusion count out of bounds"))?;
+    ordered.sort_unstable_by_key(|&(off, index, _)| (off, index));
 
     let mut pos = start;
-    for (excl_off, excl_len) in exclusions {
+    for &(excl_off, _, excl_len) in ordered.iter() {
         if pos < excl_off {
             let range_bytes = data
                 .get(pos..excl_off)
@@ -73,4 +83,48 @@ pub(super) fn put_u32_le(data: &mut [u8], offset: usize, value: u32) -> Result<(
     bytes.copy_from_slice(&value.to_le_bytes());
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashing_skips_exclusions_ordered_by_offset() {
+        // ARRANGE
+        let data = b"0123456789";
+        let mut ctx = Sha256::new();
+
+        // ACT
+        hash_range_excluding(&mut ctx, data, 0, data.len(), &[(5, 2), (2, 2)]).expect("hash range");
+
+        // ASSERT
+        assert_eq!(ctx.finalize(), Sha256::digest(b"014789"));
+    }
+
+    #[test]
+    fn hashing_keeps_equal_exclusions_in_input_order() {
+        // ARRANGE
+        let data = b"0123456789";
+        let mut ctx = Sha256::new();
+
+        // ACT
+        hash_range_excluding(&mut ctx, data, 0, data.len(), &[(4, 1), (4, 3)]).expect("hash range");
+
+        // ASSERT
+        assert_eq!(ctx.finalize(), Sha256::digest(b"0123789"));
+    }
+
+    #[test]
+    fn hashing_ignores_exclusions_outside_the_range() {
+        // ARRANGE
+        let data = b"0123456789";
+        let mut ctx = Sha256::new();
+
+        // ACT
+        hash_range_excluding(&mut ctx, data, 2, 6, &[(0, 2), (8, 2)]).expect("hash range");
+
+        // ASSERT
+        assert_eq!(ctx.finalize(), Sha256::digest(b"2345"));
+    }
 }
