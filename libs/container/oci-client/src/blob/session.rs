@@ -94,7 +94,6 @@ pub(super) async fn flush(
     };
     let length = buffer.len();
     let chunk = Bytes::from(core::mem::take(buffer));
-    buffer.reserve(CHUNK_SIZE);
     *session = Some(patch_chunk(client, &location, *offset, chunk).await?);
     *offset = offset.saturating_add(length);
 

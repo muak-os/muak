@@ -29,7 +29,7 @@ pub fn manifest_digest(reference: &str) -> Result<String> {
         let client = connect(reference, Access::Pull).await?;
         let body = manifest::fetch(&client, client.image().manifest_ref.as_str()).await?;
 
-        Ok(format!("sha256:{}", sha256_hex(body.as_bytes())))
+        Ok(format!("sha256:{}", sha256_hex(&body)))
     })
 }
 
@@ -59,4 +59,15 @@ pub fn tags(reference: &str) -> Result<Vec<String>> {
 
         Ok(tags::list(&client).await?)
     })
+}
+
+/// Borrow the UTF-8 text of a fetched manifest.
+///
+/// # Errors
+///
+/// Returns an error when the manifest bytes are not UTF-8.
+#[cfg(any(feature = "pull", feature = "sign"))]
+pub(crate) fn manifest_text(bytes: &[u8]) -> Result<&str> {
+    core::str::from_utf8(bytes)
+        .map_err(|error| crate::error::KociError::Pull(format!("manifest is not UTF-8: {error}")))
 }

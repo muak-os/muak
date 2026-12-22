@@ -13,8 +13,8 @@ use super::cache::Store;
 use super::content::Content;
 use super::{Strategy, download};
 use crate::error::{KociError, Result};
-use crate::signature;
 use crate::signature::Verification;
+use crate::{registry, signature};
 
 /// Resolve an image reference to the ordered layers and digest of the target platform.
 pub(crate) async fn layers(
@@ -183,10 +183,11 @@ async fn fetch_cached_manifest(
 }
 
 async fn fetch_and_store(client: &Client, cache: &Store, manifest_ref: &str) -> Result<String> {
-    let json = manifest::fetch(client, manifest_ref).await?;
-    cache.put_manifest(client.image(), manifest_ref, &json);
+    let bytes = manifest::fetch(client, manifest_ref).await?;
+    let json = registry::manifest_text(&bytes)?;
+    cache.put_manifest(client.image(), manifest_ref, json);
 
-    Ok(json)
+    Ok(json.to_owned())
 }
 
 // Digests that are not sha256:<lowercase hex> intentionally cause a refetch.

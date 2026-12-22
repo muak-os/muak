@@ -32,7 +32,7 @@ pub(crate) async fn run(
     let tags = upload::effective_tags(client, tags)?;
     let reference = client.image().manifest_ref.clone();
     let root_json = manifest::fetch(client, &reference).await?;
-    let root = oci::manifest::parse(&root_json)?;
+    let root = oci::manifest::parse_bytes(&root_json)?;
     let media = media_type(&root_json);
 
     let (body, digest) = if root.manifests.is_empty() {
@@ -58,10 +58,10 @@ pub(crate) async fn run(
 
 async fn repack_index(
     client: &Client,
-    root_json: &str,
+    root_json: &[u8],
     reporter: &dyn Reporter,
 ) -> Result<(Vec<u8>, String)> {
-    let mut index: Value = serde_json::from_str(root_json)?;
+    let mut index: Value = serde_json::from_slice(root_json)?;
     let lines = index
         .get_mut("manifests")
         .and_then(Value::as_array_mut)
@@ -108,10 +108,10 @@ async fn repack_index(
 
 async fn repack_manifest(
     client: &Client,
-    manifest_json: &str,
+    manifest_json: &[u8],
     reporter: &dyn Reporter,
 ) -> Result<(Vec<u8>, String)> {
-    let manifest = oci::manifest::parse(manifest_json)?;
+    let manifest = oci::manifest::parse_bytes(manifest_json)?;
     let config = manifest
         .config
         .as_ref()
@@ -127,8 +127,8 @@ async fn repack_manifest(
     .await
 }
 
-fn media_type(json: &str) -> &'static str {
-    let Ok(value) = serde_json::from_str::<Value>(json) else {
+fn media_type(json: &[u8]) -> &'static str {
+    let Ok(value) = serde_json::from_slice::<Value>(json) else {
         return OCI_MANIFEST_TYPE;
     };
 

@@ -17,7 +17,7 @@ use crate::{endpoint, http};
 /// Size below which the blob still travels in one request.
 const SMALL_LIMIT: usize = 4 * 1024 * 1024;
 
-/// Maximum PATCH chunk size for the chunked upload path.
+/// Maximum PATCH chunk size, and the streaming upload buffer limit once a session is open.
 const CHUNK_SIZE: usize = 2 * 1024 * 1024;
 
 /// Build the blob URL for a given image reference and digest.
@@ -102,7 +102,7 @@ pub async fn transfer<B: BlobProgress>(
     let mut verifier = Verifier::new(digest)
         .map_err(|error| ClientError::Push(format!("blob {digest} cannot be verified: {error}")))?;
     let mut body = response.into_body();
-    let mut buffer = Vec::with_capacity(SMALL_LIMIT);
+    let mut buffer = Vec::new();
     let mut session: Option<String> = None;
     let mut offset = 0_usize;
     let mut sent = 0_u64;
@@ -182,6 +182,29 @@ mod tests {
         assert_eq!(
             build_url(&image, "sha256:abc"),
             "http://127.0.0.1:5000/v2/repo/name/blobs/sha256:abc"
+        );
+    }
+
+    #[tokio::test]
+    async fn push_accumulates_frames_without_reserving_the_small_limit() {
+        // ARRANGE
+        let client = Client::local("registry.example/repo:tag").expect("build offline client");
+        let frame = [0_u8; 512];
+        let mut session = None;
+        let mut offset = 0;
+        let mut buffer = Vec::new();
+
+        // ACT
+        let flushed = push(&client, &mut session, &mut offset, &mut buffer, &frame)
+            .await
+            .expect("buffer one frame");
+
+        // ASSERT
+        assert!(!flushed);
+        assert_eq!(buffer.len(), frame.len());
+        assert!(
+            buffer.capacity() < SMALL_LIMIT,
+            "the upload buffer must grow with the incoming data, not reserve the small-blob limit"
         );
     }
 }

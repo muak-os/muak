@@ -17,8 +17,8 @@ pub(crate) fn is_index(media_type: &str) -> bool {
 ///
 /// Returns an error when the manifest is not valid JSON or declares no media
 /// type.
-pub(crate) fn media_type(manifest: &str) -> Result<String> {
-    let value: Value = serde_json::from_str(manifest)?;
+pub(crate) fn media_type(manifest: &[u8]) -> Result<String> {
+    let value: Value = serde_json::from_slice(manifest)?;
     value
         .get("mediaType")
         .and_then(Value::as_str)
@@ -32,8 +32,8 @@ pub(crate) fn media_type(manifest: &str) -> Result<String> {
 ///
 /// Returns an error when the index is not valid JSON or a child carries no
 /// digest.
-pub(crate) fn children(index: &str) -> Result<Vec<String>> {
-    let value: Value = serde_json::from_str(index)?;
+pub(crate) fn children(index: &[u8]) -> Result<Vec<String>> {
+    let value: Value = serde_json::from_slice(index)?;
     let Some(children) = value.get("manifests").and_then(Value::as_array) else {
         return Err(KociError::CopyError(
             "index carries no manifests array".to_owned(),
@@ -58,8 +58,8 @@ pub(crate) fn children(index: &str) -> Result<Vec<String>> {
 ///
 /// Returns an error when the manifest is not valid JSON or a descriptor
 /// carries no digest.
-pub(crate) fn blobs(manifest: &str) -> Result<Vec<(String, u64)>> {
-    let value: Value = serde_json::from_str(manifest)?;
+pub(crate) fn blobs(manifest: &[u8]) -> Result<Vec<(String, u64)>> {
+    let value: Value = serde_json::from_slice(manifest)?;
     let config = value
         .get("config")
         .ok_or_else(|| KociError::CopyError("manifest carries no config section".to_owned()))?;
@@ -127,7 +127,7 @@ mod tests {
     fn media_type_reads_the_declared_type() {
         // ACT / ASSERT
         assert_eq!(
-            media_type(INDEX).expect("read media type"),
+            media_type(INDEX.as_bytes()).expect("read media type"),
             "application/vnd.oci.image.index.v1+json"
         );
     }
@@ -138,14 +138,14 @@ mod tests {
         let manifest = r#"{"schemaVersion": 2}"#;
 
         // ACT / ASSERT
-        media_type(manifest).expect_err("missing mediaType must fail");
+        media_type(manifest.as_bytes()).expect_err("missing mediaType must fail");
     }
 
     #[test]
     fn children_lists_child_digests_in_order() {
         // ACT / ASSERT
         assert_eq!(
-            children(INDEX).expect("read children"),
+            children(INDEX.as_bytes()).expect("read children"),
             vec!["sha256:aaa".to_owned(), "sha256:bbb".to_owned()]
         );
     }
@@ -154,7 +154,7 @@ mod tests {
     fn blobs_collects_config_and_layers_with_sizes() {
         // ACT / ASSERT
         assert_eq!(
-            blobs(MANIFEST).expect("read blobs"),
+            blobs(MANIFEST.as_bytes()).expect("read blobs"),
             vec![
                 ("sha256:ccc".to_owned(), 0),
                 ("sha256:ddd".to_owned(), 0),
@@ -169,6 +169,6 @@ mod tests {
         let manifest = r#"{"config": {}, "layers": []}"#;
 
         // ACT / ASSERT
-        blobs(manifest).expect_err("missing descriptor digest must fail");
+        blobs(manifest.as_bytes()).expect_err("missing descriptor digest must fail");
     }
 }

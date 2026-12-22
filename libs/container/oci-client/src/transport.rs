@@ -103,26 +103,31 @@ fn crypto_provider() -> CryptoProvider {
 mod tests {
     use super::*;
 
-    fn shared_transport_count() -> usize {
+    const HOST: &str = "127.0.0.1:5901";
+    const OTHER_HOST: &str = "127.0.0.1:5902";
+
+    fn shared_transport_count(hosts: &[&str]) -> usize {
         TRANSPORTS.get().map_or(0, |transports| {
-            transports
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .len()
+            let transports = transports.lock().unwrap_or_else(PoisonError::into_inner);
+            hosts
+                .iter()
+                .filter(|host| transports.contains_key(**host))
+                .count()
         })
     }
 
     #[test]
     fn for_host_reuses_one_transport_per_host() {
         // ARRANGE
-        let first = for_host("127.0.0.1:5001").expect("first transport should build");
-        let second = for_host("127.0.0.1:5001").expect("second transport should build");
+        let before = shared_transport_count(&[HOST, OTHER_HOST]);
+        let first = for_host(HOST).expect("first transport should build");
+        let second = for_host(HOST).expect("second transport should build");
 
         // ACT
-        let other = for_host("127.0.0.1:5002").expect("other transport should build");
+        let other = for_host(OTHER_HOST).expect("other transport should build");
 
         // ASSERT
-        assert_eq!(shared_transport_count(), 2);
+        assert_eq!(shared_transport_count(&[HOST, OTHER_HOST]), before + 2);
         drop((first, second, other));
     }
 }
