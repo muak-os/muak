@@ -78,9 +78,6 @@ pub(crate) fn whiteout_target_into(buf: &mut PathBuf) -> bool {
 }
 
 /// Render `path` as text into the reused `buf`, keeping valid UTF-8 exact.
-///
-/// Invalid bytes fall back to a lossy conversion written into the same buffer,
-/// so repeated calls allocate nothing once `buf` has grown.
 pub(crate) fn path_str_into<'a>(path: &Path, buf: &'a mut String) -> &'a str {
     buf.clear();
     let bytes = path.as_os_str().as_encoded_bytes();
