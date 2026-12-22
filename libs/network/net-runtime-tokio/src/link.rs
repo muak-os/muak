@@ -1,28 +1,36 @@
 //! Link control port over rtnetlink.
 
+use net_sys_linux::error::NetSysError;
 use netmodel::Name;
 
-use crate::control;
 use crate::error::TokioError;
+use crate::{cache, control};
 
 impl net_runtime::Link for super::Tokio {
     async fn delete(&self, name: &Name) -> net_runtime::error::Result<()> {
         let index = match net_sys_linux::index::resolve(name) {
             Ok(index) => index,
-            Err(net_sys_linux::error::NetSysError::NotFound(_)) => return Ok(()),
+            Err(NetSysError::NotFound(_)) => {
+                self.indices.forget(name).await;
+                return Ok(());
+            }
             Err(error) => return Err(TokioError::from(error).into()),
         };
 
-        Ok(control::tolerate(
+        let result = control::tolerate(
             control::execute(&self.link, netlink_linux::delete_link(index)).await,
             control::ALREADY_ABSENT,
-        )?)
+        );
+        self.indices.forget(name).await;
+
+        Ok(result?)
     }
 
     async fn detach(&self, port: &Name) -> net_runtime::error::Result<()> {
-        let index = net_sys_linux::index::resolve(port).map_err(TokioError::from)?;
+        let index = self.indices.resolve(port).await.map_err(TokioError::from)?;
+        let result = control::execute(&self.link, netlink_linux::detach(index)).await;
 
-        Ok(control::execute(&self.link, netlink_linux::detach(index)).await?)
+        Ok(control::forget_absent(&self.indices, port, result).await?)
     }
 
     async fn ensure_link(
@@ -32,7 +40,7 @@ impl net_runtime::Link for super::Tokio {
     ) -> net_runtime::error::Result<()> {
         match net_sys_linux::index::resolve(name) {
             Ok(_) => return Ok(()),
-            Err(net_sys_linux::error::NetSysError::NotFound(_)) => {}
+            Err(NetSysError::NotFound(_)) => {}
             Err(error) => return Err(TokioError::from(error).into()),
         }
 
@@ -40,11 +48,15 @@ impl net_runtime::Link for super::Tokio {
             netmodel::LinkSpec::Dummy => netlink_linux::create_dummy(name),
             netmodel::LinkSpec::Bridge { stp } => netlink_linux::create_bridge(name, stp),
             netmodel::LinkSpec::Vlan { parent, id } => {
-                let parent = net_sys_linux::index::resolve(&parent).map_err(TokioError::from)?;
+                let parent = self
+                    .indices
+                    .resolve(&parent)
+                    .await
+                    .map_err(TokioError::from)?;
                 netlink_linux::create_vlan(name, parent, id)
             }
             netmodel::LinkSpec::Bond { options } => {
-                let primary = resolve_primary(options.primary)?;
+                let primary = resolve_primary(&self.indices, options.primary).await?;
                 netlink_linux::create_bond(name, options, primary)
             }
         };
@@ -53,14 +65,15 @@ impl net_runtime::Link for super::Tokio {
     }
 
     async fn link(&self, name: &Name) -> net_runtime::error::Result<Option<netmodel::Link>> {
-        let index = match net_sys_linux::index::resolve(name) {
+        let index = match self.indices.resolve(name).await {
             Ok(index) => index,
-            Err(net_sys_linux::error::NetSysError::NotFound(_)) => return Ok(None),
+            Err(NetSysError::NotFound(_)) => return Ok(None),
             Err(error) => return Err(TokioError::from(error).into()),
         };
         let replies = match control::collect(&self.link, netlink_linux::get_link(index)).await {
             Ok(replies) => replies,
             Err(TokioError::Io(error)) if error.raw_os_error() == Some(libc::ENODEV) => {
+                self.indices.forget(name).await;
                 return Ok(None);
             }
             Err(error) => return Err(error.into()),
@@ -74,38 +87,60 @@ impl net_runtime::Link for super::Tokio {
     }
 
     async fn set_down(&self, name: &Name) -> net_runtime::error::Result<()> {
-        let index = net_sys_linux::index::resolve(name).map_err(TokioError::from)?;
+        let index = self.indices.resolve(name).await.map_err(TokioError::from)?;
+        let result = control::execute(&self.link, netlink_linux::set_link_down(index)).await;
 
-        Ok(control::execute(&self.link, netlink_linux::set_link_down(index)).await?)
+        Ok(control::forget_absent(&self.indices, name, result).await?)
     }
 
     async fn set_master(&self, port: &Name, master: &Name) -> net_runtime::error::Result<()> {
-        let port = net_sys_linux::index::resolve(port).map_err(TokioError::from)?;
-        let master = net_sys_linux::index::resolve(master).map_err(TokioError::from)?;
+        let port_index = self.indices.resolve(port).await.map_err(TokioError::from)?;
+        let master_index = self
+            .indices
+            .resolve(master)
+            .await
+            .map_err(TokioError::from)?;
+        let result = control::execute(
+            &self.link,
+            netlink_linux::set_master(port_index, master_index),
+        )
+        .await;
 
-        Ok(control::execute(&self.link, netlink_linux::set_master(port, master)).await?)
+        match result {
+            Err(TokioError::Io(error)) if control::is_missing(&error) => {
+                self.indices.forget(port).await;
+                self.indices.forget(master).await;
+                Err(TokioError::from(NetSysError::NotFound(*port)).into())
+            }
+            other => Ok(other?),
+        }
     }
 
     async fn set_mtu(&self, name: &Name, mtu: u32) -> net_runtime::error::Result<()> {
-        let index = net_sys_linux::index::resolve(name).map_err(TokioError::from)?;
+        let index = self.indices.resolve(name).await.map_err(TokioError::from)?;
+        let result = control::execute(&self.link, netlink_linux::set_mtu(index, mtu)).await;
 
-        Ok(control::execute(&self.link, netlink_linux::set_mtu(index, mtu)).await?)
+        Ok(control::forget_absent(&self.indices, name, result).await?)
     }
 
     async fn set_up(&self, name: &Name) -> net_runtime::error::Result<()> {
-        let index = net_sys_linux::index::resolve(name).map_err(TokioError::from)?;
+        let index = self.indices.resolve(name).await.map_err(TokioError::from)?;
+        let result = control::execute(&self.link, netlink_linux::set_link_up(index)).await;
 
-        Ok(control::execute(&self.link, netlink_linux::set_link_up(index)).await?)
+        Ok(control::forget_absent(&self.indices, name, result).await?)
     }
 }
 
-fn resolve_primary(primary: Option<Name>) -> net_runtime::error::Result<Option<u32>> {
+async fn resolve_primary(
+    indices: &cache::Index,
+    primary: Option<Name>,
+) -> net_runtime::error::Result<Option<u32>> {
     let Some(primary) = primary else {
         return Ok(None);
     };
-    match net_sys_linux::index::resolve(&primary) {
+    match indices.resolve(&primary).await {
         Ok(index) => Ok(Some(index)),
-        Err(net_sys_linux::error::NetSysError::NotFound(_)) => Ok(None),
+        Err(NetSysError::NotFound(_)) => Ok(None),
         Err(error) => Err(TokioError::from(error).into()),
     }
 }
