@@ -22,10 +22,6 @@ pub fn primary_gpt_size(sector_size: u64) -> u64 {
 /// Finds the smallest sector count, growing in `step_sectors` steps from
 /// `base_sectors`, where `request` can be placed on a GPT with the given geometry.
 ///
-/// The answer is derived in closed form from the empty-table geometry, so the
-/// common path builds one probe table; the growth loop only runs when the
-/// derivation cannot decide or its candidate is rejected.
-///
 /// # Errors
 ///
 /// Returns an error when table creation fails, placement fails for a reason
@@ -57,13 +53,9 @@ pub fn smallest_disk(
         return Ok(candidate);
     }
 
-    // A rejected candidate means the derived geometry is off, so the grow loop
-    // stays authoritative and reports the real error.
     grow_in_steps(base_sectors, sector_size, step_sectors, disk_guid, request)
 }
 
-// The grow loop checks the base disk before it can overflow, so a rejected name or
-// slot there outranks the growth overflow the closed form already found.
 fn base_error_or(
     overflow: GptError,
     base_sectors: u64,
@@ -109,8 +101,6 @@ fn required_sector_count(
 ) -> Option<u64> {
     validate_sector_size(sector_size).ok()?;
     let first_usable = first_usable_lba_for(sector_size);
-    // A base below the first usable LBA never creates a table, so leave it to the
-    // grow loop to surface its DiskTooSmall error.
     if base_sectors < first_usable {
         return None;
     }
