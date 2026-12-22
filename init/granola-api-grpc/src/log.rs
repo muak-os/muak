@@ -10,14 +10,14 @@ use crate::proto::log::{
     LogEntry as ProtoLogEntry, Stream as ProtoStream,
 };
 
-pub(crate) struct Adapter<L> {
-    reader: L,
+pub(crate) struct Adapter<R> {
+    reader: R,
 }
 
 #[tonic::async_trait]
-impl<L> LogService for Adapter<L>
+impl<R> LogService for Adapter<R>
 where
-    L: Source + Send + Sync + 'static,
+    R: Source + Send + Sync + 'static,
 {
     async fn get_logs(
         &self,
@@ -91,9 +91,9 @@ where
     }
 }
 
-pub(crate) fn service<L>(reader: L) -> LogServiceServer<Adapter<L>>
+pub(crate) fn service<R>(reader: R) -> LogServiceServer<Adapter<R>>
 where
-    L: Source + Send + Sync + 'static,
+    R: Source + Send + Sync + 'static,
 {
     LogServiceServer::new(Adapter { reader })
 }

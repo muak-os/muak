@@ -23,13 +23,13 @@ use tonic::transport::Server;
 ///
 /// Returns an error when a stale socket cannot be removed, the socket cannot
 /// be bound, or the transport stops with an error.
-pub async fn serve<L>(
+pub async fn serve<R>(
     socket_path: &Path,
-    reader: L,
+    reader: R,
     status: watch::Receiver<Snapshot>,
 ) -> Result<()>
 where
-    L: Source + Send + Sync + 'static,
+    R: Source + Send + Sync + 'static,
 {
     if socket_path.exists() {
         std::fs::remove_file(socket_path)?;
