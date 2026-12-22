@@ -1,6 +1,6 @@
 name       = "workloadd"
 command    = "/sbin/workloadd"
-depends_on = ["networkd"]
+depends_on = []
 
 [sandbox]
 profile = "strict"
