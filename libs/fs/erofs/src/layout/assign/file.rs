@@ -1,5 +1,7 @@
 //! Regular-file, symlink, special-file, and compressed layout decisions.
 
+use std::io::Read;
+
 use super::Slot;
 use super::compact::index_bytes;
 use super::sizes::{align8, header_only_padded, inline_fits, padded_slots, truncate_usize_to_u32};
@@ -11,7 +13,6 @@ use crate::inode::{
     EROFS_COMPRESSED_COMPACT, EROFS_FLAT_INLINE, EROFS_FLAT_PLAIN, Z_EROFS_MAP_HEADER_SIZE,
 };
 use crate::layout::Inode;
-use crate::source::SizedFile;
 
 pub(super) fn symlink(
     inodes: &mut [Inode],
@@ -41,12 +42,12 @@ pub(super) fn symlink(
     }
 }
 
-pub(super) fn regular(
+pub(super) fn regular<'r>(
     inodes: &mut [Inode],
     i: usize,
     slot: Slot,
     compression: Compression,
-    files: &mut [SizedFile<'_>],
+    readers: &mut [&mut (dyn Read + 'r)],
 ) -> Result<usize> {
     let Some(file_size) = inodes
         .get(i)
@@ -57,7 +58,7 @@ pub(super) fn regular(
 
     let compressed_advance = match (file_size > 0, compression.level()) {
         (true, Some(level)) => {
-            compressed_regular(inodes, i, slot.nid, slot.header, files, file_size, level)?
+            compressed_regular(inodes, i, slot.nid, slot.header, readers, file_size, level)?
         }
         _ => None,
     };
@@ -90,22 +91,22 @@ pub(super) fn regular(
     }
 }
 
-fn compressed_regular(
+fn compressed_regular<'r>(
     inodes: &mut [Inode],
     i: usize,
     nid: u64,
     inode_header: usize,
-    files: &mut [SizedFile<'_>],
+    readers: &mut [&mut (dyn Read + 'r)],
     file_size: usize,
     level: i32,
 ) -> Result<Option<usize>> {
-    let Some(rel_path) = inodes.get(i).map(|inode| inode.rel_path.clone()) else {
+    let Some(rel_path) = inodes.get(i).map(|inode| inode.rel_path.as_str()) else {
         return Ok(None);
     };
-    let sized = files
+    let reader = readers
         .get_mut(i)
         .ok_or(ErofsError::Internal("file index out of bounds"))?;
-    let Some(cf) = compress::encode(sized.reader, file_size, &rel_path, level)? else {
+    let Some(cf) = compress::encode(&mut **reader, file_size, rel_path, level)? else {
         return Ok(None);
     };
 
@@ -970,21 +971,8 @@ mod tests {
             rdev: 0,
             compressed: None,
         }];
-        let mut files = [SizedFile {
-            entry: TreeEntry {
-                rel_path: "/".to_owned(),
-                file_type: EROFS_FT_REG_FILE,
-                size: 0,
-                mode: 0,
-                uid: 0,
-                gid: 0,
-                mtime: 0,
-                mtime_nsec: 0,
-                symlink_target: vec![],
-                rdev: 0,
-            },
-            reader: Box::leak(Box::new(std::io::empty())),
-        }];
+        let mut empty_reader = std::io::empty();
+        let mut readers: [&mut dyn Read; 1] = [&mut empty_reader];
 
         let symlink_advance = symlink(&mut inodes, 9, 1, 0, COMPACT_SIZE, 4096);
         let regular_advance = regular(
@@ -997,7 +985,7 @@ mod tests {
                 block_size: 4096,
             },
             Compression::None,
-            &mut files,
+            &mut readers,
         )
         .expect("regular for missing index");
         let special_advance = special(&mut inodes, 9, 1, COMPACT_SIZE);

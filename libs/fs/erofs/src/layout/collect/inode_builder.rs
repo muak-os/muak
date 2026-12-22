@@ -10,7 +10,10 @@ use crate::source::TreeEntry;
 use crate::{MkfsConfig, xattr};
 
 /// Build initial `Inode` entries from tree entries.
-pub(super) fn initial_inodes(entries: &[TreeEntry], config: &MkfsConfig<'_>) -> Result<Vec<Inode>> {
+pub(super) fn initial_inodes(
+    entries: &[&TreeEntry],
+    config: &MkfsConfig<'_>,
+) -> Result<Vec<Inode>> {
     let mut inodes = Vec::with_capacity(entries.len());
 
     for (idx, entry) in entries.iter().enumerate() {
@@ -110,6 +113,10 @@ mod tests {
     use crate::error::ErofsError;
     use crate::source::TreeEntry;
 
+    fn entry_refs(entries: &[TreeEntry]) -> Vec<&TreeEntry> {
+        entries.iter().collect()
+    }
+
     fn test_config(epoch: u64) -> MkfsConfig<'static> {
         MkfsConfig {
             source_date_epoch: epoch,
@@ -141,7 +148,7 @@ mod tests {
             force_gid: Some(5678),
             ..test_config(0)
         };
-        let inodes = initial_inodes(&entries, &config).expect("inodes");
+        let inodes = initial_inodes(&entry_refs(&entries), &config).expect("inodes");
         let file = inodes
             .iter()
             .find(|inode| inode.rel_path == "/f")
@@ -167,7 +174,8 @@ mod tests {
             symlink_target: vec![],
             rdev: 0,
         }];
-        let inodes = initial_inodes(&entries, &test_config(1_700_000_000)).expect("inodes");
+        let inodes =
+            initial_inodes(&entry_refs(&entries), &test_config(1_700_000_000)).expect("inodes");
         for inode in &inodes {
             // ACT
 
@@ -192,7 +200,7 @@ mod tests {
             symlink_target: vec![],
             rdev: 0,
         }];
-        let inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
+        let inodes = initial_inodes(&entry_refs(&entries), &test_config(0)).expect("inodes");
         let file = inodes
             .iter()
             .find(|inode| inode.rel_path == "/f")
@@ -217,7 +225,7 @@ mod tests {
             symlink_target: b"/some/target".to_vec(),
             rdev: 0,
         }];
-        let inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
+        let inodes = initial_inodes(&entry_refs(&entries), &test_config(0)).expect("inodes");
         let link = inodes
             .iter()
             .find(|inode| inode.rel_path == "/link")
@@ -264,7 +272,7 @@ mod tests {
             symlink_target: Vec::new(),
             rdev: 0x0501,
         }];
-        let inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
+        let inodes = initial_inodes(&entry_refs(&entries), &test_config(0)).expect("inodes");
 
         // ACT & ASSERT
         assert_eq!(inodes.len(), 1);
@@ -290,7 +298,7 @@ mod tests {
             force_uid: Some(1000),
             ..test_config(0)
         };
-        let inodes = initial_inodes(&entries, &cfg).expect("inodes");
+        let inodes = initial_inodes(&entry_refs(&entries), &cfg).expect("inodes");
         let file = inodes
             .iter()
             .find(|inode| inode.rel_path == "/f")
@@ -319,7 +327,7 @@ mod tests {
             force_gid: Some(1000),
             ..test_config(0)
         };
-        let inodes = initial_inodes(&entries, &cfg).expect("inodes");
+        let inodes = initial_inodes(&entry_refs(&entries), &cfg).expect("inodes");
         let file = inodes
             .iter()
             .find(|inode| inode.rel_path == "/f")

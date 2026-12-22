@@ -8,6 +8,7 @@ mod order;
 pub(super) mod sizes;
 
 use alloc::collections::BTreeMap;
+use std::io::Read;
 
 use super::Inode;
 use crate::SLOT_SIZE;
@@ -16,7 +17,6 @@ use crate::compress::Compression;
 use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE, EROFS_FT_SYMLINK};
 use crate::error::Result;
 use crate::inode::COMPACT_SIZE;
-use crate::source::SizedFile;
 use crate::superblock::EROFS_SUPER_OFFSET;
 
 /// Byte offset at which the inode metadata region begins (no compression).
@@ -53,11 +53,11 @@ pub(super) fn meta_start(has_compression: bool) -> usize {
 /// # Errors
 ///
 /// Returns an error when a regular file cannot be read.
-pub(super) fn nids_and_layouts(
+pub(super) fn nids_and_layouts<'r>(
     inodes: &mut [Inode],
-    path_to_idx: &BTreeMap<String, usize>,
+    path_to_idx: &BTreeMap<&str, usize>,
     compression: Compression,
-    files: &mut [SizedFile<'_>],
+    readers: &mut [&mut (dyn Read + 'r)],
 ) -> Result<()> {
     let bs = sizes::block_size();
     let do_compress = compression.is_enabled();
@@ -90,7 +90,7 @@ pub(super) fn nids_and_layouts(
                     block_size: bs,
                 },
                 compression,
-                files,
+                readers,
             )?,
             _ => file::special(inodes, i, nid, inode_header),
         };
@@ -118,7 +118,7 @@ pub(crate) fn index_layout(totalidx: usize, ebase: usize) -> (usize, usize, usiz
 #[cfg(test)]
 mod tests {
     use alloc::collections::BTreeMap;
-    use std::io;
+    use std::io::{self, Read};
 
     use super::nids_and_layouts;
     use crate::SLOT_SIZE;
@@ -488,43 +488,14 @@ mod tests {
         special.rdev = 0x0501;
         let mut inodes = vec![root, special];
         let mut path_to_idx = BTreeMap::new();
-        path_to_idx.insert("/".to_owned(), 0);
-        path_to_idx.insert("/dev".to_owned(), 1);
-        let mut files = vec![
-            SizedFile {
-                entry: TreeEntry {
-                    rel_path: "/".to_owned(),
-                    file_type: EROFS_FT_DIRECTORY,
-                    size: 0,
-                    mode: 0,
-                    uid: 0,
-                    gid: 0,
-                    mtime: 0,
-                    mtime_nsec: 0,
-                    symlink_target: vec![],
-                    rdev: 0,
-                },
-                reader: Box::leak(Box::new(io::empty())),
-            },
-            SizedFile {
-                entry: TreeEntry {
-                    rel_path: "/dev".to_owned(),
-                    file_type: 3,
-                    size: 0,
-                    mode: 0,
-                    uid: 0,
-                    gid: 0,
-                    mtime: 0,
-                    mtime_nsec: 0,
-                    symlink_target: vec![],
-                    rdev: 0,
-                },
-                reader: Box::leak(Box::new(io::empty())),
-            },
-        ];
+        path_to_idx.insert("/", 0);
+        path_to_idx.insert("/dev", 1);
+        let mut root_reader = io::empty();
+        let mut dev_reader = io::empty();
+        let mut readers: [&mut dyn Read; 2] = [&mut root_reader, &mut dev_reader];
 
         // ACT
-        nids_and_layouts(&mut inodes, &path_to_idx, Compression::None, &mut files)
+        nids_and_layouts(&mut inodes, &path_to_idx, Compression::None, &mut readers)
             .expect("nids_and_layouts");
 
         // ASSERT

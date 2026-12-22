@@ -12,6 +12,9 @@ use crate::source::TreeEntry;
 /// # Errors
 ///
 /// Returns an error when an entry filename exceeds the EROFS name length limit.
-pub(crate) fn initial_inodes(entries: &[TreeEntry], config: &MkfsConfig<'_>) -> Result<Vec<Inode>> {
+pub(crate) fn initial_inodes(
+    entries: &[&TreeEntry],
+    config: &MkfsConfig<'_>,
+) -> Result<Vec<Inode>> {
     inode_builder::initial_inodes(entries, config)
 }

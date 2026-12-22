@@ -1,7 +1,6 @@
 //! Directory layout decisions and directory entry list construction.
 
 use alloc::collections::BTreeMap;
-use alloc::string::String;
 
 use super::super::parent_rel;
 use super::sizes::{header_only_padded, inline_fits, padded_slots, truncate_usize_to_u32};
@@ -15,16 +14,15 @@ pub(super) fn layout(
     nid: u64,
     slot_offset: usize,
     inode_header: usize,
-    path_to_idx: &BTreeMap<String, usize>,
+    path_to_idx: &BTreeMap<&str, usize>,
     bs: usize,
 ) -> usize {
-    let Some(children) = inodes.get(i).map(|inode| inode.children.clone()) else {
+    let Some(inode) = inodes.get_mut(i) else {
         return 0;
     };
-    if let Some(inode) = inodes.get_mut(i) {
-        inode.nid = nid;
-    }
-    let dir_entries = build_entries(inodes, &children, path_to_idx, nid);
+    inode.nid = nid;
+
+    let dir_entries = build_entries(inodes, i, path_to_idx, nid);
     let dir_data_size = dir::data_size(&dir_entries);
     let tail_size = dir_data_size.checked_rem(bs).unwrap_or_default();
     let full_blocks = dir_data_size.checked_div(bs).unwrap_or_default();
@@ -51,7 +49,7 @@ pub(super) fn layout(
 
 pub(super) fn parent_nid(
     all_inodes: &[Inode],
-    path_to_idx: &BTreeMap<String, usize>,
+    path_to_idx: &BTreeMap<&str, usize>,
     self_nid: u64,
 ) -> u64 {
     let dir_inode = all_inodes
@@ -68,15 +66,15 @@ pub(super) fn parent_nid(
 
     let parent_path = parent_rel(&inode.rel_path);
     path_to_idx
-        .get(&parent_path)
+        .get(parent_path)
         .and_then(|&parent_idx| all_inodes.get(parent_idx))
         .map_or(self_nid, |parent_inode| parent_inode.nid)
 }
 
 fn build_entries(
     all_inodes: &[Inode],
-    children: &[String],
-    path_to_idx: &BTreeMap<String, usize>,
+    inode_idx: usize,
+    path_to_idx: &BTreeMap<&str, usize>,
     self_nid: u64,
 ) -> Vec<Entry> {
     let parent_nid = parent_nid(all_inodes, path_to_idx, self_nid);
@@ -94,8 +92,12 @@ fn build_entries(
         },
     ];
 
+    let children = all_inodes
+        .get(inode_idx)
+        .map_or_default(|inode| inode.children.as_slice());
+
     for child_rel in children {
-        let Some(&idx) = path_to_idx.get(child_rel) else {
+        let Some(&idx) = path_to_idx.get(child_rel.as_str()) else {
             continue;
         };
         let Some(child) = all_inodes.get(idx) else {

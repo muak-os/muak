@@ -6,15 +6,15 @@ use super::{Inode, parent_rel};
 use crate::dir::EROFS_FT_DIRECTORY;
 use crate::source::TreeEntry;
 
-/// Lookup maps populated from a directory tree walk.
-pub(super) struct Index {
-    pub path_to_idx: BTreeMap<String, usize>,
-    pub dir_children: BTreeMap<String, Vec<String>>,
-    pub nlink_map: BTreeMap<String, u16>,
+/// Lookup maps populated from a directory tree walk, keyed by borrowed entry paths.
+pub(super) struct Index<'a> {
+    pub path_to_idx: BTreeMap<&'a str, usize>,
+    pub dir_children: BTreeMap<&'a str, Vec<&'a str>>,
+    pub nlink_map: BTreeMap<&'a str, u16>,
 }
 
 /// Populate `Index` from [`TreeEntry`] entries.
-pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> Index {
+pub(super) fn build_from_entries<'a>(entries: &[&'a TreeEntry], inodes: &[Inode]) -> Index<'a> {
     let mut idx = Index {
         path_to_idx: BTreeMap::new(),
         dir_children: BTreeMap::new(),
@@ -22,15 +22,12 @@ pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> Ind
     };
 
     for (i, entry) in entries.iter().enumerate() {
-        let rel = &entry.rel_path;
-        idx.path_to_idx.insert(rel.clone(), i);
+        let rel = entry.rel_path.as_str();
+        idx.path_to_idx.insert(rel, i);
         let p_rel = parent_rel(rel);
 
-        if *rel != "/" {
-            idx.dir_children
-                .entry(p_rel.clone())
-                .or_default()
-                .push(rel.clone());
+        if rel != "/" {
+            idx.dir_children.entry(p_rel).or_default().push(rel);
         }
 
         let Some(inode) = inodes.get(i) else {
@@ -40,8 +37,8 @@ pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> Ind
         if inode.file_type != EROFS_FT_DIRECTORY {
             continue;
         }
-        idx.nlink_map.entry(rel.clone()).or_insert(2);
-        if *rel != "/" {
+        idx.nlink_map.entry(rel).or_insert(2);
+        if rel != "/" {
             let parent_nlink = idx.nlink_map.entry(p_rel).or_insert(2);
             *parent_nlink = parent_nlink.saturating_add(1);
         }
@@ -52,8 +49,8 @@ pub(super) fn build_from_entries(entries: &[TreeEntry], inodes: &[Inode]) -> Ind
 /// Write computed nlink counts into each directory inode.
 pub(super) fn apply_nlinks(
     inodes: &mut [Inode],
-    nlink_map: &BTreeMap<String, u16>,
-    path_to_idx: &BTreeMap<String, usize>,
+    nlink_map: &BTreeMap<&str, u16>,
+    path_to_idx: &BTreeMap<&str, usize>,
 ) {
     for (rel, &count) in nlink_map {
         let Some(&idx) = path_to_idx.get(rel) else {
@@ -69,25 +66,28 @@ pub(super) fn apply_nlinks(
 /// Write child lists into each directory inode.
 pub(super) fn apply_children(
     inodes: &mut [Inode],
-    dir_children: &BTreeMap<String, Vec<String>>,
-    path_to_idx: &BTreeMap<String, usize>,
+    dir_children: &BTreeMap<&str, Vec<&str>>,
+    path_to_idx: &BTreeMap<&str, usize>,
 ) {
-    for (parent_rel, children) in dir_children {
-        let Some(&idx) = path_to_idx.get(parent_rel) else {
+    for (parent, children) in dir_children {
+        let Some(&idx) = path_to_idx.get(parent) else {
             continue;
         };
         let Some(inode) = inodes.get_mut(idx) else {
             continue;
         };
-        inode.children.clone_from(children);
+        inode.children.clear();
+        inode
+            .children
+            .extend(children.iter().map(|child_rel| String::from(*child_rel)));
     }
 }
 
 /// Assign sequential inode numbers in BFS order matching NID assignment.
 pub(super) fn assign_inos(
     inodes: &mut [Inode],
-    path_to_idx: &BTreeMap<String, usize>,
-    dir_children: &BTreeMap<String, Vec<String>>,
+    path_to_idx: &BTreeMap<&str, usize>,
+    dir_children: &BTreeMap<&str, Vec<&str>>,
 ) {
     let mut ino: u32 = 1;
 
@@ -99,10 +99,10 @@ pub(super) fn assign_inos(
     }
 
     let mut bfs_queue = VecDeque::new();
-    bfs_queue.push_back("/".to_owned());
+    bfs_queue.push_back("/");
 
     while let Some(dir_rel) = bfs_queue.pop_front() {
-        let Some(sorted_children) = dir_children.get(&dir_rel) else {
+        let Some(sorted_children) = dir_children.get(dir_rel) else {
             continue;
         };
 
@@ -113,14 +113,14 @@ pub(super) fn assign_inos(
         bfs_queue.extend(
             sorted_children
                 .iter()
-                .filter(|child_rel| is_dir(inodes, path_to_idx, child_rel))
-                .cloned(),
+                .copied()
+                .filter(|child_rel| is_dir(inodes, path_to_idx, child_rel)),
         );
     }
 }
 
 /// Check whether the inode at the given relative path is a directory.
-fn is_dir(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>, rel: &str) -> bool {
+fn is_dir(inodes: &[Inode], path_to_idx: &BTreeMap<&str, usize>, rel: &str) -> bool {
     path_to_idx
         .get(rel)
         .and_then(|&idx| inodes.get(idx))
@@ -128,12 +128,7 @@ fn is_dir(inodes: &[Inode], path_to_idx: &BTreeMap<String, usize>, rel: &str) ->
 }
 
 /// Set the inode number of a single inode and return the next number.
-fn set_ino(
-    inodes: &mut [Inode],
-    path_to_idx: &BTreeMap<String, usize>,
-    rel: &str,
-    ino: u32,
-) -> u32 {
+fn set_ino(inodes: &mut [Inode], path_to_idx: &BTreeMap<&str, usize>, rel: &str, ino: u32) -> u32 {
     let Some(&idx) = path_to_idx.get(rel) else {
         return ino;
     };
@@ -151,6 +146,10 @@ mod tests {
     use crate::dir::{EROFS_FT_DIRECTORY, EROFS_FT_REG_FILE};
     use crate::inode::EROFS_FLAT_PLAIN;
     use crate::layout::collect::initial_inodes;
+
+    fn entry_refs(entries: &[TreeEntry]) -> Vec<&TreeEntry> {
+        entries.iter().collect()
+    }
 
     fn test_config(epoch: u64) -> crate::MkfsConfig<'static> {
         crate::MkfsConfig {
@@ -204,6 +203,7 @@ mod tests {
                 rdev: 0,
             },
         ];
+        let entries = entry_refs(&entries);
         let inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
 
         // ACT
@@ -255,6 +255,7 @@ mod tests {
                 rdev: 0,
             },
         ];
+        let entries = entry_refs(&entries);
         let mut inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
         let idx = build_from_entries(&entries, &inodes);
 
@@ -271,7 +272,7 @@ mod tests {
     fn set_ino_missing_path_returns_unchanged() {
         // ARRANGE
         let mut inodes = vec![];
-        let path_to_idx: BTreeMap<String, usize> = BTreeMap::new();
+        let path_to_idx: BTreeMap<&str, usize> = BTreeMap::new();
 
         // ACT
         let result = set_ino(&mut inodes, &path_to_idx, "/nonexistent", 5);
@@ -305,8 +306,8 @@ mod tests {
             rdev: 0,
             compressed: None,
         }];
-        let path_to_idx: BTreeMap<String, usize> = [("/".to_owned(), 0)].into_iter().collect();
-        let nlink_map: BTreeMap<String, u16> = [("/".to_owned(), 2)].into_iter().collect();
+        let path_to_idx: BTreeMap<&str, usize> = [("/", 0)].into_iter().collect();
+        let nlink_map: BTreeMap<&str, u16> = [("/", 2)].into_iter().collect();
 
         // ACT
         apply_nlinks(&mut inodes, &nlink_map, &path_to_idx);
@@ -340,11 +341,8 @@ mod tests {
             rdev: 0,
             compressed: None,
         }];
-        let path_to_idx: BTreeMap<String, usize> = [("/".to_owned(), 0)].into_iter().collect();
-        let dir_children: BTreeMap<String, Vec<String>> =
-            [("/".to_owned(), vec!["/child".to_owned()])]
-                .into_iter()
-                .collect();
+        let path_to_idx: BTreeMap<&str, usize> = [("/", 0)].into_iter().collect();
+        let dir_children: BTreeMap<&str, Vec<&str>> = [("/", vec!["/child"])].into_iter().collect();
 
         // ACT
         apply_children(&mut inodes, &dir_children, &path_to_idx);
@@ -420,6 +418,7 @@ mod tests {
                 rdev: 0,
             },
         ];
+        let entries = entry_refs(&entries);
         let mut inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
         let idx = build_from_entries(&entries, &inodes);
 
@@ -473,6 +472,7 @@ mod tests {
                 rdev: 0,
             },
         ];
+        let entries = entry_refs(&entries);
         let inodes = initial_inodes(&entries, &test_config(0)).expect("inodes");
 
         // ACT
@@ -512,6 +512,7 @@ mod tests {
                 rdev: 0,
             },
         ];
+        let entries = entry_refs(&entries);
         let inodes = vec![Inode {
             rel_path: "/".to_owned(),
             nid: 0,
@@ -569,8 +570,8 @@ mod tests {
             compressed: None,
         }];
         let path_to_idx = BTreeMap::new();
-        let dir_children = BTreeMap::from([("/missing".to_owned(), vec!["/child".to_owned()])]);
-        let nlink_map = BTreeMap::from([("/missing".to_owned(), 3_u16)]);
+        let dir_children = BTreeMap::from([("/missing", vec!["/child"])]);
+        let nlink_map = BTreeMap::from([("/missing", 3_u16)]);
 
         // ACT
         apply_children(&mut inodes, &dir_children, &path_to_idx);
