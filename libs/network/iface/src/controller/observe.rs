@@ -43,7 +43,7 @@ fn record_v4(controller: &Controller, view: &V4View, journal: &mut Journal) {
         prefix_len: view.lease.prefix_len,
         server: view.lease.server_ip,
         gateway: view.lease.gateway,
-        dns: view.lease.dns_servers.clone(),
+        dns: view.lease.dns().collect(),
         phase: dhcp_phase(view.phase),
     };
     let level = if view.phase == dhcp_client::Phase::Degraded {
@@ -70,9 +70,9 @@ fn record_v6(controller: &Controller, view: &V6View, journal: &mut Journal) {
         return;
     };
     let update = SlaacUpdate {
-        addresses: view.addresses.clone(),
-        routers: view.routers.clone(),
-        dns: view.dns.clone(),
+        addresses: view.addresses().collect(),
+        routers: view.routers().collect(),
+        dns: view.dns().collect(),
     };
 
     journal.record(
@@ -124,7 +124,7 @@ fn same_v4_views(old: &V4View, new: &V4View) -> bool {
                     && old.lease.prefix_len == new.lease.prefix_len
                     && old.lease.server_ip == new.lease.server_ip
                     && old.lease.gateway == new.lease.gateway
-                    && old.lease.dns_servers == new.lease.dns_servers
+                    && old.lease.dns().eq(new.lease.dns())
             }
         },
     }

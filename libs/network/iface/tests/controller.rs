@@ -747,8 +747,8 @@ fn slaac_advertisement_updates_the_snapshot() {
     let Some(V6View::Slaac(view)) = controller.snapshot().v6.clone() else {
         panic!("slaac view expected");
     };
-    assert_eq!(view.addresses, vec![(SLAAC_ADDRESS, 64)]);
-    assert_eq!(view.routers, vec![ROUTER]);
+    assert!(view.addresses().eq([(SLAAC_ADDRESS, 64)]));
+    assert!(view.routers().eq([ROUTER]));
     assert_eq!(controller.snapshot().v6_state, netmodel::MethodState::Bound);
 }
 

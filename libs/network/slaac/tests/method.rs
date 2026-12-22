@@ -19,7 +19,7 @@ use ndp::parse::router_solicitation;
 use ndp::types::PrefixInformation;
 use ndp::{ALL_ROUTERS, NEIGHBOR_SOLICITATION, ROUTER_ADVERTISEMENT, ROUTER_SOLICITATION};
 use netmodel::{Ipv6Config, LinkState, MethodState, Name};
-use slaac::{Slaac, View};
+use slaac::{MAX_DNS, Slaac};
 
 const MAC: [u8; 6] = [0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e];
 const ROUTER: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
@@ -27,6 +27,13 @@ const PREFIX: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0);
 const ADDRESS: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0x021a, 0x2bff, 0xfe3c, 0x4d5e);
 const DNS: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x53);
 const FALLBACK: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x54);
+const SERVERS: [Ipv6Addr; MAX_DNS + 1] = [
+    Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x61),
+    Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x62),
+    Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x63),
+    Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x64),
+    Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0x65),
+];
 const ROUTER_B: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 2);
 const PREFIX_B: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 1, 0, 0, 0, 0, 0);
 const ADDRESS_B: Ipv6Addr = Ipv6Addr::new(0x2001, 0x0db8, 1, 0, 0x021a, 0x2bff, 0xfe3c, 0x4d5e);
@@ -323,11 +330,10 @@ fn router_advertisement_configures_address_route_and_binds() {
         effects.get(2),
         Some(Observed::State(MethodState::Bound))
     ));
-    assert!(matches!(
-        method.view(),
-        Some(View { addresses, routers, dns })
-            if addresses == [(ADDRESS, 64)] && routers == vec![ROUTER] && dns.is_empty()
-    ));
+    let view = method.view().expect("view");
+    assert!(view.addresses().eq([(ADDRESS, 64)]));
+    assert!(view.routers().eq([ROUTER]));
+    assert!(view.dns().next().is_none());
 }
 
 #[test]
@@ -502,10 +508,7 @@ fn preferred_lifetime_expiry_keeps_the_address_deprecated() {
 
     // ASSERT
     assert!(effect.is_none());
-    assert!(matches!(
-        method.view(),
-        Some(View { addresses, .. }) if addresses == [(ADDRESS, 64)]
-    ));
+    assert!(method.view().expect("view").addresses().eq([(ADDRESS, 64)]));
     assert_eq!(wake, Some(at(now, 10)));
 }
 
@@ -529,10 +532,7 @@ fn router_expiry_removes_the_default_route() {
         intent,
         Intent::RemoveDefaultRoute(IpAddr::V6(ROUTER))
     ));
-    assert!(matches!(
-        method.view(),
-        Some(View { routers, .. }) if routers.is_empty()
-    ));
+    assert!(method.view().expect("view").routers().next().is_none());
 }
 
 #[test]
@@ -548,10 +548,7 @@ fn rdnss_update_is_reflected_in_view() {
 
     // ASSERT
     assert!(effects.is_empty());
-    assert!(matches!(
-        method.view(),
-        Some(View { dns, .. }) if dns == vec![DNS]
-    ));
+    assert!(method.view().expect("view").dns().eq([DNS]));
 }
 
 #[test]
@@ -939,11 +936,10 @@ fn rdnss_only_advertisement_learns_dns_without_prefix() {
         effects.first(),
         Some(Observed::Warning(text)) if text.contains("no usable autonomous prefix")
     ));
-    assert!(matches!(
-        method.view(),
-        Some(View { addresses, routers, dns })
-            if addresses.is_empty() && routers.is_empty() && dns == vec![DNS]
-    ));
+    let view = method.view().expect("view");
+    assert!(view.addresses().next().is_none());
+    assert!(view.routers().next().is_none());
+    assert!(view.dns().eq([DNS]));
 }
 
 #[test]
@@ -958,10 +954,9 @@ fn configured_fallback_dns_is_learned_without_prefix() {
     let _learned = feed(&mut method, now, &packet, ROUTER);
 
     // ASSERT
-    assert!(matches!(
-        method.view(),
-        Some(View { addresses, dns, .. }) if addresses.is_empty() && dns == vec![FALLBACK]
-    ));
+    let view = method.view().expect("view");
+    assert!(view.addresses().next().is_none());
+    assert!(view.dns().eq([FALLBACK]));
 }
 
 #[test]
@@ -978,10 +973,7 @@ fn dns_lifetime_expiry_falls_back_to_configured_dns() {
 
     // ASSERT
     assert!(expired.is_none());
-    assert!(matches!(
-        method.view(),
-        Some(View { dns, .. }) if dns == vec![FALLBACK]
-    ));
+    assert!(method.view().expect("view").dns().eq([FALLBACK]));
 }
 
 #[test]
@@ -992,20 +984,14 @@ fn rdnss_lifetime_zero_removes_servers() {
     start(&mut method, now);
     let learned = advertisement_with(PREFIX, 1800, Some((100, 100)), &[DNS], 3600);
     let _learned = feed(&mut method, now, &learned, ROUTER);
-    assert!(matches!(
-        method.view(),
-        Some(View { dns, .. }) if dns == vec![DNS]
-    ));
+    assert!(method.view().expect("view").dns().eq([DNS]));
     let removed = advertisement_with(PREFIX, 1800, Some((100, 100)), &[DNS], 0);
 
     // ACT
     let _removed = feed(&mut method, now, &removed, ROUTER);
 
     // ASSERT
-    assert!(matches!(
-        method.view(),
-        Some(View { dns, .. }) if dns.is_empty()
-    ));
+    assert!(method.view().expect("view").dns().next().is_none());
 }
 
 #[test]
@@ -1030,8 +1016,85 @@ fn frames_are_suppressed_during_backoff() {
 
     // ASSERT
     assert!(effects.is_empty());
-    assert!(matches!(
-        method.view(),
-        Some(View { dns, .. }) if dns.is_empty()
-    ));
+    assert!(method.view().expect("view").dns().next().is_none());
+}
+
+#[test]
+fn rdnss_beyond_capacity_keeps_the_first_servers() {
+    // ARRANGE
+    let now = Instant::now();
+    let mut method = new_method();
+    let packet = advertisement(1800, None, &SERVERS);
+    start(&mut method, now);
+
+    // ACT
+    let _learned = feed(&mut method, now, &packet, ROUTER);
+
+    // ASSERT
+    assert!(
+        method
+            .view()
+            .expect("view")
+            .dns()
+            .eq(SERVERS[..MAX_DNS].iter().copied())
+    );
+}
+
+#[test]
+fn configured_dns_beyond_capacity_keeps_the_first_servers() {
+    // ARRANGE
+    let now = Instant::now();
+    let mut method = new_method_with_dns(&SERVERS);
+    let packet = advertisement(1800, None, &[]);
+    start(&mut method, now);
+
+    // ACT
+    let _learned = feed(&mut method, now, &packet, ROUTER);
+
+    // ASSERT
+    assert!(
+        method
+            .view()
+            .expect("view")
+            .dns()
+            .eq(SERVERS[..MAX_DNS].iter().copied())
+    );
+}
+
+#[test]
+fn advertised_rdnss_replaces_configured_fallback_beyond_capacity() {
+    // ARRANGE
+    let now = Instant::now();
+    let mut method = new_method_with_dns(&SERVERS[..MAX_DNS]);
+    start(&mut method, now);
+    let seeded = advertisement(1800, Some((7200, 3600)), &[]);
+    let _seeded = feed(&mut method, now, &seeded, ROUTER);
+    let packet = advertisement(1800, Some((7200, 3600)), &[DNS]);
+
+    // ACT
+    let _learned = feed(&mut method, now, &packet, ROUTER);
+
+    // ASSERT
+    assert!(method.view().expect("view").dns().eq([DNS]));
+}
+
+#[test]
+fn rdnss_refresh_beyond_capacity_keeps_the_first_servers() {
+    // ARRANGE
+    let now = Instant::now();
+    let mut method = new_method();
+    bind(&mut method, now);
+    let packet = advertisement(1800, Some((100, 100)), &SERVERS);
+
+    // ACT
+    let _learned = feed(&mut method, now, &packet, ROUTER);
+
+    // ASSERT
+    assert!(
+        method
+            .view()
+            .expect("view")
+            .dns()
+            .eq(SERVERS[..MAX_DNS].iter().copied())
+    );
 }

@@ -18,7 +18,6 @@ mod state;
 mod timer;
 
 use alloc::collections::VecDeque;
-use alloc::vec::Vec;
 use core::net::Ipv4Addr;
 use core::time::Duration;
 use std::time::{Instant, SystemTime};
@@ -31,8 +30,11 @@ const MAX_MESSAGE_LEN: usize = 1500;
 const MAX_FRAME_LEN: usize = 1536;
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Maximum number of DNS servers a lease holds; servers advertised beyond it are ignored.
+pub const MAX_DNS: usize = 4;
+
 /// A successfully acquired `DHCPv4` lease with timing and server metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lease {
     /// Wall clock time the lease was obtained at.
     pub obtained_at: SystemTime,
@@ -50,8 +52,8 @@ pub struct Lease {
     pub prefix_len: u8,
     /// Default gateway, when the server advertised one.
     pub gateway: Option<Ipv4Addr>,
-    /// DNS servers advertised by the server.
-    pub dns_servers: Vec<Ipv4Addr>,
+    /// DNS servers advertised by the server; populated slots come first and the rest stay `None`.
+    pub dns_servers: [Option<Ipv4Addr>; MAX_DNS],
 }
 
 /// Lifecycle phase of the `DHCPv4` method.
@@ -74,7 +76,7 @@ pub enum Phase {
 }
 
 /// Lease and lifecycle phase the method reports to the controller.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct View {
     /// Lease currently held.
     pub lease: Lease,

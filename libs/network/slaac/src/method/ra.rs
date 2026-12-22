@@ -10,7 +10,7 @@ use netmodel::MethodState;
 
 use super::state::{ManagedAddress, ManagedDns, ManagedRouter};
 use super::{Action, intent};
-use crate::{Slaac, address};
+use crate::{MAX_DNS, Slaac, address};
 
 pub(crate) fn receive(method: &mut Slaac, source: Ipv6Addr, message: &[u8], now: Instant) {
     if message.first().copied() != Some(ndp::ROUTER_ADVERTISEMENT) {
@@ -153,6 +153,12 @@ fn refresh_address(
 }
 
 fn refresh_dns(method: &mut Slaac, ra: &RouterAdvertisement<'_>, now: Instant) {
+    if intent::advertises_dns(ra) {
+        let fallback = &method.fallback_dns;
+        method
+            .dns_servers
+            .retain(|managed| !fallback.contains(&managed.value));
+    }
     for option in ra.options.clone() {
         let Option::RecursiveDnsServers(dns) = option else {
             continue;
@@ -182,7 +188,9 @@ fn refresh_server(method: &mut Slaac, address: Ipv6Addr, lifetime: u64, now: Ins
         managed.refresh_lifetime(lifetime, now);
         return;
     }
-    method
-        .dns_servers
-        .push(ManagedDns::new(address, lifetime, now));
+    if method.dns_servers.len() < MAX_DNS {
+        method
+            .dns_servers
+            .push(ManagedDns::new(address, lifetime, now));
+    }
 }

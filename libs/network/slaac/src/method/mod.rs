@@ -13,7 +13,7 @@ use std::time::{Instant, SystemTime};
 use ip_method::{Event, Input, LinkInfo, Method, Step};
 use netmodel::Ipv6Config;
 
-use crate::{SOLICITATION_LEN, Slaac, View};
+use crate::{MAX_ADDRESSES, MAX_DNS, MAX_ROUTERS, SOLICITATION_LEN, Slaac, View};
 
 /// One queued step action that becomes an effect when pumped.
 pub(crate) enum Action {
@@ -46,8 +46,11 @@ impl Slaac {
     /// Creates a SLAAC method for the given link and IPv6 configuration.
     #[must_use = "the method owns the provisioning state"]
     pub fn new(link: LinkInfo, config: Ipv6Config) -> Self {
+        let mut fallback_dns = config.dns;
+        fallback_dns.truncate(MAX_DNS);
+
         Self {
-            fallback_dns: config.dns,
+            fallback_dns,
             link,
             open: false,
             running: false,
@@ -73,13 +76,22 @@ fn report(method: &Slaac) -> Option<View> {
         return None;
     }
 
+    let mut addresses = [None; MAX_ADDRESSES];
+    for (slot, address) in addresses.iter_mut().zip(method.address.iter()) {
+        *slot = Some((address.address, address.prefix_len));
+    }
+    let mut routers = [None; MAX_ROUTERS];
+    for (slot, router) in routers.iter_mut().zip(method.router.iter()) {
+        *slot = Some(router.value);
+    }
+    let mut dns = [None; MAX_DNS];
+    for (slot, server) in dns.iter_mut().zip(&method.dns_servers) {
+        *slot = Some(server.value);
+    }
+
     Some(View {
-        addresses: method
-            .address
-            .iter()
-            .map(|address| (address.address, address.prefix_len))
-            .collect(),
-        routers: method.router.iter().map(|router| router.value).collect(),
-        dns: method.dns_servers.iter().map(|dns| dns.value).collect(),
+        addresses,
+        routers,
+        dns,
     })
 }

@@ -72,7 +72,7 @@ mod tests {
     use std::time::{Instant, SystemTime};
 
     use super::Deadlines;
-    use crate::Lease;
+    use crate::{Lease, MAX_DNS};
 
     const SERVER: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
     const ASSIGNED: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
@@ -87,7 +87,7 @@ mod tests {
             assigned_ip: ASSIGNED,
             prefix_len: 24,
             gateway: None,
-            dns_servers: Vec::new(),
+            dns_servers: [None; MAX_DNS],
         }
     }
 
