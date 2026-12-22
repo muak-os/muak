@@ -132,7 +132,6 @@ fn open_payload(store: &Linux, id: &Id) -> Result<Option<File>> {
     }
 }
 
-// Frames `update` and writes it as the single `efivarfs` write the kernel requires.
 fn write_payload(file: &mut File, update: &Update<'_>) -> Result<()> {
     let mut buffer = [0_u8; WRITE_BUFFER_SIZE];
 
