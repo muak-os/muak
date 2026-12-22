@@ -83,7 +83,7 @@ where
             total,
         });
         let cached = fetch::cached_bytes(bytes, layer_idx);
-        let mut reader = fetch::layer_reader(content, cached.as_deref(), layer)?;
+        let mut reader = fetch::layer_reader(content, cached, layer)?;
         extract(&mut reader, layer_idx, whiteouts, on_entry)?;
     }
 
@@ -125,9 +125,49 @@ fn blocked_by_whiteout(
     layer_idx: usize,
     whiteouts: &HashMap<PathBuf, usize>,
 ) -> bool {
-    info.path().is_some_and(|path| {
+    info.raw_path().is_some_and(|path| {
         whiteouts
             .get(path)
             .is_some_and(|&blocking| blocking > layer_idx)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::path::Path;
+
+    use super::*;
+    use crate::pull::entries::Meta;
+    use crate::pull::scan::EntryInfo;
+
+    #[test]
+    fn blocked_by_whiteout_matches_non_utf8_paths_exactly() {
+        // ARRANGE
+        let raw = [b'e', b't', b'c', b'/', 0xff, b'/', b'g', b'o', b'n', b'e'];
+        let path = Path::new(OsStr::from_bytes(&raw));
+        let mut whiteouts = HashMap::new();
+        whiteouts.insert(path.to_path_buf(), 1);
+        let info = EntryInfo::File(
+            path,
+            "etc/\u{fffd}/gone",
+            0,
+            Meta {
+                mode: 0o644,
+                uid: 0,
+                gid: 0,
+                mtime: 0,
+            },
+        );
+
+        // ACT
+        let blocked = blocked_by_whiteout(&info, 0, &whiteouts);
+
+        // ASSERT
+        assert!(
+            blocked,
+            "a non-UTF-8 path must still match its raw whiteout key"
+        );
+    }
 }

@@ -14,8 +14,8 @@ use crate::error::{KociError, Result};
 use crate::progress::{Event, Phase, Reporter, Unit};
 
 /// The fetched bytes of a layer, held in memory only when no store is configured.
-pub(crate) fn cached_bytes(bytes: &[Option<Vec<u8>>], layer_idx: usize) -> Option<Vec<u8>> {
-    bytes.get(layer_idx).and_then(Option::as_ref).cloned()
+pub(crate) fn cached_bytes(bytes: &[Option<Vec<u8>>], layer_idx: usize) -> Option<&[u8]> {
+    bytes.get(layer_idx).and_then(Option::as_deref)
 }
 
 /// Open a decompressed streaming reader for one layer blob.
@@ -68,7 +68,7 @@ pub(crate) fn whiteout_map(
             total: total_u64,
         });
         let cached = cached_bytes(bytes, layer_idx);
-        let mut reader = layer_reader(content, cached.as_deref(), layer)?;
+        let mut reader = layer_reader(content, cached, layer)?;
         for whiteout in scan::collect_whiteouts(&mut reader)? {
             whiteouts.entry(whiteout).or_insert(layer_idx);
         }

@@ -126,7 +126,7 @@ mod tests {
     fn collect_files(reference: &str, arch: Arch) -> Vec<CollectedFile> {
         let mut files = Vec::new();
         pull::files(reference, &arch, None, Strategy::Network, &Noop, |entry| {
-            let path = entry.path.clone();
+            let path = entry.path.to_owned();
             let mut contents = Vec::new();
             entry.reader.read_to_end(&mut contents)?;
             files.push(CollectedFile { path, contents });
@@ -140,7 +140,7 @@ mod tests {
         let mut files = Vec::new();
         session
             .walk(&Noop, |entry| {
-                let path = entry.path.clone();
+                let path = entry.path.to_owned();
                 let mut contents = Vec::new();
                 entry.reader.read_to_end(&mut contents)?;
                 files.push(CollectedFile { path, contents });
@@ -290,7 +290,7 @@ mod tests {
             Strategy::Network,
             &counter,
             |entry| {
-                let path = entry.path.clone();
+                let path = entry.path.to_owned();
                 let mut contents = Vec::new();
                 entry.reader.read_to_end(&mut contents)?;
                 files.push(CollectedFile { path, contents });
@@ -342,9 +342,9 @@ mod tests {
             &Noop,
             |mut entry| {
                 entries.push((
-                    entry.path.clone(),
+                    entry.path.to_owned(),
                     entry.kind,
-                    entry.link.clone(),
+                    entry.link.map(str::to_owned),
                     entry.meta,
                 ));
                 std::io::copy(&mut entry.reader, &mut std::io::sink())?;
@@ -1509,7 +1509,7 @@ mod tests {
             Strategy::Network,
             &counter,
             |entry| {
-                let path = entry.path.clone();
+                let path = entry.path.to_owned();
                 let mut contents = Vec::new();
                 entry.reader.read_to_end(&mut contents)?;
                 files.push(CollectedFile { path, contents });

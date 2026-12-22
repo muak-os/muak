@@ -77,8 +77,49 @@ pub(crate) fn whiteout_target_into(buf: &mut PathBuf) -> bool {
     true
 }
 
+/// Render `path` as text into the reused `buf`, keeping valid UTF-8 exact.
+///
+/// Invalid bytes fall back to a lossy conversion written into the same buffer,
+/// so repeated calls allocate nothing once `buf` has grown.
+pub(crate) fn path_str_into<'a>(path: &Path, buf: &'a mut String) -> &'a str {
+    buf.clear();
+    let bytes = path.as_os_str().as_encoded_bytes();
+    match core::str::from_utf8(bytes) {
+        Ok(valid) => buf.push_str(valid),
+        Err(_) => push_lossy(bytes, buf),
+    }
+
+    buf.as_str()
+}
+
+fn push_lossy(mut bytes: &[u8], buf: &mut String) {
+    while let Err(error) = core::str::from_utf8(bytes) {
+        push_lossy_chunk(bytes, &error, buf);
+        let Some(rest) = error
+            .error_len()
+            .and_then(|len| bytes.get(error.valid_up_to().saturating_add(len)..))
+        else {
+            return;
+        };
+        bytes = rest;
+    }
+    if let Ok(valid) = core::str::from_utf8(bytes) {
+        buf.push_str(valid);
+    }
+}
+
+fn push_lossy_chunk(bytes: &[u8], error: &core::str::Utf8Error, buf: &mut String) {
+    let prefix = bytes.get(..error.valid_up_to()).unwrap_or_default();
+    if let Ok(valid) = core::str::from_utf8(prefix) {
+        buf.push_str(valid);
+    }
+    buf.push(char::REPLACEMENT_CHARACTER);
+}
+
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStrExt as _;
+
     use super::*;
 
     fn normalized(path: &str) -> Option<PathBuf> {
@@ -157,6 +198,58 @@ mod tests {
         // ASSERT
         assert!(is_whiteout);
         assert_eq!(buf, PathBuf::from("etc"));
+    }
+
+    #[test]
+    fn path_str_into_reuses_the_buffer_for_shorter_paths() {
+        // ARRANGE
+        let mut buf = String::new();
+        let long = path_str_into(Path::new("usr/share/koci/perf/path.txt"), &mut buf);
+        assert_eq!(long, "usr/share/koci/perf/path.txt");
+        let capacity = buf.capacity();
+
+        // ACT
+        let text = path_str_into(Path::new("etc/motd"), &mut buf);
+
+        // ASSERT
+        assert_eq!(text, "etc/motd");
+        assert_eq!(buf.capacity(), capacity, "the buffer must be reused");
+    }
+
+    #[test]
+    fn path_str_into_replaces_invalid_bytes_in_place() {
+        // ARRANGE
+        let raw = [b'a', 0xff, b'b'];
+        let path = Path::new(OsStr::from_bytes(&raw));
+        let mut buf = String::from("stale");
+
+        // ACT
+        let text = path_str_into(path, &mut buf);
+
+        // ASSERT
+        assert_eq!(text, "a\u{fffd}b");
+    }
+
+    #[test]
+    fn path_str_into_matches_the_lossy_conversion_of_invalid_bytes() {
+        // ARRANGE
+        let cases: [&[u8]; 4] = [
+            &[b'a', 0xe2, 0x82],
+            &[0xc0, 0x80, b'b'],
+            &[0xed, 0xa0, 0x80],
+            &[b'a', 0x80, b'b'],
+        ];
+        let mut buf = String::new();
+
+        for raw in cases {
+            let path = Path::new(OsStr::from_bytes(raw));
+
+            // ACT
+            let rendered = path_str_into(path, &mut buf);
+
+            // ASSERT
+            assert_eq!(rendered, path.to_string_lossy());
+        }
     }
 
     #[test]

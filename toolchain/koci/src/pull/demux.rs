@@ -55,11 +55,11 @@ impl<W: Write> Demux<W> {
         let FileEntry {
             path, size, reader, ..
         } = entry;
-        let Some(target) = self.targets.get_mut(&path) else {
+        let Some(target) = self.targets.get_mut(path) else {
             return drain(reader);
         };
 
-        copy_target(target, &path, reader, size)
+        copy_target(target, path, reader, size)
     }
 
     fn set_expected(&mut self, name: &str, expected: u64) {
@@ -117,9 +117,9 @@ mod tests {
     const SECOND: &[u8] = b"second";
     const GONE: &[u8] = b"gone";
 
-    fn file<'a>(path: &str, size: u64, reader: &'a mut Cursor<&'static [u8]>) -> FileEntry<'a> {
+    fn file<'a>(path: &'a str, size: u64, reader: &'a mut Cursor<&'static [u8]>) -> FileEntry<'a> {
         FileEntry {
-            path: path.to_owned(),
+            path,
             kind: Kind::File,
             size,
             link: None,
