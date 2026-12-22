@@ -77,13 +77,7 @@ pub fn plan(files: &mut [SizedFile<'_>], config: &MkfsConfig<'_>) -> Result<Imag
     planner::plan(files, config)
 }
 
-/// Compute parent relative path for an absolute normalized `rel`.
-///
-/// `rel` is expected to start with `/` and to carry no trailing slash, no `.`
-/// or `..` segments, and no repeated separators, so that the parent exists in
-/// the source tree. The result borrows from `rel` as a subslice, or is the `"/"`
-/// literal for direct children of the root; a `rel` without any separator is
-/// returned unchanged.
+/// Compute the parent relative path for an absolute normalized path.
 pub(super) fn parent_rel(rel: &str) -> &str {
     match rel.rsplit_once('/') {
         None => rel,

@@ -34,7 +34,6 @@ pub(super) fn plan(files: &mut [SizedFile<'_>], config: &MkfsConfig<'_>) -> Resu
     })
 }
 
-// Borrow entries and readers separately so entry paths are not cloned.
 fn split<'a, 'r>(
     files: &'a mut [SizedFile<'r>],
 ) -> (Vec<&'a TreeEntry>, Vec<&'a mut (dyn Read + 'r)>) {
