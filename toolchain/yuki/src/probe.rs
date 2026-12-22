@@ -40,10 +40,10 @@ impl Probe {
 /// Returns an error when the stub is too short, declares a `size_of_headers`
 /// outside the supported range, or is not a valid PE image.
 pub fn probe(stub: &mut dyn Read) -> Result<Probe> {
-    let mut buf = vec![0_u8; MIN_HEADER_BYTES];
-    stub.read_exact(&mut buf)?;
+    let mut prefix = [0_u8; MIN_HEADER_BYTES];
+    stub.read_exact(&mut prefix)?;
 
-    let size_of_headers = u64::from(uki::metadata::peek_size_of_headers(&buf)?);
+    let size_of_headers = u64::from(uki::metadata::peek_size_of_headers(&prefix)?);
     let header_bytes = usize::try_from(size_of_headers)
         .map_err(|_source| YukiError::InvalidPeStructure("size of headers overflow".to_owned()))?;
     if !(MIN_HEADER_BYTES..=MAX_HEADER_BYTES).contains(&header_bytes) {
@@ -52,6 +52,8 @@ pub fn probe(stub: &mut dyn Read) -> Result<Probe> {
         )));
     }
 
+    let mut buf = Vec::with_capacity(header_bytes);
+    buf.extend_from_slice(&prefix);
     buf.resize(header_bytes, 0);
     let tail = buf
         .get_mut(MIN_HEADER_BYTES..header_bytes)
@@ -137,6 +139,39 @@ mod tests {
             usize::try_from(size_of_headers).unwrap()
         );
         assert_eq!(probe.consumed, u64::try_from(probe.prefix.len()).unwrap());
+    }
+
+    #[test]
+    fn probe_prefix_matches_stub_bytes() {
+        // ARRANGE
+        let mut stub = minimal_stub();
+        let size_of_headers =
+            usize::try_from(uki::metadata::peek_size_of_headers(&stub).unwrap()).unwrap();
+        stub[MIN_HEADER_BYTES..size_of_headers].fill(0xA5);
+
+        // ACT
+        let probe = probe(&mut Cursor::new(&stub)).unwrap();
+
+        // ASSERT
+        assert_eq!(probe.prefix.as_slice(), &stub[..size_of_headers]);
+        assert_eq!(probe.prefix[MIN_HEADER_BYTES], 0xA5);
+    }
+
+    #[test]
+    fn probe_reads_maximum_header_prefix() {
+        // ARRANGE
+        let mut stub = minimal_stub();
+        write_u32(&mut stub, 148, u32::try_from(MAX_HEADER_BYTES).unwrap());
+        stub.resize(MAX_HEADER_BYTES, 0);
+        stub[MAX_HEADER_BYTES.saturating_sub(1)] = 0xA5;
+
+        // ACT
+        let probe = probe(&mut Cursor::new(&stub)).unwrap();
+
+        // ASSERT
+        assert_eq!(probe.prefix.len(), MAX_HEADER_BYTES);
+        assert_eq!(probe.consumed(), u64::try_from(MAX_HEADER_BYTES).unwrap());
+        assert_eq!(probe.prefix.last(), Some(&0xA5));
     }
 
     #[test]
