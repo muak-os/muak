@@ -2,10 +2,11 @@
 
 use std::path::PathBuf;
 
+use reconcile_client::catalog::ResolvedKind;
+
 use super::worker::State;
 use super::{Config, Worker};
 use crate::clock::Timer;
-use crate::discovery::ResolvedKind;
 use crate::feed::{Event, Watcher};
 
 enum WaitOutcome {

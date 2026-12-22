@@ -6,12 +6,12 @@ use core::future::Future;
 use std::path::PathBuf;
 
 use adapter::Adapter;
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::error::ClientError as RuntimeError;
 use serde_json::Value;
 
 use crate::clock::Timer;
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
-use crate::wire::object::Resource;
 use crate::{Config, Handle, engine};
 
 /// Full status update returned by an executor callback.

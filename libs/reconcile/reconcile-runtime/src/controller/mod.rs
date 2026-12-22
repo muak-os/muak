@@ -7,13 +7,13 @@ use core::time::Duration;
 use std::path::PathBuf;
 
 use adapter::Adapter;
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 use serde_json::Value;
 
 use crate::clock::Timer;
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
-use crate::wire::object::Resource;
 use crate::{Config, Handle, engine};
 
 /// Outcome returned by a controller reconcile callback.

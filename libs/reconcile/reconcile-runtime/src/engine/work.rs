@@ -2,11 +2,12 @@
 
 use core::time::Duration;
 
-use crate::discovery::ResolvedKind;
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::identity::ResourceKey;
+
+use crate::cache::Cache;
 use crate::feed::Event;
 use crate::scheduler::WorkQueue;
-use crate::wire::identity::ResourceKey;
-use crate::wire::store::Cache;
 
 pub(super) fn apply_event(event: &Event, cache: &mut Cache, queue: &mut WorkQueue, now_ms: u64) {
     match *event {
@@ -44,15 +45,15 @@ pub(super) fn duration_ms(duration: Duration) -> u64 {
 mod tests {
     use core::time::Duration;
 
+    use reconcile_client::catalog::{Cardinality, ResolvedKind};
+    use reconcile_client::wire::identity::ResourceKey;
+    use reconcile_client::wire::object::Resource;
     use serde_json::json;
 
     use super::{apply_event, duration_ms, find_kind};
-    use crate::discovery::{Cardinality, ResolvedKind};
+    use crate::cache::Cache;
     use crate::feed::Event;
     use crate::scheduler::WorkQueue;
-    use crate::wire::identity::ResourceKey;
-    use crate::wire::object::Resource;
-    use crate::wire::store::Cache;
 
     fn key(name: &str) -> ResourceKey {
         ResourceKey {
@@ -181,7 +182,7 @@ mod tests {
         // ASSERT
         assert_eq!(pending_after_delete, 0);
         assert_eq!(queued_after_delete, 1);
-        assert_eq!(cache.len(), 1);
+        assert!(cache.get(&item_key).is_some());
         assert!(queue.is_empty());
     }
 
@@ -213,7 +214,7 @@ mod tests {
         );
 
         // ASSERT
-        assert!(cache.is_empty());
+        assert!(cache.get(&key("one")).is_none());
         assert!(queue.is_empty());
         assert_eq!(cache.resource_version(), None);
     }

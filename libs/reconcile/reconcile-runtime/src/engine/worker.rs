@@ -2,18 +2,18 @@
 
 use std::path::PathBuf;
 
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::identity::ResourceKey;
+use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 use reconcile_queue::limiter::TokenBucket;
 
 use super::{Config, Step, Worker, work};
+use crate::cache::Cache;
 use crate::clock::Timer;
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
 use crate::feed::{Event, connected};
 use crate::scheduler::WorkQueue;
-use crate::wire::identity::ResourceKey;
-use crate::wire::object::Resource;
-use crate::wire::store::Cache;
 
 pub(super) struct State<H: Worker> {
     socket: PathBuf,

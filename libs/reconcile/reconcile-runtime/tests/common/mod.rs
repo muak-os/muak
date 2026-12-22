@@ -13,7 +13,7 @@ use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use reconcile_runtime::clock::Timer;
-use reconcile_runtime::discovery::{Cardinality, ResolvedKind};
+use reconcile_runtime::{Cardinality, ResolvedKind};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};

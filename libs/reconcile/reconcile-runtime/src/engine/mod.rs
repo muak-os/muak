@@ -8,14 +8,14 @@ use core::future::Future;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 use tokio::task::JoinHandle;
 
 use crate::Config;
 use crate::clock::Timer;
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
-use crate::wire::object::Resource;
 
 /// Outcome of one shared-engine reconciliation step.
 pub(crate) enum Step {

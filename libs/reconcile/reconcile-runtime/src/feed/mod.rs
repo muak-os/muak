@@ -5,15 +5,15 @@ mod stream;
 
 use std::path::Path;
 
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::identity::ResourceKey;
+use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::clock::Timer;
-use crate::discovery::ResolvedKind;
-use crate::failure::RuntimeError;
-use crate::wire::identity::ResourceKey;
-use crate::wire::object::Resource;
 
 /// Watcher reconnect backoff configuration in milliseconds.
 #[derive(Clone, Debug, PartialEq, Eq)]

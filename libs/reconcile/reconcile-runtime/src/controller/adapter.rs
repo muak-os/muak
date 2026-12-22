@@ -3,14 +3,14 @@
 use core::future::Future;
 use std::path::Path;
 
+use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::object::Resource;
+use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 
 use super::{Context, Handler, Outcome};
-use crate::discovery::ResolvedKind;
 use crate::engine::{Step, Worker};
-use crate::failure::RuntimeError;
 use crate::feed::connected;
-use crate::wire::object::Resource;
 
 pub(super) struct Adapter<H>(pub(super) H);
 

@@ -1,12 +1,12 @@
 //! Typed watch event consumption, cache updates, and downstream event forwarding.
 
 use reconcile_client::wire::events::WatchEvent;
+use reconcile_client::wire::object::Resource;
 use reconcile_client_unix::events::WatchStream;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::Event;
-use crate::wire::object::Resource;
-use crate::wire::store::Cache;
+use crate::cache::Cache;
 
 #[derive(Clone, Copy)]
 pub(super) enum End {

@@ -1,8 +1,7 @@
 #[cfg(test)]
 mod tests {
     use reconcile_client_unix::transport::ApiClient;
-    use reconcile_runtime::failure::{ResolveError, RuntimeError};
-    use reconcile_runtime::wire::identity::{Precondition, ResourceKey};
+    use reconcile_runtime::{Precondition, ResolveError, ResourceKey, RuntimeError};
     use serde_json::{Value, json};
 
     use crate::common::{

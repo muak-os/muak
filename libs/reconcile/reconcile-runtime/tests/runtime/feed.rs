@@ -126,8 +126,11 @@ mod tests {
         server
             .send_watch(&first_target, &resource_event("added", "b", 2))
             .await;
+        server
+            .send_watch(&first_target, &resource_event("added", "keep", 2))
+            .await;
         server.send_watch(&first_target, &bookmark(2)).await;
-        for _ in 0..3_u8 {
+        for _ in 0..4_u8 {
             let _event = watcher.next_event().await.unwrap();
         }
         let first_page = json!({
@@ -141,7 +144,7 @@ mod tests {
                 "observed_generation": 0_u64,
                 "finalizers": [],
                 "spec": {}
-            }],
+            }, resource_value("keep", 2)],
             "resource_version": 6_u64,
             "continue": "a"
         });
@@ -176,6 +179,7 @@ mod tests {
                 resource_version: 6
             }
         ));
+        assert_eq!(watcher.try_next_event(), None);
         assert_eq!(targets[1], "/apis/example.test/v1/widgets?watch=1&from=6");
         let requests = server.requests().await;
         assert_eq!(

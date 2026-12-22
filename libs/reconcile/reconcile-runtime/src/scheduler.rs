@@ -1,9 +1,8 @@
 //! Bounded work queue adapter adding conflict rate limiting over the shared queue.
 
+use reconcile_client::wire::identity::ResourceKey;
 use reconcile_queue::Queue;
 use reconcile_queue::limiter::TokenBucket;
-
-use crate::wire::identity::ResourceKey;
 
 /// Bounded work queue delegating overflow retention and rescheduling to `reconcile_queue`.
 pub(crate) struct WorkQueue {
@@ -112,10 +111,10 @@ impl WorkQueue {
 
 #[cfg(test)]
 mod tests {
+    use reconcile_client::wire::identity::ResourceKey;
     use reconcile_queue::limiter::TokenBucket;
 
     use super::WorkQueue;
-    use crate::wire::identity::ResourceKey;
 
     fn key(name: &str) -> ResourceKey {
         ResourceKey {

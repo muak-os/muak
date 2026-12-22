@@ -5,19 +5,45 @@
 
 extern crate alloc;
 
+mod cache;
 pub mod clock;
 pub mod controller;
-pub mod discovery;
 mod engine;
 pub mod executor;
-pub mod failure;
 pub mod feed;
 mod scheduler;
-pub mod wire;
 
+use reconcile_client::wire::{identity, object};
 use tokio::task::JoinHandle;
 
 use crate::feed::Config as WatchConfig;
+
+/// Resource cardinality declared by a kind definition.
+pub type Cardinality = reconcile_client::catalog::Cardinality;
+
+/// Catalog of kinds returned by the API.
+pub type Catalog = reconcile_client::catalog::Catalog;
+
+/// Resolved kind metadata returned by `GET /apis`.
+pub type ResolvedKind = reconcile_client::catalog::ResolvedKind;
+
+/// Error resolving a kind from the catalog.
+pub type ResolveError = reconcile_client::error::ResolveError;
+
+/// UID and resource version pins sent as query preconditions on writes.
+pub type Precondition = identity::Precondition;
+
+/// Fully qualified identity of a wire resource.
+pub type ResourceKey = identity::ResourceKey;
+
+/// Parsed wire resource wrapping the raw JSON object.
+pub type Resource = object::Resource;
+
+/// Error returned by an API call carrying its HTTP status and error envelope fields.
+pub type ApiCallError = reconcile_client_unix::error::ApiCallError;
+
+/// Error returned by runtime watcher, controller, executor, and API helper operations.
+pub type RuntimeError = reconcile_client_unix::error::ClientError;
 
 /// Controller loop configuration shared with executor loops.
 #[derive(Clone, Debug, PartialEq, Eq)]
