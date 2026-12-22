@@ -1,6 +1,10 @@
-//! Service framework for granola-managed daemons.
+//! Runtime helpers for granola-managed services.
 
-pub mod runtime;
+#![warn(missing_docs)]
+
+pub mod notify;
+pub mod signal;
+pub mod socket;
 
 // A proc-macro can only be re-exported with `pub use`; there is no
 // `pub extern crate` equivalent that lands in the macro namespace.

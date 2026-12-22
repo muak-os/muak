@@ -28,7 +28,7 @@ hyper-util = { workspace = true }
 http-body-util = { workspace = true }
 
 # Internal
-granola = { workspace = true }
+granola-runtime = { workspace = true }
 kmsg = { workspace = true }
 pki = { workspace = true }
 config = { workspace = true }

@@ -11,7 +11,7 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["signal", "fs", "io-util", "net", "sync"] }
+tokio = { workspace = true, features = ["signal", "fs", "io-util", "sync"] }
 
 # Encoding
 serde = { workspace = true }
@@ -23,7 +23,6 @@ anyhow = { workspace = true }
 # Internal
 granola-api = { workspace = true }
 granola-api-grpc = { workspace = true }
-granola-macros = { workspace = true }
 kmsg = { workspace = true }
 sandbox = { workspace = true, features = [
     "caps",

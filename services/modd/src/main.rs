@@ -14,12 +14,12 @@ mod uevent;
 
 use std::path::Path;
 
-use granola::runtime::notify::Health;
+use granola_runtime::notify::Health;
 use modules::Loader;
 use rustix::system::uname;
 use uevent::{UeventAction, UeventListener};
 
-#[granola::service("modd")]
+#[granola_runtime::service("modd")]
 fn main(notifier: NotifyClient) -> Result<()> {
     notifier.status("Initializing", Health::Healthy)?;
 

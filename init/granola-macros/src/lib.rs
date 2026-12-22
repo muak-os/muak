@@ -60,15 +60,15 @@ fn generate_async(
         #(#attrs)*
         async fn main() {
             if let Err(e) = __granola_service_main().await {
-                ::granola::kmsg::error!(@ #service_name, "Fatal error: {:#}", e);
+                ::granola_runtime::kmsg::error!(@ #service_name, "Fatal error: {:#}", e);
                 ::std::process::exit(1);
             }
         }
 
         async fn __granola_service_main() -> ::anyhow::Result<()> {
-            ::granola::kmsg::init(#service_name)?;
-            ::granola::kmsg::info!(#start_msg);
-            let #notifier_ident = ::granola::runtime::notify::Notifier::new(#service_name)?;
+            ::granola_runtime::kmsg::init(#service_name)?;
+            ::granola_runtime::kmsg::info!(#start_msg);
+            let #notifier_ident = ::granola_runtime::notify::Notifier::new(#service_name)?;
             let __result: ::anyhow::Result<()> = async { #body }.await;
             drop(#notifier_ident.stopping("Graceful shutdown"));
             __result
@@ -88,15 +88,15 @@ fn generate_sync(
         #(#attrs)*
         fn main() {
             if let Err(e) = __granola_service_main() {
-                ::granola::kmsg::error!(@ #service_name, "Fatal error: {:#}", e);
+                ::granola_runtime::kmsg::error!(@ #service_name, "Fatal error: {:#}", e);
                 ::std::process::exit(1);
             }
         }
 
         fn __granola_service_main() -> ::anyhow::Result<()> {
-            ::granola::kmsg::init(#service_name)?;
-            ::granola::kmsg::info!(#start_msg);
-            let #notifier_ident = ::granola::runtime::notify::Notifier::new(#service_name)?;
+            ::granola_runtime::kmsg::init(#service_name)?;
+            ::granola_runtime::kmsg::info!(#start_msg);
+            let #notifier_ident = ::granola_runtime::notify::Notifier::new(#service_name)?;
             let __result: ::anyhow::Result<()> = (|| { #body })();
             drop(#notifier_ident.stopping("Graceful shutdown"));
             __result
@@ -109,7 +109,7 @@ fn extract_notifier_param(input: &mut ItemFn) -> Result<syn::Ident, syn::Error> 
     if input.sig.inputs.len() != 1 {
         return Err(syn::Error::new_spanned(
             &input.sig,
-            "#[granola::service] requires exactly one parameter: notifier: Notifier",
+            "#[granola_runtime::service] requires exactly one parameter: notifier: Notifier",
         ));
     }
 
@@ -137,7 +137,7 @@ fn validate_return_type(input: &ItemFn) -> Result<(), syn::Error> {
     if matches!(input.sig.output, ReturnType::Default) {
         return Err(syn::Error::new_spanned(
             &input.sig,
-            "#[granola::service] function must return Result<()>",
+            "#[granola_runtime::service] function must return Result<()>",
         ));
     }
     Ok(())
@@ -227,7 +227,7 @@ mod tests {
         assert!(output_str.contains("__granola_service_main"));
         assert!(output_str.contains(". await"));
         assert!(output_str.contains("\"testd\""));
-        assert!(output_str.contains(":: granola"));
+        assert!(output_str.contains(":: granola_runtime"));
     }
 
     #[test]

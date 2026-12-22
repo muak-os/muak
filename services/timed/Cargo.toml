@@ -11,7 +11,7 @@ categories.workspace = true
 
 [dependencies]
 # Internal crates
-granola = { workspace = true }
+granola-runtime = { workspace = true }
 config = { workspace = true }
 
 # Async runtime

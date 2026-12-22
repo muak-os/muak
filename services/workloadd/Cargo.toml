@@ -30,7 +30,7 @@ tonic-prost = { workspace = true }
 btrfs = { workspace = true, features = ["linux"] }
 config = { workspace = true }
 fs-atomic-linux = { workspace = true }
-granola = { workspace = true }
+granola-runtime = { workspace = true }
 kmsg = { workspace = true }
 mac = { workspace = true, features = ["generate"] }
 net-runtime = { workspace = true }

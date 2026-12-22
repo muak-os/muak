@@ -4,8 +4,8 @@ use core::time::Duration;
 use std::time::{Instant, SystemTime};
 
 use anyhow::Result;
-use granola::runtime::notify::{Health, Notifier};
-use granola::runtime::signal::shutdown;
+use granola_runtime::notify::{Health, Notifier};
+use granola_runtime::signal;
 use net_loop::{Loop, Progress};
 use net_runtime::Runtime;
 
@@ -164,7 +164,7 @@ impl<R: Runtime> Service<R> {
             tokio::select! {
                 biased;
 
-                () = shutdown() => return Ok(false),
+                () = signal::shutdown() => return Ok(false),
                 result = self.driver.wait_event() => {
                     result?;
                 }
@@ -174,7 +174,7 @@ impl<R: Runtime> Service<R> {
             tokio::select! {
                 biased;
 
-                () = shutdown() => return Ok(false),
+                () = signal::shutdown() => return Ok(false),
                 result = self.driver.wait_event() => {
                     result?;
                 }
