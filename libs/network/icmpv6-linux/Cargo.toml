@@ -17,6 +17,7 @@ libc = { workspace = true }
 rustix = { workspace = true, features = ["net"] }
 
 # Internal
+net-sys-linux = { workspace = true }
 netmodel = { workspace = true }
 
 [lints]

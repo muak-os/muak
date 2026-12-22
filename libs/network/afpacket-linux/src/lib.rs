@@ -5,8 +5,9 @@
 pub mod error;
 
 use std::io;
-use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 
+use net_sys_linux::{device, index};
 use netmodel::Name;
 use rustix::net;
 use rustix::net::addr::{SocketAddrArg, SocketAddrLen, SocketAddrOpaque};
@@ -18,7 +19,6 @@ const ETH_ALEN_U8: u8 = 6;
 const ETH_PROTOCOL_IP: u16 = 0x0800_u16.to_be();
 const SOCK_ADDR_LL_LEN: SocketAddrLen = 20;
 const SOCK_ADDR_LL_INDEX_LEN: SocketAddrLen = 8;
-const IF_NAME_MAX: usize = 16;
 
 #[repr(C)]
 struct SockAddrLl {
@@ -56,10 +56,9 @@ unsafe impl SocketAddrArg for SockAddrLl {
 ///
 /// # Errors
 ///
-/// Returns [`AfpacketError::InvalidDevice`] when the link name cannot be applied, [`AfpacketError::InvalidDeviceLength`]
-/// when the name length does not fit the `socklen_t` range, [`AfpacketError::IndexOverflow`] when the interface index
-/// does not fit the `sockaddr_ll` index field, and [`AfpacketError::Io`] when socket creation, `SO_BINDTODEVICE`, the
-/// interface index lookup, or the interface bind fails.
+/// Returns [`AfpacketError::Sys`] when the link name cannot be applied or its index cannot be resolved,
+/// [`AfpacketError::IndexOverflow`] when the interface index does not fit the `sockaddr_ll` index field, and
+/// [`AfpacketError::Sys`] again when socket creation or the interface bind fails.
 pub fn open(link: &Name) -> Result<OwnedFd> {
     let fd = net::socket_with(
         net::AddressFamily::PACKET,
@@ -69,10 +68,9 @@ pub fn open(link: &Name) -> Result<OwnedFd> {
     )
     .map_err(io::Error::from)?;
 
-    bind_device(fd.as_fd(), link.as_str())?;
+    device::bind(fd.as_fd(), link.as_str())?;
 
-    let index =
-        net::netdevice::name_to_index(fd.as_fd(), link.as_str()).map_err(io::Error::from)?;
+    let index = index::resolve(link)?;
     let index = i32::try_from(index).map_err(|_error| AfpacketError::IndexOverflow)?;
 
     net::bind(fd.as_fd(), &make_sockaddr_ll(index, [0_u8; ETH_ALEN])).map_err(io::Error::from)?;
@@ -84,8 +82,9 @@ pub fn open(link: &Name) -> Result<OwnedFd> {
 ///
 /// # Errors
 ///
-/// Returns [`AfpacketError::NotBound`] when the descriptor is not a bound `AF_PACKET` socket and [`AfpacketError::Io`]
-/// when the send fails. [`std::io::ErrorKind::WouldBlock`] is a normal result for a non blocking socket.
+/// Returns [`AfpacketError::NotBound`] when the descriptor is not a bound `AF_PACKET` socket and
+/// [`AfpacketError::Sys`] when the send fails. [`std::io::ErrorKind::WouldBlock`] is a normal result for a non blocking
+/// socket.
 pub fn send(fd: BorrowedFd<'_>, frame: &[u8], dst: [u8; ETH_ALEN]) -> Result<usize> {
     let index = bound_if_index(fd)?;
 
@@ -104,48 +103,10 @@ pub fn send(fd: BorrowedFd<'_>, frame: &[u8], dst: [u8; ETH_ALEN]) -> Result<usi
 ///
 /// # Errors
 ///
-/// Returns [`AfpacketError::Io`] when the receive fails. [`std::io::ErrorKind::WouldBlock`] is a normal result for a
+/// Returns [`AfpacketError::Sys`] when the receive fails. [`std::io::ErrorKind::WouldBlock`] is a normal result for a
 /// non blocking socket.
 pub fn recv(fd: BorrowedFd<'_>, buf: &mut [u8]) -> Result<usize> {
     let (_flags, length) = net::recv(fd, buf, net::RecvFlags::empty()).map_err(io::Error::from)?;
-
-    Ok(length)
-}
-
-fn bind_device(fd: BorrowedFd<'_>, device: &str) -> Result<()> {
-    let mut name = [0_u8; IF_NAME_MAX];
-    let length = copy_device_name(&mut name, device)?;
-    let length =
-        libc::socklen_t::try_from(length).map_err(|_error| AfpacketError::InvalidDeviceLength)?;
-
-    // SAFETY: `name` holds a NUL terminated device name of `length` bytes and `fd` is a socket.
-    let result = unsafe {
-        libc::setsockopt(
-            fd.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_BINDTODEVICE,
-            name.as_ptr().cast::<libc::c_void>(),
-            length,
-        )
-    };
-
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(AfpacketError::Io(io::Error::last_os_error()))
-    }
-}
-
-fn copy_device_name(buffer: &mut [u8; IF_NAME_MAX], device: &str) -> Result<usize> {
-    let bytes = device.as_bytes();
-    let length = bytes.len().saturating_add(1);
-    if bytes.is_empty() || length > buffer.len() {
-        return Err(AfpacketError::InvalidDevice);
-    }
-
-    buffer.fill(0);
-    let (name, _terminator) = buffer.split_at_mut(bytes.len());
-    name.copy_from_slice(bytes);
 
     Ok(length)
 }
@@ -229,33 +190,6 @@ mod tests {
         assert_eq!(addr.hardware_addr_len, ETH_ALEN_U8);
         assert_eq!(addr.address[..ETH_ALEN], mac);
         assert_eq!(addr.address[ETH_ALEN..], [0, 0]);
-    }
-
-    #[test]
-    fn copy_device_name_rejects_names_that_do_not_fit() {
-        // ARRANGE
-        let mut buffer = [0_u8; IF_NAME_MAX];
-        let too_long = "a".repeat(IF_NAME_MAX);
-
-        // ACT
-        let result = copy_device_name(&mut buffer, &too_long);
-
-        // ASSERT
-        assert!(matches!(result, Err(AfpacketError::InvalidDevice)));
-    }
-
-    #[test]
-    fn copy_device_name_nul_terminates() {
-        // ARRANGE
-        let mut buffer = [0xff_u8; IF_NAME_MAX];
-
-        // ACT
-        let length = copy_device_name(&mut buffer, "eth0").expect("valid device name");
-
-        // ASSERT
-        assert_eq!(length, 5);
-        assert_eq!(buffer[..5], *b"eth0\0");
-        assert_eq!(buffer[5], 0);
     }
 
     #[test]

@@ -79,7 +79,8 @@ mod tests {
     #[test]
     fn invalid_input_leaf_conversion_keeps_the_kind() {
         // ARRANGE
-        let tokio_error = TokioError::from(afpacket_linux::error::AfpacketError::InvalidDevice);
+        let leaf = afpacket_linux::error::AfpacketError::from(NetSysError::InvalidName);
+        let tokio_error = TokioError::from(leaf);
 
         // ACT
         let error = io::Error::from(RuntimeError::from(tokio_error));
@@ -88,7 +89,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(
             error.to_string(),
-            "device name does not fit the SO_BINDTODEVICE buffer"
+            "device name must be non empty and shorter than IFNAMSIZ"
         );
     }
 }

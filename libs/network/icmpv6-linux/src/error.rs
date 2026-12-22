@@ -2,6 +2,7 @@
 
 use std::io;
 
+use net_sys_linux::error::NetSysError;
 use thiserror::Error;
 
 /// Errors reported by the raw `ICMPv6` socket adapter.
@@ -11,36 +12,28 @@ use thiserror::Error;
 )]
 #[derive(Debug, Error)]
 pub enum Icmpv6Error {
-    /// The device name is empty or does not fit the `SO_BINDTODEVICE` buffer.
-    #[error("device name does not fit the SO_BINDTODEVICE buffer")]
-    InvalidDevice,
-    /// The device name length does not fit the `socklen_t` range.
-    #[error("device name length exceeds socklen_t range")]
-    InvalidDeviceLength,
+    /// A shared Linux network primitive failed.
+    #[error(transparent)]
+    Sys(#[from] NetSysError),
     /// The `ICMP6_FILTER` option length does not fit the `socklen_t` range.
     #[error("ICMP6_FILTER length exceeds socklen_t range")]
     InvalidFilter,
-    /// Socket creation, option or data path operations failed.
-    #[error("icmpv6 socket operation failed: {0}")]
-    Io(#[from] io::Error),
+}
+
+impl From<io::Error> for Icmpv6Error {
+    fn from(source: io::Error) -> Self {
+        Self::Sys(NetSysError::Io(source))
+    }
 }
 
 impl From<Icmpv6Error> for io::Error {
     fn from(error: Icmpv6Error) -> Self {
         match error {
-            Icmpv6Error::InvalidDevice => io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "device name does not fit the SO_BINDTODEVICE buffer",
-            ),
-            Icmpv6Error::InvalidDeviceLength => io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "device name length exceeds socklen_t range",
-            ),
+            Icmpv6Error::Sys(source) => source.into(),
             Icmpv6Error::InvalidFilter => io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "ICMP6_FILTER length exceeds socklen_t range",
             ),
-            Icmpv6Error::Io(source) => source,
         }
     }
 }
@@ -53,31 +46,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn named_variants_convert_to_invalid_input() {
+    fn shared_invalid_name_converts_to_invalid_input() {
         // ARRANGE
-        let invalid_device = Icmpv6Error::InvalidDevice;
-        let invalid_device_length = Icmpv6Error::InvalidDeviceLength;
-        let invalid_filter = Icmpv6Error::InvalidFilter;
+        let error = Icmpv6Error::from(NetSysError::InvalidName);
 
         // ACT
-        let invalid_device = io::Error::from(invalid_device);
-        let invalid_device_length = io::Error::from(invalid_device_length);
-        let invalid_filter = io::Error::from(invalid_filter);
+        let error = io::Error::from(error);
 
         // ASSERT
-        assert_eq!(invalid_device.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(
-            invalid_device.to_string(),
-            "device name does not fit the SO_BINDTODEVICE buffer"
+            error.to_string(),
+            "device name must be non empty and shorter than IFNAMSIZ"
         );
-        assert_eq!(invalid_device_length.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn invalid_filter_converts_to_invalid_input() {
+        // ARRANGE
+        let error = Icmpv6Error::InvalidFilter;
+
+        // ACT
+        let error = io::Error::from(error);
+
+        // ASSERT
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(
-            invalid_device_length.to_string(),
-            "device name length exceeds socklen_t range"
-        );
-        assert_eq!(invalid_filter.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(
-            invalid_filter.to_string(),
+            error.to_string(),
             "ICMP6_FILTER length exceeds socklen_t range"
         );
     }
@@ -85,10 +80,10 @@ mod tests {
     #[test]
     fn io_conversion_keeps_the_source_kind() {
         // ARRANGE
-        let error = Icmpv6Error::Io(io::Error::from_raw_os_error(libc::EPERM));
+        let source = io::Error::from(io::ErrorKind::PermissionDenied);
 
         // ACT
-        let error = io::Error::from(error);
+        let error = io::Error::from(Icmpv6Error::from(source));
 
         // ASSERT
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);

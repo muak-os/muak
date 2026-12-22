@@ -11,6 +11,12 @@ use thiserror::Error;
 )]
 #[derive(Debug, Error)]
 pub enum NetSysError {
+    /// The device name is empty or does not fit the interface name buffer.
+    #[error("device name must be non empty and shorter than IFNAMSIZ")]
+    InvalidName,
+    /// The device name length does not fit the `socklen_t` range.
+    #[error("device name length exceeds socklen_t range")]
+    InvalidNameLength,
     /// The named link does not exist in the kernel.
     #[error("link {0} does not exist")]
     NotFound(netmodel::Name),
@@ -22,6 +28,14 @@ pub enum NetSysError {
 impl From<NetSysError> for io::Error {
     fn from(error: NetSysError) -> Self {
         match error {
+            NetSysError::InvalidName => io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "device name must be non empty and shorter than IFNAMSIZ",
+            ),
+            NetSysError::InvalidNameLength => io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "device name length exceeds socklen_t range",
+            ),
             NetSysError::NotFound(name) => io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("link {name} does not exist"),
@@ -37,6 +51,38 @@ pub type Result<T> = core::result::Result<T, NetSysError>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_name_converts_to_invalid_input() {
+        // ARRANGE
+        let error = NetSysError::InvalidName;
+
+        // ACT
+        let error = io::Error::from(error);
+
+        // ASSERT
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            error.to_string(),
+            "device name must be non empty and shorter than IFNAMSIZ"
+        );
+    }
+
+    #[test]
+    fn invalid_name_length_converts_to_invalid_input() {
+        // ARRANGE
+        let error = NetSysError::InvalidNameLength;
+
+        // ACT
+        let error = io::Error::from(error);
+
+        // ASSERT
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            error.to_string(),
+            "device name length exceeds socklen_t range"
+        );
+    }
 
     #[test]
     fn not_found_converts_to_a_not_found_error() {

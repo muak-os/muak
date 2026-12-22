@@ -13,10 +13,10 @@ categories = ["network-programming", "os::linux-apis"]
 thiserror = { workspace = true }
 
 # System/platform APIs
-libc = { workspace = true }
 rustix = { workspace = true, features = ["net"] }
 
 # Internal
+net-sys-linux = { workspace = true }
 netmodel = { workspace = true }
 
 [lints]

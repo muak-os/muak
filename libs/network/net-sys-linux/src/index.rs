@@ -2,22 +2,20 @@
 
 use std::io;
 
+use crate::device::{self, IF_NAME_MAX};
 use crate::error::{NetSysError, Result};
 
 /// Resolves an interface name to its kernel index.
 ///
 /// # Errors
 ///
-/// Returns [`NetSysError::NotFound`] when the link does not exist and [`NetSysError::Io`] for any other operating system
-/// error.
+/// Returns [`NetSysError::InvalidName`] when the name does not fit the interface name buffer, [`NetSysError::NotFound`]
+/// when the link does not exist and [`NetSysError::Io`] for any other operating system error.
 pub fn resolve(name: &netmodel::Name) -> Result<u32> {
-    let text = name.as_str();
-    let mut buffer = [0_u8; 16];
-    for (slot, byte) in buffer.iter_mut().zip(text.bytes()) {
-        *slot = byte;
-    }
-    // SAFETY: the buffer is 16 bytes, the name is at most 15 bytes, so the
-    // copied name is NUL terminated and the pointer is valid for the call.
+    let mut buffer = [0_u8; IF_NAME_MAX];
+    device::copy(name.as_str(), &mut buffer)?;
+
+    // SAFETY: `buffer` holds a NUL terminated interface name and the pointer is valid for the call.
     let index = unsafe { libc::if_nametoindex(buffer.as_ptr().cast()) };
     if index == 0 {
         return Err(missing(name, io::Error::last_os_error()));

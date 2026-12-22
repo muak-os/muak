@@ -9,12 +9,12 @@ keywords = ["tun", "tap", "linux", "network"]
 categories = ["network-programming", "os::linux-apis"]
 
 [dependencies]
-# Error handling
-thiserror = { workspace = true }
-
 # System/platform APIs
 libc = { workspace = true }
 rustix = { workspace = true }
+
+# Internal
+net-sys-linux = { workspace = true }
 
 [lints]
 workspace = true
