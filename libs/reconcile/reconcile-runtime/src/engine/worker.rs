@@ -8,7 +8,8 @@ use reconcile_client::wire::object::Resource;
 use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 
-use super::{Config, Step, Worker, work};
+use super::{Config, Worker, work};
+use crate::Outcome;
 use crate::cache::Cache;
 use crate::clock::Timer;
 use crate::feed::{Event, connected};
@@ -67,13 +68,13 @@ impl<H: Worker> State<H> {
             .await;
 
         match result {
-            Ok(Step::Done) => self.queue.done(&key),
-            Ok(Step::RequeueAfter(duration)) => {
+            Ok(Outcome::Done) => self.queue.done(&key),
+            Ok(Outcome::RequeueAfter(duration)) => {
                 let now = timer.now_ms();
                 self.queue
                     .reschedule(&key, now, work::duration_ms(duration));
             }
-            Ok(Step::RequeueImmediate) => {
+            Ok(Outcome::RequeueImmediate) => {
                 let now = timer.now_ms();
                 self.queue.reschedule(&key, now, 0);
             }

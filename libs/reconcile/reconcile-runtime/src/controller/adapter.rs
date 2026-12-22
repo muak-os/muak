@@ -8,8 +8,9 @@ use reconcile_client::wire::object::Resource;
 use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 
-use super::{Context, Handler, Outcome};
-use crate::engine::{Step, Worker};
+use super::{Context, Handler};
+use crate::Outcome;
+use crate::engine::Worker;
 use crate::feed::connected;
 
 pub(super) struct Adapter<H>(pub(super) H);
@@ -23,7 +24,7 @@ impl<H: Handler> Worker for Adapter<H> {
         kind: &'a ResolvedKind,
         client: &'a mut Option<ApiClient>,
         socket: &'a Path,
-    ) -> impl Future<Output = Result<Step, RuntimeError>> + Send + 'a {
+    ) -> impl Future<Output = Result<Outcome, RuntimeError>> + Send + 'a {
         reconcile(self, resource, kind, client, socket)
     }
 }
@@ -34,14 +35,9 @@ async fn reconcile<H: Handler>(
     kind: &ResolvedKind,
     client: &mut Option<ApiClient>,
     socket: &Path,
-) -> Result<Step, RuntimeError> {
+) -> Result<Outcome, RuntimeError> {
     let api = connected(client, socket).await?;
     let context = Context::new(api, kind);
-    let outcome = adapter.0.reconcile(resource, context).await?;
 
-    Ok(match outcome {
-        Outcome::Done => Step::Done,
-        Outcome::RequeueAfter(duration) => Step::RequeueAfter(duration),
-        Outcome::RequeueImmediate => Step::RequeueImmediate,
-    })
+    adapter.0.reconcile(resource, context).await
 }

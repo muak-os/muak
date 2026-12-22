@@ -3,7 +3,6 @@
 mod adapter;
 
 use core::future::Future;
-use core::time::Duration;
 use std::path::PathBuf;
 
 use adapter::Adapter;
@@ -14,18 +13,7 @@ use reconcile_client_unix::transport::ApiClient;
 use serde_json::Value;
 
 use crate::clock::Timer;
-use crate::{Config, Handle, engine};
-
-/// Outcome returned by a controller reconcile callback.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    /// Reconciliation finished for now and the key is forgotten.
-    Done,
-    /// Reconcile the key again after the given delay.
-    RequeueAfter(Duration),
-    /// Reconcile the key again immediately via the ready queue.
-    RequeueImmediate,
-}
+use crate::{Config, Handle, Outcome, engine};
 
 /// Borrowed client context passed to controller callbacks for latest-resource writes.
 pub struct Context<'a> {

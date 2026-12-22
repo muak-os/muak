@@ -9,7 +9,8 @@ use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 
 use super::Handler;
-use crate::engine::{Step, Worker};
+use crate::Outcome;
+use crate::engine::Worker;
 use crate::feed::connected;
 
 pub(super) struct Adapter<H>(pub(super) H);
@@ -23,7 +24,7 @@ impl<H: Handler> Worker for Adapter<H> {
         kind: &'a ResolvedKind,
         client: &'a mut Option<ApiClient>,
         socket: &'a Path,
-    ) -> impl Future<Output = Result<Step, RuntimeError>> + Send + 'a {
+    ) -> impl Future<Output = Result<Outcome, RuntimeError>> + Send + 'a {
         converge(self, resource, kind, client, socket)
     }
 }
@@ -34,9 +35,9 @@ async fn converge<H: Handler>(
     kind: &ResolvedKind,
     client: &mut Option<ApiClient>,
     socket: &Path,
-) -> Result<Step, RuntimeError> {
+) -> Result<Outcome, RuntimeError> {
     let Some(update) = adapter.0.converge(&resource).await? else {
-        return Ok(Step::Done);
+        return Ok(Outcome::Done);
     };
     let api = connected(client, socket).await?;
     api.update_status(
@@ -48,5 +49,5 @@ async fn converge<H: Handler>(
     )
     .await?;
 
-    Ok(Step::Done)
+    Ok(Outcome::Done)
 }

@@ -2,6 +2,7 @@
 
 use alloc::collections::VecDeque;
 use core::convert::Infallible;
+use core::future::Future;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
@@ -13,13 +14,21 @@ use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use reconcile_runtime::clock::Timer;
-use reconcile_runtime::{Cardinality, ResolvedKind};
-use serde_json::{Value, json};
+use reconcile_runtime::feed::Config as WatchConfig;
+use reconcile_runtime::{Cardinality, Config, ResolvedKind};
+use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_stream::wrappers::ReceiverStream;
+
+#[macro_export]
+macro_rules! timed {
+    ($($body:tt)*) => {
+        $crate::common::timed(async { $($body)* })
+    };
+}
 
 /// Default timeout applied to test waits.
 pub(crate) const TEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -306,10 +315,17 @@ impl TestServer {
         &self.path
     }
 
-    async fn ack<F: FnOnce(oneshot::Sender<()>) -> Control>(&self, make: F) {
+    async fn ask<F, R>(&self, make: F) -> R
+    where
+        F: FnOnce(oneshot::Sender<R>) -> Control,
+    {
         let (reply, received) = oneshot::channel();
         let _result = self.control.send(Message::Control(make(reply)));
-        let _result = received.await;
+        received.await.unwrap()
+    }
+
+    async fn ack<F: FnOnce(oneshot::Sender<()>) -> Control>(&self, make: F) {
+        self.ask(make).await;
     }
 
     /// Queues the next watch open plan.
@@ -353,22 +369,17 @@ impl TestServer {
 
     /// Waits until at least the given number of watches are open and returns their targets.
     pub(crate) async fn await_watches(&self, count: usize) -> Vec<String> {
-        let (reply, received) = oneshot::channel();
-        let _result = self
-            .control
-            .send(Message::Control(Control::AwaitWatch { count, reply }));
-        received.await.unwrap()
+        self.ask(|reply| Control::AwaitWatch { count, reply }).await
     }
 
     /// Sends one raw line to a watch stream and reports success.
     pub(crate) async fn send_watch_raw(&self, target: &str, line: &str) -> bool {
-        let (reply, received) = oneshot::channel();
-        let _result = self.control.send(Message::Control(Control::SendWatch {
+        self.ask(|reply| Control::SendWatch {
             target: target.to_owned(),
             line: line.to_owned(),
             reply,
-        }));
-        received.await.unwrap()
+        })
+        .await
     }
 
     /// Serializes and sends one JSON value to a watch stream.
@@ -407,21 +418,16 @@ impl TestServer {
 
     /// Reports whether the target watch stream is closed.
     pub(crate) async fn watch_closed(&self, target: &str) -> bool {
-        let (reply, received) = oneshot::channel();
-        let _result = self.control.send(Message::Control(Control::WatchClosed {
+        self.ask(|reply| Control::WatchClosed {
             target: target.to_owned(),
             reply,
-        }));
-        received.await.unwrap()
+        })
+        .await
     }
 
     /// Returns the recorded requests.
     pub(crate) async fn requests(&self) -> Vec<RequestRecord> {
-        let (reply, received) = oneshot::channel();
-        let _result = self
-            .control
-            .send(Message::Control(Control::Requests(reply)));
-        received.await.unwrap()
+        self.ask(Control::Requests).await
     }
 }
 
@@ -469,11 +475,7 @@ impl Actor {
             target: target.to_owned(),
             body: body.to_vec(),
         });
-        let (path, _query) = target
-            .split_once('?')
-            .map_or((target, ""), |(path_part, query_part)| {
-                (path_part, query_part)
-            });
+        let path = target.split_once('?').map_or(target, |(path, _)| path);
         if method == "GET" && path == "/apis" {
             return script_spec(&Script::ok(self.catalog.clone()));
         }
@@ -656,6 +658,11 @@ impl Actor {
     }
 }
 
+/// Runs a future under the default test timeout.
+pub(crate) async fn timed<F: Future>(future: F) -> F::Output {
+    tokio::time::timeout(TEST_TIMEOUT, future).await.unwrap()
+}
+
 /// Polls until at least the minimum number of requests are recorded.
 pub(crate) async fn wait_for_requests(server: &TestServer, minimum: usize) -> Vec<RequestRecord> {
     loop {
@@ -715,6 +722,73 @@ pub(crate) fn gadget_kind() -> ResolvedKind {
         cardinality: Cardinality::Many,
         print_columns: Vec::new(),
     }
+}
+
+/// Returns the controller and executor runtime configuration shared by tests.
+pub(crate) fn runtime_config() -> Config {
+    Config {
+        queue_capacity: 8,
+        base_delay_ms: 100,
+        max_delay_ms: 250,
+        max_attempts: None,
+        conflict_rate_per_sec: 10,
+        conflict_burst: 10,
+        watch: WatchConfig {
+            base_delay_ms: 100,
+            max_delay_ms: 5000,
+        },
+    }
+}
+
+/// Returns the watcher reconnect configuration shared by feed tests.
+pub(crate) fn watch_config() -> WatchConfig {
+    WatchConfig {
+        base_delay_ms: 100,
+        max_delay_ms: 250,
+    }
+}
+
+/// Parses a recorded request body as JSON.
+pub(crate) fn request_json(body: &[u8]) -> Value {
+    serde_json::from_slice(body).unwrap()
+}
+
+/// Builds a watch event object wrapping a resource value.
+pub(crate) fn event(event_type: &str, resource: Value) -> Value {
+    let mut object = Map::new();
+    object.insert(String::from("type"), Value::from(event_type));
+    object.insert(String::from("resource"), resource);
+
+    Value::Object(object)
+}
+
+/// Builds a bookmark watch event.
+pub(crate) fn bookmark(resource_version: u64) -> Value {
+    json!({"type": "bookmark", "resource_version": resource_version})
+}
+
+/// Builds a default Widget resource value with the given name and version.
+pub(crate) fn resource_value(name: &str, resource_version: u64) -> Value {
+    let mut resource = FakeResource::widget(name);
+    resource.resource_version = resource_version;
+    resource.build()
+}
+
+/// Builds an event for a resource produced by the given kind factory.
+pub(crate) fn resource_event(
+    event_type: &str,
+    kind_factory: fn(&str) -> FakeResource,
+    name: &str,
+    resource_version: u64,
+) -> Value {
+    let mut resource = kind_factory(name);
+    resource.resource_version = resource_version;
+    event(event_type, resource.build())
+}
+
+/// Builds a Widget watch event with the given version.
+pub(crate) fn widget_event(event_type: &str, name: &str, resource_version: u64) -> Value {
+    resource_event(event_type, FakeResource::widget, name, resource_version)
 }
 
 /// Returns the default test catalog JSON.

@@ -13,6 +13,8 @@ pub mod executor;
 pub mod feed;
 mod scheduler;
 
+use core::time::Duration;
+
 use reconcile_client::wire::{identity, object};
 use tokio::task::JoinHandle;
 
@@ -44,6 +46,17 @@ pub type ApiCallError = reconcile_client_unix::error::ApiCallError;
 
 /// Error returned by runtime watcher, controller, executor, and API helper operations.
 pub type RuntimeError = reconcile_client_unix::error::ClientError;
+
+/// Outcome of one reconciliation step returned by a controller callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Reconciliation finished for now and the key is forgotten.
+    Done,
+    /// Reconcile the key again after the given delay.
+    RequeueAfter(Duration),
+    /// Reconcile the key again immediately via the ready queue.
+    RequeueImmediate,
+}
 
 /// Controller loop configuration shared with executor loops.
 #[derive(Clone, Debug, PartialEq, Eq)]

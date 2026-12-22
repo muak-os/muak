@@ -5,7 +5,6 @@ mod work;
 mod worker;
 
 use core::future::Future;
-use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use reconcile_client::catalog::ResolvedKind;
@@ -14,18 +13,8 @@ use reconcile_client_unix::error::ClientError as RuntimeError;
 use reconcile_client_unix::transport::ApiClient;
 use tokio::task::JoinHandle;
 
-use crate::Config;
 use crate::clock::Timer;
-
-/// Outcome of one shared-engine reconciliation step.
-pub(crate) enum Step {
-    /// The key is complete and forgotten.
-    Done,
-    /// The key is rescheduled after the given delay.
-    RequeueAfter(Duration),
-    /// The key is rescheduled immediately via the ready queue.
-    RequeueImmediate,
-}
+use crate::{Config, Outcome};
 
 /// Adapter contract connecting controller and executor callbacks to the shared engine.
 pub(crate) trait Worker: Send + 'static {
@@ -39,7 +28,7 @@ pub(crate) trait Worker: Send + 'static {
         kind: &'a ResolvedKind,
         client: &'a mut Option<ApiClient>,
         socket: &'a Path,
-    ) -> impl Future<Output = Result<Step, RuntimeError>> + Send + 'a;
+    ) -> impl Future<Output = Result<Outcome, RuntimeError>> + Send + 'a;
 }
 
 /// Spawns the shared work loop with watcher, queue, and handler.
