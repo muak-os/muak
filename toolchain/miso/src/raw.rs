@@ -70,8 +70,10 @@ impl Plan {
 /// Returns an error when a blob overlaps the GPT or another blob, or when the
 /// ESP does not fit the requested disk geometry.
 pub fn plan(layout: &Layout<'_>, extents: &[Extent]) -> Result<Plan> {
-    let partition_start = partition_start(extents);
-    validate_blobs(extents, partition_start)?;
+    let mut extents = extents.to_vec();
+    extents.sort_by_key(|extent| extent.offset);
+    let partition_start = partition_start(&extents);
+    validate_blobs(&extents, partition_start)?;
     let partition_start_lba = partition_start.div_ceil(SECTOR_SIZE);
     let request = efi_request(partition_start_lba, layout.total_size);
     let disk_sectors = smallest_disk(
@@ -81,8 +83,6 @@ pub fn plan(layout: &Layout<'_>, extents: &[Extent]) -> Result<Plan> {
         IMAGE_DISK_GUID,
         &request,
     )?;
-    let mut extents = extents.to_vec();
-    extents.sort_by_key(|extent| extent.offset);
 
     Ok(Plan {
         disk_sectors,
@@ -171,11 +171,10 @@ const fn efi_request(start_lba: u64, esp_size: u64) -> PlacementRequest<'static>
         .start(Start::AtOrAfter(start_lba))
 }
 
-fn validate_blobs(extents: &[Extent], partition_start: u64) -> Result<()> {
+// Requires `sorted` ordered by offset so the overlap check is a single pass.
+fn validate_blobs(sorted: &[Extent], partition_start: u64) -> Result<()> {
     let gpt_end = gpt_plan::primary_gpt_size(SECTOR_SIZE);
     let mut prev_end = 0_u64;
-    let mut sorted: Vec<&Extent> = extents.iter().collect();
-    sorted.sort_by_key(|extent| extent.offset);
 
     for extent in sorted {
         if extent.offset < gpt_end {
@@ -329,6 +328,126 @@ mod tests {
 
         // ACT
         let result = plan(&layout, &[extent]);
+
+        // ASSERT
+        assert!(matches!(result, Err(MisoError::Gpt(_))));
+    }
+
+    #[test]
+    fn plan_sorts_extents_by_offset() {
+        // ARRANGE
+        let uki = vec![0xCC_u8; 1024];
+        let uki_size = u64::try_from(uki.len()).unwrap_or(0);
+
+        let files = &[FileMeta::new(Arch::X86_64.boot_path(), uki_size)];
+        let layout = compute(files).expect("compute layout");
+        let late = Extent {
+            offset: 64 * 1024,
+            size: 512,
+        };
+        let early = Extent {
+            offset: 32 * 1024,
+            size: 1024,
+        };
+
+        // ACT
+        let planned = plan(&layout, &[late, early]).expect("raw::plan must succeed");
+
+        // ASSERT
+        assert_eq!(planned.extents, [early, late]);
+    }
+
+    #[test]
+    fn plan_keeps_the_order_of_equal_offset_extents() {
+        // ARRANGE
+        let uki = vec![0xCC_u8; 1024];
+        let uki_size = u64::try_from(uki.len()).unwrap_or(0);
+
+        let files = &[FileMeta::new(Arch::X86_64.boot_path(), uki_size)];
+        let layout = compute(files).expect("compute layout");
+        let empty = Extent {
+            offset: 64 * 1024,
+            size: 0,
+        };
+        let payload = Extent {
+            offset: 64 * 1024,
+            size: 512,
+        };
+
+        // ACT
+        let planned = plan(&layout, &[empty, payload]).expect("raw::plan must succeed");
+
+        // ASSERT
+        assert_eq!(planned.extents, [empty, payload]);
+    }
+
+    #[test]
+    fn write_accepts_blobs_in_any_order() {
+        // ARRANGE
+        let uki = vec![0xCC_u8; 1024];
+        let uki_size = u64::try_from(uki.len()).unwrap_or(0);
+        let mut uki_cursor = Cursor::new(uki);
+
+        let files = &[FileMeta::new(Arch::X86_64.boot_path(), uki_size)];
+        let layout = compute(files).expect("compute layout");
+        let early = Extent {
+            offset: 32 * 1024,
+            size: 512,
+        };
+        let late = Extent {
+            offset: 64 * 1024,
+            size: 512,
+        };
+        let planned = plan(&layout, &[late, early]).expect("raw::plan must succeed");
+
+        let mut late_cursor = Cursor::new(vec![0xB2_u8; 512]);
+        let mut early_cursor = Cursor::new(vec![0xA1_u8; 512]);
+        let mut blobs = [
+            Blob {
+                extent: late,
+                reader: &mut late_cursor,
+            },
+            Blob {
+                extent: early,
+                reader: &mut early_cursor,
+            },
+        ];
+        let mut readers: Vec<&mut dyn Read> = vec![&mut uki_cursor];
+        let mut out = Cursor::new(Vec::new());
+
+        // ACT
+        write(&planned, &layout, &mut readers, &mut blobs, &mut out)
+            .expect("raw::write must accept unordered blobs");
+
+        // ASSERT
+        let img = out.into_inner();
+        let early_start = usize::try_from(early.offset).unwrap_or(0);
+        let late_start = usize::try_from(late.offset).unwrap_or(0);
+        assert_eq!(img.get(early_start), Some(&0xA1));
+        assert_eq!(img.get(late_start), Some(&0xB2));
+    }
+
+    #[test]
+    fn overlapping_blobs_are_rejected() {
+        // ARRANGE
+        let uki = vec![0xCC_u8; 1024];
+        let uki_size = u64::try_from(uki.len()).unwrap_or(0);
+
+        let files = &[FileMeta::new(Arch::X86_64.boot_path(), uki_size)];
+        let layout = compute(files).expect("compute layout");
+        let extents = [
+            Extent {
+                offset: 64 * 1024,
+                size: 4096,
+            },
+            Extent {
+                offset: 64 * 1024,
+                size: 512,
+            },
+        ];
+
+        // ACT
+        let result = plan(&layout, &extents);
 
         // ASSERT
         assert!(matches!(result, Err(MisoError::Gpt(_))));
