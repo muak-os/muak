@@ -17,10 +17,8 @@ pub const STATE_EXTENSION: &str = "toml";
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
 
-// Upper bound on stat/read/stat retries when the auth state file is rewritten mid-read.
 const READ_ATTEMPTS: usize = 4;
 
-// Cached auth state with mtime-based invalidation.
 struct Cache {
     data: RwLock<State>,
     mtime: AtomicU64,
@@ -126,7 +124,6 @@ pub fn load_from_path(path: &Path) -> Result<State> {
     }
 }
 
-// Reloads `cache` from `path` when the file mtime no longer matches the cached one.
 fn reload_if_stale(cache: &Cache, path: &Path) -> Result<()> {
     let current_mtime = file_mtime(path);
     let cached_mtime = cache.mtime.load(Ordering::Relaxed);
@@ -145,10 +142,6 @@ fn reload_if_stale(cache: &Cache, path: &Path) -> Result<()> {
 }
 
 // Loads the auth config and its mtime from `path`.
-//
-// The file is stat-read-stat checked so the returned contents and mtime belong to
-// the same revision. Should the file keep changing, the content read before the
-// last stat is returned together with the older mtime, so the next check reloads.
 fn load_with_mtime(path: &Path) -> Result<(State, u64)> {
     if !path.exists() {
         return Ok((State::default(), 0));
@@ -169,7 +162,6 @@ fn load_with_mtime(path: &Path) -> Result<(State, u64)> {
     Ok((Toml::decode(&contents)?, mtime))
 }
 
-// Returns the mtime of a file in nanoseconds since epoch, or 0 if unavailable.
 fn file_mtime(path: &Path) -> u64 {
     std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())

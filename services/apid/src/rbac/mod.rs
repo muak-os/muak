@@ -34,9 +34,6 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
         | MethodRequirement::MaintenanceOrPermission(required) => {
             let fingerprint = client_fingerprint.ok_or(RbacError::Unauthenticated)?;
 
-            // `current` caches the parsed auth state and only re-reads it when the
-            // file mtime changed, so reload and revocation stay prompt while the
-            // hot path only pays one mtime check and a read lock.
             let auth = config::auth::current().map_err(|_config| RbacError::Internal)?;
 
             authorize(&auth, fingerprint, required)
@@ -44,7 +41,6 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
     }
 }
 
-// Authorizes a known fingerprint against the given auth state without copying it.
 fn authorize(
     auth: &config::auth::State,
     fingerprint: &str,
