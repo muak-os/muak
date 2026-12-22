@@ -146,10 +146,12 @@ pub trait Store {
 
     /// Streams a firmware variable payload without platform storage metadata.
     ///
+    /// The visitor returns whether more chunks are wanted.
+    ///
     /// # Errors
     ///
     /// Returns an error if the store cannot read the firmware variable.
-    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, Self::Error>;
+    fn read<V: FnMut(&[u8]) -> bool>(&self, id: &Id, visit: &mut V) -> Result<bool, Self::Error>;
 
     /// Writes a firmware variable update.
     ///

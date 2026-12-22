@@ -1,9 +1,9 @@
 //! Linux `efivarfs` variable storage.
 
 use alloc::borrow::ToOwned as _;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use alloc::{format, vec};
 use core::ffi::c_long;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Error as IoError, ErrorKind, Read as _, Write as _};
@@ -23,6 +23,9 @@ const ATTRIBUTES_SIZE: usize = 4;
 
 // Size of the stack buffer used to stream variable payloads.
 const READ_BUFFER_SIZE: usize = 4096;
+
+// Size of the stack buffer used to frame variable payloads for writes.
+const WRITE_BUFFER_SIZE: usize = 4096;
 
 // Marker file indicating `efivarfs` is mounted and usable.
 const SECURE_BOOT_MARKER: &str = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
@@ -58,7 +61,7 @@ impl Store for Linux {
         mount_efivarfs(self)
     }
 
-    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool> {
+    fn read<V: FnMut(&[u8]) -> bool>(&self, id: &Id, visit: &mut V) -> Result<bool> {
         let Some(mut file) = open_payload(self, id)? else {
             return Ok(false);
         };
@@ -81,14 +84,18 @@ impl Store for Linux {
             .truncate(false)
             .open(file_path)?;
 
-        file.write_all(&encode_update(&update)?)?;
+        write_payload(&mut file, &update)?;
         file.flush()?;
 
         Ok(())
     }
 }
 
-fn stream(file: &mut File, buffer: &mut [u8], visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<()> {
+fn stream<V: FnMut(&[u8]) -> bool>(
+    file: &mut File,
+    buffer: &mut [u8],
+    visit: &mut V,
+) -> Result<()> {
     loop {
         let Some(chunk) = read_chunk(file, buffer)? else {
             return Ok(());
@@ -125,15 +132,38 @@ fn open_payload(store: &Linux, id: &Id) -> Result<Option<File>> {
     }
 }
 
+// Frames `update` and writes it as the single `efivarfs` write the kernel requires.
+fn write_payload(file: &mut File, update: &Update<'_>) -> Result<()> {
+    let mut buffer = [0_u8; WRITE_BUFFER_SIZE];
+
+    match buffer.get_mut(..payload_size(update)?) {
+        Some(payload) => {
+            encode_into(update, payload);
+            file.write_all(payload)?;
+        }
+        None => file.write_all(&encode_update(update)?)?,
+    }
+
+    Ok(())
+}
+
 fn encode_update(update: &Update<'_>) -> Result<Vec<u8>> {
-    let capacity = ATTRIBUTES_SIZE
-        .checked_add(update.data().len())
-        .ok_or_else(|| FirmwareError::Variable("efivar payload size overflow".to_owned()))?;
-    let mut payload = Vec::with_capacity(capacity);
-    payload.extend_from_slice(&update.attributes().to_le_bytes());
-    payload.extend_from_slice(update.data());
+    let mut payload = vec![0_u8; payload_size(update)?];
+    encode_into(update, &mut payload);
 
     Ok(payload)
+}
+
+fn payload_size(update: &Update<'_>) -> Result<usize> {
+    ATTRIBUTES_SIZE
+        .checked_add(update.data().len())
+        .ok_or_else(|| FirmwareError::Variable("efivar payload size overflow".to_owned()))
+}
+
+const fn encode_into(update: &Update<'_>, payload: &mut [u8]) {
+    let (attributes, data) = payload.split_at_mut(ATTRIBUTES_SIZE);
+    attributes.copy_from_slice(&update.attributes().to_le_bytes());
+    data.copy_from_slice(update.data());
 }
 
 fn path(store: &Linux, id: &Id) -> PathBuf {
@@ -479,6 +509,57 @@ mod tests {
 
         // ASSERT
         assert_eq!(stored, expected, "efivarfs header must precede data");
+    }
+
+    #[test]
+    fn write_stores_a_payload_that_fills_the_stack_buffer() {
+        // ARRANGE
+        let context = Context::new("write-fits", true).expect("test context");
+        fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
+        let attributes = 7_u32;
+        let data: Vec<u8> = (0_u8..=255)
+            .cycle()
+            .take(WRITE_BUFFER_SIZE - ATTRIBUTES_SIZE)
+            .collect();
+        let mut expected = attributes.to_le_bytes().to_vec();
+        expected.extend_from_slice(&data);
+
+        // ACT
+        context
+            .store
+            .write(Update::new(sample(), attributes, &data))
+            .expect("write variable");
+        let stored = fs::read(context.path(&sample())).expect("read variable");
+
+        // ASSERT
+        assert_eq!(
+            stored, expected,
+            "a payload filling the stack buffer must be written unchanged"
+        );
+    }
+
+    #[test]
+    fn write_stores_an_oversized_payload() {
+        // ARRANGE
+        let context = Context::new("write-large", true).expect("test context");
+        fs::create_dir_all(&context.store.efivarfs_path).expect("create efivarfs dir");
+        let attributes = 7_u32;
+        let data: Vec<u8> = (0_u8..=255).cycle().take(WRITE_BUFFER_SIZE).collect();
+        let mut expected = attributes.to_le_bytes().to_vec();
+        expected.extend_from_slice(&data);
+
+        // ACT
+        context
+            .store
+            .write(Update::new(sample(), attributes, &data))
+            .expect("write variable");
+        let stored = fs::read(context.path(&sample())).expect("read variable");
+
+        // ASSERT
+        assert_eq!(
+            stored, expected,
+            "payloads beyond the stack buffer must be written unchanged"
+        );
     }
 
     #[test]

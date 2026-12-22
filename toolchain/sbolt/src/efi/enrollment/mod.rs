@@ -244,10 +244,10 @@ mod tests {
             Ok(true)
         }
 
-        fn read(
+        fn read<V: FnMut(&[u8]) -> bool>(
             &self,
             _id: &Id,
-            _visit: &mut dyn FnMut(&[u8]) -> bool,
+            _visit: &mut V,
         ) -> core::result::Result<bool, FirmwareError> {
             Ok(false)
         }

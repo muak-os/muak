@@ -125,7 +125,7 @@ impl Store for Firmware {
         Ok(self.ready)
     }
 
-    fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, FirmwareError> {
+    fn read<V: FnMut(&[u8]) -> bool>(&self, id: &Id, visit: &mut V) -> Result<bool, FirmwareError> {
         if self.fails_reads {
             return Err(FirmwareError::Variable("injected read failure".to_owned()));
         }

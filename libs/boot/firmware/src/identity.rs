@@ -224,7 +224,11 @@ mod tests {
             Ok(true)
         }
 
-        fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, Infallible> {
+        fn read<V: FnMut(&[u8]) -> bool>(
+            &self,
+            id: &Id,
+            visit: &mut V,
+        ) -> Result<bool, Infallible> {
             Ok(visit_variable(&self.variables, id, visit))
         }
 
@@ -253,10 +257,10 @@ mod tests {
         }
     }
 
-    fn visit_variable(
+    fn visit_variable<V: FnMut(&[u8]) -> bool>(
         variables: &[(Id, Vec<u8>)],
         id: &Id,
-        visit: &mut dyn FnMut(&[u8]) -> bool,
+        visit: &mut V,
     ) -> bool {
         let found = variables.iter().find(|entry| entry.0 == *id);
         let Some(entry) = found else {
