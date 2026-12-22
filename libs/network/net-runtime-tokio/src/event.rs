@@ -42,7 +42,10 @@ impl Events {
 
 impl net_runtime::Events for super::Tokio {
     async fn next(&self) -> net_runtime::error::Result<LinkEvent> {
-        Ok(self.events.next().await?)
+        let event = self.events.next().await?;
+        self.indices.forget_event(&event).await;
+
+        Ok(event)
     }
 }
 

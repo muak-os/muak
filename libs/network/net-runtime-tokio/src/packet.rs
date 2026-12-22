@@ -1,7 +1,6 @@
 //! Raw layer 2 packet port over `AF_PACKET` and tokio readiness.
 
 use std::io;
-use std::os::fd::AsFd as _;
 
 use ip_method::{SocketKind, SocketSpec};
 use net_runtime::SocketId;
@@ -42,9 +41,9 @@ async fn open(runtime: &super::Tokio, spec: &SocketSpec) -> Result<SocketId> {
         ));
     }
 
-    let fd = afpacket_linux::open(&spec.link)?;
+    let socket = afpacket_linux::open(&spec.link)?;
     // SAFETY: the runtime owns the descriptor for the whole registration.
-    let socket = unsafe { AsyncFd::register(fd) }.map_err(io::Error::from)?;
+    let socket = unsafe { AsyncFd::register(socket) }.map_err(io::Error::from)?;
 
     Ok(runtime.packet.insert(&runtime.ids, socket).await)
 }
@@ -54,8 +53,8 @@ async fn recv(runtime: &super::Tokio, id: SocketId, buf: &mut [u8]) -> Result<us
     let socket = sockets.get(&id).ok_or_else(socket::not_found)?;
 
     Ok(socket
-        .async_io(Interest::READABLE, |fd| {
-            afpacket_linux::recv(fd.as_fd(), buf).map_err(io::Error::from)
+        .async_io(Interest::READABLE, |socket| {
+            socket.recv(buf).map_err(io::Error::from)
         })
         .await?)
 }
@@ -65,8 +64,8 @@ async fn send(runtime: &super::Tokio, id: SocketId, frame: &[u8]) -> Result<usiz
     let socket = sockets.get(&id).ok_or_else(socket::not_found)?;
 
     Ok(socket
-        .async_io(Interest::WRITABLE, |fd| {
-            afpacket_linux::send(fd.as_fd(), frame, BROADCAST).map_err(io::Error::from)
+        .async_io(Interest::WRITABLE, |socket| {
+            socket.send(frame, BROADCAST).map_err(io::Error::from)
         })
         .await?)
 }

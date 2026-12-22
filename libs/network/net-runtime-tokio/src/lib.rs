@@ -2,9 +2,12 @@
 
 #![warn(missing_docs)]
 
+extern crate alloc;
+
 pub mod error;
 
 mod address;
+mod cache;
 mod clock;
 mod control;
 mod entropy;
@@ -28,7 +31,8 @@ pub struct Tokio {
     route: control::Handle,
     events: event::Events,
     ids: socket::Ids,
-    packet: socket::Table<AsyncFd<OwnedFd>>,
+    indices: cache::Index,
+    packet: socket::Table<AsyncFd<afpacket_linux::Socket>>,
     icmpv6: socket::Table<AsyncFd<OwnedFd>>,
     udp: socket::Table<UdpSocket>,
     clock: net_sys_linux::clock::Clock,
@@ -52,6 +56,7 @@ impl Tokio {
             route: link,
             events,
             ids: socket::Ids::new(),
+            indices: cache::Index::new(),
             packet: socket::Table::new(),
             icmpv6: socket::Table::new(),
             udp: socket::Table::new(),

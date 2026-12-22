@@ -4,13 +4,16 @@ use std::io;
 
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
+use net_sys_linux::error::NetSysError;
 use netlink_linux::Message;
 use netlink_packet_core::{ErrorMessage, NetlinkMessage, NetlinkPayload};
 use netlink_packet_route::RouteNetlinkMessage;
 use netlink_proto::sys::{SocketAddr, protocols};
 use netlink_proto::{Connection, ConnectionHandle, Error};
 use netlink_sys::{AsyncSocket as _, TokioSocket};
+use netmodel::Name;
 
+use crate::cache;
 use crate::error::{Result, TokioError};
 
 const RTNLGRP_LINK: u32 = 1;
@@ -21,6 +24,9 @@ pub(crate) const ALREADY_ABSENT: &[i32] =
 
 /// Raw errno values reported when the targeted kernel object already exists.
 pub(crate) const ALREADY_PRESENT: &[i32] = &[libc::EEXIST];
+
+// Raw errno values reported when the targeted link no longer exists.
+const MISSING_LINK: &[i32] = &[libc::ENODEV, libc::ENOENT];
 
 pub(crate) type Handle = ConnectionHandle<RouteNetlinkMessage>;
 pub(crate) type Messages = UnboundedReceiver<(NetlinkMessage<RouteNetlinkMessage>, SocketAddr)>;
@@ -74,6 +80,28 @@ pub(crate) async fn links(handle: &Handle) -> Result<Vec<netmodel::Link>> {
         .iter()
         .filter_map(netlink_linux::parse_link)
         .collect())
+}
+
+/// Forgets the cached index of `name` and reports `NotFound` when `result` says the link no longer exists.
+pub(crate) async fn forget_absent(
+    indices: &cache::Index,
+    name: &Name,
+    result: Result<()>,
+) -> Result<()> {
+    match result {
+        Err(TokioError::Io(error)) if is_missing(&error) => {
+            indices.forget(name).await;
+            Err(NetSysError::NotFound(*name).into())
+        }
+        other => other,
+    }
+}
+
+/// Returns whether `error` reports that the targeted link no longer exists.
+pub(crate) fn is_missing(error: &io::Error) -> bool {
+    error
+        .raw_os_error()
+        .is_some_and(|code| MISSING_LINK.contains(&code))
 }
 
 /// Accepts the listed raw errno values as a successful no-op outcome.

@@ -28,6 +28,37 @@ mod backend {
         probe.local_addr().expect("probe address")
     }
 
+    fn is_privileged(error: &RuntimeError) -> bool {
+        matches!(
+            error,
+            RuntimeError::Io(source) if source.kind() == io::ErrorKind::PermissionDenied
+        )
+    }
+
+    fn is_not_found(result: &net_runtime::error::Result<()>) -> bool {
+        matches!(result, Err(RuntimeError::Io(error)) if error.kind() == io::ErrorKind::NotFound)
+    }
+
+    fn assert_not_found(results: [net_runtime::error::Result<()>; 3]) {
+        for result in results {
+            assert!(is_not_found(&result));
+        }
+    }
+
+    fn dummy_available(result: net_runtime::error::Result<()>) -> bool {
+        match result {
+            Ok(()) => true,
+            Err(error) => {
+                assert!(
+                    is_privileged(&error),
+                    "dummy link should be created: {error}"
+                );
+                eprintln!("skipping privileged link lifecycle test: {error}");
+                false
+            }
+        }
+    }
+
     #[tokio::test]
     async fn accessors_return_the_backend() {
         // ARRANGE
@@ -153,6 +184,30 @@ mod backend {
     }
 
     #[tokio::test]
+    async fn repeated_missing_link_queries_stay_not_found() {
+        // ARRANGE
+        let runtime = Tokio::new().expect("runtime should open");
+        let name = Name::new("nomissing0").expect("missing name is valid");
+
+        // ACT
+        let first = net_runtime::Link::link(&runtime, &name)
+            .await
+            .expect("link query should succeed");
+        let second = net_runtime::Link::link(&runtime, &name)
+            .await
+            .expect("link query should succeed");
+        let mtu = net_runtime::Link::set_mtu(&runtime, &name, 1400).await;
+
+        // ASSERT
+        assert!(first.is_none());
+        assert!(second.is_none());
+        assert!(matches!(
+            mtu,
+            Err(RuntimeError::Io(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+    }
+
+    #[tokio::test]
     async fn delete_skips_a_missing_link() {
         // ARRANGE
         let runtime = Tokio::new().expect("runtime should open");
@@ -179,6 +234,65 @@ mod backend {
             result,
             Err(RuntimeError::Io(error)) if error.kind() == io::ErrorKind::NotFound
         ));
+    }
+
+    #[test]
+    fn deleted_link_is_not_served_from_the_index_cache() {
+        // ARRANGE
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime builds");
+        let backend = runtime
+            .block_on(async { Tokio::new() })
+            .expect("runtime should open");
+        let name = Name::new("muakdummy0").expect("dummy name is valid");
+        let created = runtime.block_on(net_runtime::Link::ensure_link(
+            &backend,
+            &name,
+            netmodel::LinkSpec::Dummy,
+        ));
+        if !dummy_available(created) {
+            return;
+        }
+        runtime
+            .block_on(net_runtime::Link::set_mtu(&backend, &name, 1400))
+            .expect("mtu should be set on the live dummy");
+        let address = netmodel::Address {
+            address: "192.0.2.1".parse().expect("address parses"),
+            prefix_len: 24,
+        };
+
+        // ACT
+        runtime
+            .block_on(net_runtime::Link::delete(&backend, &name))
+            .expect("dummy should be deleted");
+        let mtu = runtime.block_on(net_runtime::Link::set_mtu(&backend, &name, 1400));
+        let removed = runtime.block_on(net_runtime::Address::remove(&backend, &name, address));
+
+        // ASSERT
+        assert!(is_not_found(&mtu));
+        assert!(is_not_found(&removed));
+    }
+
+    #[tokio::test]
+    async fn repeated_missing_address_and_route_operations_stay_not_found() {
+        // ARRANGE
+        let runtime = Tokio::new().expect("runtime should open");
+        let name = Name::new("nomissing0").expect("missing name is valid");
+        let address = netmodel::Address {
+            address: "192.0.2.1".parse().expect("address parses"),
+            prefix_len: 24,
+        };
+        let gateway = "192.0.2.1".parse().expect("gateway parses");
+
+        // ACT
+        let first = net_runtime::Address::remove(&runtime, &name, address).await;
+        let second = net_runtime::Address::remove(&runtime, &name, address).await;
+        let route = net_runtime::Route::remove_default(&runtime, &name, gateway).await;
+
+        // ASSERT
+        assert_not_found([first, second, route]);
     }
 
     #[tokio::test]

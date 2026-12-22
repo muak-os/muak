@@ -1566,6 +1566,7 @@ dependencies = [
  "icmpv6-linux",
  "ip-method",
  "libc",
+ "mac",
  "net-runtime",
  "net-sys-linux",
  "netlink-linux",
