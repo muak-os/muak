@@ -239,7 +239,7 @@ fn add_entry(
             entry.path
         )));
     }
-    let path = entry.path.clone();
+    let path = entry.path;
     let reader = entry.reader;
     let file = mumi::payload::FileEntry {
         path: format!("/{path}"),

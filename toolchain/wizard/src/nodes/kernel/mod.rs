@@ -141,7 +141,7 @@ fn route_entry(
     seen_cmdline: &mut bool,
     parameters: &[String],
 ) -> koci::error::Result<()> {
-    match entry.path.as_str() {
+    match entry.path {
         "cmdline" => {
             *seen_cmdline = true;
             copy_cmdline(entry, outputs, parameters).map_err(KociError::IoError)

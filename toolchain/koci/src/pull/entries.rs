@@ -30,14 +30,14 @@ pub struct Meta {
 
 /// A streamable entry from an OCI image.
 pub struct FileEntry<'a> {
-    /// Path of the entry relative to the image root.
-    pub path: String,
+    /// Path of the entry relative to the image root, valid only while the handler runs.
+    pub path: &'a str,
     /// Filesystem object kind.
     pub kind: Kind,
     /// Size in bytes of the streamed data, zero for links and directories.
     pub size: u64,
-    /// Symlink target bytes, or the image-relative hard link target path.
-    pub link: Option<String>,
+    /// Symlink target, or the image-relative hard link target path.
+    pub link: Option<&'a str>,
     /// POSIX metadata of the entry.
     pub meta: Meta,
     /// Readable stream for file data, empty for links and directories.

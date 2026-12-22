@@ -36,13 +36,13 @@ impl<'a> Tree<'a> {
     /// Returns an error when a parent directory or link cannot be created, the
     /// streamed bytes cannot be copied, or metadata cannot be applied.
     pub fn write(&mut self, mut entry: FileEntry<'_>) -> Result<()> {
-        let path = self.root.join(&entry.path);
+        let path = self.root.join(entry.path);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
 
         match entry.kind {
-            Kind::Dir => self.write_dir(entry, &path),
+            Kind::Dir => self.write_dir(&entry, &path),
             Kind::File => {
                 remove_existing(&path)?;
                 write_file(&mut entry, &path)
@@ -78,7 +78,7 @@ impl<'a> Tree<'a> {
         Ok(())
     }
 
-    fn write_dir(&mut self, entry: FileEntry<'_>, path: &Path) -> Result<()> {
+    fn write_dir(&mut self, entry: &FileEntry<'_>, path: &Path) -> Result<()> {
         if entry.path.is_empty() {
             return Ok(());
         }
@@ -86,7 +86,7 @@ impl<'a> Tree<'a> {
             remove_existing(path)?;
             fs::create_dir_all(path)?;
         }
-        self.dirs.push((entry.path, entry.meta));
+        self.dirs.push((entry.path.to_owned(), entry.meta));
 
         Ok(())
     }
@@ -100,20 +100,14 @@ fn write_file(entry: &mut FileEntry<'_>, path: &Path) -> Result<()> {
 }
 
 fn write_symlink(entry: &FileEntry<'_>, path: &Path) -> Result<()> {
-    let target = entry
-        .link
-        .as_deref()
-        .ok_or_else(|| missing_link(&entry.path))?;
+    let target = entry.link.ok_or_else(|| missing_link(entry.path))?;
     unix_fs::symlink(target, path)?;
 
     apply_meta(path, &entry.meta, AtFlags::SYMLINK_NOFOLLOW)
 }
 
 fn write_hard_link(entry: &FileEntry<'_>, root: &Path, path: &Path) -> Result<()> {
-    let target = entry
-        .link
-        .as_deref()
-        .ok_or_else(|| missing_link(&entry.path))?;
+    let target = entry.link.ok_or_else(|| missing_link(entry.path))?;
     fs::hard_link(root.join(target), path)?;
 
     Ok(())
@@ -196,17 +190,17 @@ mod tests {
     }
 
     fn entry<'a>(
-        path: &str,
+        path: &'a str,
         kind: Kind,
-        link: Option<&str>,
+        link: Option<&'a str>,
         meta: Meta,
         reader: &'a mut dyn std::io::Read,
     ) -> FileEntry<'a> {
         FileEntry {
-            path: path.to_owned(),
+            path,
             kind,
             size: 0,
-            link: link.map(str::to_owned),
+            link,
             meta,
             reader,
         }

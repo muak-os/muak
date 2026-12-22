@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::entries::{FileEntry, Kind, Meta};
-use super::paths::{normalize_entry_path_into, whiteout_target_into};
+use super::paths::{normalize_entry_path_into, path_str_into, whiteout_target_into};
 use crate::error::{KociError, Result};
 use crate::stargz;
 
@@ -13,6 +13,8 @@ use crate::stargz;
 pub(crate) struct Scratch {
     path: PathBuf,
     link: PathBuf,
+    path_str: String,
+    link_str: String,
 }
 
 impl Scratch {
@@ -21,6 +23,8 @@ impl Scratch {
         Self {
             path: PathBuf::new(),
             link: PathBuf::new(),
+            path_str: String::new(),
+            link_str: String::new(),
         }
     }
 }
@@ -30,15 +34,19 @@ impl Scratch {
 pub(crate) enum EntryInfo<'a> {
     Skip,
     Whiteout(&'a Path),
-    File(&'a Path, u64, Meta),
-    Symlink(&'a Path, &'a Path, Meta),
-    HardLink(&'a Path, &'a Path, Meta),
-    Dir(&'a Path, Meta),
+    /// Raw path, rendered path, size, metadata.
+    File(&'a Path, &'a str, u64, Meta),
+    /// Raw path, rendered path, rendered link target, metadata.
+    Symlink(&'a Path, &'a str, &'a str, Meta),
+    /// Raw path, rendered path, rendered link target, metadata.
+    HardLink(&'a Path, &'a str, &'a str, Meta),
+    /// Raw path, rendered path, metadata.
+    Dir(&'a Path, &'a str, Meta),
 }
 
 impl EntryInfo<'_> {
-    /// The entry path, or `None` for entries that carry no path of their own.
-    pub(crate) const fn path(&self) -> Option<&Path> {
+    /// The entry path as raw bytes, or `None` for entries that carry no path of their own.
+    pub(crate) const fn raw_path(&self) -> Option<&Path> {
         match *self {
             Self::Skip | Self::Whiteout(_) => None,
             Self::File(path, ..)
@@ -71,15 +79,18 @@ pub(crate) fn classify_tar_entry<'a>(
     }
 
     if entry_type.is_dir() {
-        return Ok(EntryInfo::Dir(&scratch.path, meta_of(header)));
+        let path = path_str_into(&scratch.path, &mut scratch.path_str);
+        return Ok(EntryInfo::Dir(&scratch.path, path, meta_of(header)));
     }
 
     let meta = meta_of(header);
 
     if entry_type.is_symlink() {
         let target = link_name(entry, &scratch.path)?;
-        let target = link_target_into(target.as_ref(), &mut scratch.link);
-        return Ok(EntryInfo::Symlink(&scratch.path, target, meta));
+        link_target_into(target.as_ref(), &mut scratch.link);
+        let path = path_str_into(&scratch.path, &mut scratch.path_str);
+        let link = path_str_into(&scratch.link, &mut scratch.link_str);
+        return Ok(EntryInfo::Symlink(&scratch.path, path, link, meta));
     }
 
     if entry_type.is_hard_link() {
@@ -90,7 +101,9 @@ pub(crate) fn classify_tar_entry<'a>(
                 &scratch.path,
             ));
         }
-        return Ok(EntryInfo::HardLink(&scratch.path, &scratch.link, meta));
+        let path = path_str_into(&scratch.path, &mut scratch.path_str);
+        let link = path_str_into(&scratch.link, &mut scratch.link_str);
+        return Ok(EntryInfo::HardLink(&scratch.path, path, link, meta));
     }
 
     if entry_type.is_character_special() || entry_type.is_block_special() || entry_type.is_fifo() {
@@ -104,11 +117,12 @@ pub(crate) fn classify_tar_entry<'a>(
         )));
     }
 
-    if stargz::member::is_bookkeeping(&path_string(&scratch.path)) {
+    let path = path_str_into(&scratch.path, &mut scratch.path_str);
+    if stargz::member::is_bookkeeping(path) {
         return Ok(EntryInfo::Skip);
     }
 
-    Ok(EntryInfo::File(&scratch.path, entry.size(), meta))
+    Ok(EntryInfo::File(&scratch.path, path, entry.size(), meta))
 }
 
 /// Scan a single layer and collect its whiteout targets.
@@ -144,27 +158,19 @@ pub(crate) fn handle_file_entry<R: Read>(
 ) -> Result<()> {
     let (path, kind, size, link, meta) = match info {
         EntryInfo::Skip | EntryInfo::Whiteout(_) => return Ok(()),
-        EntryInfo::File(path, size, meta) => (path, Kind::File, size, None, meta),
-        EntryInfo::Symlink(path, target, meta) => (path, Kind::Symlink, 0, Some(target), meta),
-        EntryInfo::HardLink(path, target, meta) => (path, Kind::HardLink, 0, Some(target), meta),
-        EntryInfo::Dir(path, meta) => (path, Kind::Dir, 0, None, meta),
+        EntryInfo::File(_, path, size, meta) => (path, Kind::File, size, None, meta),
+        EntryInfo::Symlink(_, path, target, meta) => (path, Kind::Symlink, 0, Some(target), meta),
+        EntryInfo::HardLink(_, path, target, meta) => (path, Kind::HardLink, 0, Some(target), meta),
+        EntryInfo::Dir(_, path, meta) => (path, Kind::Dir, 0, None, meta),
     };
     handler(FileEntry {
-        path: path_string(path),
+        path,
         kind,
         size,
-        link: link.map(path_string),
+        link,
         meta,
         reader: &mut entry,
     })
-}
-
-/// The entry path as a `String`, keeping valid UTF-8 exact and falling back to lossy conversion.
-pub(crate) fn path_string(path: &Path) -> String {
-    match core::str::from_utf8(path.as_os_str().as_encoded_bytes()) {
-        Ok(valid) => valid.to_owned(),
-        Err(_) => path.to_string_lossy().into_owned(),
-    }
 }
 
 fn meta_of(header: &tar::Header) -> Meta {
@@ -183,10 +189,9 @@ fn link_name<'a>(entry: &'a tar::Entry<'_, impl Read>, path: &Path) -> Result<Co
     }
 }
 
-fn link_target_into<'a>(target: &Path, buf: &'a mut PathBuf) -> &'a Path {
+fn link_target_into(target: &Path, buf: &mut PathBuf) {
     buf.clear();
     buf.push(target);
-    buf.as_path()
 }
 
 fn unsupported_entry(kind: &str, path: &Path) -> KociError {
@@ -258,28 +263,20 @@ mod tests {
         match classify_tar_entry(entry, scratch).expect("classify entry") {
             EntryInfo::Skip => "skip".to_owned(),
             EntryInfo::Whiteout(path) => format!("whiteout:{}", path.display()),
-            EntryInfo::File(path, size, meta) => format!(
-                "file:{}:{size}:{:o}:{}:{}:{}",
-                path.display(),
-                meta.mode,
-                meta.uid,
-                meta.gid,
-                meta.mtime
-            ),
-            EntryInfo::Symlink(path, target, _) => {
-                format!("symlink:{}:{}", path.display(), target.display())
+            EntryInfo::File(_, path, size, meta) => {
+                format!(
+                    "file:{path}:{size}:{:o}:{}:{}:{}",
+                    meta.mode, meta.uid, meta.gid, meta.mtime
+                )
             }
-            EntryInfo::HardLink(path, target, _) => {
-                format!("hardlink:{}:{}", path.display(), target.display())
+            EntryInfo::Symlink(_, path, target, _) => format!("symlink:{path}:{target}"),
+            EntryInfo::HardLink(_, path, target, _) => format!("hardlink:{path}:{target}"),
+            EntryInfo::Dir(_, path, meta) => {
+                format!(
+                    "dir:{path}:{:o}:{}:{}:{}",
+                    meta.mode, meta.uid, meta.gid, meta.mtime
+                )
             }
-            EntryInfo::Dir(path, meta) => format!(
-                "dir:{}:{:o}:{}:{}:{}",
-                path.display(),
-                meta.mode,
-                meta.uid,
-                meta.gid,
-                meta.mtime
-            ),
         }
     }
 
@@ -353,15 +350,16 @@ mod tests {
             .expect("read entry");
 
         // ACT
-        let EntryInfo::Symlink(path, target, meta) =
+        let EntryInfo::Symlink(raw, path, target, meta) =
             classify_tar_entry(&entry, &mut scratch).expect("classify entry")
         else {
             panic!("expected a symlink entry");
         };
 
         // ASSERT
-        assert_eq!(path, Path::new("link"));
-        assert_eq!(target, Path::new("target"));
+        assert_eq!(raw, Path::new("link"));
+        assert_eq!(path, "link");
+        assert_eq!(target, "target");
         assert_eq!(
             meta,
             Meta {
@@ -407,21 +405,21 @@ mod tests {
             .expect("read entry");
         let mut scratch = Scratch::new();
         let info = classify_tar_entry(&entry, &mut scratch).expect("classify entry");
-        let mut seen: Option<(Kind, Option<String>)> = None;
+        let mut kind = None;
+        let mut link = false;
 
         // ACT
         handle_file_entry(entry, info, &mut |file| {
-            seen = Some((file.kind, file.link));
+            kind = Some(file.kind);
+            link = file.link == Some("/run/resolv.conf");
 
             Ok(())
         })
         .expect("handle entry");
 
         // ASSERT
-        assert_eq!(
-            seen,
-            Some((Kind::Symlink, Some("/run/resolv.conf".to_owned())))
-        );
+        assert_eq!(kind, Some(Kind::Symlink));
+        assert!(link, "the streamed entry must carry the symlink target");
     }
 
     #[test]

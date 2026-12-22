@@ -4,6 +4,7 @@ use core::mem;
 
 use base64ct::{Base64Url, Encoding as _};
 use oci::digest::sha256_hex;
+#[cfg(feature = "sign")]
 use oci::error::OciError;
 use p384::ecdsa::Signature as EcdsaSignature;
 #[cfg(feature = "sign")]
@@ -65,7 +66,7 @@ pub(crate) fn check(manifest_json: &str, verification: Option<&Verification<'_>>
     };
     let annotation = verification.sig_annotation;
 
-    let manifest_value: Value = serde_json::from_str(manifest_json).map_err(|error| {
+    let mut manifest_value: Value = serde_json::from_str(manifest_json).map_err(|error| {
         KociError::SignatureVerificationFailed(format!("Failed to parse manifest JSON: {error}"))
     })?;
 
@@ -80,7 +81,8 @@ pub(crate) fn check(manifest_json: &str, verification: Option<&Verification<'_>>
         })?
         .to_owned();
 
-    let digest = signing_payload(manifest_json, annotation)?;
+    let canonical = canonicalize(&mut manifest_value, annotation)?;
+    let digest = sha256_payload(&canonical);
     let sig_bytes = Base64Url::decode_vec(&sig_b64).map_err(|error| {
         KociError::SignatureVerificationFailed(format!(
             "Failed to decode signature annotation: {error}"
@@ -119,20 +121,27 @@ pub(crate) fn parse_pem_private_key(pem: &str) -> Result<SigningKey> {
     })
 }
 
+#[cfg(feature = "sign")]
 fn signing_payload(manifest_json: &str, annotation: &str) -> Result<String> {
-    let canonical = canonicalize_manifest(manifest_json, annotation)?;
+    let mut value = parse_manifest(manifest_json)?;
+    let canonical = canonicalize(&mut value, annotation)?;
 
-    Ok(format!("sha256:{}", sha256_hex(&canonical)))
+    Ok(sha256_payload(&canonical))
 }
 
-fn canonicalize_manifest(manifest_json: &str, sig_annotation: &str) -> Result<Vec<u8>> {
-    let mut value: Value = match serde_json::from_str(manifest_json) {
-        Ok(value) => value,
-        Err(error) => {
-            return Err(OciError::Parse(format!("Failed to parse manifest JSON: {error}")).into());
-        }
-    };
+#[cfg(feature = "sign")]
+fn parse_manifest(manifest_json: &str) -> Result<Value> {
+    let value = serde_json::from_str(manifest_json)
+        .map_err(|error| OciError::Parse(format!("Failed to parse manifest JSON: {error}")))?;
 
+    Ok(value)
+}
+
+fn sha256_payload(canonical: &[u8]) -> String {
+    format!("sha256:{}", sha256_hex(canonical))
+}
+
+fn canonicalize(value: &mut Value, sig_annotation: &str) -> Result<Vec<u8>> {
     if let Some(obj) = value.as_object_mut() {
         let remove_annotations =
             if let Some(annotations) = obj.get_mut("annotations").and_then(Value::as_object_mut) {
@@ -146,9 +155,9 @@ fn canonicalize_manifest(manifest_json: &str, sig_annotation: &str) -> Result<Ve
         }
     }
 
-    sort_keys(&mut value);
+    sort_keys(value);
 
-    serde_json::to_vec(&value).map_err(Into::into)
+    serde_json::to_vec(value).map_err(Into::into)
 }
 
 fn sort_keys(value: &mut Value) {
@@ -244,6 +253,12 @@ mod tests {
         Base64::decode_vec(&body).expect("decode PEM test key")
     }
 
+    fn canonical_manifest(manifest_json: &str) -> Vec<u8> {
+        let mut value = parse_manifest(manifest_json).expect("parse manifest json");
+
+        canonicalize(&mut value, SIG_ANNOTATION).expect("canonicalize manifest")
+    }
+
     fn verification(pubkey_pem: &str) -> Verification<'_> {
         Verification {
             pubkey_pem,
@@ -273,8 +288,7 @@ mod tests {
 
         // ACT
         let digest = signing_payload(&manifest_json, SIG_ANNOTATION).expect("compute payload");
-        let canonical =
-            canonicalize_manifest(&manifest_json, SIG_ANNOTATION).expect("canonicalize manifest");
+        let canonical = canonical_manifest(&manifest_json);
 
         // ASSERT
         let canonical_str = decode_utf8(&canonical);
@@ -362,8 +376,7 @@ mod tests {
         );
 
         // ACT
-        let canonical =
-            canonicalize_manifest(&manifest_json, SIG_ANNOTATION).expect("canonicalize manifest");
+        let canonical = canonical_manifest(&manifest_json);
         let canonical_str = decode_utf8(&canonical);
 
         // ASSERT
