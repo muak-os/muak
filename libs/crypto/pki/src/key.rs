@@ -29,7 +29,7 @@ const UNCOMPRESSED_POINT_LEN: usize = 97;
 pub struct Signer {
     key: SigningKey,
     pkcs8_der: Zeroizing<Vec<u8>>,
-    public_key: Vec<u8>,
+    public_key: [u8; UNCOMPRESSED_POINT_LEN],
 }
 
 impl Signer {
@@ -80,11 +80,11 @@ impl Signer {
 
     /// Returns the public key in uncompressed point format.
     #[must_use = "callers need the public key to build the certificate"]
-    pub fn public_key_bytes(&self) -> &[u8] {
+    pub const fn public_key_bytes(&self) -> &[u8] {
         &self.public_key
     }
 
-    fn encode_public_key(key: &SigningKey) -> Vec<u8> {
+    fn encode_public_key(key: &SigningKey) -> [u8; UNCOMPRESSED_POINT_LEN] {
         let point = key.verifying_key().as_affine().to_sec1_point(false);
         let bytes = point.as_bytes();
         debug_assert_eq!(
@@ -93,14 +93,16 @@ impl Signer {
             "P-384 uncompressed SEC1 point must be 97 bytes"
         );
 
-        bytes.to_vec()
+        let mut public_key = [0_u8; UNCOMPRESSED_POINT_LEN];
+        public_key.copy_from_slice(bytes);
+        public_key
     }
 }
 
 /// Public key wrapper for the ECDSA signer.
 #[derive(Clone)]
 pub struct Verifier {
-    public_key_bytes: Vec<u8>,
+    public_key_bytes: [u8; UNCOMPRESSED_POINT_LEN],
 }
 
 impl Verifier {
@@ -126,7 +128,7 @@ impl signature::Keypair for Signer {
 
     fn verifying_key(&self) -> Self::VerifyingKey {
         Verifier {
-            public_key_bytes: self.public_key.clone(),
+            public_key_bytes: self.public_key,
         }
     }
 }
