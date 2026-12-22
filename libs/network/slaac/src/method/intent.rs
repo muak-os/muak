@@ -9,7 +9,7 @@ use ndp::types::Option;
 
 use super::Action;
 use super::state::ManagedDns;
-use crate::Slaac;
+use crate::{MAX_DNS, Slaac};
 
 pub(crate) const fn configure(address: Ipv6Addr, prefix_len: u8) -> Intent {
     Intent::Configure(AddressConfig {
@@ -65,6 +65,7 @@ pub(crate) fn resolve_dns(
     if servers.is_empty() {
         return fallback(method, now);
     }
+    servers.truncate(MAX_DNS);
 
     servers
 }
@@ -75,4 +76,13 @@ pub(crate) fn fallback(method: &Slaac, now: Instant) -> Vec<ManagedDns> {
         .iter()
         .map(|&server| ManagedDns::new(server, u64::from(u32::MAX), now))
         .collect()
+}
+
+pub(crate) fn advertises_dns(ra: &RouterAdvertisement<'_>) -> bool {
+    ra.options.clone().any(|option| {
+        matches!(
+            option,
+            Option::RecursiveDnsServers(dns) if dns.lifetime != 0
+        )
+    })
 }

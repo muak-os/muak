@@ -22,15 +22,41 @@ const SOLICITATION_LEN: usize = 8;
 const MAX_RTR_SOLICITATIONS: u32 = 3;
 const RTR_SOLICITATION_INTERVAL: Duration = Duration::from_secs(4);
 
+/// Maximum number of addresses a view holds; the method autoconfigures one address.
+pub const MAX_ADDRESSES: usize = 1;
+/// Maximum number of routers a view holds; the method tracks one default router.
+pub const MAX_ROUTERS: usize = 1;
+/// Maximum number of DNS servers a view holds; advertised servers and configured
+/// fallback entries beyond it are ignored.
+pub const MAX_DNS: usize = 4;
+
 /// Addresses, routers, and DNS servers derived from router advertisements.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct View {
-    /// Address and prefix length pairs the method configured.
-    pub addresses: Vec<(Ipv6Addr, u8)>,
-    /// Known router addresses.
-    pub routers: Vec<Ipv6Addr>,
-    /// Learned DNS servers.
-    pub dns: Vec<Ipv6Addr>,
+    // Populated slots come first; the remaining slots stay `None`.
+    addresses: [Option<(Ipv6Addr, u8)>; MAX_ADDRESSES],
+    routers: [Option<Ipv6Addr>; MAX_ROUTERS],
+    dns: [Option<Ipv6Addr>; MAX_DNS],
+}
+
+impl View {
+    /// Iterates the configured address and prefix length pairs in order.
+    #[must_use = "callers report the configured addresses"]
+    pub fn addresses(&self) -> impl Iterator<Item = (Ipv6Addr, u8)> + '_ {
+        self.addresses.iter().flatten().copied()
+    }
+
+    /// Iterates the known router addresses in order.
+    #[must_use = "callers report the known routers"]
+    pub fn routers(&self) -> impl Iterator<Item = Ipv6Addr> + '_ {
+        self.routers.iter().flatten().copied()
+    }
+
+    /// Iterates the learned DNS servers in order.
+    #[must_use = "callers report the learned DNS servers"]
+    pub fn dns(&self) -> impl Iterator<Item = Ipv6Addr> + '_ {
+        self.dns.iter().flatten().copied()
+    }
 }
 
 /// RFC 4862 stateless address autoconfiguration method.

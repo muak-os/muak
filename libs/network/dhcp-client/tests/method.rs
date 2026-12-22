@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(lease.server_ip, SERVER);
         assert_eq!(lease.prefix_len, 24);
         assert_eq!(lease.gateway, Some(GATEWAY));
-        assert_eq!(lease.dns_servers, [Ipv4Addr::new(8, 8, 8, 8)]);
+        assert!(lease.dns().eq([Ipv4Addr::new(8, 8, 8, 8)]));
         assert_eq!(lease.lease_time, Duration::from_secs(100));
         assert_eq!(lease.renewal_time, Duration::from_secs(50));
         assert_eq!(lease.rebind_time, Duration::from_secs(87));

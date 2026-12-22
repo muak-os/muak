@@ -36,7 +36,7 @@ impl Family for Ipv4Addr {
         match *view {
             iface::V4View::Static(ref view) => view.dns().filter_map(Self::from_ip).collect(),
             #[cfg(feature = "ipv4")]
-            iface::V4View::Dhcp(ref view) => view.lease.dns_servers.clone(),
+            iface::V4View::Dhcp(ref view) => view.lease.dns().collect(),
         }
     }
 }
@@ -63,7 +63,7 @@ impl Family for Ipv6Addr {
         match *view {
             iface::V6View::Static(ref view) => view.dns().filter_map(Self::from_ip).collect(),
             #[cfg(feature = "ipv6")]
-            iface::V6View::Slaac(ref view) => view.dns.clone(),
+            iface::V6View::Slaac(ref view) => view.dns().collect(),
         }
     }
 }

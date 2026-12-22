@@ -31,7 +31,7 @@ impl Method for Dhcp {
 
     fn view(&self) -> Option<Self::View> {
         Some(View {
-            lease: self.lease.clone()?,
+            lease: self.lease?,
             phase: self.phase,
         })
     }

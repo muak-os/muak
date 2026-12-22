@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use dhcp_proto::ParsedOptions;
 
-use crate::Lease;
+use crate::{Lease, MAX_DNS};
 
 const DEFAULT_SECS: u32 = 3600;
 const DEFAULT_PREFIX_LEN: u8 = 24;
@@ -18,6 +18,12 @@ impl Lease {
         self.obtained_at
             .checked_add(self.lease_time)
             .unwrap_or(self.obtained_at)
+    }
+
+    /// Iterates the DNS servers advertised by the server in order.
+    #[must_use = "callers report the advertised DNS servers"]
+    pub fn dns(&self) -> impl Iterator<Item = Ipv4Addr> + '_ {
+        self.dns_servers.iter().flatten().copied()
     }
 
     pub(super) fn from_ack(
@@ -34,6 +40,10 @@ impl Lease {
         let renewal = lease_seconds.saturating_div(2);
         let rebind = lease_seconds.saturating_mul(7).saturating_div(8);
         let server_ip = options.server_id.unwrap_or(server_ip);
+        let mut dns_servers = [None; MAX_DNS];
+        for (slot, server) in dns_servers.iter_mut().zip(options.dns_servers) {
+            *slot = Some(server);
+        }
 
         Self {
             obtained_at,
@@ -44,7 +54,7 @@ impl Lease {
             assigned_ip,
             prefix_len,
             gateway: options.router,
-            dns_servers: options.dns_servers.collect(),
+            dns_servers,
         }
     }
 }
@@ -58,6 +68,17 @@ mod tests {
 
     use super::*;
 
+    const SERVER_DNS: Ipv4Addr = Ipv4Addr::new(8, 8, 8, 8);
+
+    fn dns_of(servers: &[Ipv4Addr]) -> [Option<Ipv4Addr>; MAX_DNS] {
+        let mut dns = [None; MAX_DNS];
+        for (slot, &server) in dns.iter_mut().zip(servers) {
+            *slot = Some(server);
+        }
+
+        dns
+    }
+
     fn make_lease(obtained_at: SystemTime, lease_secs: u64) -> Lease {
         Lease {
             obtained_at,
@@ -68,7 +89,7 @@ mod tests {
             assigned_ip: Ipv4Addr::new(192, 168, 1, 100),
             prefix_len: 24,
             gateway: Some(Ipv4Addr::new(192, 168, 1, 1)),
-            dns_servers: vec![Ipv4Addr::new(8, 8, 8, 8)],
+            dns_servers: dns_of(&[SERVER_DNS]),
         }
     }
 
@@ -129,7 +150,7 @@ mod tests {
             Duration::from_secs(u64::from(DEFAULT_SECS))
         );
         assert!(lease.gateway.is_none());
-        assert_eq!(lease.dns_servers, Vec::<Ipv4Addr>::new());
+        assert!(lease.dns().next().is_none());
     }
 
     #[test]
@@ -194,9 +215,34 @@ mod tests {
         // ASSERT
         assert_eq!(lease.prefix_len, 24);
         assert_eq!(lease.gateway, Some(Ipv4Addr::new(192, 168, 1, 1)));
-        assert_eq!(lease.dns_servers, vec![Ipv4Addr::new(8, 8, 8, 8)]);
+        assert!(lease.dns().eq([SERVER_DNS]));
         assert_eq!(lease.lease_time, Duration::from_hours(2));
         assert_eq!(lease.renewal_time, Duration::from_hours(1));
         assert_eq!(lease.rebind_time, Duration::from_mins(105));
+    }
+
+    #[test]
+    fn from_ack_keeps_dns_within_capacity() {
+        // ARRANGE
+        let mut options = options::parse(&[
+            6, 20, 10, 0, 0, 1, 10, 0, 0, 2, 10, 0, 0, 3, 10, 0, 0, 4, 10, 0, 0, 5,
+        ]);
+        options.message_type = Some(message_type::ACK);
+
+        // ACT
+        let lease = Lease::from_ack(
+            SystemTime::UNIX_EPOCH,
+            Ipv4Addr::new(10, 0, 0, 1),
+            Ipv4Addr::new(192, 168, 1, 1),
+            options,
+        );
+
+        // ASSERT
+        assert!(lease.dns().eq([
+            Ipv4Addr::new(10, 0, 0, 1),
+            Ipv4Addr::new(10, 0, 0, 2),
+            Ipv4Addr::new(10, 0, 0, 3),
+            Ipv4Addr::new(10, 0, 0, 4),
+        ]));
     }
 }
