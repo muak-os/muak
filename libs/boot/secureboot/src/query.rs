@@ -153,7 +153,11 @@ mod tests {
             Ok(true)
         }
 
-        fn read(&self, id: &Id, visit: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, Infallible> {
+        fn read<V: FnMut(&[u8]) -> bool>(
+            &self,
+            id: &Id,
+            visit: &mut V,
+        ) -> Result<bool, Infallible> {
             let payload = self.payload(id);
             let present = payload.is_some();
 
