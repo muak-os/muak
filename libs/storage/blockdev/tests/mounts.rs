@@ -40,12 +40,12 @@ mod tests {
         let table = mounts::read(&fixture.roots().mounts);
 
         // ACT
-        let found = mounts::of(&table, &device.to_string_lossy()).to_owned();
-        let missing = mounts::of(&table, "/dev/sdz1").to_owned();
+        let found = mounts::of(&table, &device.to_string_lossy());
+        let missing = mounts::of(&table, "/dev/sdz1");
 
         // ASSERT
-        assert_eq!(found, "/run/state");
-        assert_eq!(missing, "");
+        assert_eq!(found, Some("/run/state"));
+        assert_eq!(missing, None);
     }
 
     #[test]
@@ -62,10 +62,10 @@ mod tests {
         let table = mounts::read(&fixture.roots().mounts);
 
         // ACT
-        let found = mounts::of(&table, &device.to_string_lossy()).to_owned();
+        let found = mounts::of(&table, &device.to_string_lossy());
 
         // ASSERT
-        assert_eq!(found, "/run/ephemeral");
+        assert_eq!(found, Some("/run/ephemeral"));
     }
 
     #[test]

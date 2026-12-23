@@ -105,6 +105,9 @@ mod tests {
         assert_eq!(first.gpt_name, "STATE");
         assert_eq!(first.mount_point, "/run/state");
         assert_eq!(first.fstype, "");
+        let second = partitions.get(1).expect("second partition");
+        assert_eq!(second.number, 2, "partitions are sorted by number");
+        assert_eq!(second.mount_point, "");
     }
 
     #[test]

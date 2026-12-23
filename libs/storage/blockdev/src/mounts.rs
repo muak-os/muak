@@ -29,13 +29,13 @@ pub fn read(path: &Path) -> Vec<Mount> {
     parse(&content)
 }
 
-/// Returns the mount point of `device`, empty when it is not mounted.
+/// Returns the mount point of `device`, or `None` when it is not mounted.
 #[must_use = "callers need the mount point to decide where to write"]
-pub fn of<'a>(mounts: &'a [Mount], device: &str) -> &'a str {
+pub fn of<'a>(mounts: &'a [Mount], device: &str) -> Option<&'a str> {
     mounts
         .iter()
         .find(|mount| is_same_device(&mount.device, device))
-        .map_or("", |mount| mount.mount_point.as_str())
+        .map(|mount| mount.mount_point.as_str())
 }
 
 fn parse(content: &str) -> Vec<Mount> {

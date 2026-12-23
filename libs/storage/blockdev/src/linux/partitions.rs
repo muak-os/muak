@@ -62,7 +62,7 @@ fn read(roots: &Roots, disk_name: &str, name: &str, mounts_table: &[Mount]) -> O
     let device_path = roots.dev.join(name);
     let path = device_path.to_string_lossy().into_owned();
     let fstype = fstype(roots, disk_name, name, &device_path);
-    let mount_point = mounts::of(mounts_table, &path).to_owned();
+    let mount_point = mounts::of(mounts_table, &path).map_or_default(str::to_owned);
 
     Some(Partition {
         number,
