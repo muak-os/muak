@@ -2,8 +2,10 @@
 
 use core::ops::Range;
 
-#[cfg(feature = "alloc")]
+use mbr::units::{Lba, SectorCount};
+
 use super::error::{GptError, Result};
+use super::table::geometry::validate_sector_size;
 
 /// Size of the GPT header in bytes (the CRC-protected region).
 pub(crate) const GPT_SIZE: usize = 92;
@@ -27,11 +29,11 @@ const HDR_ENTRIES_CRC: Range<usize> = 88..92;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Gpt {
     /// LBA where the primary partition entries array starts.
-    pub entries_lba: u64,
+    pub entries_lba: Lba,
     /// First LBA usable by partitions.
-    pub first_usable_lba: u64,
+    pub first_usable_lba: Lba,
     /// Last LBA usable by partitions.
-    pub last_usable_lba: u64,
+    pub last_usable_lba: Lba,
     /// GUID identifying the disk.
     pub disk_guid: [u8; 16],
     /// Number of partition entry slots.
@@ -82,9 +84,9 @@ impl Gpt {
         disk_guid.copy_from_slice(disk_guid_bytes);
 
         let header = Self {
-            entries_lba: le_u64(sector, HDR_ENTRIES_LBA)?,
-            first_usable_lba: le_u64(sector, HDR_FIRST_USABLE)?,
-            last_usable_lba: le_u64(sector, HDR_LAST_USABLE)?,
+            entries_lba: Lba::new(le_u64(sector, HDR_ENTRIES_LBA)?),
+            first_usable_lba: Lba::new(le_u64(sector, HDR_FIRST_USABLE)?),
+            last_usable_lba: Lba::new(le_u64(sector, HDR_LAST_USABLE)?),
             disk_guid,
             entries_count: le_u32(sector, HDR_ENTRIES_COUNT)?,
             entries_size: le_u32(sector, HDR_ENTRY_SIZE)?,
@@ -94,6 +96,11 @@ impl Gpt {
     }
 
     /// Encodes a full 512-byte GPT header sector for the primary or backup copy.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the sector size is smaller than 512 bytes or the
+    /// header geometry overflows the disk.
     #[must_use = "callers need the encoded sector to write the header"]
     pub(crate) fn encode(
         &self,
@@ -101,7 +108,15 @@ impl Gpt {
         sector_count: u64,
         sector_size: u64,
         entries_crc: u32,
-    ) -> [u8; 512] {
+    ) -> Result<[u8; 512]> {
+        validate_sector_size(sector_size)?;
+        let sector_count = SectorCount::new(sector_count);
+        let last_lba = sector_count
+            .checked_sub(SectorCount::new(1))
+            .map(|lba| Lba::new(lba.get()))
+            .ok_or(GptError::DiskTooSmall {
+                sectors: sector_count.get(),
+            })?;
         let mut header = [0_u8; GPT_SIZE];
         put(&mut header, HDR_SIGNATURE, b"EFI PART");
         put(&mut header, HDR_REVISION, &0x0001_0000_u32.to_le_bytes());
@@ -112,34 +127,46 @@ impl Gpt {
         );
 
         let (current_lba, backup_lba) = if backup {
-            (sector_count.saturating_sub(1), 1_u64)
+            (last_lba, Lba::new(1))
         } else {
-            (1_u64, sector_count.saturating_sub(1))
+            (Lba::new(1), last_lba)
         };
-        put(&mut header, HDR_CURRENT_LBA, &current_lba.to_le_bytes());
-        put(&mut header, HDR_BACKUP_LBA, &backup_lba.to_le_bytes());
+        put(
+            &mut header,
+            HDR_CURRENT_LBA,
+            &current_lba.get().to_le_bytes(),
+        );
+        put(&mut header, HDR_BACKUP_LBA, &backup_lba.get().to_le_bytes());
         put(
             &mut header,
             HDR_FIRST_USABLE,
-            &self.first_usable_lba.to_le_bytes(),
+            &self.first_usable_lba.get().to_le_bytes(),
         );
         put(
             &mut header,
             HDR_LAST_USABLE,
-            &self.last_usable_lba.to_le_bytes(),
+            &self.last_usable_lba.get().to_le_bytes(),
         );
         put(&mut header, HDR_DISK_GUID, &self.disk_guid);
 
         let entries_lba = if backup {
-            sector_count.saturating_sub(1).saturating_sub(
-                u64::from(self.entries_count)
-                    .saturating_mul(u64::from(self.entries_size))
-                    .div_ceil(sector_size),
-            )
+            let entries_bytes = u64::from(self.entries_count)
+                .checked_mul(u64::from(self.entries_size))
+                .ok_or(GptError::EntriesLbaOverflow)?;
+            let entries_sectors = SectorCount::new(entries_bytes.div_ceil(sector_size));
+            last_lba
+                .checked_sub(entries_sectors)
+                .ok_or(GptError::DiskTooSmall {
+                    sectors: sector_count.get(),
+                })?
         } else {
             self.entries_lba
         };
-        put(&mut header, HDR_ENTRIES_LBA, &entries_lba.to_le_bytes());
+        put(
+            &mut header,
+            HDR_ENTRIES_LBA,
+            &entries_lba.get().to_le_bytes(),
+        );
         put(
             &mut header,
             HDR_ENTRIES_COUNT,
@@ -160,7 +187,7 @@ impl Gpt {
             dst.copy_from_slice(&header);
         }
 
-        sector
+        Ok(sector)
     }
 }
 
@@ -203,9 +230,9 @@ mod tests {
 
     fn sample_header() -> Gpt {
         Gpt {
-            entries_lba: 2,
-            first_usable_lba: 34,
-            last_usable_lba: 16_318,
+            entries_lba: Lba::new(2),
+            first_usable_lba: Lba::new(34),
+            last_usable_lba: Lba::new(16_318),
             disk_guid: [0xCD; 16],
             entries_count: 128,
             entries_size: 128,
@@ -219,7 +246,9 @@ mod tests {
         let header = sample_header();
 
         // ACT
-        let sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
+        let sector = header
+            .encode(false, 0x4000, 512, 0xDEAD_BEEF)
+            .expect("header must encode");
         let (decoded, entries_crc) = Gpt::parse(&sector).expect("header must parse");
 
         // ASSERT
@@ -237,11 +266,13 @@ mod tests {
     fn parse_rejects_corrupted_header_crc() {
         // ARRANGE
         let header = sample_header();
-        let mut sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
+        let mut sector = header
+            .encode(false, 0x4000, 512, 0xDEAD_BEEF)
+            .expect("header must encode");
 
         // ACT
         if let Some(byte) = sector.get_mut(40) {
-            *byte = byte.wrapping_add(1);
+            *byte ^= 1;
         }
         let result = Gpt::parse(&sector);
 
@@ -254,7 +285,9 @@ mod tests {
     fn parse_rejects_invalid_signature() {
         // ARRANGE
         let header = sample_header();
-        let mut sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
+        let mut sector = header
+            .encode(false, 0x4000, 512, 0xDEAD_BEEF)
+            .expect("header must encode");
         sector[0] = b'X';
 
         // ACT
@@ -269,7 +302,9 @@ mod tests {
     fn parse_rejects_low_revision() {
         // ARRANGE
         let header = sample_header();
-        let mut sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
+        let mut sector = header
+            .encode(false, 0x4000, 512, 0xDEAD_BEEF)
+            .expect("header must encode");
 
         // ACT
         if let Some(revision) = sector.get_mut(8..12) {
@@ -289,7 +324,9 @@ mod tests {
     fn parse_rejects_small_header_size() {
         // ARRANGE
         let header = sample_header();
-        let mut sector = header.encode(false, 0x4000, 512, 0xDEAD_BEEF);
+        let mut sector = header
+            .encode(false, 0x4000, 512, 0xDEAD_BEEF)
+            .expect("header must encode");
 
         // ACT
         if let Some(size) = sector.get_mut(12..16) {
@@ -320,12 +357,17 @@ mod tests {
         let sector_count = 0x4000;
 
         // ACT
-        let sector = header.encode(true, sector_count, 512, 0xDEAD_BEEF);
+        let sector = header
+            .encode(true, sector_count, 512, 0xDEAD_BEEF)
+            .expect("header must encode");
 
         // ASSERT
         let current = u64::from_le_bytes(sector[24..32].try_into().expect("slice"));
         let backup = u64::from_le_bytes(sector[32..40].try_into().expect("slice"));
-        assert_eq!(current, sector_count.saturating_sub(1));
+        assert_eq!(
+            current,
+            sector_count.checked_sub(1).expect("last sector must exist")
+        );
         assert_eq!(backup, 1);
     }
 
@@ -392,5 +434,44 @@ mod tests {
 
         // ASSERT
         assert!(matches!(result.unwrap_err(), GptError::HeaderTruncated));
+    }
+
+    #[test]
+    fn encode_rejects_empty_disk() {
+        // ARRANGE
+        let header = sample_header();
+
+        // ACT
+        let result = header.encode(false, 0, 512, 0);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::DiskTooSmall { sectors: 0 })));
+    }
+
+    #[test]
+    fn encode_backup_rejects_disk_too_small_for_entries() {
+        // ARRANGE
+        let header = sample_header();
+
+        // ACT
+        let result = header.encode(true, 32, 512, 0);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::DiskTooSmall { sectors: 32 })
+        ));
+    }
+
+    #[test]
+    fn encode_rejects_small_sector_size() {
+        // ARRANGE
+        let header = sample_header();
+
+        // ACT
+        let result = header.encode(false, 2048, 256, 0);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::SectorSizeTooSmall(256))));
     }
 }

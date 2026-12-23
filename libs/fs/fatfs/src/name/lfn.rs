@@ -71,9 +71,13 @@ fn fragment(ordinal: u8, checksum: u8, chars: &[u16]) -> [u8; ENTRY_BYTES] {
     }
     for (index, &code) in chars.iter().enumerate() {
         let offset = char_offset(index);
-        if let Some(slot) = entry.get_mut(offset..offset.saturating_add(2)) {
-            slot.copy_from_slice(&code.to_le_bytes());
-        }
+        let Some(slot) = offset
+            .checked_add(2)
+            .and_then(|end| entry.get_mut(offset..end))
+        else {
+            continue;
+        };
+        slot.copy_from_slice(&code.to_le_bytes());
     }
 
     entry
@@ -116,8 +120,9 @@ mod tests {
         [1_usize, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30]
             .into_iter()
             .map(|offset| {
-                entry
-                    .get(offset..offset.saturating_add(2))
+                offset
+                    .checked_add(2)
+                    .and_then(|end| entry.get(offset..end))
                     .and_then(|bytes| bytes.try_into().ok())
                     .map_or(0, u16::from_le_bytes)
             })

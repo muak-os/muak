@@ -22,7 +22,7 @@ impl Iterator for Partitions<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let found = (self.next..ENTRIES_COUNT).find_map(|index| {
-            let number = u32::try_from(index).unwrap_or(0).saturating_add(1);
+            let number = u32::try_from(index).ok()?.checked_add(1)?;
             let partition = Partition::decode(number, self.entries)?;
             Some((index, number, partition))
         });
@@ -30,7 +30,7 @@ impl Iterator for Partitions<'_> {
             self.next = ENTRIES_COUNT;
             return None;
         };
-        self.next = index.saturating_add(1);
+        self.next = index.checked_add(1).unwrap_or(ENTRIES_COUNT);
 
         Some((number, partition))
     }

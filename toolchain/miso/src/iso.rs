@@ -4,6 +4,7 @@ use std::io::{Read, Write};
 
 use ::esp::image;
 use ::esp::layout::Layout;
+use mbr::units::{Lba, SectorCount};
 use mbr::{EFI_SYSTEM_TYPE, PartitionEntry, bytes};
 
 use crate::ESP_VOLUME_LABEL;
@@ -141,11 +142,13 @@ fn write_system_area<W: Write>(
     let entry = PartitionEntry {
         bootable: false,
         partition_type: EFI_SYSTEM_TYPE,
-        starting_lba: start_lba,
-        size_lba,
+        starting_lba: Lba::new(u64::from(start_lba)),
+        size_lba: SectorCount::new(u64::from(size_lba)),
     };
     let mut sector = ZERO_SECTOR;
-    let mbr = bytes(&entry);
+    let mbr = bytes(&entry).map_err(|error| {
+        MisoError::Iso(format!("El Torito MBR entry must fit in 32 bits: {error}"))
+    })?;
     if let Some(dst) = sector.get_mut(..mbr.len()) {
         dst.copy_from_slice(&mbr);
     }

@@ -117,6 +117,9 @@ pub enum GptError {
     /// Wraps invalid partition placement requests.
     #[error("invalid partition placement: {0}")]
     Placement(#[from] PlacementError),
+    /// Wraps MBR encoding failures.
+    #[error("MBR error: {0}")]
+    Mbr(#[from] mbr::error::MbrError),
     /// Wraps underlying I/O failures.
     #[error("I/O error: {0}")]
     Io(#[from] core::io::Error),
@@ -144,6 +147,9 @@ pub enum PlacementError {
     /// The LBA after a referenced partition overflows.
     #[error("partition start LBA overflowed after partition {0}")]
     StartOverflowAfterPartition(u32),
+    /// The partition start LBA alignment overflows.
+    #[error("partition start LBA alignment overflowed")]
+    AlignedStartOverflow,
     /// The partition end LBA overflows.
     #[error("partition end LBA overflowed")]
     EndOverflow,

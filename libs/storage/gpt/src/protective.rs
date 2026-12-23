@@ -1,6 +1,9 @@
 //! GPT protective MBR construction.
 
+use mbr::units::{Lba, SectorCount};
 use mbr::{self, BYTES, PartitionEntry};
+
+use super::error::Result;
 
 /// The MBR partition type marking a protective GPT entry.
 pub const MBR_TYPE: u8 = 0xEE;
@@ -16,16 +19,20 @@ pub fn size_lba(disk_size: u64, sector_size: u64) -> u32 {
 }
 
 /// Returns a complete 512-byte protective MBR as a fixed-size array.
+///
+/// # Errors
+///
+/// Returns an error when the protective entry does not fit the MBR fields.
 #[must_use = "callers need the sector bytes to write the protective MBR"]
-pub fn bytes(disk_size: u64, sector_size: u64) -> [u8; BYTES] {
+pub fn bytes(disk_size: u64, sector_size: u64) -> Result<[u8; BYTES]> {
     let entry = PartitionEntry {
         bootable: false,
         partition_type: MBR_TYPE,
-        starting_lba: 1,
-        size_lba: size_lba(disk_size, sector_size),
+        starting_lba: Lba::new(1),
+        size_lba: SectorCount::new(u64::from(size_lba(disk_size, sector_size))),
     };
 
-    mbr::bytes(&entry)
+    Ok(mbr::bytes(&entry)?)
 }
 
 #[cfg(test)]
@@ -100,7 +107,7 @@ mod tests {
         let disk_size = 4096;
 
         // ACT
-        let mbr = bytes(disk_size, 512);
+        let mbr = bytes(disk_size, 512).expect("protective MBR must encode");
 
         // ASSERT
         assert_eq!(mbr.get(PARTITION_ENTRY_OFFSET + 4), Some(&MBR_TYPE));

@@ -1,8 +1,10 @@
 //! Core types and constants for FAT filesystem operations.
 
 use crate::cluster::Map;
+use crate::error::{FatError, Result};
 use crate::name::alias;
 use crate::tree;
+use crate::units::{ClusterId, SectorCount};
 
 /// Sector size in bytes used for all FAT layouts.
 pub(crate) const SECTOR_SIZE: u64 = 512;
@@ -13,7 +15,7 @@ pub(crate) const DATA_ALIGN_SECTORS: u64 = DATA_ALIGN_BYTES.div_euclid(SECTOR_SI
 /// Number of FAT copies written to disk.
 pub(crate) const FAT_COUNT: u64 = 2;
 /// First usable data cluster number.
-pub(crate) const ROOT_CLUSTER: u32 = 2;
+pub(crate) const ROOT_CLUSTER: ClusterId = ClusterId::new(2);
 
 /// End-of-chain marker for FAT32.
 pub(crate) const FAT32_EOC: u32 = 0x0FFF_FFFF;
@@ -64,10 +66,10 @@ const _: () = assert!(
 );
 
 /// Smallest total image size in bytes that the builder can format as FAT32.
-pub const MIN_IMAGE_SIZE: u64 = min_image_size();
+pub const MIN_IMAGE_SIZE: u64 = crate::layout::min_image_size();
 
 /// Largest total image size in bytes the builder can format as FAT32.
-pub const MAX_IMAGE_SIZE: u64 = 0xFFFF_FFFF_u64.saturating_mul(SECTOR_SIZE);
+pub const MAX_IMAGE_SIZE: u64 = 0xFFFF_FFFF_u64 * SECTOR_SIZE;
 
 /// FAT volume label: 11 bytes, space padded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,51 +134,51 @@ pub(crate) struct FsInfo {
 
 impl FsInfo {
     /// Derives the free space accounting from an allocated cluster map.
-    pub(crate) fn from_map(map: &Map<'_>, layout: &FatLayout) -> Self {
-        let used = map.used_clusters();
-        let free = layout.data_cluster_count.saturating_sub(used);
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the map uses more clusters than the layout holds
+    /// or its cluster numbers do not fit FAT32.
+    pub(crate) fn from_map(map: &Map<'_>, layout: &FatLayout) -> Result<Self> {
+        let used = map.used_clusters()?;
+        let free = layout
+            .data_cluster_count
+            .checked_sub(used)
+            .ok_or(FatError::NeedClusters {
+                needed: used,
+                available: layout.data_cluster_count,
+            })?;
         let next_free = if free == 0 {
             UNKNOWN_CLUSTER
         } else {
-            u32::try_from(u64::from(ROOT_CLUSTER).saturating_add(used)).unwrap_or(UNKNOWN_CLUSTER)
+            let cluster = u64::from(ROOT_CLUSTER.get())
+                .checked_add(used)
+                .ok_or(FatError::ClusterOverflow)?;
+            u32::try_from(cluster).map_err(|_conversion_error| FatError::ClusterIndexOutOfRange)?
         };
+        let free_clusters =
+            u32::try_from(free).map_err(|_conversion_error| FatError::ClusterCountOverflow)?;
 
-        Self {
-            free_clusters: u32::try_from(free).unwrap_or(UNKNOWN_CLUSTER),
+        Ok(Self {
+            free_clusters,
             next_free,
-        }
+        })
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FatLayout {
-    pub total_sectors: u64,
-    pub reserved_sectors: u64,
-    pub fat_sectors: u64,
-    pub spc: u64,
+    pub total_sectors: SectorCount,
+    pub reserved_sectors: SectorCount,
+    pub fat_sectors: SectorCount,
+    pub spc: SectorCount,
     pub data_cluster_count: u64,
 }
 
-/// Rounds `fat_sectors` up so the data region starts on a page boundary.
-pub(crate) const fn align_fat_sectors(fat_sectors: u64, reserved_sectors: u64) -> u64 {
-    let overhead = reserved_sectors.saturating_add(FAT_COUNT.saturating_mul(fat_sectors));
-    let aligned = overhead
-        .div_ceil(DATA_ALIGN_SECTORS)
-        .saturating_mul(DATA_ALIGN_SECTORS);
-    let pad = aligned.saturating_sub(overhead);
-
-    fat_sectors.saturating_add(pad.div_ceil(FAT_COUNT))
-}
-
-const fn min_image_size() -> u64 {
-    let entries_per_sector = SECTOR_SIZE.div_euclid(FAT_ENTRY_SIZE);
-    let fat_sectors = FAT32_MIN_CLUSTERS
-        .saturating_add(2)
-        .div_ceil(entries_per_sector.saturating_sub(FAT_COUNT));
-    let fat_sectors = align_fat_sectors(fat_sectors, RESERVED_SECTORS);
-    let total_sectors = FAT32_MIN_CLUSTERS
-        .saturating_add(RESERVED_SECTORS)
-        .saturating_add(FAT_COUNT.saturating_mul(fat_sectors));
-
-    total_sectors.saturating_mul(SECTOR_SIZE)
+/// Returns the error for an image size or byte count that cannot be represented.
+pub(crate) const fn image_overflow() -> FatError {
+    FatError::ImageTooLarge {
+        size: u64::MAX,
+        max: MAX_IMAGE_SIZE,
+    }
 }

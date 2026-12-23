@@ -1,8 +1,11 @@
 //! GPT partition placement policy and request types.
 
+use mbr::units::{Lba, SectorCount};
+
 use super::error::{GptError, PlacementError, Result};
 use super::name::Name;
 use super::partition::Partition;
+use super::table::geometry::validate_sector_size;
 use super::table::{ENTRIES_COUNT, Table};
 
 /// The standard 1 MiB partition alignment in 512-byte sectors.
@@ -79,6 +82,7 @@ impl<'a> PlacementRequest<'a> {
     /// Returns an error when the name is invalid or slot selection, sizing,
     /// alignment, or range validation fails.
     pub fn place(&self, table: &mut Table<'_>, sector_size: u64) -> Result<Placement> {
+        validate_sector_size(sector_size)?;
         let name = Name::new(self.name)?;
         let number = match self.slot {
             Slot::Auto => table.next_free_slot().ok_or(PlacementError::NoFreeSlot)?,
@@ -86,15 +90,19 @@ impl<'a> PlacementRequest<'a> {
         };
 
         let anchor = resolve_start_anchor(table, self.start)?;
-        let start = anchor.next_multiple_of(self.alignment_lba);
+        let start = anchor
+            .get()
+            .checked_next_multiple_of(self.alignment_lba)
+            .map(Lba::new)
+            .ok_or(PlacementError::AlignedStartOverflow)?;
         let end = resolve_end_lba(table, start, self.size, sector_size)?;
         validate_partition_range(table, number, start, end)?;
 
         let partition = Partition {
             type_guid: self.type_guid,
             unique_guid: self.unique_guid,
-            starting_lba: start,
-            ending_lba: end,
+            starting_lba: start.get(),
+            ending_lba: end.get(),
             attributes: self.attributes,
             name,
         };
@@ -140,25 +148,24 @@ impl<'a> PlacementRequest<'a> {
     }
 }
 
-fn resolve_start_anchor(table: &Table<'_>, start: Start) -> Result<u64> {
+fn resolve_start_anchor(table: &Table<'_>, start: Start) -> Result<Lba> {
     match start {
-        Start::FirstUsable => Ok(table.first_usable_lba()),
+        Start::FirstUsable => Ok(Lba::new(table.first_usable_lba())),
         Start::AfterLastUsed => {
             let Some(lba) = table.last_used_ending_lba() else {
-                return Ok(table.first_usable_lba());
+                return Ok(Lba::new(table.first_usable_lba()));
             };
-            Ok(lba
-                .checked_add(1)
-                .ok_or(PlacementError::StartOverflowAfterLastUsed)?)
+            Lba::new(lba)
+                .checked_add(SectorCount::new(1))
+                .ok_or_else(|| PlacementError::StartOverflowAfterLastUsed.into())
         }
-        Start::AtOrAfter(lba) => Ok(lba),
+        Start::AtOrAfter(lba) => Ok(Lba::new(lba)),
         Start::AfterPartition(number) => {
             let partition = table
                 .partition(number)
                 .ok_or(PlacementError::MissingPartition(number))?;
-            let next = partition
-                .ending_lba
-                .checked_add(1)
+            let next = Lba::new(partition.ending_lba)
+                .checked_add(SectorCount::new(1))
                 .ok_or(PlacementError::StartOverflowAfterPartition(number))?;
 
             Ok(next)
@@ -178,7 +185,7 @@ fn resolve_exact_slot(table: &Table<'_>, number: u32) -> Result<u32> {
     Ok(number)
 }
 
-fn resolve_end_lba(table: &Table<'_>, start: u64, size: Size, sector_size: u64) -> Result<u64> {
+fn resolve_end_lba(table: &Table<'_>, start: Lba, size: Size, sector_size: u64) -> Result<Lba> {
     match size {
         Size::Bytes(bytes) => {
             let lbas = nonzero_lbas(bytes.div_ceil(sector_size))?;
@@ -188,33 +195,41 @@ fn resolve_end_lba(table: &Table<'_>, start: u64, size: Size, sector_size: u64) 
             let lbas = nonzero_lbas(lbas)?;
             checked_end_lba(start, lbas)
         }
-        Size::FillToLastUsable => Ok(table.last_usable_lba()),
+        Size::FillToLastUsable => Ok(Lba::new(table.last_usable_lba())),
     }
 }
 
-fn validate_partition_range(table: &Table<'_>, number: u32, start: u64, end: u64) -> Result<()> {
+fn validate_partition_range(table: &Table<'_>, number: u32, start: Lba, end: Lba) -> Result<()> {
     if start > end {
-        return Err(PlacementError::StartAfterEnd { number, start, end }.into());
-    }
-    if start < table.first_usable_lba() {
-        return Err(PlacementError::BeforeFirstUsable {
+        return Err(PlacementError::StartAfterEnd {
             number,
-            start,
-            first: table.first_usable_lba(),
+            start: start.get(),
+            end: end.get(),
         }
         .into());
     }
-    if end > table.last_usable_lba() {
+    let first_usable = Lba::new(table.first_usable_lba());
+    if start < first_usable {
+        return Err(PlacementError::BeforeFirstUsable {
+            number,
+            start: start.get(),
+            first: first_usable.get(),
+        }
+        .into());
+    }
+    let last_usable = Lba::new(table.last_usable_lba());
+    if end > last_usable {
         return Err(PlacementError::AfterLastUsable {
             number,
-            end,
-            last: table.last_usable_lba(),
+            end: end.get(),
+            last: last_usable.get(),
         }
         .into());
     }
 
     if let Some(existing) = table.partitions().find_map(|(n, entry)| {
-        (n != number && start <= entry.ending_lba && end >= entry.starting_lba).then_some(n)
+        (n != number && start.get() <= entry.ending_lba && end.get() >= entry.starting_lba)
+            .then_some(n)
     }) {
         return Err(PlacementError::Overlap { number, existing }.into());
     }
@@ -222,15 +237,19 @@ fn validate_partition_range(table: &Table<'_>, number: u32, start: u64, end: u64
     Ok(())
 }
 
-fn checked_end_lba(start: u64, lbas: u64) -> Result<u64> {
+fn checked_end_lba(start: Lba, lbas: SectorCount) -> Result<Lba> {
+    let offset = lbas
+        .checked_sub(SectorCount::new(1))
+        .ok_or(PlacementError::ZeroSize)?;
     start
-        .checked_add(lbas.saturating_sub(1))
-        .ok_or(PlacementError::EndOverflow.into())
+        .checked_add(offset)
+        .ok_or_else(|| PlacementError::EndOverflow.into())
 }
 
-fn nonzero_lbas(lbas: u64) -> Result<u64> {
-    if lbas != 0 {
-        return Ok(lbas);
+fn nonzero_lbas(lbas: u64) -> Result<SectorCount> {
+    let count = SectorCount::new(lbas);
+    if count.get() != 0 {
+        return Ok(count);
     }
 
     Err(PlacementError::ZeroSize.into())
@@ -701,6 +720,31 @@ mod tests {
         assert!(matches!(
             result,
             Err(GptError::Placement(PlacementError::AfterLastUsable { .. }))
+        ));
+    }
+
+    #[test]
+    fn place_partition_rejects_alignment_overflow() {
+        // ARRANGE
+        let sector_count = 16 * 2048;
+        let mut entries = [0_u8; ENTRIES_BYTES];
+        let mut table = create(&mut entries, sector_count);
+        let start = u64::MAX - 10;
+
+        // ACT
+        let result = request(
+            Slot::Exact(1),
+            Start::AtOrAfter(start),
+            Size::Lbas(1),
+            LINUX_FS_GUID,
+            "ALIGN-OVERFLOW",
+        )
+        .place(&mut table, 512);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::Placement(PlacementError::AlignedStartOverflow))
         ));
     }
 }

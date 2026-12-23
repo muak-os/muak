@@ -111,7 +111,10 @@ impl DirIndex<'_> {
     /// File name component of a path (text after the last separator).
     pub(crate) fn name_of(path: &str) -> &str {
         match path.rfind('/') {
-            Some(slash) => path.get(slash.wrapping_add(1)..).unwrap_or(""),
+            Some(slash) => slash
+                .checked_add(1)
+                .and_then(|start| path.get(start..))
+                .unwrap_or(""),
             None => path,
         }
     }
@@ -137,7 +140,10 @@ impl DirIndex<'_> {
         let start = word_to_index(start.get(dir).copied().unwrap_or(0));
         let len = word_to_index(len.get(dir).copied().unwrap_or(0));
 
-        owner.get(start..start.saturating_add(len)).unwrap_or(&[])
+        start
+            .checked_add(len)
+            .and_then(|end| owner.get(start..end))
+            .unwrap_or(&[])
     }
 }
 

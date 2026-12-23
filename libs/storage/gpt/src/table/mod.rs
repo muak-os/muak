@@ -7,6 +7,8 @@ pub(crate) mod geometry;
 
 use core::fmt;
 
+use mbr::units::{Lba, SectorCount};
+
 use self::geometry::{first_usable_lba_for, primary_gpt_region_size, validate_sector_size};
 use super::error::{GptError, Result};
 use super::header::Gpt;
@@ -23,8 +25,8 @@ pub(crate) const ENTRY_SIZE: u32 = 128;
 pub struct Table<'a> {
     sector_size: u64,
     disk_guid: [u8; 16],
-    first_usable_lba: u64,
-    last_usable_lba: u64,
+    first_usable_lba: Lba,
+    last_usable_lba: Lba,
     entries: &'a mut [u8; ENTRIES_BYTES],
 }
 
@@ -44,7 +46,8 @@ impl<'a> Table<'a> {
         validate_sector_size(sector_size)?;
 
         let first_usable = first_usable_lba_for(sector_size);
-        let last_usable = last_usable_lba_for(sector_count, sector_size)?;
+        let last_usable =
+            geometry::last_usable_lba_for(SectorCount::new(sector_count), sector_size)?;
         entries.fill(0);
 
         Ok(Self {
@@ -65,19 +68,23 @@ impl<'a> Table<'a> {
     /// Returns the first usable LBA from the GPT header.
     #[must_use = "callers must not place partitions below it"]
     pub const fn first_usable_lba(&self) -> u64 {
-        self.first_usable_lba
+        self.first_usable_lba.get()
     }
 
     /// Returns the last usable LBA from the GPT header.
     #[must_use = "callers must not place partitions above it"]
     pub const fn last_usable_lba(&self) -> u64 {
-        self.last_usable_lba
+        self.last_usable_lba.get()
     }
 
     /// Returns the size in bytes of the primary GPT region
     /// (protective MBR + GPT header + partition entries).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the byte size of the region overflows.
     #[must_use = "callers need the size to place the first partition"]
-    pub fn primary_gpt_size(&self) -> u64 {
+    pub fn primary_gpt_size(&self) -> Result<u64> {
         primary_gpt_region_size(self.sector_size)
     }
 
@@ -88,12 +95,13 @@ impl<'a> Table<'a> {
     /// Returns an error when the disk is too small for a GPT or when the table's last
     /// usable LBA would overlap the backup partition entries.
     pub fn validate_disk_size(&self, sector_count: u64) -> Result<()> {
-        let max_last_usable = last_usable_lba_for(sector_count, self.sector_size)?;
+        let max_last_usable =
+            geometry::last_usable_lba_for(SectorCount::new(sector_count), self.sector_size)?;
 
         if self.last_usable_lba > max_last_usable {
             return Err(GptError::LastUsableExceedsDisk {
-                last: self.last_usable_lba,
-                maximum: max_last_usable,
+                last: self.last_usable_lba.get(),
+                maximum: max_last_usable.get(),
             });
         }
 
@@ -102,9 +110,13 @@ impl<'a> Table<'a> {
 
     /// Returns the byte offset on disk where the backup GPT
     /// (partition entries + header) should be placed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the disk cannot hold the backup GPT or the offset overflows.
     #[must_use = "callers need the offset to write the backup GPT"]
-    pub fn backup_data_offset(&self, sector_count: u64) -> u64 {
-        backup_offset(sector_count, self.sector_size)
+    pub fn backup_data_offset(&self, sector_count: u64) -> Result<u64> {
+        geometry::backup_offset(SectorCount::new(sector_count), self.sector_size)
     }
 
     /// Returns `true` when the table contains any used partition.
@@ -215,8 +227,8 @@ impl<'a> Table<'a> {
         Ok(Self {
             sector_size,
             disk_guid,
-            first_usable_lba,
-            last_usable_lba,
+            first_usable_lba: Lba::new(first_usable_lba),
+            last_usable_lba: Lba::new(last_usable_lba),
             entries,
         })
     }
@@ -231,7 +243,7 @@ impl<'a> Table<'a> {
     #[must_use = "callers need the header to encode the table"]
     pub(crate) fn to_header(&self) -> Gpt {
         Gpt {
-            entries_lba: 2,
+            entries_lba: Lba::new(2),
             first_usable_lba: self.first_usable_lba,
             last_usable_lba: self.last_usable_lba,
             disk_guid: self.disk_guid,
@@ -260,13 +272,16 @@ impl fmt::Debug for Table<'_> {
 /// Returns an error when `sector_size` is smaller than 512 bytes or the disk is
 /// too small for a GPT.
 pub fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
-    geometry::last_usable_lba_for(sector_count, sector_size)
+    geometry::last_usable_lba_for(SectorCount::new(sector_count), sector_size).map(Lba::get)
 }
 
 /// Returns the byte offset of the backup partition entries for a disk with this geometry.
-#[must_use = "callers need the offset to locate the backup GPT"]
-pub fn backup_offset(sector_count: u64, sector_size: u64) -> u64 {
-    geometry::backup_offset(sector_count, sector_size)
+///
+/// # Errors
+///
+/// Returns an error when the disk cannot hold the backup GPT or the offset overflows.
+pub fn backup_offset(sector_count: u64, sector_size: u64) -> Result<u64> {
+    geometry::backup_offset(SectorCount::new(sector_count), sector_size)
 }
 
 #[cfg(test)]
@@ -391,11 +406,14 @@ mod tests {
             .expect("table must be built");
 
         // ACT
-        let size = table.primary_gpt_size();
+        let size = table.primary_gpt_size().expect("size must compute");
 
         // ASSERT
         assert_eq!(size, 34 * 512);
-        assert_eq!(size, crate::plan::primary_gpt_size(512));
+        assert_eq!(
+            size,
+            crate::plan::primary_gpt_size(512).expect("size must compute")
+        );
     }
 
     #[test]
@@ -544,12 +562,12 @@ mod tests {
             (2048_u64, 512_u64, 1_031_680_u64),
             (256, 4096, 1_028_096),
             (33, 512, 0),
-            (32, 512, 0),
         ];
 
         // ACT
         for (sector_count, sector_size, expected) in cases {
-            let offset = backup_offset(sector_count, sector_size);
+            let offset =
+                backup_offset(sector_count, sector_size).expect("backup offset must compute");
 
             // ASSERT
             assert_eq!(
@@ -557,6 +575,11 @@ mod tests {
                 "backup offset for {sector_count} sectors of {sector_size} bytes"
             );
         }
+        let too_small = backup_offset(32, 512);
+        assert!(matches!(
+            too_small,
+            Err(GptError::DiskTooSmall { sectors: 32 })
+        ));
     }
 
     #[test]
@@ -567,7 +590,7 @@ mod tests {
         let table = create(&mut entries, sector_count, 512);
 
         // ACT
-        let size = table.primary_gpt_size();
+        let size = table.primary_gpt_size().expect("size must compute");
 
         // ASSERT
         assert_eq!(size, 17_408);

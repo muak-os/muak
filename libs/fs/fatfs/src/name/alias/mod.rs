@@ -1,5 +1,9 @@
 //! Arena-backed allocation and lookup of unique 8.3 aliases.
 
+mod view;
+
+pub(crate) use self::view::{Aliases, bound};
+use self::view::{load, slot};
 use crate::error::{FatError, Result};
 use crate::name::short;
 use crate::tree::DirIndex;
@@ -9,30 +13,6 @@ use crate::types::FileMeta;
 const WORDS: usize = 2;
 // Highest numeric tail the allocator tries before giving up.
 const MAX_TAIL: u32 = 999_999;
-
-/// Read-only view of every directory's aliases in the arena.
-#[derive(Debug)]
-pub(crate) struct Aliases<'a> {
-    names: &'a [u64],
-    starts: &'a [u64],
-}
-
-impl<'a> Aliases<'a> {
-    /// Wraps alias slots and their per-directory prefix sums.
-    pub(crate) const fn new(names: &'a [u64], starts: &'a [u64]) -> Self {
-        Self { names, starts }
-    }
-
-    /// Aliases of one directory, in directory entry order.
-    pub(crate) fn for_dir(
-        &self,
-        dir_index: usize,
-    ) -> impl Iterator<Item = [u8; short::NAME_LEN]> + '_ {
-        let start = bound(self.starts, dir_index);
-        let end = bound(self.starts, dir_index.saturating_add(1));
-        (start..end).map(move |index| load(slot(self.names, index)))
-    }
-}
 
 /// Allocates the unique 8.3 aliases of one directory into an arena region.
 pub(crate) struct Allocator<'a> {
@@ -89,26 +69,38 @@ impl<'a> Allocator<'a> {
 
     fn push(&mut self, alias: [u8; short::NAME_LEN]) {
         debug_assert!(
-            self.filled < self.slots.len().saturating_div(WORDS)
-                && self.filled < self.sorted.len().saturating_div(WORDS),
+            self.filled < self.slots.len().div_euclid(WORDS)
+                && self.filled < self.sorted.len().div_euclid(WORDS),
             "the alias regions must hold one slot per directory entry"
         );
+        let Some(next_filled) = self.filled.checked_add(1) else {
+            return;
+        };
         let index = self.filled;
         if let Some(slot) = slot_mut(self.slots, index) {
             store(slot, &alias);
         }
 
         let at = position(self.sorted, self.filled, &alias);
-        let start = at.saturating_mul(WORDS);
-        let end = self.filled.saturating_mul(WORDS);
-        let source_len = end.saturating_sub(start);
-        if let Some(region) = self.sorted.get_mut(start..end.saturating_add(WORDS)) {
+        let Some(start) = at.checked_mul(WORDS) else {
+            return;
+        };
+        let Some(end) = self.filled.checked_mul(WORDS) else {
+            return;
+        };
+        let Some(source_len) = end.checked_sub(start) else {
+            return;
+        };
+        if let Some(region) = end
+            .checked_add(WORDS)
+            .and_then(|region_end| self.sorted.get_mut(start..region_end))
+        {
             region.copy_within(..source_len, WORDS);
         }
         if let Some(slot) = slot_mut(self.sorted, at) {
             store(slot, &alias);
         }
-        self.filled = self.filled.saturating_add(1);
+        self.filled = next_filled;
     }
 }
 
@@ -129,21 +121,37 @@ pub(crate) fn assign<'a, 's>(
         *first = 0;
     }
     for dir_index in 0..tree.len() {
-        total = total.saturating_add(tree.entries(files, dir_index).count());
-        if let Some(slot) = starts.get_mut(dir_index.saturating_add(1)) {
+        let entries = tree.entries(files, dir_index).count();
+        total = total
+            .checked_add(entries)
+            .ok_or_else(|| capacity_error(names.len()))?;
+        let next = dir_index
+            .checked_add(1)
+            .ok_or_else(|| capacity_error(names.len()))?;
+        if let Some(slot) = starts.get_mut(next) {
             *slot = u64::try_from(total).unwrap_or(u64::MAX);
         }
     }
-    if let Some(tail) = starts.get_mut(tree.len().saturating_add(1)..) {
+    let tail_start = tree
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| capacity_error(names.len()))?;
+    if let Some(tail) = starts.get_mut(tail_start..) {
         tail.fill(0);
     }
 
     for dir_index in 0..tree.len() {
         let start = bound(starts, dir_index);
-        let end = bound(starts, dir_index.saturating_add(1));
-        let region = names
-            .get_mut(start.saturating_mul(2)..end.saturating_mul(2))
-            .unwrap_or_default();
+        let end = dir_index
+            .checked_add(1)
+            .map_or(0, |next| bound(starts, next));
+        let start_words = start
+            .checked_mul(2)
+            .ok_or_else(|| capacity_error(names.len()))?;
+        let end_words = end
+            .checked_mul(2)
+            .ok_or_else(|| capacity_error(names.len()))?;
+        let region = names.get_mut(start_words..end_words).unwrap_or_default();
         let mut allocator = Allocator::new(region, &mut *sorted);
         for (name, _) in tree.entries(files, dir_index) {
             allocator.assign(name)?;
@@ -153,21 +161,22 @@ pub(crate) fn assign<'a, 's>(
     Ok(Aliases::new(names, starts))
 }
 
-/// Prefix sum of one directory boundary, or zero when `index` is out of range.
-pub(crate) fn bound(starts: &[u64], index: usize) -> usize {
-    starts
-        .get(index)
-        .copied()
-        .map_or(0, |word| usize::try_from(word).unwrap_or(0))
+const fn capacity_error(provided: usize) -> FatError {
+    FatError::ScratchTooSmall {
+        needed: usize::MAX,
+        provided,
+    }
 }
 
 fn position(sorted: &[u64], filled: usize, alias: &[u8; short::NAME_LEN]) -> usize {
     let mut low = 0_usize;
     let mut high = filled;
     while low < high {
-        let mid = low.saturating_add(high.saturating_sub(low).saturating_div(2));
+        let mid = low
+            .checked_add(high.saturating_sub(low).div_euclid(2))
+            .unwrap_or(high);
         if load(slot(sorted, mid)) < *alias {
-            low = mid.saturating_add(1);
+            low = mid.checked_add(1).unwrap_or(high);
         } else {
             high = mid;
         }
@@ -175,15 +184,11 @@ fn position(sorted: &[u64], filled: usize, alias: &[u8; short::NAME_LEN]) -> usi
     low
 }
 
-fn slot(slots: &[u64], index: usize) -> &[u64] {
-    let at = index.saturating_mul(WORDS);
-    slots.get(at..at.saturating_add(WORDS)).unwrap_or(&[])
-}
-
 fn slot_mut(slots: &mut [u64], index: usize) -> Option<&mut [u64]> {
-    let at = index.saturating_mul(WORDS);
+    let at = index.checked_mul(WORDS)?;
+    let end = at.checked_add(WORDS)?;
 
-    slots.get_mut(at..at.saturating_add(WORDS))
+    slots.get_mut(at..end)
 }
 
 fn store(slot: &mut [u64], alias: &[u8; short::NAME_LEN]) {
@@ -201,17 +206,6 @@ fn store(slot: &mut [u64], alias: &[u8; short::NAME_LEN]) {
     if let Some(word) = slot.get_mut(1) {
         *word = u64::from_le_bytes(high);
     }
-}
-
-fn load(slot: &[u64]) -> [u8; short::NAME_LEN] {
-    let low = u64::to_le_bytes(slot.first().copied().unwrap_or(0));
-    let high = u64::to_le_bytes(slot.get(1).copied().unwrap_or(0));
-    let mut alias = [0_u8; short::NAME_LEN];
-    for (dest, &byte) in alias.iter_mut().zip(low.iter().chain(high.iter())) {
-        *dest = byte;
-    }
-
-    alias
 }
 
 #[cfg(test)]
@@ -283,7 +277,7 @@ mod tests {
         assert_eq!(aliases[3], *b"AAAAAA~2TXT");
         for (index, alias) in aliases.iter().enumerate() {
             assert!(
-                !aliases[index.saturating_add(1)..].contains(alias),
+                !aliases[index.checked_add(1).expect("next alias index fits")..].contains(alias),
                 "every alias must be distinct"
             );
         }

@@ -33,21 +33,24 @@ pub const FREE_SLACK: u64 = 4 << 20;
 /// Returns [`FatError::VolumeTooLarge`] when the payload cannot fit in a FAT32 volume.
 pub fn image_size_for(total_data: u64) -> Result<u64> {
     let target = total_data
-        .saturating_add(DIRECTORY_OVERHEAD)
-        .saturating_add(FREE_SLACK);
+        .checked_add(DIRECTORY_OVERHEAD)
+        .and_then(|target| target.checked_add(FREE_SLACK))
+        .ok_or(FatError::VolumeTooLarge)?;
     if target > MAX_IMAGE_SIZE {
         return Err(FatError::VolumeTooLarge);
     }
     let mut size = target
         .max(MIN_IMAGE_SIZE)
-        .next_multiple_of(SECTOR_SIZE)
+        .checked_next_multiple_of(SECTOR_SIZE)
+        .ok_or(FatError::VolumeTooLarge)?
         .min(MAX_IMAGE_SIZE);
     loop {
         let geometry = layout::compute(size)?;
         let capacity = geometry
             .data_cluster_count
-            .saturating_mul(geometry.spc)
-            .saturating_mul(SECTOR_SIZE);
+            .checked_mul(geometry.spc.get())
+            .and_then(|capacity| capacity.checked_mul(SECTOR_SIZE))
+            .ok_or(FatError::VolumeTooLarge)?;
         if capacity >= target {
             return Ok(size);
         }
@@ -55,8 +58,10 @@ pub fn image_size_for(total_data: u64) -> Result<u64> {
             return Err(FatError::VolumeTooLarge);
         }
         size = size
-            .saturating_add(FREE_SLACK)
-            .next_multiple_of(SECTOR_SIZE)
+            .checked_add(FREE_SLACK)
+            .ok_or(FatError::VolumeTooLarge)?
+            .checked_next_multiple_of(SECTOR_SIZE)
+            .ok_or(FatError::VolumeTooLarge)?
             .min(MAX_IMAGE_SIZE);
     }
 }
@@ -93,7 +98,7 @@ pub fn precompute<'a, 's>(
         split.clusters,
         tree.len(),
     )?;
-    let fs_info = FsInfo::from_map(&cluster_map, &layout);
+    let fs_info = FsInfo::from_map(&cluster_map, &layout)?;
 
     Ok(Precomputed {
         layout,
@@ -120,7 +125,12 @@ pub fn build<R: Read, W: Write>(
     writer: &mut W,
 ) -> Result<()> {
     let mut counted = metadata(writer, precomputed)?;
-    let cluster_bytes = precomputed.layout.spc.wrapping_mul(SECTOR_SIZE);
+    let cluster_bytes = precomputed
+        .layout
+        .spc
+        .checked_mul(SECTOR_SIZE)
+        .filter(|&bytes| bytes != 0)
+        .ok_or(FatError::NoGeometry)?;
     for (index, reader) in readers.iter_mut().enumerate() {
         let size = precomputed.files.get(index).map_or(0, |file| file.size);
         stream_reader(&mut counted, reader, size, cluster_bytes)?;
@@ -169,7 +179,7 @@ mod tests {
         // ACT
         let size = image_size_for(total_data).expect("size must compute");
         let geometry = layout::compute(size).expect("geometry must compute");
-        let capacity = geometry.data_cluster_count * geometry.spc * SECTOR_SIZE;
+        let capacity = geometry.data_cluster_count * geometry.spc.get() * SECTOR_SIZE;
 
         // ASSERT
         assert!(
@@ -222,8 +232,9 @@ mod tests {
     fn image_size_at_the_ceiling_reports_volume_too_large() {
         // ARRANGE
         let payload = MAX_IMAGE_SIZE
-            .saturating_sub(DIRECTORY_OVERHEAD)
-            .saturating_sub(FREE_SLACK);
+            .checked_sub(DIRECTORY_OVERHEAD)
+            .and_then(|value| value.checked_sub(FREE_SLACK))
+            .expect("the ceiling must leave overhead");
 
         // ACT
         let result = image_size_for(payload);
@@ -239,7 +250,8 @@ mod tests {
     fn precompute_rejects_files_larger_than_a_fat32_entry() {
         // ARRANGE
         let entry_max = u64::from(u32::MAX);
-        let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
+        let oversize = entry_max.checked_add(1).expect("one over u32 must fit");
+        let files = &[FileMeta::new("big.bin", oversize)];
         let mut words = vec![0_u64; Scratch::words_for(files)];
 
         // ACT
@@ -255,7 +267,7 @@ mod tests {
             matches!(
                 result,
                 Err(FatError::FileTooLarge { size, max })
-                    if size == entry_max.saturating_add(1) && max == entry_max
+                    if size == oversize && max == entry_max
             ),
             "files over 4 GiB must not fit"
         );

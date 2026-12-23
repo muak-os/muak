@@ -98,8 +98,8 @@ impl Fixture {
         let entry = PartitionEntry {
             bootable: false,
             partition_type: 0x83,
-            starting_lba: 1,
-            size_lba: 1,
+            starting_lba: mbr::units::Lba::new(1),
+            size_lba: mbr::units::SectorCount::new(1),
         };
         let mut file = self.file.as_file();
         mbr::write(&mut file, &[Some(entry), None, None, None]).expect("write MBR");

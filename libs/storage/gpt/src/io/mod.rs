@@ -7,6 +7,9 @@ mod backup;
 use alloc::io::Read;
 use core::io::Write;
 
+#[cfg(feature = "alloc")]
+use mbr::units::Lba;
+
 use super::error::{GptError, Result};
 #[cfg(feature = "alloc")]
 use super::header::Gpt;
@@ -43,12 +46,19 @@ pub fn read<'a, R: Read>(
 
     let mut sector_size = 512_u64;
     reader.read_exact(&mut buffer)?;
-    position = position.saturating_add(512);
+    position = position
+        .checked_add(512)
+        .ok_or(GptError::EntriesLbaOverflow)?;
     if !buffer.starts_with(b"EFI PART") {
-        skip(reader, 4096_u64.saturating_sub(position))?;
+        let remaining = 4096_u64
+            .checked_sub(position)
+            .ok_or(GptError::EntriesLbaOverflow)?;
+        skip(reader, remaining)?;
         position = 4096;
         reader.read_exact(&mut buffer)?;
-        position = position.saturating_add(512);
+        position = position
+            .checked_add(512)
+            .ok_or(GptError::EntriesLbaOverflow)?;
         sector_size = 4096;
     }
 
@@ -57,10 +67,14 @@ pub fn read<'a, R: Read>(
 
     let entries_offset = header
         .entries_lba
+        .get()
         .checked_mul(sector_size)
         .ok_or(GptError::EntriesLbaOverflow)?;
     if entries_offset > position {
-        skip(reader, entries_offset.saturating_sub(position))?;
+        let gap = entries_offset
+            .checked_sub(position)
+            .ok_or(GptError::EntriesLbaOverflow)?;
+        skip(reader, gap)?;
     }
 
     reader.read_exact(entries)?;
@@ -74,8 +88,8 @@ pub fn read<'a, R: Read>(
 
     Table::from_entries(
         entries,
-        header.first_usable_lba,
-        header.last_usable_lba,
+        header.first_usable_lba.get(),
+        header.last_usable_lba.get(),
         sector_size,
         header.disk_guid,
     )
@@ -117,9 +131,12 @@ pub fn write_primary<W: Write>(table: &Table<'_>, sector_count: u64, writer: &mu
     let disk_size = sector_count
         .checked_mul(sector_size)
         .ok_or(GptError::DiskSizeOverflow)?;
-    let mbr = protective::bytes(disk_size, sector_size);
+    let mbr = protective::bytes(disk_size, sector_size)?;
     writer.write_all(&mbr)?;
-    write_padding(writer, sector_size.saturating_sub(as_u64(mbr.len())))?;
+    let mbr_padding = sector_size
+        .checked_sub(as_u64(mbr.len()))
+        .ok_or(GptError::SectorSizeTooSmall(sector_size))?;
+    write_padding(writer, mbr_padding)?;
 
     write_region(table, sector_count, false, writer)
 }
@@ -147,11 +164,16 @@ fn write_region<W: Write>(
     table.validate_disk_size(sector_count)?;
 
     let sector_size = table.sector_size();
-    let entries_padding = entries_region_bytes(sector_size).saturating_sub(as_u64(ENTRIES_BYTES));
-    let header = table
-        .to_header()
-        .encode(backup, sector_count, sector_size, table.entries_crc());
-    let header_padding = sector_size.saturating_sub(as_u64(header.len()));
+    let entries_padding = entries_region_bytes(sector_size)?
+        .checked_sub(as_u64(ENTRIES_BYTES))
+        .ok_or(GptError::DiskSizeOverflow)?;
+    let header =
+        table
+            .to_header()
+            .encode(backup, sector_count, sector_size, table.entries_crc())?;
+    let header_padding = sector_size
+        .checked_sub(as_u64(header.len()))
+        .ok_or(GptError::SectorSizeTooSmall(sector_size))?;
     if backup {
         writer.write_all(table.entries())?;
         write_padding(writer, entries_padding)?;
@@ -175,10 +197,13 @@ fn write_padding<W: Write>(writer: &mut W, mut remaining: u64) -> Result<()> {
     let padding = [0_u8; PAD_CHUNK_BYTES];
 
     while remaining > 0 {
-        let chunk =
-            usize::try_from(remaining.min(as_u64(PAD_CHUNK_BYTES))).unwrap_or(PAD_CHUNK_BYTES);
+        let chunk = usize::try_from(remaining.min(as_u64(PAD_CHUNK_BYTES)))
+            .map_err(|_conversion_error| GptError::DiskSizeOverflow)?;
         writer.write_all(padding.get(..chunk).unwrap_or(&[]))?;
-        remaining = remaining.saturating_sub(as_u64(chunk));
+        let step = u64::try_from(chunk).map_err(|_conversion_error| GptError::DiskSizeOverflow)?;
+        remaining = remaining
+            .checked_sub(step)
+            .ok_or(GptError::DiskSizeOverflow)?;
     }
 
     Ok(())
@@ -188,15 +213,15 @@ fn write_padding<W: Write>(writer: &mut W, mut remaining: u64) -> Result<()> {
 fn validate_geometry(header: &Gpt, sector_size: u64) -> Result<()> {
     validate_entries_geometry(header)?;
 
-    if header.entries_lba != 2 {
-        return Err(GptError::PrimaryEntriesNotAtLba2(header.entries_lba));
+    if header.entries_lba != Lba::new(2) {
+        return Err(GptError::PrimaryEntriesNotAtLba2(header.entries_lba.get()));
     }
 
     let minimum_first_usable = first_usable_lba_for(sector_size);
     if header.first_usable_lba < minimum_first_usable {
         return Err(GptError::FirstUsableOverlapsEntries {
-            first: header.first_usable_lba,
-            minimum: minimum_first_usable,
+            first: header.first_usable_lba.get(),
+            minimum: minimum_first_usable.get(),
         });
     }
 
@@ -213,8 +238,8 @@ fn validate_entries_geometry(header: &Gpt) -> Result<()> {
     }
     if header.first_usable_lba > header.last_usable_lba {
         return Err(GptError::UsableRangeInverted {
-            first: header.first_usable_lba,
-            last: header.last_usable_lba,
+            first: header.first_usable_lba.get(),
+            last: header.last_usable_lba.get(),
         });
     }
 
@@ -226,7 +251,8 @@ fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
     let mut scratch = [0_u8; 4096];
 
     while remaining > 0 {
-        let chunk = usize::try_from(remaining.min(4096)).unwrap_or(4096);
+        let chunk = usize::try_from(remaining.min(4096))
+            .map_err(|_conversion_error| GptError::DiskSizeOverflow)?;
         let buffer = scratch.get_mut(..chunk).unwrap_or(&mut []);
         let read = match reader.read(buffer) {
             Ok(read) => read,
@@ -236,7 +262,11 @@ fn skip<R: Read>(reader: &mut R, mut remaining: u64) -> Result<()> {
         if read == 0 {
             return Err(GptError::StreamEnded);
         }
-        remaining = remaining.saturating_sub(u64::try_from(read).unwrap_or(0));
+        let consumed =
+            u64::try_from(read).map_err(|_conversion_error| GptError::DiskSizeOverflow)?;
+        remaining = remaining
+            .checked_sub(consumed)
+            .ok_or(GptError::DiskSizeOverflow)?;
     }
 
     Ok(())
@@ -370,7 +400,9 @@ mod tests {
         let mut read_entries = [0_u8; ENTRIES_BYTES];
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
-        let backup_offset = table.backup_data_offset(sector_count);
+        let backup_offset = table
+            .backup_data_offset(sector_count)
+            .expect("backup offset must compute");
         disk.resize(usize::try_from(backup_offset).unwrap_or(0), 0);
         write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
 
@@ -382,7 +414,8 @@ mod tests {
         assert_eq!(reread.partition(1).expect("partition").name, "EFI");
         assert_eq!(
             disk.len(),
-            usize::try_from(sector_count.saturating_mul(512)).unwrap_or(0)
+            usize::try_from(sector_count.checked_mul(512).expect("disk bytes must fit"))
+                .unwrap_or(0)
         );
     }
 
@@ -450,7 +483,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             u64::try_from(primary.len()).unwrap_or(0),
-            primary_gpt_region_size(sector_size)
+            primary_gpt_region_size(sector_size).expect("region size must compute")
         );
         assert_eq!(primary.len(), 2 * 4096 + ENTRIES_BYTES);
         assert_eq!(primary.get(512..4096), Some([0_u8; 3584].as_slice()));
@@ -520,7 +553,7 @@ mod tests {
         write_primary(&table, sector_count, &mut buf).expect("primary write must succeed");
         let entries_start = 1024_usize;
         if let Some(byte) = buf.get_mut(entries_start) {
-            *byte = byte.wrapping_add(1);
+            *byte ^= 1;
         }
 
         // ACT
@@ -555,8 +588,10 @@ mod tests {
         let mut header = Table::create(&mut table_entries, sector_count, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
-        header.entries_lba = u64::MAX;
-        let header_sector = header.encode(false, sector_count, 512, 0);
+        header.entries_lba = Lba::new(u64::MAX);
+        let header_sector = header
+            .encode(false, sector_count, 512, 0)
+            .expect("header must encode");
         assert_eq!(
             header_sector.get(72..80),
             Some(&u64::MAX.to_le_bytes()[..]),
@@ -589,8 +624,16 @@ mod tests {
         let mut header = Table::create(&mut table_entries, sector_count, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
-        header.first_usable_lba = header.last_usable_lba.saturating_add(1);
-        let header_sector = header.encode(false, sector_count, 512, entries_crc);
+        header.first_usable_lba = Lba::new(
+            header
+                .last_usable_lba
+                .get()
+                .checked_add(1)
+                .expect("last usable plus one must fit"),
+        );
+        let header_sector = header
+            .encode(false, sector_count, 512, entries_crc)
+            .expect("header must encode");
 
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 512]);
@@ -632,8 +675,10 @@ mod tests {
         let mut header = Table::create(&mut table_entries, sector_count, 512, [0xCD; 16])
             .expect("table must be created")
             .to_header();
-        header.first_usable_lba = 3;
-        let header_sector = header.encode(false, sector_count, 512, entries_crc);
+        header.first_usable_lba = Lba::new(3);
+        let header_sector = header
+            .encode(false, sector_count, 512, entries_crc)
+            .expect("header must encode");
 
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 512]);
@@ -695,13 +740,14 @@ mod tests {
         let header = Table::create(&mut table_entries, sector_count, 4096, [0xCD; 16])
             .expect("table must be created")
             .to_header()
-            .encode(false, sector_count, 4096, entries_crc);
+            .encode(false, sector_count, 4096, entries_crc)
+            .expect("header must encode");
 
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 4096]);
         disk.extend_from_slice(&header);
-        disk.resize(8192_usize.saturating_add(ENTRIES_BYTES), 0);
-        if let Some(dst) = disk.get_mut(8192_usize..8192_usize.saturating_add(ENTRIES_BYTES)) {
+        disk.resize(8192_usize + ENTRIES_BYTES, 0);
+        if let Some(dst) = disk.get_mut(8192_usize..8192_usize + ENTRIES_BYTES) {
             dst.copy_from_slice(&entries);
         }
         let mut read_entries = [0_u8; ENTRIES_BYTES];
@@ -727,7 +773,8 @@ mod tests {
         let header = Table::create(&mut table_entries, sector_count, 4096, [0xCD; 16])
             .expect("table must be created")
             .to_header()
-            .encode(false, sector_count, 4096, entries_crc);
+            .encode(false, sector_count, 4096, entries_crc)
+            .expect("header must encode");
 
         let mut disk = Vec::new();
         disk.extend_from_slice(&[0_u8; 4096]);
@@ -815,13 +862,13 @@ mod tests {
         let mut table_entries = [0_u8; ENTRIES_BYTES];
         let table = sample_table(&mut table_entries);
         let mut read_entries = [0_u8; ENTRIES_BYTES];
-        let backup_start = backup_offset(sector_count, 512);
+        let backup_start = backup_offset(sector_count, 512).expect("backup offset");
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
         disk.resize(usize::try_from(backup_start).unwrap_or(0), 0);
         write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
         if let Some(byte) = disk.get_mut(512 + 40) {
-            *byte = byte.wrapping_add(1);
+            *byte ^= 1;
         }
 
         // ACT
@@ -852,14 +899,14 @@ mod tests {
         let mut table_entries = [0_u8; ENTRIES_BYTES];
         let table = sample_table(&mut table_entries);
         let mut read_entries = [0_u8; ENTRIES_BYTES];
-        let backup_start = backup_offset(sector_count, 512);
+        let backup_start = backup_offset(sector_count, 512).expect("backup offset");
         let start = usize::try_from(backup_start).unwrap_or(0);
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
         disk.resize(start, 0);
         write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
         if let Some(byte) = disk.get_mut(start) {
-            *byte = byte.wrapping_add(1);
+            *byte ^= 1;
         }
 
         // ACT
@@ -878,30 +925,26 @@ mod tests {
         let mut table_entries = [0_u8; ENTRIES_BYTES];
         let table = sample_table(&mut table_entries);
         let mut read_entries = [0_u8; ENTRIES_BYTES];
-        let backup_start = backup_offset(sector_count, 512);
+        let backup_start = backup_offset(sector_count, 512).expect("backup offset");
         let start = usize::try_from(backup_start).unwrap_or(0);
-        let header_at = start.saturating_add(ENTRIES_BYTES);
+        let header_at = start + ENTRIES_BYTES;
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
         disk.resize(start, 0);
         write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
         let wrong_lba = 5_u64;
-        if let Some(field) =
-            disk.get_mut(header_at.saturating_add(72)..header_at.saturating_add(80))
-        {
+        if let Some(field) = disk.get_mut(header_at + 72..header_at + 80) {
             field.copy_from_slice(&wrong_lba.to_le_bytes());
         }
         let mut protected = [0_u8; 92];
-        if let Some(source) = disk.get(header_at..header_at.saturating_add(92)) {
+        if let Some(source) = disk.get(header_at..header_at + 92) {
             protected.copy_from_slice(source);
         }
         if let Some(crc) = protected.get_mut(16..20) {
             crc.copy_from_slice(&[0_u8; 4]);
         }
         let header_crc = crc32fast::hash(&protected);
-        if let Some(field) =
-            disk.get_mut(header_at.saturating_add(16)..header_at.saturating_add(20))
-        {
+        if let Some(field) = disk.get_mut(header_at + 16..header_at + 20) {
             field.copy_from_slice(&header_crc.to_le_bytes());
         }
 
@@ -936,14 +979,14 @@ mod tests {
                 name: name("EFI"),
             },
         );
-        let backup_start = backup_offset(sector_count, sector_size);
+        let backup_start = backup_offset(sector_count, sector_size).expect("backup offset");
         let start = usize::try_from(backup_start).unwrap_or(0);
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");
         disk.resize(start, 0);
         write_backup(&table, sector_count, &mut disk).expect("backup write must succeed");
         if let Some(byte) = disk.get_mut(4096 + 40) {
-            *byte = byte.wrapping_add(1);
+            *byte ^= 1;
         }
         let mut read_entries = [0_u8; ENTRIES_BYTES];
 
@@ -977,7 +1020,7 @@ mod tests {
                 name: name("EFI"),
             },
         );
-        let backup_start = backup_offset(sector_count, sector_size);
+        let backup_start = backup_offset(sector_count, sector_size).expect("backup offset");
         let start = usize::try_from(backup_start).unwrap_or(0);
         let mut disk = Vec::new();
         write_primary(&table, sector_count, &mut disk).expect("primary write must succeed");

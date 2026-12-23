@@ -76,11 +76,12 @@ mod tests {
         let entry = mbr::PartitionEntry {
             bootable: false,
             partition_type: mbr::EFI_SYSTEM_TYPE,
-            starting_lba: 1,
-            size_lba: 1,
+            starting_lba: mbr::units::Lba::new(1),
+            size_lba: mbr::units::SectorCount::new(1),
         };
         let mut file = NamedTempFile::new().expect("temp disk");
-        file.write_all(&mbr::bytes(&entry)).expect("mbr");
+        file.write_all(&mbr::bytes(&entry).expect("mbr"))
+            .expect("write mbr");
 
         file
     }
