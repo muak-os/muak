@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use granola_api::service::{Snapshot, State};
+use granola_api::service::{Snapshot, State as ApiState};
 use tokio::sync::watch;
 
-use super::service::Instance;
+use super::service::State;
 
 /// Creates the watch channel that carries the live snapshot.
 pub(crate) fn channel() -> (watch::Sender<Snapshot>, watch::Receiver<Snapshot>) {
@@ -11,12 +11,12 @@ pub(crate) fn channel() -> (watch::Sender<Snapshot>, watch::Receiver<Snapshot>) 
 }
 
 /// Publishes a name-sorted snapshot, but only when it differs from the stored one.
-pub(crate) fn publish(services: &HashMap<String, Instance>, tx: &watch::Sender<Snapshot>) {
+pub(crate) fn publish(services: &HashMap<String, State>, tx: &watch::Sender<Snapshot>) {
     let mut snapshot: Snapshot = services
         .iter()
-        .map(|(name, service)| State {
+        .map(|(name, service)| ApiState {
             name: name.clone(),
-            status: service.status.clone(),
+            status: service.status().clone(),
             restarts: service.restart_count,
             pid: service.pid,
             health: service.last_status.as_ref().map(|status| status.1),
@@ -50,15 +50,15 @@ mod tests {
         }
     }
 
-    fn make_services() -> HashMap<String, Instance> {
-        let mut beta = Instance::new(make_service("beta"));
-        beta.status = Status::Ready;
+    fn make_services() -> HashMap<String, State> {
+        let mut beta = State::new(make_service("beta"));
+        beta.mark_ready();
         beta.restart_count = 2;
         beta.pid = Some(42_i32);
         beta.last_status = Some(("ready to serve".to_owned(), Health::Healthy));
 
-        let mut alpha = Instance::new(make_service("alpha"));
-        alpha.status = Status::Failed;
+        let mut alpha = State::new(make_service("alpha"));
+        alpha.fail();
 
         let mut services = HashMap::new();
         services.insert("beta".to_owned(), beta);
@@ -79,7 +79,7 @@ mod tests {
         assert_eq!(
             *rx.borrow(),
             vec![
-                State {
+                ApiState {
                     name: "alpha".to_owned(),
                     status: Status::Failed,
                     restarts: 0,
@@ -87,7 +87,7 @@ mod tests {
                     health: None,
                     last_message: None,
                 },
-                State {
+                ApiState {
                     name: "beta".to_owned(),
                     status: Status::Ready,
                     restarts: 2,
@@ -131,7 +131,7 @@ mod tests {
         assert!(rx.has_changed().expect("sender alive"));
         assert_eq!(
             rx.borrow_and_update()[1],
-            State {
+            ApiState {
                 name: "beta".to_owned(),
                 status: Status::Ready,
                 restarts: 2,

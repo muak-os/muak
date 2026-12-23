@@ -8,14 +8,12 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Error, Result, bail};
-use granola_api::service::Status;
 use sandbox::cgroup::v2::Tree;
 use sandbox::spawn::{self, Cmd};
 use sandbox::{cgroup, probe};
 
-use super::service::Instance;
+use super::service::State;
 
-/// Descriptor the child expects its prebound listener on.
 const LISTENER_FD: RawFd = 3;
 
 /// Output file descriptors produced by spawning a service.
@@ -27,7 +25,7 @@ pub(crate) struct SpawnResult {
 
 /// Abstraction over spawning a supervised child process.
 pub(crate) trait Spawn {
-    fn spawn(&mut self, state: &mut Instance) -> Result<SpawnResult>;
+    fn spawn(&mut self, state: &mut State) -> Result<SpawnResult>;
 }
 
 /// Spawns real OS processes under the policy of the service file.
@@ -43,14 +41,14 @@ impl Spawner {
 }
 
 impl Spawn for Spawner {
-    fn spawn(&mut self, state: &mut Instance) -> Result<SpawnResult> {
+    fn spawn(&mut self, state: &mut State) -> Result<SpawnResult> {
         let sandbox = state
             .service
             .sandbox
             .as_ref()
             .context("service has no [sandbox] table")?;
-        let name = state.service.name.as_str();
-        if !cgroup::valid_name(name) {
+        let name = state.service.name.clone();
+        if !cgroup::valid_name(&name) {
             bail!("service name `{name}` is not a valid cgroup name");
         }
         let cgroup_limits = sandbox
@@ -77,7 +75,7 @@ impl Spawn for Spawner {
             .map(|fd| (fd.as_fd(), LISTENER_FD));
         let pass: &[(BorrowedFd<'_>, RawFd)] = listener.as_slice();
 
-        let tree = Tree::claim(Path::new(crate::cgroup::ROOT), name, &cgroup_limits)
+        let tree = Tree::claim(Path::new(crate::cgroup::ROOT), &name, &cgroup_limits)
             .with_context(|| format!("Failed to create the cgroup of {name}"))?;
 
         let child = (|| {
@@ -98,14 +96,15 @@ impl Spawn for Spawner {
 
         let child = match child {
             Ok(child) => child,
-            Err(error) => return Err(discard(tree, name, error)),
+            Err(error) => return Err(discard(tree, &name, error)),
         };
         drop(stdout_writer);
         drop(stderr_writer);
 
         let pid = child.pid().as_raw_nonzero().get();
-        state.pid = Some(pid);
-        state.status = Status::Starting;
+        if !state.mark_started(pid) {
+            return Err(refuse(tree, &name, state, &child));
+        }
 
         kmsg::info!("Spawned {} with PID {}", state.service.name, pid);
 
@@ -117,7 +116,27 @@ impl Spawn for Spawner {
     }
 }
 
-// Removes the cgroup of a service whose spawn failed and hands the failure back.
+fn refuse(tree: Tree<'_>, name: &str, state: &State, child: &spawn::Child) -> Error {
+    if let Err(error) = child.kill() {
+        kmsg::warn!(
+            "Service {} could not be killed after a rejected start: {error}",
+            state.service.name
+        );
+    }
+    if let Err(error) = child.wait() {
+        kmsg::warn!(
+            "Service {} could not be reaped after a rejected start: {error}",
+            state.service.name
+        );
+    }
+    let error = Error::msg(format!(
+        "Service {} could not transition to starting from {}",
+        state.service.name,
+        state.status()
+    ));
+    discard(tree, name, error)
+}
+
 fn discard(tree: Tree<'_>, name: &str, error: Error) -> Error {
     if let Err(failed) = tree.remove() {
         kmsg::warn!("cgroup: removing the cgroup of {name} after a failed spawn failed: {failed}");
@@ -126,7 +145,6 @@ fn discard(tree: Tree<'_>, name: &str, error: Error) -> Error {
     error
 }
 
-/// Returns the program and the argument vector of `tokens`.
 fn command_line(tokens: &[String]) -> Result<(CString, Vec<CString>)> {
     let program = tokens.first().context("command must not be empty")?;
     let program = cstring(program.as_bytes())?;
@@ -161,8 +179,8 @@ mod tests {
     use super::*;
     use crate::supervisor::service::Service;
 
-    fn make_state(document: &str) -> Instance {
-        Instance::new(toml::from_str::<Service>(document).expect("service document"))
+    fn make_state(document: &str) -> State {
+        State::new(toml::from_str::<Service>(document).expect("service document"))
     }
 
     fn spawner() -> Spawner {

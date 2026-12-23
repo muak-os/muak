@@ -3,6 +3,7 @@ mod dependency;
 pub(crate) mod logger;
 mod notify;
 pub(crate) mod reaper;
+mod recovery;
 mod restart;
 pub(crate) mod service;
 mod socket;
@@ -14,11 +15,11 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow};
-use granola_api::service::{Snapshot, Status};
+use granola_api::service::Snapshot;
 use logger::LogWriter;
 use notify::Listener;
 use reaper::{Reap, Reaper};
-use service::{Instance, Service};
+use service::{Service, State};
 use spawner::{Spawn, Spawner};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
@@ -27,7 +28,7 @@ const DEFAULT_SERVICES_DIR: &str = "/run/services";
 
 /// Manages the life cycle of all system services.
 pub(crate) struct Supervisor<S, R> {
-    services: HashMap<String, Instance>,
+    services: HashMap<String, State>,
     notify_listener: Listener,
     reaper: R,
     restart_queue: restart::Queue,
@@ -69,7 +70,7 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
             .into_iter()
             .map(|def| {
                 let name = def.name.clone();
-                let mut state = Instance::new(def);
+                let mut state = State::new(def);
                 match socket::pre_bind(&socket::path(&services_dir_buf, &name)) {
                     Ok(fd) => state.listener_fd = Some(fd),
                     Err(e) => kmsg::warn!("Failed to pre-bind socket for {}: {}", name, e),
@@ -105,7 +106,7 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
                 biased;
 
                 exits = self.reaper.wait_for_exits() => {
-                    self.process_exits(exits).await;
+                    recovery::process_exits(self, exits).await;
                 }
 
                 _ = sigterm.recv() => {
@@ -122,54 +123,9 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
 
                 _ = sweep.tick() => {
                     let exits = self.reaper.reap_all();
-                    if !exits.is_empty() { self.process_exits(exits).await; }
+                    if !exits.is_empty() { recovery::process_exits(self, exits).await; }
                 }
             }
-        }
-    }
-
-    async fn process_exits(&mut self, exits: Vec<(String, reaper::ChildExit)>) {
-        for (name, exit) in exits {
-            self.handle_service_exit(&name, exit.pid, exit.exit_code, exit.signal)
-                .await;
-        }
-        status::publish(&self.services, &self.status);
-    }
-
-    /// Records a service exit, releases its cgroup and schedules a restart or failure as needed.
-    async fn handle_service_exit(
-        &mut self,
-        name: &str,
-        pid: i32,
-        exit_code: Option<i32>,
-        signal: Option<i32>,
-    ) {
-        match (exit_code, signal) {
-            (Some(code), _) => {
-                kmsg::warn!("Service {} (PID {}) exited with code {}", name, pid, code);
-            }
-            (_, Some(sig)) => {
-                kmsg::warn!("Service {} (PID {}) killed by signal {}", name, pid, sig);
-            }
-            _ => kmsg::warn!("Service {} (PID {}) exited", name, pid),
-        }
-
-        cgroup::release(name).await;
-
-        let Some(state) = self.services.get_mut(name) else {
-            return;
-        };
-
-        state.pid = None;
-        state.last_status = None;
-
-        if restart::is_clean(exit_code, signal) {
-            state.status = Status::Stopping;
-            kmsg::info!("Service {} exited cleanly, will not restart", name);
-        } else if restart::Queue::should_restart(state) {
-            self.restart_queue.schedule(state);
-        } else {
-            restart::Queue::mark_failed(state);
         }
     }
 
@@ -177,20 +133,8 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         let mut startable = dependency::collect_startable(&self.services);
         startable.retain(|name| !self.restart_queue.is_queued(name));
         for name in startable {
-            self.spawn_or_log(&name);
+            recovery::spawn_or_log(self, &name);
         }
-    }
-
-    fn spawn_or_log(&mut self, name: &str) {
-        let Err(error) = self.spawn_service(name) else {
-            return;
-        };
-        let message = error.to_string();
-        match self.services.get_mut(name) {
-            Some(state) => self.restart_queue.record_spawn_failure(state, &message),
-            None => kmsg::error!("Failed to spawn unknown service {name}: {message}"),
-        }
-        status::publish(&self.services, &self.status);
     }
 
     fn spawn_service(&mut self, name: &str) -> Result<()> {
@@ -208,10 +152,7 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
     }
 
     fn process_notifications(&mut self) {
-        let services = &mut self.services;
-        let received = self
-            .notify_listener
-            .drain(|notification| notify::apply(services, notification));
+        let received = self.notify_listener.drain_services(&mut self.services);
 
         self.start_ready_services();
 
@@ -229,7 +170,7 @@ impl<S: Spawn, R: Reap> Supervisor<S, R> {
         });
 
         for name in due {
-            self.spawn_or_log(&name);
+            recovery::spawn_or_log(self, &name);
         }
     }
 }
@@ -242,17 +183,13 @@ mod tests {
     use std::sync::Mutex;
 
     use anyhow::{Result, bail};
-    use granola_api::Health;
-    use granola_api::service::{State, Status};
+    use granola_api::service::{State as ApiState, Status};
     use tempfile::TempDir;
     use tokio::sync::Notify;
 
     use super::*;
-    use crate::supervisor::notify::ServiceNotification;
     use crate::supervisor::reaper::{ChildExit, Reap};
     use crate::supervisor::spawner::{Spawn, SpawnResult};
-
-    const TRACKED_PID: i32 = 4242;
 
     struct FakeSpawner {
         next_pid: i32,
@@ -269,13 +206,12 @@ mod tests {
     }
 
     impl Spawn for FakeSpawner {
-        fn spawn(&mut self, state: &mut Instance) -> Result<SpawnResult> {
+        fn spawn(&mut self, state: &mut State) -> Result<SpawnResult> {
             let pid = self.next_pid;
             self.next_pid = self.next_pid.saturating_add(1);
             self.spawned.push((state.service.name.clone(), pid));
 
-            state.pid = Some(pid);
-            state.status = Status::Starting;
+            state.mark_started(pid);
 
             let (r1, _w1) = std::io::pipe()?;
             let (r2, _w2) = std::io::pipe()?;
@@ -299,14 +235,14 @@ mod tests {
     }
 
     impl Spawn for FailingSpawner {
-        fn spawn(&mut self, _state: &mut Instance) -> Result<SpawnResult> {
+        fn spawn(&mut self, _state: &mut State) -> Result<SpawnResult> {
             self.attempts = self.attempts.saturating_add(1);
             bail!("Binary not found: /nonexistent");
         }
     }
 
     impl<S, R> Supervisor<S, R> {
-        fn state(&self, name: &str) -> Option<&Instance> {
+        fn state(&self, name: &str) -> Option<&State> {
             self.services.get(name)
         }
     }
@@ -417,19 +353,9 @@ mod tests {
         Ok((sup, status_rx))
     }
 
-    fn track_pid(sup: &mut Supervisor<FakeSpawner, FakeReaper>, name: &str) -> i32 {
-        sup.services.get_mut(name).expect("service exists").pid = Some(TRACKED_PID);
-
-        TRACKED_PID
-    }
-
-    fn notification(sender: i32, kind: ServiceNotification<'_>) -> notify::Notification<'_> {
-        notify::Notification { sender, kind }
-    }
-
     fn fail_spawns(sup: &mut Supervisor<FailingSpawner, FakeReaper>, attempts: u32) {
         for _ in 0..attempts {
-            sup.spawn_or_log("svc");
+            recovery::spawn_or_log(sup, "svc");
         }
     }
 
@@ -437,10 +363,10 @@ mod tests {
         sup: &mut Supervisor<FakeSpawner, FakeReaper>,
         injector: &ExitInjector,
     ) {
-        for _ in 0..restart::MAX_ATTEMPTS {
+        for _ in 0..service::MAX_ATTEMPTS {
             injector.inject("svc", Some(1_i32));
             let exits = sup.reaper.wait_for_exits().await;
-            sup.process_exits(exits).await;
+            recovery::process_exits(sup, exits).await;
             let due = sup.restart_queue.take_due(|_| true);
             respawn_all(sup, due);
         }
@@ -460,11 +386,11 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            sup.state("alpha").map(|state| &state.status),
+            sup.state("alpha").map(State::status),
             Some(&Status::Starting)
         );
         assert_eq!(
-            sup.state("beta").map(|state| &state.status),
+            sup.state("beta").map(State::status),
             Some(&Status::Starting)
         );
         assert!(sup.state("alpha").is_some_and(|state| state.pid.is_some()));
@@ -484,12 +410,9 @@ mod tests {
         sup.start_ready_services();
 
         // ASSERT
+        assert_eq!(sup.state("dep").map(State::status), Some(&Status::Starting));
         assert_eq!(
-            sup.state("dep").map(|state| &state.status),
-            Some(&Status::Starting)
-        );
-        assert_eq!(
-            sup.state("child").map(|state| &state.status),
+            sup.state("child").map(State::status),
             Some(&Status::Pending)
         );
         assert!(sup.state("dep").is_some_and(|state| state.pid.is_some()));
@@ -508,13 +431,10 @@ mod tests {
         // ACT
         injector.inject("svc", Some(1_i32));
         let exits = sup.reaper.wait_for_exits().await;
-        sup.process_exits(exits).await;
+        recovery::process_exits(&mut sup, exits).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
 
@@ -530,13 +450,10 @@ mod tests {
         // ACT
         injector.inject("svc", Some(0_i32));
         let exits = sup.reaper.wait_for_exits().await;
-        sup.process_exits(exits).await;
+        recovery::process_exits(&mut sup, exits).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Stopping)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Stopping));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
     }
 
@@ -553,13 +470,10 @@ mod tests {
         exhaust_restart_attempts(&mut sup, &injector).await;
         injector.inject("svc", Some(1_i32));
         let exits = sup.reaper.wait_for_exits().await;
-        sup.process_exits(exits).await;
+        recovery::process_exits(&mut sup, exits).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Failed)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Failed));
     }
 
     #[tokio::test]
@@ -578,10 +492,7 @@ mod tests {
         // ASSERT
         assert_eq!(sup.spawner.attempts, 1);
         assert!(sup.restart_queue.is_queued("svc"));
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
 
@@ -599,16 +510,13 @@ mod tests {
         // The queued retry only becomes due once the restart delay elapses.
         tokio::time::sleep(Duration::from_millis(1_100)).await;
         sup.process_pending_restarts();
-        fail_spawns(&mut sup, restart::MAX_ATTEMPTS - 2);
+        fail_spawns(&mut sup, service::MAX_ATTEMPTS - 2);
         sup.start_ready_services();
         let due = sup.restart_queue.take_due(|_| true);
 
         // ASSERT
-        assert_eq!(sup.spawner.attempts, restart::MAX_ATTEMPTS);
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Failed)
-        );
+        assert_eq!(sup.spawner.attempts, service::MAX_ATTEMPTS);
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Failed));
         assert!(!sup.restart_queue.is_queued("svc"));
         assert!(due.is_empty(), "a failed service must not stay queued");
     }
@@ -624,322 +532,46 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            sup.state("child").map(|state| &state.status),
+            sup.state("child").map(State::status),
             Some(&Status::Pending)
         );
 
         // ACT
-        sup.services.get_mut("dep").expect("dep exists").status = Status::Ready;
+        assert!(
+            sup.services
+                .get_mut("dep")
+                .expect("dep exists")
+                .mark_ready()
+        );
         sup.start_ready_services();
 
         // ASSERT
         assert_eq!(
-            sup.state("child").map(|state| &state.status),
+            sup.state("child").map(State::status),
             Some(&Status::Starting)
         );
     }
 
     #[tokio::test]
-    async fn apply_notification_ready_sets_status_and_resets_count() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-
-        sup.services.get_mut("svc").expect("svc").restart_count = 3;
-        let pid = track_pid(&mut sup, "svc");
-
-        // ACT
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::Ready {
-                    service_name: "svc",
-                },
-            ),
-        );
-
-        // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Ready)
-        );
-        assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
-    }
-
-    #[tokio::test]
-    async fn apply_notification_ready_unknown_service_does_not_panic() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let mut sup = make_supervisor(vec![], spawner, reaper, &dir).expect("supervisor");
-
-        // ACT
-        notify::apply(
-            &mut sup.services,
-            notification(
-                1,
-                ServiceNotification::Ready {
-                    service_name: "ghost",
-                },
-            ),
-        );
-
-        // ASSERT
-        assert!(
-            sup.state("ghost").is_none(),
-            "an unknown service must not be created"
-        );
-    }
-
-    #[tokio::test]
-    async fn stale_ready_notification_is_ignored() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-        let pid = track_pid(&mut sup, "svc");
-        sup.services.get_mut("svc").expect("svc").restart_count = 3;
-        let stale = notification(
-            pid + 1_i32,
-            ServiceNotification::Ready {
-                service_name: "svc",
-            },
-        );
-        let live = notification(
-            pid,
-            ServiceNotification::Ready {
-                service_name: "svc",
-            },
-        );
-
-        // ACT
-        notify::apply(&mut sup.services, stale);
-        let after_stale = sup
-            .state("svc")
-            .map(|state| (state.status.clone(), state.restart_count));
-        notify::apply(&mut sup.services, live);
-
-        // ASSERT
-        assert_eq!(after_stale, Some((Status::Pending, 3)));
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Ready)
-        );
-        assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
-    }
-
-    #[tokio::test]
-    async fn apply_notification_status_update_sets_degraded() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-
-        let pid = track_pid(&mut sup, "svc");
-
-        // ACT
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::StatusUpdate {
-                    service_name: "svc",
-                    status_text: "Sync failed",
-                    health: Health::Degraded,
-                },
-            ),
-        );
-
-        // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Degraded)
-        );
-    }
-
-    #[tokio::test]
-    async fn apply_healthy_status_update_preserves_lifecycle_status() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-
-        let pid = track_pid(&mut sup, "svc");
-
-        // ACT
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::StatusUpdate {
-                    service_name: "svc",
-                    status_text: "Synchronized",
-                    health: Health::Healthy,
-                },
-            ),
-        );
-
-        // ASSERT
-        let state = sup.services.get("svc").expect("svc exists");
-        assert_eq!(state.status, Status::Pending);
-        assert_eq!(
-            state.last_status,
-            Some(("Synchronized".to_owned(), Health::Healthy))
-        );
-    }
-
-    #[tokio::test]
-    async fn apply_identical_status_update_deduplicates_last_status() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-        let pid = track_pid(&mut sup, "svc");
-        let status_update = notification(
-            pid,
-            ServiceNotification::StatusUpdate {
-                service_name: "svc",
-                status_text: "Synchronized",
-                health: Health::Healthy,
-            },
-        );
-        let repeated = notification(
-            pid,
-            ServiceNotification::StatusUpdate {
-                service_name: "svc",
-                status_text: "Synchronized",
-                health: Health::Healthy,
-            },
-        );
-
-        // ACT
-        notify::apply(&mut sup.services, status_update);
-        let first = sup
-            .services
-            .get("svc")
-            .expect("svc exists")
-            .last_status
-            .clone();
-        notify::apply(&mut sup.services, repeated);
-
-        // ASSERT
-        let state = sup.services.get("svc").expect("svc exists");
-        assert_eq!(first, Some(("Synchronized".to_owned(), Health::Healthy)));
-        assert_eq!(state.last_status, first);
-    }
-
-    #[tokio::test]
-    async fn apply_healthy_status_after_degraded_restores_ready() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-        let pid = track_pid(&mut sup, "svc");
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::StatusUpdate {
-                    service_name: "svc",
-                    status_text: "Sync failed",
-                    health: Health::Degraded,
-                },
-            ),
-        );
-
-        // ACT
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::StatusUpdate {
-                    service_name: "svc",
-                    status_text: "Synchronized",
-                    health: Health::Healthy,
-                },
-            ),
-        );
-
-        // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Ready)
-        );
-    }
-
-    #[tokio::test]
-    async fn apply_notification_stopping_sets_stopping() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-
-        let pid = track_pid(&mut sup, "svc");
-
-        // ACT
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::Stopping {
-                    service_name: "svc",
-                },
-            ),
-        );
-
-        // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Stopping)
-        );
-    }
-
-    #[tokio::test]
-    async fn stopping_notification_does_not_prevent_restart() {
+    async fn stopping_service_exit_does_not_prevent_restart() {
         // ARRANGE
         let dir = TempDir::new().expect("tempdir");
         let (reaper, injector) = FakeReaper::new();
         let spawner = FakeSpawner::new();
         let services = vec![make_service("svc", &[])];
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-        let pid = track_pid(&mut sup, "svc");
-        notify::apply(
-            &mut sup.services,
-            notification(
-                pid,
-                ServiceNotification::Stopping {
-                    service_name: "svc",
-                },
-            ),
-        );
+        sup.services
+            .get_mut("svc")
+            .expect("svc exists")
+            .mark_stopping();
 
         // ACT
         injector.inject("svc", Some(1_i32));
         let exits = sup.reaper.wait_for_exits().await;
-        sup.process_exits(exits).await;
+        recovery::process_exits(&mut sup, exits).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert!(sup.restart_queue.is_queued("svc"));
     }
 
@@ -953,14 +585,10 @@ mod tests {
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
 
         // ACT
-        sup.handle_service_exit("svc", 1234, None, Some(15_i32))
-            .await;
+        recovery::handle_service_exit(&mut sup, "svc", 1234, None, Some(15_i32)).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Stopping)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Stopping));
         assert!(!sup.restart_queue.is_queued("svc"));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(0));
     }
@@ -975,14 +603,10 @@ mod tests {
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
 
         // ACT
-        sup.handle_service_exit("svc", 1234, None, Some(9_i32))
-            .await;
+        recovery::handle_service_exit(&mut sup, "svc", 1234, None, Some(9_i32)).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
 
@@ -996,13 +620,10 @@ mod tests {
         let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
 
         // ACT
-        sup.handle_service_exit("svc", 1234, None, None).await;
+        recovery::handle_service_exit(&mut sup, "svc", 1234, None, None).await;
 
         // ASSERT
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
 
@@ -1015,8 +636,7 @@ mod tests {
         let mut sup = make_supervisor(vec![], spawner, reaper, &dir).expect("supervisor");
 
         // ACT
-        sup.handle_service_exit("ghost", 9999, Some(1_i32), None)
-            .await;
+        recovery::handle_service_exit(&mut sup, "ghost", 9999, Some(1_i32), None).await;
 
         // ASSERT
         assert!(
@@ -1040,15 +660,11 @@ mod tests {
         sup.start_ready_services();
 
         // ACT
-        sup.handle_service_exit("svc", 1234, Some(1_i32), None)
-            .await;
+        recovery::handle_service_exit(&mut sup, "svc", 1234, Some(1_i32), None).await;
 
         // ASSERT
         assert!(sup.state("svc").is_some_and(|state| state.pid.is_none()));
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(2));
         assert!(sup.restart_queue.is_queued("svc"));
     }
@@ -1064,11 +680,8 @@ mod tests {
 
         injector.inject("svc", Some(1_i32));
         let exits = sup.reaper.wait_for_exits().await;
-        sup.process_exits(exits).await;
-        assert_eq!(
-            sup.state("svc").map(|state| &state.status),
-            Some(&Status::Pending)
-        );
+        recovery::process_exits(&mut sup, exits).await;
+        assert_eq!(sup.state("svc").map(State::status), Some(&Status::Pending));
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
 
         let not_yet_due = sup.restart_queue.take_due(|_| false);
@@ -1080,7 +693,7 @@ mod tests {
         respawn_all(&mut sup, due);
 
         // ASSERT
-        let status = sup.state("svc").map(|state| state.status.clone());
+        let status = sup.state("svc").map(|state| state.status().clone());
         assert!(
             status == Some(Status::Starting) || status == Some(Status::Pending),
             "unexpected status: {status:?}"
@@ -1100,7 +713,7 @@ mod tests {
         status_rx.borrow_and_update();
 
         // ACT
-        sup.process_exits(Vec::new()).await;
+        recovery::process_exits(&mut sup, Vec::new()).await;
 
         // ASSERT
         assert!(!status_rx.has_changed().expect("sender alive"));
@@ -1121,13 +734,13 @@ mod tests {
         let after_start = status_rx.borrow().clone();
         injector.inject("svc", Some(1_i32));
         let exits = sup.reaper.wait_for_exits().await;
-        sup.process_exits(exits).await;
+        recovery::process_exits(&mut sup, exits).await;
         let after_exit = status_rx.borrow().clone();
 
         // ASSERT
         assert_eq!(
             after_start,
-            vec![State {
+            vec![ApiState {
                 name: "svc".to_owned(),
                 status: Status::Starting,
                 restarts: 0,
@@ -1141,71 +754,5 @@ mod tests {
         assert_eq!(after_exit[0].pid, None);
         assert_eq!(after_exit[0].health, None);
         assert_eq!(after_exit[0].last_message, None);
-    }
-
-    #[tokio::test]
-    async fn attributed_accepts_the_tracked_pid() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-        let pid = track_pid(&mut sup, "svc");
-
-        // ACT
-        let state = notify::attributed(&mut sup.services, "svc", pid);
-
-        // ASSERT
-        assert_eq!(state.map(|state| state.service.name.as_str()), Some("svc"));
-    }
-
-    #[tokio::test]
-    async fn attributed_rejects_a_foreign_pid() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-        let pid = track_pid(&mut sup, "svc");
-
-        // ACT
-        let state = notify::attributed(&mut sup.services, "svc", pid + 1);
-
-        // ASSERT
-        assert!(state.is_none());
-    }
-
-    #[tokio::test]
-    async fn attributed_rejects_an_untracked_service() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let services = vec![make_service("svc", &[])];
-        let mut sup = make_supervisor(services, spawner, reaper, &dir).expect("supervisor");
-
-        // ACT
-        let state = notify::attributed(&mut sup.services, "svc", TRACKED_PID);
-
-        // ASSERT
-        assert!(state.is_none());
-    }
-
-    #[tokio::test]
-    async fn attributed_rejects_an_unknown_service() {
-        // ARRANGE
-        let dir = TempDir::new().expect("tempdir");
-        let (reaper, _injector) = FakeReaper::new();
-        let spawner = FakeSpawner::new();
-        let mut sup = make_supervisor(vec![], spawner, reaper, &dir).expect("supervisor");
-
-        // ACT
-        let state = notify::attributed(&mut sup.services, "ghost", TRACKED_PID);
-
-        // ASSERT
-        assert!(state.is_none());
-        assert!(sup.state("ghost").is_none());
     }
 }

@@ -1,30 +1,20 @@
 use core::time::Duration;
 use std::time::Instant;
 
-use granola_api::service::Status;
+pub(super) const DELAY: Duration = Duration::from_secs(1);
 
-use super::service::Instance;
-
-const DELAY: Duration = Duration::from_secs(1);
-pub(super) const MAX_ATTEMPTS: u32 = 5;
-const WINDOW: Duration = Duration::from_secs(60);
-
-/// Delay applied when a restart is due but its dependencies are not ready.
 const RESCHEDULE_DELAY: Duration = Duration::from_secs(1);
 
-// Signals that terminate a non-oneshot service cleanly, as systemd classifies them.
 const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
 const SIGPIPE: i32 = 13;
 const SIGTERM: i32 = 15;
 
-/// A pending restart entry with a scheduled time.
 struct Scheduled {
     name: String,
     due_at: Instant,
 }
 
-/// Manages restarts scheduling and policy decisions.
 pub(super) struct Queue {
     pending: Vec<Scheduled>,
 }
@@ -36,66 +26,23 @@ impl Queue {
         }
     }
 
-    /// Determines whether a service should be restarted based on its
-    /// restart count and the restart window.
-    pub(super) fn should_restart(state: &Instance) -> bool {
-        if let Some(last) = state.last_restart
-            && last.elapsed() > WINDOW
-        {
-            return true;
-        }
-
-        state.restart_count < MAX_ATTEMPTS
+    pub(super) fn schedule(&mut self, name: &str) {
+        self.pending.push(Scheduled {
+            name: name.to_owned(),
+            due_at: Instant::now()
+                .checked_add(DELAY)
+                .unwrap_or_else(Instant::now),
+        });
     }
 
-    /// Schedules a service for restart after the configured delay.
-    pub(super) fn schedule(&mut self, state: &mut Instance) {
-        Self::begin_attempt(state);
-        Self::log_retry(state);
-        self.enqueue(&state.service.name);
+    pub(super) fn cancel(&mut self, name: &str) {
+        self.pending.retain(|restart| restart.name != name);
     }
 
-    /// Counts a failed spawn attempt and either queues a delayed retry or marks
-    /// the service failed once the attempt budget is exhausted.
-    pub(super) fn record_spawn_failure(&mut self, state: &mut Instance, error: &str) {
-        Self::begin_attempt(state);
-        kmsg::error!(
-            "Failed to spawn service {} (attempt {}/{}): {error}",
-            state.service.name,
-            state.restart_count,
-            MAX_ATTEMPTS
-        );
-
-        if state.restart_count >= MAX_ATTEMPTS {
-            self.cancel(&state.service.name);
-            Self::mark_failed(state);
-            kmsg::error!(
-                "Service {} stays failed, last spawn error: {error}",
-                state.service.name
-            );
-            return;
-        }
-
-        Self::log_retry(state);
-        self.enqueue(&state.service.name);
-    }
-
-    /// Returns whether the service already has a restart scheduled.
     pub(super) fn is_queued(&self, name: &str) -> bool {
         self.pending.iter().any(|restart| restart.name == name)
     }
 
-    /// Marks a service as permanently failed.
-    pub(super) fn mark_failed(state: &mut Instance) {
-        state.status = Status::Failed;
-        kmsg::error!(
-            "Service {} failed permanently after {} restarts",
-            state.service.name,
-            state.restart_count
-        );
-    }
-
-    /// Returns the names of services whose restart delay has elapsed.
     pub(super) fn take_due<F>(&mut self, deps_ready: F) -> Vec<String>
     where
         F: Fn(&str) -> bool,
@@ -111,45 +58,10 @@ impl Queue {
         ready
     }
 
-    /// Returns the earliest scheduled restart time, if any restart is pending.
     pub(super) fn next_due(&self) -> Option<Instant> {
         self.pending.iter().map(|restart| restart.due_at).min()
     }
 
-    // Increments the attempt counter and returns the service to `Pending`.
-    fn begin_attempt(state: &mut Instance) {
-        state.status = Status::Pending;
-        state.restart_count = state.restart_count.saturating_add(1);
-        state.last_restart = Some(Instant::now());
-    }
-
-    // Logs the scheduled retry and the delay applied before it runs.
-    fn log_retry(state: &Instance) {
-        kmsg::info!(
-            "Will restart {} (attempt {}/{}) after {:?}",
-            state.service.name,
-            state.restart_count,
-            MAX_ATTEMPTS,
-            DELAY
-        );
-    }
-
-    // Queues a restart for the named service, due after the restart delay.
-    fn enqueue(&mut self, name: &str) {
-        self.pending.push(Scheduled {
-            name: name.to_owned(),
-            due_at: Instant::now()
-                .checked_add(DELAY)
-                .unwrap_or_else(Instant::now),
-        });
-    }
-
-    // Drops every pending restart for the named service.
-    fn cancel(&mut self, name: &str) {
-        self.pending.retain(|restart| restart.name != name);
-    }
-
-    // Either re-queues a pending restart or collects it as ready to run.
     fn resolve_pending<G>(
         &mut self,
         restart: Scheduled,
@@ -174,15 +86,12 @@ impl Queue {
     }
 }
 
-/// Waits until the given restart deadline, or forever when no restart is pending.
 pub(super) async fn wait(deadline: Option<Instant>) {
     if let Some(deadline) = deadline {
         tokio::time::sleep_until(deadline.into()).await;
     }
 }
 
-/// Returns whether an exit cause counts as clean: exit code 0, or termination by
-/// SIGHUP, SIGINT, SIGPIPE or SIGTERM. Anything else is unclean and restarts.
 pub(super) fn is_clean(exit_code: Option<i32>, signal: Option<i32>) -> bool {
     if exit_code == Some(0_i32) {
         return true;
@@ -197,43 +106,6 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::supervisor::service::{Instance, Service};
-
-    fn make_state(status: Status) -> Instance {
-        let svc = Service {
-            name: "test-svc".to_owned(),
-            command: String::new(),
-            depends_on: vec![],
-            sandbox: None,
-        };
-        let mut state = Instance::new(svc);
-        state.status = status;
-        state
-    }
-
-    #[test]
-    fn stopping_status_does_not_suppress_restart() {
-        // ARRANGE
-        let state = make_state(Status::Stopping);
-
-        // ACT
-        let restart = Queue::should_restart(&state);
-
-        // ASSERT
-        assert!(restart);
-    }
-
-    #[test]
-    fn fresh_service_restarts_on_failure() {
-        // ARRANGE
-        let state = make_state(Status::Failed);
-
-        // ACT
-        let restart = Queue::should_restart(&state);
-
-        // ASSERT
-        assert!(restart);
-    }
 
     #[test]
     fn exit_code_zero_is_clean() {
@@ -321,76 +193,12 @@ mod tests {
     }
 
     #[test]
-    fn at_max_attempts_does_not_restart() {
-        // ARRANGE
-        let mut state = make_state(Status::Failed);
-        state.restart_count = MAX_ATTEMPTS;
-        state.last_restart = Some(Instant::now());
-
-        // ACT
-        let restart = Queue::should_restart(&state);
-
-        // ASSERT
-        assert!(!restart);
-    }
-
-    #[test]
-    fn below_max_attempts_restarts() {
-        // ARRANGE
-        let mut state = make_state(Status::Failed);
-        state.restart_count = MAX_ATTEMPTS - 1;
-        state.last_restart = Some(Instant::now());
-
-        // ACT
-        let restart = Queue::should_restart(&state);
-
-        // ASSERT
-        assert!(restart);
-    }
-
-    #[test]
-    fn restart_allowed_after_window_expires() {
-        // ARRANGE
-        let mut state = make_state(Status::Failed);
-        state.restart_count = MAX_ATTEMPTS;
-        let long_ago = Instant::now()
-            .checked_sub(WINDOW)
-            .and_then(|instant| instant.checked_sub(Duration::from_secs(1)));
-        state.last_restart = long_ago;
-
-        // ACT
-        let restart = Queue::should_restart(&state);
-
-        // ASSERT
-        assert!(restart);
-    }
-
-    #[test]
-    fn schedule_increments_count_and_sets_pending() {
-        // ARRANGE
-        let mut queue = Queue::new();
-        let mut state = make_state(Status::Failed);
-
-        // ASSERT (initial state)
-        assert_eq!(state.restart_count, 0);
-
-        // ACT
-        queue.schedule(&mut state);
-
-        // ASSERT
-        assert_eq!(state.restart_count, 1);
-        assert_eq!(state.status, Status::Pending);
-        assert!(state.last_restart.is_some());
-    }
-
-    #[test]
     fn schedule_adds_to_pending_queue() {
         // ARRANGE
         let mut queue = Queue::new();
-        let mut state = make_state(Status::Failed);
 
         // ACT
-        queue.schedule(&mut state);
+        queue.schedule("test-svc");
 
         // ASSERT
         assert_eq!(queue.pending.len(), 1);
@@ -401,49 +209,31 @@ mod tests {
     }
 
     #[test]
-    fn mark_failed_sets_status() {
-        // ARRANGE
-        let mut state = make_state(Status::Failed);
-        state.restart_count = 5;
-
-        // ACT
-        Queue::mark_failed(&mut state);
-
-        // ASSERT
-        assert_eq!(state.status, Status::Failed);
-    }
-
-    #[test]
-    fn spawn_failure_below_max_attempts_is_queued() {
+    fn schedule_marks_service_as_queued() {
         // ARRANGE
         let mut queue = Queue::new();
-        let mut state = make_state(Status::Pending);
 
         // ACT
-        queue.record_spawn_failure(&mut state, "Binary not found");
-        let due = queue.take_due(|_| true);
+        queue.schedule("test-svc");
 
         // ASSERT
-        assert!(due.is_empty(), "retry must not be due immediately");
-        assert_eq!(state.status, Status::Pending);
-        assert_eq!(state.restart_count, 1);
         assert!(queue.is_queued("test-svc"));
+        assert!(!queue.is_queued("other"));
     }
 
     #[test]
-    fn spawn_failure_at_max_attempts_marks_failed() {
+    fn cancel_removes_only_the_named_service() {
         // ARRANGE
         let mut queue = Queue::new();
-        let mut state = make_state(Status::Pending);
-        state.restart_count = MAX_ATTEMPTS - 1;
+        queue.schedule("test-svc");
+        queue.schedule("other");
 
         // ACT
-        queue.record_spawn_failure(&mut state, "Binary not found");
+        queue.cancel("test-svc");
 
         // ASSERT
-        assert_eq!(state.status, Status::Failed);
-        assert_eq!(state.restart_count, MAX_ATTEMPTS);
         assert!(!queue.is_queued("test-svc"));
+        assert!(queue.is_queued("other"));
     }
 
     #[test]
@@ -462,8 +252,7 @@ mod tests {
     fn take_due_not_yet_due_stays_pending() {
         // ARRANGE
         let mut queue = Queue::new();
-        let mut state = make_state(Status::Failed);
-        queue.schedule(&mut state);
+        queue.schedule("test-svc");
 
         // ACT
         let due = queue.take_due(|_| true);
