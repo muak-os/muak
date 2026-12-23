@@ -1,11 +1,12 @@
 //! Firecracker process driver.
 
+use core::num::NonZeroI32;
+
 use anyhow::Result;
-use rustix::process::{Pid, Signal, kill_process};
 use tokio::fs::{create_dir_all, write};
 use tokio::process::Command;
 
-use super::{VmProcess, VmStartConfig};
+use super::{VmProcess, VmStartConfig, child_pid, terminate};
 
 pub(crate) struct Driver {
     binary_path: String,
@@ -75,21 +76,12 @@ impl Driver {
             .arg(&config.serial_log_path)
             .spawn()?;
 
-        let pid = child
-            .id()
-            .ok_or_else(|| anyhow::anyhow!("Failed to get child PID"))?;
+        let pid = child_pid(child.id())?;
 
         Ok(VmProcess { pid })
     }
 
-    pub(crate) fn stop(pid: u32, force: bool) -> Result<()> {
-        let signal = if force { Signal::KILL } else { Signal::TERM };
-        kill_process(
-            Pid::from_raw(i32::try_from(pid).unwrap_or(0_i32))
-                .ok_or_else(|| anyhow::anyhow!("Invalid PID"))?,
-            signal,
-        )?;
-
-        Ok(())
+    pub(crate) fn stop(pid: NonZeroI32, force: bool) -> Result<()> {
+        terminate(pid, force)
     }
 }
