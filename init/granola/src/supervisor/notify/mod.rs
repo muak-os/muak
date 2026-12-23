@@ -1,5 +1,3 @@
-mod datagram;
-
 use core::mem::MaybeUninit;
 use std::collections::HashMap;
 use std::io::{self, IoSliceMut};
@@ -7,7 +5,8 @@ use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use granola_api::Health;
+use granola_api::notify::Message;
+use granola_api::{Health, notify};
 use rustix::cmsg_space;
 use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, sockopt};
 use tokio::io::Interest;
@@ -15,35 +14,10 @@ use tokio::io::unix::AsyncFd;
 
 use super::service::State;
 
-const MAX_DATAGRAM_SIZE: usize = 4096;
-
+#[derive(Clone, Copy)]
 pub(super) struct Notification<'a> {
     pub(super) sender: i32,
-    pub(super) kind: ServiceNotification<'a>,
-}
-
-pub(super) enum ServiceNotification<'a> {
-    Ready {
-        service_name: &'a str,
-    },
-    StatusUpdate {
-        service_name: &'a str,
-        status_text: &'a str,
-        health: Health,
-    },
-    Stopping {
-        service_name: &'a str,
-    },
-}
-
-impl ServiceNotification<'_> {
-    const fn service_name(&self) -> &str {
-        match self {
-            &Self::Ready { service_name }
-            | &Self::StatusUpdate { service_name, .. }
-            | &Self::Stopping { service_name } => service_name,
-        }
-    }
+    pub(super) kind: Message<'a>,
 }
 
 pub(super) struct Listener {
@@ -81,7 +55,7 @@ impl Listener {
     where
         F: FnMut(Notification<'_>),
     {
-        let mut buf = [0_u8; MAX_DATAGRAM_SIZE];
+        let mut buf = [0_u8; notify::MAX_DATAGRAM_SIZE];
         let mut received = false;
 
         // Ends on `WouldBlock`, which clears readiness so the next `wait_readable` blocks.
@@ -126,21 +100,25 @@ where
 
 fn apply(services: &mut HashMap<String, State>, notification: Notification<'_>) {
     let Notification { sender, kind } = notification;
-    let Some(state) = attributed(services, kind.service_name(), sender) else {
+    if matches!(kind, Message::Watchdog { .. }) {
+        return;
+    }
+    let Some(state) = attributed(services, service_name(&kind), sender) else {
         return;
     };
     match kind {
-        ServiceNotification::Ready { .. } => {
+        Message::Ready { .. } => {
             state.mark_ready();
         }
-        ServiceNotification::StatusUpdate {
+        Message::StatusUpdate {
             status_text,
             health,
             ..
         } => apply_status_update(state, status_text, health),
-        ServiceNotification::Stopping { .. } => {
+        Message::Stopping { .. } => {
             state.mark_stopping();
         }
+        Message::Watchdog { .. } => {}
     }
 }
 
@@ -185,9 +163,31 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification<'_
         kmsg::warn!("Dropping notification without kernel credentials");
         return None;
     };
-    let kind = datagram::parse(core::str::from_utf8(buf.get(..len)?).ok()?)?;
+    let kind = notify::decode(core::str::from_utf8(buf.get(..len)?).ok()?)?;
+    match kind {
+        Message::Ready { service_name, .. } => {
+            kmsg::info!("Service {service_name} ready");
+        }
+        Message::Stopping {
+            service_name,
+            reason,
+        } => {
+            kmsg::info!("Service {service_name} stopping: {reason}");
+        }
+        Message::StatusUpdate { .. } => {}
+        Message::Watchdog { .. } => return None,
+    }
 
     Some(Notification { sender, kind })
+}
+
+const fn service_name<'a>(kind: &Message<'a>) -> &'a str {
+    match *kind {
+        Message::Ready { service_name, .. }
+        | Message::StatusUpdate { service_name, .. }
+        | Message::Stopping { service_name, .. }
+        | Message::Watchdog { service_name } => service_name,
+    }
 }
 
 fn apply_status_update(state: &mut State, status_text: &str, health: Health) {
@@ -218,24 +218,34 @@ mod tests {
     use granola_api::service::Status;
 
     use super::super::service::Service;
-    use super::datagram::parse as parse_notification;
     use super::*;
 
     const TRACKED_PID: i32 = 4242;
 
     fn ignore(_notification: Notification<'_>) {}
 
+    fn send(socket: &UnixDatagram, socket_path: &Path, message: Message<'_>) {
+        let mut buf = [0_u8; notify::MAX_DATAGRAM_SIZE];
+        let len = message.encode(&mut buf).expect("buffer is large enough");
+        socket
+            .send_to(
+                buf.get(..len).expect("encoded bytes in buffer"),
+                socket_path,
+            )
+            .expect("send notification");
+    }
+
     fn capture_first(listener: &Listener) -> (bool, i32, String, bool) {
         let mut sender = 0_i32;
-        let mut service_name = String::new();
+        let mut name = String::new();
         let mut is_ready = false;
         let received = listener.drain(|notification| {
             sender = notification.sender;
-            service_name = notification.kind.service_name().to_owned();
-            is_ready = matches!(notification.kind, ServiceNotification::Ready { .. });
+            name = service_name(&notification.kind).to_owned();
+            is_ready = matches!(notification.kind, Message::Ready { .. });
         });
 
-        (received, sender, service_name, is_ready)
+        (received, sender, name, is_ready)
     }
 
     fn capture_count_and_last(listener: &Listener) -> (bool, u32, String) {
@@ -243,7 +253,7 @@ mod tests {
         let mut last_name = String::new();
         let received = listener.drain(|notification| {
             count = count.saturating_add(1);
-            last_name = notification.kind.service_name().to_owned();
+            last_name = service_name(&notification.kind).to_owned();
         });
 
         (received, count, last_name)
@@ -267,8 +277,12 @@ mod tests {
             .collect()
     }
 
-    fn notification(sender: i32, kind: ServiceNotification<'_>) -> Notification<'_> {
+    fn notification(sender: i32, kind: Message<'_>) -> Notification<'_> {
         Notification { sender, kind }
+    }
+
+    const fn pid_u32(pid: i32) -> u32 {
+        pid.cast_unsigned()
     }
 
     #[tokio::test]
@@ -279,10 +293,15 @@ mod tests {
         let socket_path = dir.path().join("granola-notify.sock");
         let sender_socket = UnixDatagram::unbound().expect("sender socket");
         let expected_pid = i32::try_from(std::process::id()).expect("pid fits in i32");
-        let claimed_pid = 999_999_i32;
-        sender_socket
-            .send_to(b"SERVICE_NAME=myservice\nREADY=999999", &socket_path)
-            .expect("send notification");
+        let claimed_pid = 999_999_u32;
+        send(
+            &sender_socket,
+            &socket_path,
+            Message::Ready {
+                service_name: "myservice",
+                pid: claimed_pid,
+            },
+        );
 
         // ACT
         listener.wait_readable().await;
@@ -291,7 +310,7 @@ mod tests {
         // ASSERT
         assert!(received);
         assert_eq!(sender, expected_pid);
-        assert_ne!(sender, claimed_pid);
+        assert_ne!(u32::try_from(sender).expect("pid fits in u32"), claimed_pid);
         assert_eq!(service_name, "myservice");
         assert!(is_ready);
     }
@@ -320,12 +339,22 @@ mod tests {
         let listener = Listener::new(dir.path()).expect("listener");
         let socket_path = dir.path().join("granola-notify.sock");
         let sender_socket = UnixDatagram::unbound().expect("sender socket");
-        sender_socket
-            .send_to(b"SERVICE_NAME=one\nREADY=1", &socket_path)
-            .expect("send first notification");
-        sender_socket
-            .send_to(b"SERVICE_NAME=two\nREADY=1", &socket_path)
-            .expect("send second notification");
+        send(
+            &sender_socket,
+            &socket_path,
+            Message::Ready {
+                service_name: "one",
+                pid: 1,
+            },
+        );
+        send(
+            &sender_socket,
+            &socket_path,
+            Message::Ready {
+                service_name: "two",
+                pid: 1,
+            },
+        );
 
         // ACT
         listener.wait_readable().await;
@@ -344,9 +373,13 @@ mod tests {
         let listener = Listener::new(dir.path()).expect("listener");
         let socket_path = dir.path().join("granola-notify.sock");
         let sender_socket = UnixDatagram::unbound().expect("sender socket");
-        sender_socket
-            .send_to(b"SERVICE_NAME=myservice\nWATCHDOG=1", &socket_path)
-            .expect("send watchdog");
+        send(
+            &sender_socket,
+            &socket_path,
+            Message::Watchdog {
+                service_name: "myservice",
+            },
+        );
 
         // ACT
         listener.wait_readable().await;
@@ -354,187 +387,6 @@ mod tests {
 
         // ASSERT
         assert!(!received);
-    }
-
-    #[test]
-    fn ready_notification_parsed() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nREADY=42";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        let Some(ServiceNotification::Ready { service_name }) = result else {
-            panic!("expected Ready notification");
-        };
-        assert_eq!(service_name, "myservice");
-    }
-
-    #[test]
-    fn ready_with_invalid_pid_falls_through() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nREADY=not-a-number";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn status_update_degraded_health() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nSTATUS=Things are bad\nHEALTH=degraded";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        let Some(ServiceNotification::StatusUpdate {
-            service_name,
-            status_text,
-            health,
-        }) = result
-        else {
-            panic!("expected StatusUpdate notification");
-        };
-        assert_eq!(service_name, "myservice");
-        assert_eq!(status_text, "Things are bad");
-        assert_eq!(health, Health::Degraded);
-    }
-
-    #[test]
-    fn status_update_healthy_is_forwarded() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nSTATUS=All good\nHEALTH=healthy";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        let Some(ServiceNotification::StatusUpdate {
-            status_text,
-            health,
-            ..
-        }) = result
-        else {
-            panic!("expected StatusUpdate notification");
-        };
-        assert_eq!(status_text, "All good");
-        assert_eq!(health, Health::Healthy);
-    }
-
-    #[test]
-    fn status_update_unhealthy_is_forwarded() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nSTATUS=Very bad\nHEALTH=unhealthy";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        let Some(ServiceNotification::StatusUpdate {
-            status_text,
-            health,
-            ..
-        }) = result
-        else {
-            panic!("expected StatusUpdate notification");
-        };
-        assert_eq!(status_text, "Very bad");
-        assert_eq!(health, Health::Unhealthy);
-    }
-
-    #[test]
-    fn status_without_health_defaults_to_healthy() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nSTATUS=Some status";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        let Some(ServiceNotification::StatusUpdate { health, .. }) = result else {
-            panic!("expected StatusUpdate notification");
-        };
-        assert_eq!(health, Health::Healthy);
-    }
-
-    #[test]
-    fn stopping_notification_parsed() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nSTOPPING=graceful shutdown";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        let Some(ServiceNotification::Stopping { service_name }) = result else {
-            panic!("expected Stopping notification");
-        };
-        assert_eq!(service_name, "myservice");
-    }
-
-    #[test]
-    fn watchdog_only_returns_none() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nWATCHDOG=1";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn missing_service_name_returns_none() {
-        // ARRANGE
-        let text = "READY=42";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn empty_text_returns_none() {
-        // ARRANGE
-        let text = "";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn ready_takes_priority_over_status() {
-        // ARRANGE
-        let text = "SERVICE_NAME=myservice\nREADY=1\nSTATUS=Also present\nHEALTH=degraded";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        assert!(matches!(result, Some(ServiceNotification::Ready { .. })));
-    }
-
-    #[test]
-    fn all_fields_but_no_service_name_returns_none() {
-        // ARRANGE
-        let text = "READY=1\nSTATUS=msg\nHEALTH=degraded\nSTOPPING=reason\nWATCHDOG=1";
-
-        // ACT
-        let result = parse_notification(text);
-
-        // ASSERT
-        assert!(result.is_none());
     }
 
     #[test]
@@ -548,8 +400,9 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                ServiceNotification::Ready {
+                Message::Ready {
                     service_name: "svc",
+                    pid: pid_u32(TRACKED_PID),
                 },
             ),
         );
@@ -570,8 +423,9 @@ mod tests {
             &mut services,
             notification(
                 1,
-                ServiceNotification::Ready {
+                Message::Ready {
                     service_name: "ghost",
+                    pid: 1,
                 },
             ),
         );
@@ -590,14 +444,16 @@ mod tests {
         services.get_mut("svc").expect("svc exists").restart_count = 3;
         let stale = notification(
             TRACKED_PID + 1_i32,
-            ServiceNotification::Ready {
+            Message::Ready {
                 service_name: "svc",
+                pid: pid_u32(TRACKED_PID),
             },
         );
         let live = notification(
             TRACKED_PID,
-            ServiceNotification::Ready {
+            Message::Ready {
                 service_name: "svc",
+                pid: pid_u32(TRACKED_PID),
             },
         );
 
@@ -625,7 +481,7 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                ServiceNotification::StatusUpdate {
+                Message::StatusUpdate {
                     service_name: "svc",
                     status_text: "Sync failed",
                     health: Health::Degraded,
@@ -650,7 +506,7 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                ServiceNotification::StatusUpdate {
+                Message::StatusUpdate {
                     service_name: "svc",
                     status_text: "Synchronized",
                     health: Health::Healthy,
@@ -673,7 +529,7 @@ mod tests {
         let mut services = services(&["svc"], Some(TRACKED_PID));
         let status_update = notification(
             TRACKED_PID,
-            ServiceNotification::StatusUpdate {
+            Message::StatusUpdate {
                 service_name: "svc",
                 status_text: "Synchronized",
                 health: Health::Healthy,
@@ -681,7 +537,7 @@ mod tests {
         );
         let repeated = notification(
             TRACKED_PID,
-            ServiceNotification::StatusUpdate {
+            Message::StatusUpdate {
                 service_name: "svc",
                 status_text: "Synchronized",
                 health: Health::Healthy,
@@ -707,7 +563,7 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                ServiceNotification::StatusUpdate {
+                Message::StatusUpdate {
                     service_name: "svc",
                     status_text: "Sync failed",
                     health: Health::Degraded,
@@ -720,7 +576,7 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                ServiceNotification::StatusUpdate {
+                Message::StatusUpdate {
                     service_name: "svc",
                     status_text: "Synchronized",
                     health: Health::Healthy,
@@ -745,8 +601,9 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                ServiceNotification::Stopping {
+                Message::Stopping {
                     service_name: "svc",
+                    reason: "shutdown",
                 },
             ),
         );
