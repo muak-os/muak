@@ -55,11 +55,11 @@ impl Supervisor {
 
         if publish && key != self.published {
             self.published = key;
-            self.queue.push_back(Action::Publish);
+            self.queue_effect(Effect::Publish);
         }
 
         match self.queue.pop_front() {
-            Some(action) => self.render(&action),
+            Some(action) => self.render(action),
             None => Step::Wait,
         }
     }
@@ -112,6 +112,11 @@ impl Supervisor {
         Some(name)
     }
 
+    /// Queues a fully owned effect for rendering.
+    pub(crate) fn queue_effect(&mut self, effect: Effect<'static>) {
+        self.queue.push_back(Action::Effect(effect));
+    }
+
     fn status_key(&self) -> StatusKey {
         let owner = owner::owner(self).copied();
         let owner_link = owner
@@ -122,40 +127,21 @@ impl Supervisor {
         (self.state.state, self.state.uplink, owner, owner_link)
     }
 
-    fn render(&self, action: &Action) -> Step<'_> {
-        let effect = match *action {
-            Action::Discover => Effect::Discover,
-            Action::ProbeCarriers => Effect::ProbeCarriers,
-            Action::SetLinkUp { name } => Effect::SetLinkUp { name },
-            Action::EnsureLink { name, spec } => Effect::EnsureLink { name, spec },
-            Action::Enslave { port, master } => Effect::Enslave { port, master },
-            Action::Detach { port } => Effect::Detach { port },
-            #[cfg(any(feature = "ipv4", feature = "ipv6"))]
+    fn render(&self, action: Action) -> Step<'_> {
+        let effect: Effect<'_> = match action {
+            Action::Effect(effect) => effect,
             Action::Configure { index, target } => {
-                let config = self.config.interfaces.get(index);
-                #[cfg(not(feature = "ipv4"))]
-                let v4 = None;
-                #[cfg(feature = "ipv4")]
-                let v4 = config.and_then(|config| config.ipv4.as_ref());
-                #[cfg(not(feature = "ipv6"))]
-                let v6 = None;
-                #[cfg(feature = "ipv6")]
-                let v6 = config.and_then(|config| config.ipv6.as_ref());
+                let families = self
+                    .config
+                    .interfaces
+                    .get(index)
+                    .map_or_default(netmodel::InterfaceConfig::families);
                 Effect::ConfigureInterface {
                     name: target,
-                    v4,
-                    v6,
+                    v4: families.v4,
+                    v6: families.v6,
                 }
             }
-            #[cfg(not(any(feature = "ipv4", feature = "ipv6")))]
-            Action::Configure { target, .. } => Effect::ConfigureInterface {
-                name: target,
-                v4: None,
-                v6: None,
-            },
-            Action::ReconcileInterface { name } => Effect::ReconcileInterface { name },
-            Action::ShutdownInterface { name } => Effect::ShutdownInterface { name },
-            Action::Publish => Effect::Publish,
             Action::WriteResolver => Effect::WriteResolver {
                 v4: &self.resolver.v4,
                 v6: &self.resolver.v6,

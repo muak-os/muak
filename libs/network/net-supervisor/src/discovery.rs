@@ -5,8 +5,7 @@ use std::time::Instant;
 
 use netmodel::{AdminState, CarrierState, Link, LinkKind, Name};
 
-use crate::actions::Action;
-use crate::{State, Supervisor, dns, links, provision, retry, uplink};
+use crate::{Effect, State, Supervisor, dns, links, provision, retry, uplink};
 
 /// Applies a full link inventory and re-resolves the uplink.
 pub(crate) fn on_links(
@@ -71,11 +70,9 @@ pub(crate) fn on_links(
         if link.is_admin_up() {
             continue;
         }
-        supervisor
-            .queue
-            .push_back(Action::SetLinkUp { name: link.name });
+        supervisor.queue_effect(Effect::SetLinkUp { name: link.name });
     }
-    supervisor.queue.push_back(Action::ProbeCarriers);
+    supervisor.queue_effect(Effect::ProbeCarriers);
 }
 
 /// Applies carrier state and provisions the resolved uplink.

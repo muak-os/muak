@@ -6,6 +6,8 @@ No std, safe, sans-io network domain vocabulary with an allocation-free core and
 
 - `default`: `alloc`
 - `alloc`: allocation-backed configuration types
+- `ipv4`: expose configured IPv4 families through `InterfaceConfig::families` (implies `alloc`)
+- `ipv6`: expose configured IPv6 families through `InterfaceConfig::families` (implies `alloc`)
 - `serde`: Serde support for configuration types (implies `alloc`)
 
 ## License

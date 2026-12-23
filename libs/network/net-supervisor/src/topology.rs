@@ -2,8 +2,8 @@
 
 use netmodel::{InterfaceKind, LinkSpec, Name};
 
-use crate::Supervisor;
 use crate::actions::Action;
+use crate::{Effect, Supervisor};
 
 /// Ensures the bridge at `index` exists and enslaves its port.
 pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
@@ -25,16 +25,12 @@ pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
     if (!supervisor.topology.known.contains(&name) || !is_up(supervisor, &name))
         && !link_queued(supervisor, &name)
     {
-        supervisor
-            .queue
-            .push_back(Action::EnsureLink { name, spec });
+        supervisor.queue_effect(Effect::EnsureLink { name, spec });
     }
     if supervisor.topology.enslaved.get(&port) != Some(&name)
         && !enslave_queued(supervisor, &port, &name)
     {
-        supervisor
-            .queue
-            .push_back(Action::Enslave { port, master: name });
+        supervisor.queue_effect(Effect::Enslave { port, master: name });
     }
     release_stale(supervisor, &name, &[port]);
 
@@ -44,7 +40,7 @@ pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
 /// Queues a discovery when a bond is configured.
 pub(crate) fn queue_bond_discovery(supervisor: &mut Supervisor) {
     if bond_name(supervisor).is_some() {
-        supervisor.queue.push_back(Action::Discover);
+        supervisor.queue_effect(Effect::Discover);
     }
 }
 
@@ -57,15 +53,13 @@ pub(crate) fn queue_bond(supervisor: &mut Supervisor, index: usize) {
     if (!supervisor.topology.known.contains(&name) || !is_up(supervisor, &name))
         && !link_queued(supervisor, &name)
     {
-        supervisor
-            .queue
-            .push_back(Action::EnsureLink { name, spec });
+        supervisor.queue_effect(Effect::EnsureLink { name, spec });
     }
     for port in &ports {
         if supervisor.topology.enslaved.get(port) != Some(&name)
             && !enslave_queued(supervisor, port, &name)
         {
-            supervisor.queue.push_back(Action::Enslave {
+            supervisor.queue_effect(Effect::Enslave {
                 port: *port,
                 master: name,
             });
@@ -87,7 +81,7 @@ pub(crate) fn queue_vlan(supervisor: &mut Supervisor, index: usize) {
         return;
     }
     if !link_queued(supervisor, &name) {
-        supervisor.queue.push_back(Action::EnsureLink {
+        supervisor.queue_effect(Effect::EnsureLink {
             name,
             spec: LinkSpec::Vlan { parent, id },
         });
@@ -178,10 +172,7 @@ fn bond_spec(supervisor: &Supervisor, index: usize) -> Option<(Name, LinkSpec, V
 
 fn link_queued(supervisor: &Supervisor, name: &Name) -> bool {
     supervisor.queue.iter().any(|action| {
-        matches!(
-            action,
-            Action::EnsureLink { name: queued, .. } if queued == name
-        )
+        matches!(action, Action::Effect(Effect::EnsureLink { name: queued, .. }) if queued == name)
     })
 }
 
@@ -189,7 +180,7 @@ fn enslave_queued(supervisor: &Supervisor, port: &Name, master: &Name) -> bool {
     supervisor.queue.iter().any(|action| {
         matches!(
             action,
-            Action::Enslave { port: queued_port, master: queued_master }
+            Action::Effect(Effect::Enslave { port: queued_port, master: queued_master })
                 if queued_port == port && queued_master == master
         )
     })
@@ -230,6 +221,6 @@ fn release_stale(supervisor: &mut Supervisor, master: &Name, desired: &[Name]) {
     for port in stale {
         supervisor.topology.enslaved.remove(&port);
         supervisor.topology.owners.insert(port, port);
-        supervisor.queue.push_back(Action::Detach { port });
+        supervisor.queue_effect(Effect::Detach { port });
     }
 }

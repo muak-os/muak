@@ -2,9 +2,9 @@
 
 use std::time::Instant;
 
-use crate::actions::Action;
 use crate::{
-    Command, EffectKind, Input, State, Supervisor, discovery, feedback, links, reconcile, retry,
+    Command, Effect, EffectKind, Input, State, Supervisor, discovery, feedback, links, reconcile,
+    retry,
 };
 
 /// Routes one input into the matching policy handler.
@@ -100,16 +100,14 @@ fn initialize(supervisor: &mut Supervisor, now: Instant) {
     if let Some(transition) = supervisor.state.transitions.last_mut() {
         *transition = (previous, State::Initializing);
     }
-    supervisor.queue.push_back(Action::Discover);
+    supervisor.queue_effect(Effect::Discover);
 }
 
 fn shutdown(supervisor: &mut Supervisor) {
     supervisor.queue.clear();
     let names: Vec<netmodel::Name> = supervisor.topology.known.drain().collect();
     for name in names {
-        supervisor
-            .queue
-            .push_back(Action::ShutdownInterface { name });
+        supervisor.queue_effect(Effect::ShutdownInterface { name });
     }
     supervisor.state.reset();
     supervisor.topology.reset();
@@ -139,7 +137,7 @@ fn on_timer(supervisor: &mut Supervisor, now: Instant) {
         && now >= deadline
     {
         supervisor.timers.retry_at = None;
-        supervisor.queue.push_back(Action::Discover);
+        supervisor.queue_effect(Effect::Discover);
     }
 
     let Some(deadline) = supervisor.timers.reconcile_at else {

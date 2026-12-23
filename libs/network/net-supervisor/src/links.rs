@@ -2,8 +2,7 @@
 
 use netmodel::{Link, LinkEvent, LinkId, Name};
 
-use crate::actions::Action;
-use crate::{State, Supervisor, dns, owner, topology};
+use crate::{Effect, State, Supervisor, dns, owner, topology};
 
 /// Records the bond active port changes of a full link inventory.
 pub(crate) fn observe_bonds(
@@ -80,7 +79,7 @@ fn on_up(supervisor: &mut Supervisor, name: &Name) {
         State::Initializing | State::Degraded
     ) && supervisor.state.uplink.is_none()
     {
-        supervisor.queue.push_back(Action::Discover);
+        supervisor.queue_effect(Effect::Discover);
         return;
     }
     if owner::is_enslaved(supervisor, name) {
@@ -105,7 +104,7 @@ fn on_down(supervisor: &mut Supervisor, name: &Name) {
 }
 
 fn on_added(supervisor: &mut Supervisor, _name: &Name, _id: LinkId, _mac: mac::Mac) {
-    supervisor.queue.push_back(Action::Discover);
+    supervisor.queue_effect(Effect::Discover);
 }
 
 fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
@@ -114,9 +113,7 @@ fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
         supervisor.state.uplink.as_ref() == Some(name) || owner::owner(supervisor) == Some(name);
     forget(supervisor, name);
     if registered {
-        supervisor
-            .queue
-            .push_back(Action::ShutdownInterface { name: *name });
+        supervisor.queue_effect(Effect::ShutdownInterface { name: *name });
     }
 
     if affected {
@@ -126,7 +123,7 @@ fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
 
     refresh_owner(supervisor);
     dns::flush(supervisor);
-    supervisor.queue.push_back(Action::Discover);
+    supervisor.queue_effect(Effect::Discover);
 }
 
 fn refresh_owner(supervisor: &mut Supervisor) {
@@ -136,7 +133,5 @@ fn refresh_owner(supervisor: &mut Supervisor) {
     if !supervisor.topology.known.contains(&owner) {
         return;
     }
-    supervisor
-        .queue
-        .push_back(Action::ReconcileInterface { name: owner });
+    supervisor.queue_effect(Effect::ReconcileInterface { name: owner });
 }

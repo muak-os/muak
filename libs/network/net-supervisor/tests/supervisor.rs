@@ -119,6 +119,18 @@ fn ethernet(label: &str, dhcp: bool) -> InterfaceConfig {
     }
 }
 
+fn dual_ethernet() -> InterfaceConfig {
+    InterfaceConfig {
+        name: name("auto"),
+        kind: InterfaceKind::Ethernet,
+        ipv4: Some(netmodel::Ipv4Config::default()),
+        ipv6: Some(netmodel::Ipv6Config::default()),
+        bridge: None,
+        vlan: None,
+        bond: None,
+    }
+}
+
 fn bridge() -> InterfaceConfig {
     InterfaceConfig {
         name: name("br0"),
@@ -952,25 +964,28 @@ fn reconcile_configures_an_owner_that_lost_its_methods() {
     }));
 }
 
+#[test]
+fn interface_families_follow_supervisor_features() {
+    // ARRANGE
+    let dual = dual_ethernet();
+
+    // ACT
+    let families = dual.families();
+
+    // ASSERT
+    assert_eq!(families.v4.is_some(), cfg!(feature = "ipv4"));
+    assert_eq!(families.v6.is_some(), cfg!(feature = "ipv6"));
+    assert_eq!(
+        families.is_empty(),
+        !cfg!(any(feature = "ipv4", feature = "ipv6"))
+    );
+}
+
 #[cfg(any(feature = "ipv4", feature = "ipv6"))]
 #[test]
 fn configure_renders_only_enabled_families() {
     // ARRANGE
-    let dual = InterfaceConfig {
-        name: name("auto"),
-        kind: InterfaceKind::Ethernet,
-        ipv4: Some(netmodel::Ipv4Config {
-            dhcp: true,
-            ..netmodel::Ipv4Config::default()
-        }),
-        ipv6: Some(netmodel::Ipv6Config {
-            autoconf: true,
-            ..netmodel::Ipv6Config::default()
-        }),
-        bridge: None,
-        vlan: None,
-        bond: None,
-    };
+    let dual = dual_ethernet();
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![dual], &links, &links);
     let now = Instant::now();
@@ -996,6 +1011,62 @@ fn configure_renders_only_enabled_families() {
         families,
         Some((cfg!(feature = "ipv4"), cfg!(feature = "ipv6")))
     );
+}
+
+#[cfg(not(any(feature = "ipv4", feature = "ipv6")))]
+#[test]
+fn reconcile_skips_configure_without_enabled_families() {
+    // ARRANGE
+    let dual = dual_ethernet();
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![dual], &links, &links);
+    let now = Instant::now();
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Command(Command::Reconcile));
+
+    // ASSERT
+    assert!(
+        !seen
+            .iter()
+            .any(|effect| matches!(effect, Seen::Configure { .. }))
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|effect| matches!(effect, Seen::Reconcile(_)))
+    );
+}
+
+#[cfg(feature = "ipv6")]
+#[test]
+fn reconcile_renders_ipv6_only_interface() {
+    // ARRANGE
+    let ipv6_only = InterfaceConfig {
+        name: name("auto"),
+        kind: InterfaceKind::Ethernet,
+        ipv4: None,
+        ipv6: Some(netmodel::Ipv6Config {
+            autoconf: true,
+            ..netmodel::Ipv6Config::default()
+        }),
+        bridge: None,
+        vlan: None,
+        bond: None,
+    };
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ipv6_only], &links, &links);
+    let now = Instant::now();
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Command(Command::Reconcile));
+
+    // ASSERT
+    assert!(seen.contains(&Seen::Configure {
+        name: name("eth0"),
+        v4: false,
+        v6: true,
+    }));
 }
 
 #[test]

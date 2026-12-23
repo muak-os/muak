@@ -11,6 +11,8 @@ categories = ["network-programming", "no-std", "no-std::no-alloc"]
 [features]
 default = ["alloc"]
 alloc = []
+ipv4 = ["alloc"]
+ipv6 = ["alloc"]
 serde = ["dep:serde", "alloc"]
 
 [dependencies]
