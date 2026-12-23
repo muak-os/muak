@@ -13,9 +13,7 @@ No std, safe, sans-io, allocation-free checked byte-slice read and write primiti
 ## Example
 
 ```rust
-use byte_access::read;
-
-let value = read::u16_be(&[0x12, 0x34], 0).unwrap();
+let value = byte_access::read::u16_be(&[0x12, 0x34], 0).unwrap();
 assert_eq!(value, 0x1234);
 ```
 
