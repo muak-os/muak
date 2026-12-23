@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Errors returned by GPT operations.
@@ -199,6 +200,12 @@ pub enum PlacementError {
     DiskGrowthOverflow,
 }
 
+impl From<ByteAccessError> for GptError {
+    fn from(_error: ByteAccessError) -> Self {
+        Self::HeaderTruncated
+    }
+}
+
 /// Shared result type for GPT operations.
 pub type Result<T> = core::result::Result<T, GptError>;
 
@@ -261,6 +268,30 @@ mod tests {
 
         // ASSERT
         assert_eq!(rendered, "partition 2 overlaps partition 1");
+    }
+
+    #[test]
+    fn truncated_maps_byte_access_errors_to_header_truncated() {
+        // ARRANGE
+        let errors = [
+            ByteAccessError::Truncated {
+                available: 0,
+                required: 8,
+            },
+            ByteAccessError::TooSmall {
+                capacity: 0,
+                required: 8,
+            },
+            ByteAccessError::Overflow,
+        ];
+
+        // ACT
+        let mapped = errors.map(GptError::from);
+
+        // ASSERT
+        for error in mapped {
+            assert!(matches!(error, GptError::HeaderTruncated));
+        }
     }
 
     #[test]
