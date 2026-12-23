@@ -149,7 +149,7 @@ fn report_outputs(
     let title = format!(
         "Built {} artifacts in {}",
         args.artifacts.len(),
-        progress::clock(elapsed)
+        elapsed_text(elapsed)
     );
     let multiple = args.artifacts.len() > 1;
     let mut rows: Vec<(String, String)> = Vec::new();
@@ -182,6 +182,14 @@ fn report_outputs(
     console.report(&Summary::new(&title, &borrowed));
 }
 
+fn elapsed_text(elapsed: Duration) -> String {
+    if elapsed < Duration::from_secs(1) {
+        format!("{}ms", elapsed.as_millis())
+    } else {
+        progress::clock(elapsed)
+    }
+}
+
 fn digest(path: &Path) -> Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
@@ -206,4 +214,48 @@ fn digest(path: &Path) -> Result<String> {
     }
 
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elapsed_text_renders_sub_second_durations_in_milliseconds() {
+        // ARRANGE
+        let zero = Duration::ZERO;
+        let sub_second = Duration::from_millis(999);
+
+        // ACT
+        let zero_text = elapsed_text(zero);
+        let sub_second_text = elapsed_text(sub_second);
+
+        // ASSERT
+        assert_eq!(zero_text, "0ms");
+        assert_eq!(sub_second_text, "999ms");
+    }
+
+    #[test]
+    fn elapsed_text_renders_whole_seconds_in_clock_format() {
+        // ARRANGE
+        let one_second = Duration::from_secs(1);
+
+        // ACT
+        let text = elapsed_text(one_second);
+
+        // ASSERT
+        assert_eq!(text, "00:01");
+    }
+
+    #[test]
+    fn elapsed_text_renders_multi_minute_and_hour_clock_format() {
+        // ARRANGE
+        let long = Duration::from_secs(3723);
+
+        // ACT
+        let text = elapsed_text(long);
+
+        // ASSERT
+        assert_eq!(text, "1:02:03");
+    }
 }
