@@ -18,7 +18,7 @@ impl net_runtime::Link for super::Tokio {
         };
 
         let result = control::tolerate(
-            control::execute(&self.link, netlink_linux::delete_link(index)).await,
+            control::execute(&self.link, netlink_linux::build::delete_link(index)).await,
             control::ALREADY_ABSENT,
         );
         self.indices.forget(name).await;
@@ -28,7 +28,7 @@ impl net_runtime::Link for super::Tokio {
 
     async fn detach(&self, port: &Name) -> net_runtime::error::Result<()> {
         let index = self.indices.resolve(port).await.map_err(TokioError::from)?;
-        let result = control::execute(&self.link, netlink_linux::detach(index)).await;
+        let result = control::execute(&self.link, netlink_linux::build::detach(index)).await;
 
         Ok(control::forget_absent(&self.indices, port, result).await?)
     }
@@ -45,19 +45,19 @@ impl net_runtime::Link for super::Tokio {
         }
 
         let message = match spec {
-            netmodel::LinkSpec::Dummy => netlink_linux::create_dummy(name),
-            netmodel::LinkSpec::Bridge { stp } => netlink_linux::create_bridge(name, stp),
+            netmodel::LinkSpec::Dummy => netlink_linux::build::create_dummy(name),
+            netmodel::LinkSpec::Bridge { stp } => netlink_linux::build::create_bridge(name, stp),
             netmodel::LinkSpec::Vlan { parent, id } => {
                 let parent = self
                     .indices
                     .resolve(&parent)
                     .await
                     .map_err(TokioError::from)?;
-                netlink_linux::create_vlan(name, parent, id)
+                netlink_linux::build::create_vlan(name, parent, id)
             }
             netmodel::LinkSpec::Bond { options } => {
                 let primary = resolve_primary(&self.indices, options.primary).await?;
-                netlink_linux::create_bond(name, options, primary)
+                netlink_linux::build::create_bond(name, options, primary)
             }
         };
 
@@ -70,16 +70,17 @@ impl net_runtime::Link for super::Tokio {
             Err(NetSysError::NotFound(_)) => return Ok(None),
             Err(error) => return Err(TokioError::from(error).into()),
         };
-        let replies = match control::collect(&self.link, netlink_linux::get_link(index)).await {
-            Ok(replies) => replies,
-            Err(TokioError::Io(error)) if error.raw_os_error() == Some(libc::ENODEV) => {
-                self.indices.forget(name).await;
-                return Ok(None);
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let replies =
+            match control::collect(&self.link, netlink_linux::build::get_link(index)).await {
+                Ok(replies) => replies,
+                Err(TokioError::Io(error)) if error.raw_os_error() == Some(libc::ENODEV) => {
+                    self.indices.forget(name).await;
+                    return Ok(None);
+                }
+                Err(error) => return Err(error.into()),
+            };
 
-        Ok(replies.iter().find_map(netlink_linux::parse_link))
+        Ok(replies.iter().find_map(netlink_linux::parse::link))
     }
 
     async fn links(&self) -> net_runtime::error::Result<Vec<netmodel::Link>> {
@@ -88,7 +89,7 @@ impl net_runtime::Link for super::Tokio {
 
     async fn set_down(&self, name: &Name) -> net_runtime::error::Result<()> {
         let index = self.indices.resolve(name).await.map_err(TokioError::from)?;
-        let result = control::execute(&self.link, netlink_linux::set_link_down(index)).await;
+        let result = control::execute(&self.link, netlink_linux::build::set_link_down(index)).await;
 
         Ok(control::forget_absent(&self.indices, name, result).await?)
     }
@@ -102,7 +103,7 @@ impl net_runtime::Link for super::Tokio {
             .map_err(TokioError::from)?;
         let result = control::execute(
             &self.link,
-            netlink_linux::set_master(port_index, master_index),
+            netlink_linux::build::set_master(port_index, master_index),
         )
         .await;
 
@@ -118,14 +119,14 @@ impl net_runtime::Link for super::Tokio {
 
     async fn set_mtu(&self, name: &Name, mtu: u32) -> net_runtime::error::Result<()> {
         let index = self.indices.resolve(name).await.map_err(TokioError::from)?;
-        let result = control::execute(&self.link, netlink_linux::set_mtu(index, mtu)).await;
+        let result = control::execute(&self.link, netlink_linux::build::set_mtu(index, mtu)).await;
 
         Ok(control::forget_absent(&self.indices, name, result).await?)
     }
 
     async fn set_up(&self, name: &Name) -> net_runtime::error::Result<()> {
         let index = self.indices.resolve(name).await.map_err(TokioError::from)?;
-        let result = control::execute(&self.link, netlink_linux::set_link_up(index)).await;
+        let result = control::execute(&self.link, netlink_linux::build::set_link_up(index)).await;
 
         Ok(control::forget_absent(&self.indices, name, result).await?)
     }

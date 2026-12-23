@@ -1,6 +1,6 @@
 //! Address management port over rtnetlink.
 
-use netlink_packet_route::RouteNetlinkMessage;
+use netlink_linux::Message;
 use netmodel::{Address, Name};
 
 use crate::control;
@@ -12,7 +12,7 @@ impl net_runtime::Address for super::Tokio {
 
         let result = control::execute(
             &self.address,
-            netlink_linux::add_address(index, address.address, address.prefix_len),
+            netlink_linux::build::add_address(index, address.address, address.prefix_len),
         )
         .await;
         let result = control::tolerate(result, control::ALREADY_PRESENT);
@@ -22,7 +22,8 @@ impl net_runtime::Address for super::Tokio {
 
     async fn list(&self, link: &Name) -> net_runtime::error::Result<Vec<Address>> {
         let index = self.indices.resolve(link).await.map_err(TokioError::from)?;
-        let replies = control::collect(&self.address, netlink_linux::get_addresses()).await?;
+        let replies =
+            control::collect(&self.address, netlink_linux::build::get_addresses()).await?;
 
         Ok(replies
             .iter()
@@ -35,7 +36,7 @@ impl net_runtime::Address for super::Tokio {
 
         let result = control::execute(
             &self.address,
-            netlink_linux::remove_address(index, address.address, address.prefix_len),
+            netlink_linux::build::remove_address(index, address.address, address.prefix_len),
         )
         .await;
         let result = control::forget_absent(&self.indices, link, result).await;
@@ -44,8 +45,8 @@ impl net_runtime::Address for super::Tokio {
     }
 }
 
-fn owned_by(message: &RouteNetlinkMessage, index: u32) -> Option<Address> {
-    let (owner, address) = netlink_linux::parse_address_index(message)?;
+fn owned_by(message: &Message, index: u32) -> Option<Address> {
+    let (owner, address) = netlink_linux::parse::address_index(message)?;
 
     (owner == index).then_some(address)
 }

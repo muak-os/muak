@@ -1570,8 +1570,6 @@ dependencies = [
  "net-runtime",
  "net-sys-linux",
  "netlink-linux",
- "netlink-packet-core",
- "netlink-packet-route",
  "netlink-proto",
  "netlink-sys",
  "netmodel",

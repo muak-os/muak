@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::io;
 
 use futures_util::StreamExt as _;
-use netlink_packet_core::NetlinkPayload;
-use netlink_packet_route::RouteNetlinkMessage;
+use netlink_linux::Message;
+use netlink_linux::reply::Outcome;
 use netmodel::{LinkEvent, LinkId, LinkState};
 use tokio::sync::Mutex;
 
@@ -77,21 +77,21 @@ async fn seed(state: &mut State) {
 }
 
 async fn step(state: &mut State) -> Result<Option<LinkEvent>> {
-    let payload = state
+    let message = state
         .messages
         .next()
         .await
-        .map(|(message, _source)| message.payload);
+        .map(|(message, _source)| message);
 
-    classify_stream(payload, &mut state.previous)
+    classify_stream(message, &mut state.previous)
 }
 
 fn classify_stream(
-    payload: Option<NetlinkPayload<RouteNetlinkMessage>>,
+    message: Option<Message>,
     previous: &mut HashMap<LinkId, LinkState>,
 ) -> Result<Option<LinkEvent>> {
-    match payload {
-        Some(payload) => classify(payload, previous),
+    match message {
+        Some(message) => classify(netlink_linux::reply::classify(message), previous),
         None => Err(TokioError::Io(io::Error::new(
             io::ErrorKind::BrokenPipe,
             "netlink event stream closed",
@@ -100,38 +100,30 @@ fn classify_stream(
 }
 
 fn classify(
-    payload: NetlinkPayload<RouteNetlinkMessage>,
+    outcome: Outcome,
     previous: &mut HashMap<LinkId, LinkState>,
 ) -> Result<Option<LinkEvent>> {
-    if let NetlinkPayload::Error(error) = payload {
-        return match error.code {
-            Some(_) => Err(TokioError::Io(error.to_io())),
-            None => Ok(None),
-        };
-    }
-    if let NetlinkPayload::Overrun(_) = payload {
-        return Err(TokioError::Io(io::Error::other(
+    match outcome {
+        Outcome::Reject(error) => Err(TokioError::Io(error)),
+        Outcome::Overrun => Err(TokioError::Io(io::Error::other(
             "netlink event buffer overran, events may be lost",
-        )));
+        ))),
+        Outcome::Reply(message) => Ok(classify_reply(&message, previous)),
+        Outcome::Ack | Outcome::Other => Ok(None),
     }
-    if let NetlinkPayload::InnerMessage(message) = payload {
-        return Ok(classify_inner(&message, previous));
-    }
-
-    Ok(None)
 }
 
-fn classify_inner(
-    message: &RouteNetlinkMessage,
+fn classify_reply(
+    message: &Message,
     previous: &mut HashMap<LinkId, LinkState>,
 ) -> Option<LinkEvent> {
-    if let RouteNetlinkMessage::DelLink(ref reply) = *message {
-        previous.remove(&LinkId::new(reply.header.index));
+    if let Some(id) = netlink_linux::parse::deleted_link(message) {
+        previous.remove(&id);
     }
 
-    let state = netlink_linux::parse_link(message).map(|link| (link.id, link.state()));
+    let state = netlink_linux::parse::link(message).map(|link| (link.id, link.state()));
     let known = state.and_then(|(id, _)| previous.get(&id).copied());
-    let event = netlink_linux::parse_event(message, known);
+    let event = netlink_linux::parse::event(message, known);
 
     if let Some((id, link_state)) = state {
         previous.insert(id, link_state);
@@ -142,18 +134,7 @@ fn classify_inner(
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroI32;
-
-    use netlink_packet_core::{ErrorBuffer, ErrorMessage, Parseable as _};
-
     use super::*;
-
-    fn nack(code: i32) -> ErrorMessage {
-        let bytes = code.to_le_bytes();
-        let buffer = ErrorBuffer::new_checked(&bytes).expect("error buffer");
-
-        ErrorMessage::parse(&buffer).expect("parsed error message")
-    }
 
     #[test]
     fn closed_stream_is_reported_as_an_error() {
@@ -178,7 +159,7 @@ mod tests {
         let mut previous = HashMap::new();
 
         // ACT
-        let result = classify(NetlinkPayload::Overrun(Vec::new()), &mut previous);
+        let result = classify(Outcome::Overrun, &mut previous);
 
         // ASSERT
         assert!(matches!(
@@ -191,11 +172,13 @@ mod tests {
     #[test]
     fn kernel_rejection_is_reported_as_an_error() {
         // ARRANGE
-        let code = NonZeroI32::new(-17_i32).expect("nonzero errno");
         let mut previous = HashMap::new();
 
         // ACT
-        let result = classify(NetlinkPayload::Error(nack(code.get())), &mut previous);
+        let result = classify(
+            Outcome::Reject(io::Error::from_raw_os_error(17_i32)),
+            &mut previous,
+        );
 
         // ASSERT
         assert!(matches!(
@@ -210,12 +193,35 @@ mod tests {
         let mut previous = HashMap::new();
 
         // ACT
-        let result = classify(
-            NetlinkPayload::Error(ErrorMessage::default()),
-            &mut previous,
-        );
+        let result = classify(Outcome::Ack, &mut previous);
 
         // ASSERT
         assert!(matches!(result, Ok(None)));
+    }
+
+    #[test]
+    fn other_payloads_are_ignored() {
+        // ARRANGE
+        let mut previous = HashMap::new();
+
+        // ACT
+        let result = classify(Outcome::Other, &mut previous);
+
+        // ASSERT
+        assert!(matches!(result, Ok(None)));
+    }
+
+    #[test]
+    fn deletion_removes_previous_state() {
+        // ARRANGE
+        let mut previous = HashMap::from([(LinkId::new(7), LinkState::Up)]);
+        let message = netlink_linux::build::delete_link(7);
+
+        // ACT
+        let result = classify(Outcome::Reply(message), &mut previous);
+
+        // ASSERT
+        assert!(matches!(result, Ok(None)));
+        assert!(!previous.contains_key(&LinkId::new(7)));
     }
 }
