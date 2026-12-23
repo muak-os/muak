@@ -2,13 +2,14 @@
 
 use alloc::io::Read;
 
+use mbr::units::{Lba, SectorCount};
+
 use super::super::error::{GptError, Result};
 use super::super::header::Gpt;
 use super::super::table::geometry::{
     entries_region_bytes, entries_sector_count, first_usable_lba_for, validate_sector_size,
 };
 use super::super::table::{ENTRIES_BYTES, Table};
-use super::super::units::{Lba, SectorCount};
 use super::{skip, validate_entries_geometry};
 
 /// Reads the backup GPT, see [`super::read_backup`] for the contract.

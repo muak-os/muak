@@ -1,12 +1,13 @@
 //! Shared GPT planning.
 
+use mbr::units::{Lba, SectorCount};
+
 use super::error::{GptError, PlacementError, Result};
 use super::layout::{ALIGN_1_MIB_SECTORS, PlacementRequest, Size, Start};
 use super::table::geometry::{
     entries_sector_count, first_usable_lba_for, primary_gpt_region_size, validate_sector_size,
 };
 use super::table::{ENTRIES_BYTES, Table};
-use super::units::{Lba, SectorCount};
 
 /// The standard 512-byte sector size used across disk images.
 pub const SECTOR_SIZE: u64 = 512;

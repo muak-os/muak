@@ -7,11 +7,12 @@ pub(crate) mod geometry;
 
 use core::fmt;
 
+use mbr::units::{Lba, SectorCount};
+
 use self::geometry::{first_usable_lba_for, primary_gpt_region_size, validate_sector_size};
 use super::error::{GptError, Result};
 use super::header::Gpt;
 use super::partition::{Partition, slot_range};
-use super::units::{Lba, SectorCount};
 
 /// Size in bytes of the GPT partition entries array.
 pub const ENTRIES_BYTES: usize = 0x4000;

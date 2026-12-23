@@ -1,11 +1,12 @@
 //! GPT partition placement policy and request types.
 
+use mbr::units::{Lba, SectorCount};
+
 use super::error::{GptError, PlacementError, Result};
 use super::name::Name;
 use super::partition::Partition;
 use super::table::geometry::validate_sector_size;
 use super::table::{ENTRIES_COUNT, Table};
-use super::units::{Lba, SectorCount};
 
 /// The standard 1 MiB partition alignment in 512-byte sectors.
 pub const ALIGN_1_MIB_SECTORS: u64 = 2048;

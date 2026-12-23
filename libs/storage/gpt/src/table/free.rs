@@ -3,8 +3,9 @@
 use core::iter::FusedIterator;
 use core::ops::RangeInclusive;
 
+use mbr::units::{Lba, SectorCount};
+
 use super::super::partition::Partition;
-use super::super::units::{Lba, SectorCount};
 use super::{ENTRIES_BYTES, ENTRIES_COUNT, Table};
 
 /// Iterator over the free LBA regions of a table.

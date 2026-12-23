@@ -2,9 +2,10 @@
 
 use core::ops::Range;
 
+use mbr::units::{Lba, SectorCount};
+
 use super::error::{GptError, Result};
 use super::table::geometry::validate_sector_size;
-use super::units::{Lba, SectorCount};
 
 /// Size of the GPT header in bytes (the CRC-protected region).
 pub(crate) const GPT_SIZE: usize = 92;

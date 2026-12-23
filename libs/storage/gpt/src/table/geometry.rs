@@ -1,7 +1,8 @@
 //! Disk geometry arithmetic shared across the GPT codecs.
 
+use mbr::units::{Lba, SectorCount};
+
 use super::super::error::{GptError, Result};
-use super::super::units::{Lba, SectorCount};
 use super::ENTRIES_BYTES;
 
 /// Shared implementation for [`super::last_usable_lba_for`].

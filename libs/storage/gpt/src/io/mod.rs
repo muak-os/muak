@@ -7,6 +7,9 @@ mod backup;
 use alloc::io::Read;
 use core::io::Write;
 
+#[cfg(feature = "alloc")]
+use mbr::units::Lba;
+
 use super::error::{GptError, Result};
 #[cfg(feature = "alloc")]
 use super::header::Gpt;
@@ -17,8 +20,6 @@ use super::table::geometry::first_usable_lba_for;
 use super::table::{ENTRIES_BYTES, Table};
 #[cfg(feature = "alloc")]
 use super::table::{ENTRIES_COUNT, ENTRY_SIZE};
-#[cfg(feature = "alloc")]
-use super::units::Lba;
 
 // Bytes of zero padding written in one chunk.
 const PAD_CHUNK_BYTES: usize = 4096;

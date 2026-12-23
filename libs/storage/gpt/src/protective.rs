@@ -9,9 +9,6 @@ use super::error::Result;
 pub const MBR_TYPE: u8 = 0xEE;
 
 /// Returns the protective MBR partition size in LBAs.
-///
-/// Sizes above the 32-bit MBR field clamp to `u32::MAX` and disks smaller than
-/// one sector clamp to zero, matching the protective MBR convention.
 #[must_use = "callers need the size to cover the whole disk"]
 pub fn size_lba(disk_size: u64, sector_size: u64) -> u32 {
     let Some(sectors) = disk_size.checked_div(sector_size) else {
