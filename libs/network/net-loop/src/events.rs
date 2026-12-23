@@ -36,7 +36,7 @@ pub(crate) async fn interface_link<R: net_runtime::Runtime>(
     name: &netmodel::Name,
     info: ip_method::LinkInfo,
 ) -> Result<()> {
-    if !driver.names.contains(name) {
+    if driver::index(driver, name).is_none() {
         return Ok(());
     }
 

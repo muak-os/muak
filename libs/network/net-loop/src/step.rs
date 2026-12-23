@@ -61,12 +61,10 @@ pub(crate) async fn advance<R: net_runtime::Runtime>(
     now: Instant,
     wall: SystemTime,
 ) -> Result<bool> {
-    let Some(name) = driver.names.get(index) else {
-        return Ok(false);
-    };
     let Some(controller) = driver.interfaces.get_mut(index) else {
         return Ok(false);
     };
+    let name = controller.link().name;
     let effect = match controller.step(&mut driver.journal, now, wall, input) {
         iface::Step::Effect(effect) => effect,
         iface::Step::Wait => return Ok(false),
@@ -75,10 +73,9 @@ pub(crate) async fn advance<R: net_runtime::Runtime>(
     match effect {
         iface::Effect::Publish => {
             let snapshot = controller.snapshot().clone();
-            driver.pending.push_back(Pending::Snapshot {
-                name: *name,
-                snapshot,
-            });
+            driver
+                .pending
+                .push_back(Pending::Snapshot { name, snapshot });
         }
         effect @ (iface::Effect::SetLinkUp { .. }
         | iface::Effect::SetLinkDown { .. }
@@ -92,7 +89,7 @@ pub(crate) async fn advance<R: net_runtime::Runtime>(
         | iface::Effect::RequestEntropy { .. }) => {
             effects::apply(
                 &driver.runtime,
-                name,
+                &name,
                 &mut driver.sockets,
                 &mut driver.pending,
                 &mut driver.journal,

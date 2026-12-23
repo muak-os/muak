@@ -134,7 +134,6 @@ pub struct Loop<R: net_runtime::Runtime> {
     supervisor: net_supervisor::Supervisor,
     journal: net_observe::journal::Journal,
     interfaces: Vec<iface::Controller>,
-    names: Vec<netmodel::Name>,
     owners: Vec<(netmodel::Name, netmodel::Name)>,
     sockets: SocketTable,
     resolver: Nameservers,

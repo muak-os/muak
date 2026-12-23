@@ -149,7 +149,7 @@ async fn shutdown<R: net_runtime::Runtime>(
     wall: SystemTime,
     name: &netmodel::Name,
 ) -> Result<()> {
-    if !driver.names.contains(name) {
+    if driver::index(driver, name).is_none() {
         return Ok(());
     }
 
@@ -173,7 +173,7 @@ pub(crate) async fn interface_input<R: net_runtime::Runtime>(
     name: &netmodel::Name,
     input: iface::Input<'_>,
 ) -> Result<()> {
-    let Some(index) = driver.names.iter().position(|known| known == name) else {
+    let Some(index) = driver::index(driver, name) else {
         return Err(LoopError::UnknownInterface);
     };
     step::advance(driver, index, input, now, wall).await?;
