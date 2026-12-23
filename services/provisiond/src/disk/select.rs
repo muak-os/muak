@@ -2,36 +2,36 @@
 
 use anyhow::{Result, bail};
 use blockdev::types::Disk;
-use config::system::disk::Selector;
+use config::system::disk::{Matchers, Target};
 
 use super::pattern;
 
-/// Returns true when `disk` satisfies every matcher present on a selector.
-pub(crate) fn matches(selector: &Selector, disk: &Disk) -> bool {
-    selector.device.is_none()
-        && !disk.read_only
-        && string_matches(selector.serial.as_deref(), &disk.serial)
-        && string_matches(selector.wwid.as_deref(), &disk.wwid)
-        && string_matches(selector.model.as_deref(), &disk.model)
-        && string_matches(selector.subsystem.as_deref(), &disk.subsystem)
-        && string_matches(selector.bus_path.as_deref(), &disk.bus_path)
-        && selector
-            .rotational
+/// Returns true when `disk` satisfies every matcher present on a target.
+pub(crate) fn matches(target: &Target<'_>, disk: &Disk) -> bool {
+    let Target::Matchers(matchers) = *target else {
+        return false;
+    };
+
+    !disk.read_only
+        && string_matches(matchers.serial(), &disk.serial)
+        && string_matches(matchers.wwid(), &disk.wwid)
+        && string_matches(matchers.model(), &disk.model)
+        && string_matches(matchers.subsystem(), &disk.subsystem)
+        && string_matches(matchers.bus_path(), &disk.bus_path)
+        && matchers
+            .rotational()
             .is_none_or(|expected| expected == disk.rotational)
 }
 
-/// Resolves the disk selected by `selector`, refusing ambiguous matches.
-pub(crate) fn resolve<'a>(selector: &Selector, disks: &'a [Disk]) -> Result<&'a Disk> {
-    let candidates: Vec<&Disk> = disks
-        .iter()
-        .filter(|disk| matches(selector, disk))
-        .collect();
+/// Resolves the disk selected by `target`, refusing ambiguous matches.
+pub(crate) fn resolve<'a>(target: &Target<'_>, disks: &'a [Disk]) -> Result<&'a Disk> {
+    let candidates: Vec<&Disk> = disks.iter().filter(|disk| matches(target, disk)).collect();
 
     if candidates.is_empty() {
         let available: Vec<&str> = disks.iter().map(|disk| disk.name.as_str()).collect();
         bail!(
             "no disk matches {} (available: {})",
-            describe(selector),
+            describe(target),
             names(&available)
         );
     }
@@ -43,32 +43,31 @@ pub(crate) fn resolve<'a>(selector: &Selector, disks: &'a [Disk]) -> Result<&'a 
     let identified: Vec<String> = candidates.iter().map(|disk| identify(disk)).collect();
     bail!(
         "{} matches multiple disks: {}; pin one with device, serial or wwid",
-        describe(selector),
+        describe(target),
         identified.join(", ")
     );
 }
 
-/// Renders a human readable description of a disk selector for messages.
-pub(crate) fn describe(selector: &Selector) -> String {
-    if let Some(device) = selector.device.as_deref() {
-        return format!("device {device}");
+/// Renders a human readable description of a disk target for messages.
+pub(crate) fn describe(target: &Target<'_>) -> String {
+    match *target {
+        Target::Device(device) => format!("device {device}"),
+        Target::Matchers(matchers) => describe_matchers(&matchers),
     }
+}
 
+fn describe_matchers(matchers: &Matchers<'_>) -> String {
     let mut parts = Vec::new();
-    push_matcher(&mut parts, "serial", selector.serial.as_deref());
-    push_matcher(&mut parts, "wwid", selector.wwid.as_deref());
-    push_matcher(&mut parts, "model", selector.model.as_deref());
-    push_matcher(&mut parts, "subsystem", selector.subsystem.as_deref());
-    push_matcher(&mut parts, "bus_path", selector.bus_path.as_deref());
-    if let Some(rotational) = selector.rotational {
+    push_matcher(&mut parts, "serial", matchers.serial());
+    push_matcher(&mut parts, "wwid", matchers.wwid());
+    push_matcher(&mut parts, "model", matchers.model());
+    push_matcher(&mut parts, "subsystem", matchers.subsystem());
+    push_matcher(&mut parts, "bus_path", matchers.bus_path());
+    if let Some(rotational) = matchers.rotational() {
         parts.push(format!("rotational={rotational}"));
     }
 
-    if parts.is_empty() {
-        "selector".to_owned()
-    } else {
-        parts.join(" ")
-    }
+    parts.join(" ")
 }
 
 fn string_matches(pattern: Option<&str>, value: &str) -> bool {
@@ -107,6 +106,8 @@ fn names(disks: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use config::system::disk::Selector;
+
     use super::*;
 
     fn disk(name: &str) -> Disk {
@@ -119,6 +120,10 @@ mod tests {
 
     fn selector() -> Selector {
         Selector::default()
+    }
+
+    fn target(selector: &Selector) -> Target<'_> {
+        Target::try_from(selector).expect("valid selector")
     }
 
     #[test]
@@ -141,7 +146,7 @@ mod tests {
         entry.rotational = Some(true);
 
         // ACT
-        let matched = matches(&entry, &disk);
+        let matched = matches(&target(&entry), &disk);
 
         // ASSERT
         assert!(matched);
@@ -161,22 +166,22 @@ mod tests {
         // ACT & ASSERT
         let mut entry = selector();
         entry.serial = Some("SN123".to_owned());
-        assert!(matches(&entry, &disk), "serial matcher");
+        assert!(matches(&target(&entry), &disk), "serial matcher");
         entry = selector();
         entry.wwid = Some("naa.5000".to_owned());
-        assert!(matches(&entry, &disk), "wwid matcher");
+        assert!(matches(&target(&entry), &disk), "wwid matcher");
         entry = selector();
         entry.model = Some("Samsung SSD".to_owned());
-        assert!(matches(&entry, &disk), "model matcher");
+        assert!(matches(&target(&entry), &disk), "model matcher");
         entry = selector();
         entry.subsystem = Some("scsi".to_owned());
-        assert!(matches(&entry, &disk), "subsystem matcher");
+        assert!(matches(&target(&entry), &disk), "subsystem matcher");
         entry = selector();
         entry.bus_path = Some("/pci0000:00/ata1".to_owned());
-        assert!(matches(&entry, &disk), "bus_path matcher");
+        assert!(matches(&target(&entry), &disk), "bus_path matcher");
         entry = selector();
         entry.rotational = Some(true);
-        assert!(matches(&entry, &disk), "rotational matcher");
+        assert!(matches(&target(&entry), &disk), "rotational matcher");
     }
 
     #[test]
@@ -191,7 +196,7 @@ mod tests {
         entry.subsystem = Some("nvm?".to_owned());
 
         // ACT
-        let matched = matches(&entry, &disk);
+        let matched = matches(&target(&entry), &disk);
 
         // ASSERT
         assert!(matched);
@@ -209,7 +214,7 @@ mod tests {
         entry.model = Some("Samsung SSD".to_owned());
 
         // ACT
-        let matched = matches(&entry, &disk);
+        let matched = matches(&target(&entry), &disk);
 
         // ASSERT
         assert!(!matched, "every matcher must hold");
@@ -223,7 +228,7 @@ mod tests {
         let entry = Selector::device("/dev/sda");
 
         // ACT
-        let matched = matches(&entry, &disk);
+        let matched = matches(&target(&entry), &disk);
 
         // ASSERT
         assert!(!matched, "device entries are not selectors");
@@ -240,7 +245,7 @@ mod tests {
         entry.serial = Some("SN123".to_owned());
 
         // ACT
-        let matched = matches(&entry, &disk);
+        let matched = matches(&target(&entry), &disk);
 
         // ASSERT
         assert!(!matched);
@@ -254,7 +259,7 @@ mod tests {
         entry.serial = Some("missing".to_owned());
 
         // ACT
-        let error = resolve(&entry, &disks).unwrap_err();
+        let error = resolve(&target(&entry), &disks).unwrap_err();
 
         // ASSERT
         let message = error.to_string();
@@ -274,7 +279,7 @@ mod tests {
         entry.serial = Some("SN123".to_owned());
 
         // ACT
-        let selected = resolve(&entry, &disks).unwrap();
+        let selected = resolve(&target(&entry), &disks).unwrap();
 
         // ASSERT
         assert_eq!(selected.name, "sda");
@@ -294,7 +299,7 @@ mod tests {
         entry.rotational = Some(false);
 
         // ACT
-        let error = resolve(&entry, &disks).unwrap_err();
+        let error = resolve(&target(&entry), &disks).unwrap_err();
 
         // ASSERT
         let message = error.to_string();

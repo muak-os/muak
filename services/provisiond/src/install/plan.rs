@@ -4,6 +4,7 @@ use ::disk::plan::{Plan as LayoutPlan, Size};
 use anyhow::{Context as _, Result};
 use blockdev::types::Disk;
 use config::system;
+use config::system::disk::Target;
 
 use super::layout::plan_from_doc;
 use super::preflight;
@@ -31,7 +32,8 @@ pub(crate) async fn resolve(
     allow_system_disk: bool,
 ) -> Result<Plan> {
     let inventory = disk::list_disks().await?;
-    let targets = disk::target::resolve_with(&config.disk, &inventory)?;
+    let disk_target = Target::try_from(&config.disk)?;
+    let targets = disk::target::resolve_with(&disk_target, &inventory)?;
     let doc = disk::load_document()?;
     let layout = plan_from_doc(&doc)?;
 

@@ -1,8 +1,8 @@
-//! Resolution of the configured disk selector to kernel device paths.
+//! Resolution of the configured disk target to kernel device paths.
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use blockdev::types::Disk;
-use config::system::disk::Selector;
+use config::system::disk::Target;
 
 use super::{list_disks, select};
 
@@ -13,34 +13,29 @@ pub(crate) struct Targets {
     pub system: String,
 }
 
-/// Resolves the configured disk selector against one inventory snapshot.
-pub(crate) fn resolve_with(selector: &Selector, disks: &[Disk]) -> Result<Targets> {
+/// Resolves the configured disk target against one inventory snapshot.
+pub(crate) fn resolve_with(target: &Target<'_>, disks: &[Disk]) -> Result<Targets> {
     Ok(Targets {
-        system: resolve_device(selector, disks)?,
+        system: resolve_device(target, disks)?,
     })
 }
 
 /// Resolves only the configured system disk to its kernel device path.
-pub(crate) async fn resolve_system(selector: &Selector) -> Result<String> {
+pub(crate) async fn resolve_system(target: &Target<'_>) -> Result<String> {
     let disks = list_disks().await?;
 
-    resolve_device(selector, &disks)
+    resolve_device(target, &disks)
 }
 
-fn resolve_device(selector: &Selector, disks: &[Disk]) -> Result<String> {
-    if selector.is_empty() {
-        bail!("config has no disk selector");
+fn resolve_device(target: &Target<'_>, disks: &[Disk]) -> Result<String> {
+    match *target {
+        Target::Device(path) => canonical_device(path),
+        Target::Matchers(_) => resolve_selector(target, disks),
     }
-
-    if let Some(path) = selector.device.as_deref() {
-        return canonical_device(path);
-    }
-
-    resolve_selector(selector, disks)
 }
 
-fn resolve_selector(selector: &Selector, disks: &[Disk]) -> Result<String> {
-    Ok(select::resolve(selector, disks)?.path.clone())
+fn resolve_selector(target: &Target<'_>, disks: &[Disk]) -> Result<String> {
+    Ok(select::resolve(target, disks)?.path.clone())
 }
 
 fn canonical_device(path: &str) -> Result<String> {
@@ -56,6 +51,8 @@ fn canonical_device(path: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use config::system::disk::Selector;
+
     use super::*;
 
     fn disk(name: &str, serial: &str) -> Disk {
@@ -95,28 +92,34 @@ mod tests {
     }
 
     #[test]
-    fn resolve_with_rejects_an_empty_selector() {
+    fn target_conversion_rejects_an_empty_selector() {
         // ARRANGE
         let selector = Selector::default();
 
         // ACT
-        let error = resolve_with(&selector, &[]).unwrap_err();
+        let error = Target::try_from(&selector).unwrap_err();
 
         // ASSERT
-        assert!(error.to_string().contains("no disk selector"), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("requires a device or at least one matcher"),
+            "{error}"
+        );
     }
 
     #[test]
-    fn resolve_with_resolves_a_device_selector() {
+    fn resolve_with_resolves_a_device_target() {
         // ARRANGE
         let dir = tempfile::TempDir::new().expect("temp dir");
         std::fs::write(dir.path().join("sda"), b"").expect("device file");
         let system_link = dir.path().join("system");
         std::os::unix::fs::symlink(dir.path().join("sda"), &system_link).expect("system link");
         let selector = Selector::device(system_link.to_str().expect("utf8"));
+        let target = Target::try_from(&selector).expect("device target");
 
         // ACT
-        let targets = resolve_with(&selector, &[]).expect("system disk");
+        let targets = resolve_with(&target, &[]).expect("system disk");
 
         // ASSERT
         assert_eq!(targets.system, "/dev/sda");
@@ -130,9 +133,10 @@ mod tests {
             serial: Some("SN123".to_owned()),
             ..Selector::default()
         };
+        let target = Target::try_from(&selector).expect("matcher target");
 
         // ACT
-        let targets = resolve_with(&selector, &disks).expect("targets");
+        let targets = resolve_with(&target, &disks).expect("targets");
 
         // ASSERT
         assert_eq!(targets.system, "/dev/sda");
@@ -146,9 +150,10 @@ mod tests {
             serial: Some("SN456".to_owned()),
             ..Selector::default()
         };
+        let target = Target::try_from(&selector).expect("matcher target");
 
         // ACT
-        let path = resolve_selector(&selector, &disks).expect("selector path");
+        let path = resolve_selector(&target, &disks).expect("selector path");
 
         // ASSERT
         assert_eq!(path, "/dev/sdb");
