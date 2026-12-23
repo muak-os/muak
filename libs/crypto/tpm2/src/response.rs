@@ -17,6 +17,11 @@ impl<'a> Reader<'a> {
         Self { data, pos: 0 }
     }
 
+    pub(crate) fn read_u8(&mut self) -> Result<u8> {
+        let bytes = self.read_array::<1>()?;
+        Ok(bytes[0])
+    }
+
     pub(crate) fn read_u16(&mut self) -> Result<u16> {
         let bytes = self.read_array::<2>()?;
         Ok(u16::from_be_bytes(bytes))
@@ -90,6 +95,14 @@ impl<'a> Body<'a> {
     }
 
     pub(crate) fn read_param_size(&mut self) -> Result<u32> {
+        self.reader.read_u32()
+    }
+
+    pub(crate) fn read_u8(&mut self) -> Result<u8> {
+        self.reader.read_u8()
+    }
+
+    pub(crate) fn read_u32(&mut self) -> Result<u32> {
         self.reader.read_u32()
     }
 

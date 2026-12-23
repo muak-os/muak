@@ -3,7 +3,7 @@
 use crate::blob::Sealed;
 use crate::commands::{
     self, CreateCommand, CreatePrimaryCommand, EvictControlCommand, FlushContextCommand,
-    LoadCommand, PolicyPcrCommand, StartAuthCommand, TpmCommand, UnsealCommand,
+    HandleExistsCommand, LoadCommand, PolicyPcrCommand, StartAuthCommand, UnsealCommand,
 };
 use crate::error::{Result, Tpm2Error};
 use crate::handles::{HierarchyHandle, PersistentHandle, SessionHandle, TransientHandle};
@@ -11,8 +11,6 @@ use crate::pcr::{Digest, compute_policy_digest};
 use crate::transport::Transport;
 
 const SRK_HANDLE: PersistentHandle = PersistentHandle::new(0x8100_0001);
-const TPM_RC_HANDLE: u32 = 0x0000_008B;
-const TPM_RC_FORMAT_ONE_MASK: u32 = 0x0000_00BF;
 const TPM_RC_NV_DEFINED: u32 = 0x0000_014C;
 
 /// Result returned from a seal operation.
@@ -21,6 +19,25 @@ pub struct SealResult {
     pub blob: Sealed,
     /// The policy digest used for sealing.
     pub policy_digest: Digest,
+}
+
+/// A TPM2 transport whose Storage Root Key has been verified present.
+pub struct Prepared<'a> {
+    transport: &'a mut dyn Transport,
+}
+
+/// Verifies the Storage Root Key exists, creating it once when missing.
+///
+/// # Errors
+///
+/// Returns an error if the existence query or the SRK creation commands fail.
+pub fn prepare<T: Transport>(transport: &mut T) -> Result<Prepared<'_>> {
+    let exists = commands::execute(transport, &HandleExistsCommand { handle: SRK_HANDLE })?;
+    if !exists {
+        create_srk(transport)?;
+    }
+
+    Ok(Prepared { transport })
 }
 
 /// Seals data to PCR#11 with the given expected PCR value.
@@ -33,13 +50,10 @@ pub struct SealResult {
 /// binding limit in practice; either limit fails with `Tpm2Error::BufferTooLarge`.
 /// Both caps comfortably cover the crate's intended secret sizes, so larger
 /// plaintext fails loudly rather than corrupting anything.
-pub fn seal<T: Transport>(
-    transport: &mut T,
-    data: &[u8],
-    expected_pcr: &Digest,
-) -> Result<SealResult> {
+pub fn seal(prepared: &mut Prepared<'_>, data: &[u8], expected_pcr: &Digest) -> Result<SealResult> {
+    let transport = &mut *prepared.transport;
     let policy_digest = compute_policy_digest(expected_pcr);
-    let (pub_data, priv_data) = with_srk(
+    let (pub_data, priv_data) = commands::execute(
         transport,
         &CreateCommand {
             parent_handle: SRK_HANDLE,
@@ -64,13 +78,14 @@ pub fn seal<T: Transport>(
 /// Returns an error if the transport exchange, object loading, policy setup, or
 /// unsealing fails, or if `out` cannot hold the unsealed bytes with
 /// `Tpm2Error::OutputTooSmall`.
-pub fn unseal<'a, T: Transport>(
-    transport: &mut T,
+pub fn unseal<'a>(
+    prepared: &mut Prepared<'_>,
     blob: &Sealed,
     nonce: &[u8],
     out: &'a mut [u8],
 ) -> Result<&'a [u8]> {
-    let obj_handle = with_srk(
+    let transport = &mut *prepared.transport;
+    let obj_handle = commands::execute(
         transport,
         &LoadCommand {
             parent_handle: SRK_HANDLE,
@@ -94,22 +109,7 @@ pub fn unseal<'a, T: Transport>(
     result
 }
 
-fn with_srk<'t, T, C>(transport: &'t mut T, command: &C) -> Result<C::Output<'t>>
-where
-    T: Transport,
-    C: TpmCommand,
-{
-    match commands::execute(transport, command) {
-        Ok(output) => return Ok(output),
-        Err(error) if is_missing_handle(&error) => {}
-        Err(error) => return Err(error),
-    }
-
-    create_srk(transport)?;
-    commands::execute(transport, command)
-}
-
-fn create_srk<T: Transport>(transport: &mut T) -> Result<()> {
+fn create_srk(transport: &mut dyn Transport) -> Result<()> {
     let transient_handle = commands::execute(transport, &CreatePrimaryCommand)?;
 
     let persisted = commands::execute(
@@ -133,8 +133,8 @@ fn create_srk<T: Transport>(transport: &mut T) -> Result<()> {
     result
 }
 
-fn unseal_with_policy<'a, T: Transport>(
-    transport: &mut T,
+fn unseal_with_policy<'a>(
+    transport: &mut dyn Transport,
     object_handle: TransientHandle,
     session_handle: SessionHandle,
     out: &'a mut [u8],
@@ -169,19 +169,18 @@ fn copy_out<'a>(data: &[u8], out: &'a mut [u8]) -> Result<&'a [u8]> {
     Ok(target)
 }
 
-const fn is_missing_handle(error: &Tpm2Error) -> bool {
-    matches!(error, Tpm2Error::TpmError(rc) if *rc & TPM_RC_FORMAT_ONE_MASK == TPM_RC_HANDLE)
-}
-
 #[cfg(test)]
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::commands::TpmCommand as _;
     use crate::tags::{TPM2_ST_NO_SESSIONS, TPM2_ST_SESSIONS};
     use crate::transport::Transport;
 
+    const TPM_CAP_HANDLES: u32 = 0x0000_0001;
+    const TPM2_CC_GET_CAPABILITY: u32 = 0x0000_017A;
     const TPM2_CC_CREATE: u32 = 0x0000_0153;
     const TPM2_CC_CREATE_PRIMARY: u32 = 0x0000_0131;
     const TPM2_CC_EVICT_CONTROL: u32 = 0x0000_0120;
@@ -190,7 +189,6 @@ mod tests {
     const TPM2_CC_START_AUTH: u32 = 0x0000_0176;
     const TPM2_CC_POLICY_PCR: u32 = 0x0000_017F;
     const TPM2_CC_UNSEAL: u32 = 0x0000_015E;
-    const TPM_RC_MISSING_HANDLE: u32 = 0x0000_018B;
     const TPM_RC_ALREADY_DEFINED: u32 = 0x0000_014C;
     const TEST_NONCE: [u8; 32] = [0x55; 32];
 
@@ -274,6 +272,31 @@ mod tests {
         out
     }
 
+    fn capability_body(handles: &[u32]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.push(0);
+        body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
+        body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
+        body.extend_from_slice(&u32::try_from(handles.len()).unwrap_or(0).to_be_bytes());
+        for handle in handles {
+            body.extend_from_slice(&handle.to_be_bytes());
+        }
+
+        body
+    }
+
+    fn capability_response(handles: &[u32]) -> Vec<u8> {
+        body_response(&capability_body(handles))
+    }
+
+    fn present_srk_response() -> Vec<u8> {
+        capability_response(&[SRK_HANDLE.raw()])
+    }
+
+    fn missing_srk_response() -> Vec<u8> {
+        capability_response(&[])
+    }
+
     fn create_primary_response(handle: u32) -> Vec<u8> {
         body_response(&handle.to_be_bytes())
     }
@@ -307,40 +330,154 @@ mod tests {
     }
 
     #[test]
-    fn missing_handle_detection_ignores_handle_index() {
+    fn prepare_checks_existing_srk_once() {
         // ARRANGE
-        let handle_index_one = Tpm2Error::TpmError(TPM_RC_MISSING_HANDLE);
-        let handle_index_three = Tpm2Error::TpmError(0x0000_038B);
-        let handle_index_one_session = Tpm2Error::TpmError(0x0000_01CB);
-        let other_error = Tpm2Error::TpmError(0x0000_0101);
+        let mut transport = MockTransport::new(vec![present_srk_response()]);
 
         // ACT
-        let first_missing = is_missing_handle(&handle_index_one);
-        let third_missing = is_missing_handle(&handle_index_three);
-        let first_session_missing = is_missing_handle(&handle_index_one_session);
-        let other_missing = is_missing_handle(&other_error);
+        let _prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ASSERT
-        assert!(first_missing, "TPM_RC_HANDLE for handle 1 should match");
-        assert!(
-            third_missing,
-            "TPM_RC_HANDLE for handle 3 should match the index bits ignored"
+        assert_eq!(
+            transport.command_codes(),
+            vec![TPM2_CC_GET_CAPABILITY],
+            "preparing with an existing SRK should only query its handle"
         );
-        assert!(
-            first_session_missing,
-            "TPM_RC_HANDLE for a session handle should match"
-        );
-        assert!(!other_missing, "non-handle errors should not match");
     }
 
     #[test]
-    fn seal_uses_existing_srk_without_get_capability() {
+    fn prepare_creates_missing_srk_once() {
         // ARRANGE
-        let mut transport = MockTransport::new(vec![create_response()]);
-        let pcr = [0xAA; 32];
+        let mut transport = MockTransport::new(vec![
+            missing_srk_response(),
+            create_primary_response(0x8000_0001),
+            body_response(&[]),
+            body_response(&[]),
+        ]);
 
         // ACT
-        let result = seal(&mut transport, &[9], &pcr);
+        let _prepared = prepare(&mut transport).expect("missing SRK should be created");
+
+        // ASSERT
+        assert_eq!(
+            transport.command_codes(),
+            vec![
+                TPM2_CC_GET_CAPABILITY,
+                TPM2_CC_CREATE_PRIMARY,
+                TPM2_CC_EVICT_CONTROL,
+                TPM2_CC_FLUSH_CONTEXT,
+            ],
+            "the missing SRK should be created and persisted once"
+        );
+    }
+
+    #[test]
+    fn prepare_tolerates_already_persisted_srk() {
+        // ARRANGE
+        let mut transport = MockTransport::new(vec![
+            missing_srk_response(),
+            create_primary_response(0x8000_0001),
+            error_response(TPM_RC_ALREADY_DEFINED),
+            body_response(&[]),
+        ]);
+
+        // ACT
+        let _prepared =
+            prepare(&mut transport).expect("an already persisted SRK should not fail prepare");
+
+        // ASSERT
+        assert_eq!(
+            transport.command_codes(),
+            vec![
+                TPM2_CC_GET_CAPABILITY,
+                TPM2_CC_CREATE_PRIMARY,
+                TPM2_CC_EVICT_CONTROL,
+                TPM2_CC_FLUSH_CONTEXT,
+            ],
+            "the transient object should be flushed before accepting the persisted SRK"
+        );
+    }
+
+    #[test]
+    fn prepare_propagates_query_failure_without_creating_srk() {
+        // ARRANGE
+        let mut transport = MockTransport::new(vec![error_response(0x0000_0101)]);
+
+        // ACT
+        let result = prepare(&mut transport);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Tpm2Error::TpmError(0x0000_0101))),
+            "query failures should be propagated"
+        );
+        assert_eq!(
+            transport.command_codes(),
+            vec![TPM2_CC_GET_CAPABILITY],
+            "query failures should not create the SRK"
+        );
+    }
+
+    #[test]
+    fn prepare_propagates_create_failure() {
+        // ARRANGE
+        let mut transport =
+            MockTransport::new(vec![missing_srk_response(), error_response(0x0000_0101)]);
+
+        // ACT
+        let result = prepare(&mut transport);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Tpm2Error::TpmError(0x0000_0101))),
+            "SRK creation failures should be propagated"
+        );
+        assert_eq!(
+            transport.command_codes(),
+            vec![TPM2_CC_GET_CAPABILITY, TPM2_CC_CREATE_PRIMARY],
+            "creation failure should stop preparation"
+        );
+    }
+
+    #[test]
+    fn prepare_propagates_evict_failure_after_flushing() {
+        // ARRANGE
+        let mut transport = MockTransport::new(vec![
+            missing_srk_response(),
+            create_primary_response(0x8000_0001),
+            error_response(0x0000_0101),
+            body_response(&[]),
+        ]);
+
+        // ACT
+        let result = prepare(&mut transport);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Tpm2Error::TpmError(0x0000_0101))),
+            "evict failures should be propagated"
+        );
+        assert_eq!(
+            transport.command_codes(),
+            vec![
+                TPM2_CC_GET_CAPABILITY,
+                TPM2_CC_CREATE_PRIMARY,
+                TPM2_CC_EVICT_CONTROL,
+                TPM2_CC_FLUSH_CONTEXT,
+            ],
+            "the transient SRK should be flushed when persistence fails"
+        );
+    }
+
+    #[test]
+    fn prepared_seal_does_not_check_srk_again() {
+        // ARRANGE
+        let mut transport = MockTransport::new(vec![present_srk_response(), create_response()]);
+        let pcr = [0xAA; 32];
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
+
+        // ACT
+        let result = seal(&mut prepared, &[9], &pcr);
 
         // ASSERT
         let sealed = result.expect("seal should succeed");
@@ -353,122 +490,94 @@ mod tests {
         );
         assert_eq!(
             transport.command_codes(),
-            vec![TPM2_CC_CREATE],
-            "the common path should send only create"
+            vec![TPM2_CC_GET_CAPABILITY, TPM2_CC_CREATE],
+            "seal should not query the SRK after preparation"
         );
     }
 
     #[test]
-    fn seal_creates_missing_srk_and_retries() {
+    fn prepared_unseal_does_not_check_srk_again() {
         // ARRANGE
+        let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
         let mut transport = MockTransport::new(vec![
-            error_response(TPM_RC_MISSING_HANDLE),
-            create_primary_response(0x8000_0001),
+            present_srk_response(),
+            load_response(0x8000_0002),
+            session_response(),
+            body_response(&[]),
+            unseal_response(&[0xAA]),
+            body_response(&[]),
+            body_response(&[]),
+        ]);
+        let mut out = [0_u8; 8];
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
+
+        // ACT
+        let result = unseal(&mut prepared, &blob, &TEST_NONCE, &mut out);
+
+        // ASSERT
+        let result = result.expect("data should unseal");
+        assert_eq!(result, [0xAA].as_slice(), "data should unseal");
+        assert_eq!(out, [0xAA, 0, 0, 0, 0, 0, 0, 0], "out should hold the data");
+        assert_eq!(
+            transport.command_codes(),
+            vec![
+                TPM2_CC_GET_CAPABILITY,
+                TPM2_CC_LOAD,
+                TPM2_CC_START_AUTH,
+                TPM2_CC_POLICY_PCR,
+                TPM2_CC_UNSEAL,
+                TPM2_CC_FLUSH_CONTEXT,
+                TPM2_CC_FLUSH_CONTEXT,
+            ],
+            "unseal should not query the SRK after preparation"
+        );
+    }
+
+    #[test]
+    fn one_prepared_serves_multiple_operations_without_srk_checks() {
+        // ARRANGE
+        let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
+        let mut transport = MockTransport::new(vec![
+            present_srk_response(),
+            create_response(),
+            load_response(0x8000_0002),
+            session_response(),
+            body_response(&[]),
+            unseal_response(&[0xAA]),
             body_response(&[]),
             body_response(&[]),
             create_response(),
         ]);
+        let mut out = [0_u8; 8];
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ACT
-        let result = seal(&mut transport, &[9], &[0xAA; 32]);
+        let first_seal = seal(&mut prepared, &[9], &[0xAA; 32]);
+        let unsealed = unseal(&mut prepared, &blob, &TEST_NONCE, &mut out);
+        let second_seal = seal(&mut prepared, &[8], &[0xBB; 32]);
 
         // ASSERT
-        assert!(
-            result.is_ok(),
-            "missing SRK should be created and seal retried"
+        assert!(first_seal.is_ok(), "first seal should succeed");
+        assert_eq!(
+            unsealed.expect("unseal should succeed"),
+            [0xAA].as_slice(),
+            "unseal should return the sealed data"
         );
+        assert!(second_seal.is_ok(), "second seal should succeed");
         assert_eq!(
             transport.command_codes(),
             vec![
+                TPM2_CC_GET_CAPABILITY,
                 TPM2_CC_CREATE,
-                TPM2_CC_CREATE_PRIMARY,
-                TPM2_CC_EVICT_CONTROL,
+                TPM2_CC_LOAD,
+                TPM2_CC_START_AUTH,
+                TPM2_CC_POLICY_PCR,
+                TPM2_CC_UNSEAL,
+                TPM2_CC_FLUSH_CONTEXT,
                 TPM2_CC_FLUSH_CONTEXT,
                 TPM2_CC_CREATE,
             ],
-            "the missing SRK should be created before retrying the create"
-        );
-    }
-
-    #[test]
-    fn seal_retries_when_srk_is_already_persisted() {
-        // ARRANGE
-        let mut transport = MockTransport::new(vec![
-            error_response(TPM_RC_MISSING_HANDLE),
-            create_primary_response(0x8000_0001),
-            error_response(TPM_RC_ALREADY_DEFINED),
-            body_response(&[]),
-            create_response(),
-        ]);
-
-        // ACT
-        let result = seal(&mut transport, &[9], &[0xAA; 32]);
-
-        // ASSERT
-        assert!(
-            result.is_ok(),
-            "an already persisted SRK should not fail the seal"
-        );
-        assert_eq!(
-            transport.command_codes(),
-            vec![
-                TPM2_CC_CREATE,
-                TPM2_CC_CREATE_PRIMARY,
-                TPM2_CC_EVICT_CONTROL,
-                TPM2_CC_FLUSH_CONTEXT,
-                TPM2_CC_CREATE,
-            ],
-            "the transient object should be flushed before retrying the create"
-        );
-    }
-
-    #[test]
-    fn seal_propagates_evict_failure_without_retrying() {
-        // ARRANGE
-        let mut transport = MockTransport::new(vec![
-            error_response(TPM_RC_MISSING_HANDLE),
-            create_primary_response(0x8000_0001),
-            error_response(0x0000_0101),
-            body_response(&[]),
-        ]);
-
-        // ACT
-        let result = seal(&mut transport, &[9], &[0xAA; 32]);
-
-        // ASSERT
-        assert!(
-            matches!(result, Err(Tpm2Error::TpmError(0x0000_0101))),
-            "evict failures should be propagated"
-        );
-        assert_eq!(
-            transport.command_codes(),
-            vec![
-                TPM2_CC_CREATE,
-                TPM2_CC_CREATE_PRIMARY,
-                TPM2_CC_EVICT_CONTROL,
-                TPM2_CC_FLUSH_CONTEXT,
-            ],
-            "the create should not be retried when the SRK is not persisted"
-        );
-    }
-
-    #[test]
-    fn seal_propagates_non_handle_failure_without_creating_srk() {
-        // ARRANGE
-        let mut transport = MockTransport::new(vec![error_response(0x0000_0101)]);
-
-        // ACT
-        let result = seal(&mut transport, &[9], &[0xAA; 32]);
-
-        // ASSERT
-        assert!(
-            matches!(result, Err(Tpm2Error::TpmError(0x0000_0101))),
-            "non-handle failures should be propagated"
-        );
-        assert_eq!(
-            transport.command_codes(),
-            vec![TPM2_CC_CREATE],
-            "non-handle failures should not create the SRK"
+            "only preparation should query the SRK or consider creating it"
         );
     }
 
@@ -485,10 +594,12 @@ mod tests {
         create_body.extend_from_slice(&u32::try_from(param_size).ok().unwrap_or(0).to_be_bytes());
         create_body.extend_from_slice(&sized(&oversized_private));
         create_body.extend_from_slice(&sized(&public));
-        let mut transport = MockTransport::new(vec![body_response(&create_body)]);
+        let mut transport =
+            MockTransport::new(vec![present_srk_response(), body_response(&create_body)]);
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ACT
-        let result = seal(&mut transport, &[9], &[0xAA; 32]);
+        let result = seal(&mut prepared, &[9], &[0xAA; 32]);
 
         // ASSERT
         assert!(
@@ -500,90 +611,14 @@ mod tests {
     #[test]
     fn seal_propagates_create_failure() {
         // ARRANGE
-        let mut transport = MockTransport::new(vec![]);
+        let mut transport = MockTransport::new(vec![present_srk_response()]);
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ACT
-        let result = seal(&mut transport, &[9], &[0xAA; 32]);
+        let result = seal(&mut prepared, &[9], &[0xAA; 32]);
 
         // ASSERT
         assert!(result.is_err(), "missing create response should fail");
-    }
-
-    #[test]
-    fn unseal_uses_existing_srk_without_get_capability() {
-        // ARRANGE
-        let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
-        let mut transport = MockTransport::new(vec![
-            load_response(0x8000_0002),
-            session_response(),
-            body_response(&[]),
-            unseal_response(&[0xAA]),
-            body_response(&[]),
-            body_response(&[]),
-        ]);
-        let mut out = [0_u8; 8];
-
-        // ACT
-        let result = unseal(&mut transport, &blob, &TEST_NONCE, &mut out);
-
-        // ASSERT
-        let result = result.expect("data should unseal");
-        assert_eq!(result, [0xAA].as_slice(), "data should unseal");
-        assert_eq!(out, [0xAA, 0, 0, 0, 0, 0, 0, 0], "out should hold the data");
-        assert_eq!(
-            transport.command_codes(),
-            vec![
-                TPM2_CC_LOAD,
-                TPM2_CC_START_AUTH,
-                TPM2_CC_POLICY_PCR,
-                TPM2_CC_UNSEAL,
-                TPM2_CC_FLUSH_CONTEXT,
-                TPM2_CC_FLUSH_CONTEXT,
-            ],
-            "the common path should not query the SRK"
-        );
-    }
-
-    #[test]
-    fn unseal_creates_missing_srk_and_retries() {
-        // ARRANGE
-        let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
-        let mut transport = MockTransport::new(vec![
-            error_response(TPM_RC_MISSING_HANDLE),
-            create_primary_response(0x8000_0001),
-            body_response(&[]),
-            body_response(&[]),
-            load_response(0x8000_0002),
-            session_response(),
-            body_response(&[]),
-            unseal_response(&[0xAA]),
-            body_response(&[]),
-            body_response(&[]),
-        ]);
-        let mut out = [0_u8; 8];
-
-        // ACT
-        let result = unseal(&mut transport, &blob, &TEST_NONCE, &mut out);
-
-        // ASSERT
-        let result = result.expect("data should unseal after creating the SRK");
-        assert_eq!(result, [0xAA].as_slice(), "data should unseal");
-        assert_eq!(
-            transport.command_codes(),
-            vec![
-                TPM2_CC_LOAD,
-                TPM2_CC_CREATE_PRIMARY,
-                TPM2_CC_EVICT_CONTROL,
-                TPM2_CC_FLUSH_CONTEXT,
-                TPM2_CC_LOAD,
-                TPM2_CC_START_AUTH,
-                TPM2_CC_POLICY_PCR,
-                TPM2_CC_UNSEAL,
-                TPM2_CC_FLUSH_CONTEXT,
-                TPM2_CC_FLUSH_CONTEXT,
-            ],
-            "the missing SRK should be created before retrying the load"
-        );
     }
 
     #[test]
@@ -591,6 +626,7 @@ mod tests {
         // ARRANGE
         let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
         let mut transport = MockTransport::new(vec![
+            present_srk_response(),
             load_response(0x8000_0002),
             session_response(),
             body_response(&[]),
@@ -599,9 +635,10 @@ mod tests {
             body_response(&[]),
         ]);
         let mut out = [0_u8; 1];
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ACT
-        let result = unseal(&mut transport, &blob, &TEST_NONCE, &mut out);
+        let result = unseal(&mut prepared, &blob, &TEST_NONCE, &mut out);
 
         // ASSERT
         assert!(
@@ -616,7 +653,7 @@ mod tests {
         );
         assert_eq!(out, [0_u8; 1], "short output buffer should stay untouched");
         assert_eq!(
-            transport.next_response, 6,
+            transport.next_response, 7,
             "both handles should still be flushed"
         );
     }
@@ -625,11 +662,12 @@ mod tests {
     fn unseal_propagates_load_failure() {
         // ARRANGE
         let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
-        let mut transport = MockTransport::new(vec![]);
+        let mut transport = MockTransport::new(vec![present_srk_response()]);
         let mut out = [0_u8; 8];
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ACT
-        let result = unseal(&mut transport, &blob, &TEST_NONCE, &mut out);
+        let result = unseal(&mut prepared, &blob, &TEST_NONCE, &mut out);
 
         // ASSERT
         assert!(result.is_err(), "missing load response should fail");
@@ -640,6 +678,7 @@ mod tests {
         // ARRANGE
         let blob = Sealed::try_new(&[1], &[2]).expect("small sealed blob should be valid");
         let mut transport = MockTransport::new(vec![
+            present_srk_response(),
             load_response(0x8000_0002),
             session_response(),
             error_response(0x0000_0101),
@@ -647,9 +686,10 @@ mod tests {
             body_response(&[]),
         ]);
         let mut out = [0_u8; 8];
+        let mut prepared = prepare(&mut transport).expect("existing SRK should prepare");
 
         // ACT
-        let result = unseal(&mut transport, &blob, &TEST_NONCE, &mut out);
+        let result = unseal(&mut prepared, &blob, &TEST_NONCE, &mut out);
 
         // ASSERT
         assert!(result.is_err(), "policy failure should be propagated");

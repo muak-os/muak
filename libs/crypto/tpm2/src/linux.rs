@@ -47,8 +47,9 @@ pub fn is_available(path: Option<&Path>) -> bool {
 /// Returns an error if the device cannot be opened or the seal operation fails.
 pub fn seal(data: &[u8], expected_pcr: &Digest) -> Result<SealResult> {
     let mut device = open(None)?;
+    let mut prepared = operations::prepare(&mut device)?;
 
-    operations::seal(&mut device, data, expected_pcr)
+    operations::seal(&mut prepared, data, expected_pcr)
 }
 
 /// Unseals data into the caller buffer using the default TPM2 device.
@@ -63,8 +64,9 @@ pub fn unseal<'a>(blob: &Sealed, out: &'a mut [u8]) -> Result<&'a [u8]> {
     let mut device = open(None)?;
     let mut nonce = [0_u8; NONCE_SIZE];
     getrandom::fill(&mut nonce).map_err(|_rng_error| Tpm2Error::RngFailed)?;
+    let mut prepared = operations::prepare(&mut device)?;
 
-    operations::unseal(&mut device, blob, &nonce, out)
+    operations::unseal(&mut prepared, blob, &nonce, out)
 }
 
 /// Opens the provided TPM device path, defaulting to `/dev/tpmrm0`.
