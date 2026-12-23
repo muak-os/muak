@@ -6,8 +6,10 @@ pub mod network;
 pub mod release;
 pub mod vm;
 
+mod diff;
+mod store;
+
 use std::path::Path;
-use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -22,9 +24,7 @@ pub const CONFIG_EXTENSION: &str = "toml";
 /// Schema version of the system config document.
 pub const API_VERSION: &str = "muak.dev/config/v1-beta";
 
-pub(crate) static CONFIG: OnceLock<Config> = OnceLock::new();
-
-const DEFAULT_CONFIG: &str = include_str!("../../default.toml");
+pub(crate) const DEFAULT_CONFIG: &str = include_str!("../../default.toml");
 
 /// Top-level system configuration covering host, disk, network, and VM settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,7 +143,7 @@ impl Config {
 ///
 /// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn config() -> Result<&'static Config> {
-    try_config().ok_or(ConfigError::NotInitialized)
+    store::config()
 }
 
 /// Returns the global host configuration.
@@ -152,7 +152,7 @@ pub fn config() -> Result<&'static Config> {
 ///
 /// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn host() -> Result<&'static host::Config> {
-    config().map(|system| &system.host)
+    store::host()
 }
 
 /// Returns the global release configuration.
@@ -161,7 +161,7 @@ pub fn host() -> Result<&'static host::Config> {
 ///
 /// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn release() -> Result<&'static release::Config> {
-    config().map(|system| &system.release)
+    store::release()
 }
 
 /// Returns the global network configuration.
@@ -170,7 +170,7 @@ pub fn release() -> Result<&'static release::Config> {
 ///
 /// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn network() -> Result<&'static network::Config> {
-    config().map(|system| &system.network)
+    store::network()
 }
 
 /// Returns the global VM configuration.
@@ -179,13 +179,13 @@ pub fn network() -> Result<&'static network::Config> {
 ///
 /// Returns [`ConfigError::NotInitialized`] when [`init()`] has not been called.
 pub fn vm() -> Result<&'static vm::Config> {
-    config().map(|system| &system.vm)
+    store::vm()
 }
 
 /// Returns the global system configuration, or `None` before [`init()`].
 #[must_use = "callers must handle the config not being initialised"]
 pub fn try_config() -> Option<&'static Config> {
-    CONFIG.get()
+    store::try_config()
 }
 
 /// Initializes the host config.
@@ -195,13 +195,7 @@ pub fn try_config() -> Option<&'static Config> {
 /// Returns an error when loading or validating the config from [`CONFIG_PATH`] fails, or when the config was already
 /// initialized.
 pub fn init() -> Result<()> {
-    let config = load_from_path(Path::new(CONFIG_PATH))?;
-    config.validate()?;
-    CONFIG
-        .set(config)
-        .map_err(|_existing| ConfigError::AlreadyInitialized)?;
-
-    Ok(())
+    store::init()
 }
 
 /// Serializes a [`Config`] to a string.
@@ -210,13 +204,13 @@ pub fn init() -> Result<()> {
 ///
 /// Returns an error when the config cannot be encoded to TOML.
 pub fn serialize(config: &Config) -> Result<String> {
-    Toml::encode(config)
+    store::serialize(config)
 }
 
 /// Serializes the default system configuration to a string.
 #[must_use = "callers need the serialised text that gets written"]
 pub fn serialize_default() -> String {
-    DEFAULT_CONFIG.to_owned()
+    store::serialize_default()
 }
 
 /// Parses a [`Config`] from a string, validating it.
@@ -225,13 +219,29 @@ pub fn serialize_default() -> String {
 ///
 /// Returns an error when parsing fails, the schema version is unsupported, or validation fails.
 pub fn parse_from_str(contents: &str) -> Result<Config> {
-    let config = decode(contents)?;
-    config.validate()?;
-    Ok(config)
+    store::parse_from_str(contents)
+}
+
+/// Diffs two config strings, returning `(field_path, before, after)` for each changed field.
+///
+/// # Errors
+///
+/// Returns an error when either document cannot be decoded or uses an unsupported schema version.
+pub fn diff(before: &str, after: &str) -> Result<Vec<(String, String, String)>> {
+    diff::changes(before, after)
+}
+
+/// Loads system config from a file, falling back to defaults if not found.
+///
+/// # Errors
+///
+/// Returns an error when the file exists but cannot be read or decoded.
+pub fn load_from_path(path: &Path) -> Result<Config> {
+    store::load_from_path(path)
 }
 
 /// Deserializes a [`Config`], rejecting unsupported schema versions.
-fn decode(contents: &str) -> Result<Config> {
+pub(crate) fn decode(contents: &str) -> Result<Config> {
     let config: Config = Toml::decode(contents)?;
     if config.api_version != API_VERSION {
         return Err(ConfigError::UnsupportedVersion {
@@ -243,83 +253,9 @@ fn decode(contents: &str) -> Result<Config> {
     Ok(config)
 }
 
-/// Diffs two config strings, returning `(field_path, before, after)` for each changed field.
-///
-/// # Errors
-///
-/// Returns an error when either document cannot be decoded or uses an unsupported schema version.
-pub fn diff(before: &str, after: &str) -> Result<Vec<(String, String, String)>> {
-    let before = toml::Value::try_from(decode(before)?)?;
-    let after = toml::Value::try_from(decode(after)?)?;
-    let mut changes = Vec::new();
-    diff_values(&mut changes, "", &before, &after);
-
-    Ok(changes)
-}
-
-/// Loads system config from a file, falling back to defaults if not found.
-///
-/// # Errors
-///
-/// Returns an error when the file exists but cannot be read or decoded.
-pub fn load_from_path(path: &Path) -> Result<Config> {
-    if path.exists() {
-        let contents = std::fs::read_to_string(path)?;
-        decode(&contents)
-    } else {
-        decode(DEFAULT_CONFIG)
-    }
-}
-
-fn join_path(prefix: &str, key: &str) -> String {
-    if prefix.is_empty() {
-        key.to_owned()
-    } else {
-        format!("{prefix}.{key}")
-    }
-}
-
-fn diff_values(
-    changes: &mut Vec<(String, String, String)>,
-    prefix: &str,
-    before: &toml::Value,
-    after: &toml::Value,
-) {
-    match (before.as_table(), after.as_table()) {
-        (Some(before_table), Some(after_table)) => {
-            for (key, before_value) in before_table {
-                let path = join_path(prefix, key.as_str());
-                match after_table.get(key.as_str()) {
-                    Some(after_value) => diff_values(changes, &path, before_value, after_value),
-                    None => changes.push((path, before_value.to_string(), String::new())),
-                }
-            }
-            for (key, after_value) in after_table
-                .iter()
-                .filter(|entry| !before_table.contains_key(entry.0.as_str()))
-            {
-                changes.push((
-                    join_path(prefix, key),
-                    String::new(),
-                    after_value.to_string(),
-                ));
-            }
-        }
-        _ => {
-            if before != after {
-                changes.push((prefix.to_owned(), before.to_string(), after.to_string()));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn with_version(body: &str) -> String {
-        format!("api_version = \"{API_VERSION}\"\n{body}")
-    }
 
     #[test]
     fn host_config_serialization() {
@@ -492,46 +428,6 @@ mod tests {
     }
 
     #[test]
-    fn config_rejects_unknown_sections() {
-        // ARRANGE
-        let toml_str = with_version(
-            r#"
-[host]
-name = "muak"
-port = 50051
-
-[system]
-image = "10.0.2.2:5000/installer:dev"
-"#,
-        );
-
-        // ACT
-        let result = parse_from_str(&toml_str);
-
-        // ASSERT
-        result.unwrap_err();
-    }
-
-    #[test]
-    fn config_rejects_legacy_host_release_fields() {
-        // ARRANGE
-        let toml_str = with_version(
-            r#"[host]
-name = "muak"
-port = 50051
-registry = "ghcr.io/muak-os"
-version = "v1.0.0"
-"#,
-        );
-
-        // ACT
-        let result = parse_from_str(&toml_str);
-
-        // ASSERT
-        result.unwrap_err();
-    }
-
-    #[test]
     fn validation_failure_empty_ntp() {
         // ARRANGE
         let mut config = Config::default();
@@ -603,232 +499,6 @@ version = "v1.0.0"
     }
 
     #[test]
-    fn serialize_round_trip() {
-        // ARRANGE
-        let mut config = Config::default();
-        config.host.port = 9090;
-        config.host.name = "testhost".to_owned();
-        config.disk = disk::Selector::device("/dev/nvme0n1");
-        config.network.ipv6 = true;
-        config.network.dns = vec!["9.9.9.9".parse().unwrap()];
-        config.vm.auto_restart = true;
-
-        // ACT
-        let serialized = serialize(&config).unwrap();
-        let restored: Config = Toml::decode(&serialized).unwrap();
-
-        // ASSERT
-        assert_eq!(restored.api_version, API_VERSION);
-        assert_eq!(restored.host.port, 9090);
-        assert_eq!(restored.host.name, "testhost");
-        assert_eq!(restored.disk, disk::Selector::device("/dev/nvme0n1"));
-        assert!(restored.network.ipv6);
-        assert_eq!(
-            restored.network.dns,
-            vec!["9.9.9.9".parse::<core::net::IpAddr>().unwrap()]
-        );
-        assert!(restored.vm.auto_restart);
-    }
-
-    #[test]
-    fn parse_from_str_valid() {
-        // ARRANGE
-        let toml_str = with_version(
-            r#"
-[host]
-name = "myhost"
-port = 1234
-ntp = "pool.ntp.org"
-"#,
-        );
-
-        // ACT
-        let config = parse_from_str(&toml_str).unwrap();
-
-        // ASSERT
-        assert_eq!(config.host.name, "myhost");
-        assert_eq!(config.host.port, 1234);
-    }
-
-    #[test]
-    fn parse_from_str_invalid_format_error() {
-        // ACT
-        let result = parse_from_str("[[[ invalid");
-
-        // ASSERT
-        result.unwrap_err();
-    }
-
-    #[test]
-    fn parse_from_str_rejects_legacy_disks_table() {
-        // ARRANGE
-        let toml_str = with_version("[[disks]]\nrole = \"system\"\ndevice = \"/dev/sda\"\n");
-
-        // ACT
-        let result = parse_from_str(&toml_str);
-
-        // ASSERT
-        assert!(
-            result.is_err(),
-            "the legacy [[disks]] table must be rejected"
-        );
-    }
-
-    #[test]
-    fn parse_from_str_validation_error() {
-        // ARRANGE
-        let invalid = with_version("[host]\nport = 0\n");
-
-        // ACT
-        let result = parse_from_str(&invalid);
-
-        // ASSERT
-        result.unwrap_err();
-    }
-
-    #[test]
-    fn load_from_path_existing_file() {
-        // ARRANGE
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        let content =
-            with_version("[host]\nname = \"loaded\"\nport = 7777\nntp = \"pool.ntp.org\"\n");
-        std::fs::write(&path, content).unwrap();
-
-        // ACT
-        let config = load_from_path(&path).unwrap();
-
-        // ASSERT
-        assert_eq!(config.host.name, "loaded");
-        assert_eq!(config.host.port, 7777);
-    }
-
-    #[test]
-    fn load_from_path_nonexistent_uses_default() {
-        // ARRANGE
-        let path = Path::new("/nonexistent/config.toml");
-
-        // ACT
-        let config = load_from_path(path).unwrap();
-
-        // ASSERT
-        config.validate().unwrap();
-    }
-
-    #[test]
-    fn diff_no_changes() {
-        // ARRANGE
-        let config = with_version("[host]\nname = \"x\"\nport = 1\n");
-
-        // ACT
-        let changes = diff(&config, &config).unwrap();
-
-        // ASSERT
-        assert_eq!(changes, Vec::<(String, String, String)>::new());
-    }
-
-    #[test]
-    fn diff_changed_scalar() {
-        // ARRANGE
-        let before = with_version("[host]\nname = \"alpha\"\nport = 8080\n");
-        let after = with_version("[host]\nname = \"beta\"\nport = 8080\n");
-
-        // ACT
-        let changes = diff(&before, &after).unwrap();
-
-        // ASSERT
-        assert_eq!(changes.len(), 1);
-        assert_eq!(
-            changes.first().map(|change| change.0.as_str()),
-            Some("host.name")
-        );
-        assert!(
-            changes
-                .first()
-                .is_some_and(|change| change.1.contains("alpha"))
-        );
-        assert!(
-            changes
-                .first()
-                .is_some_and(|change| change.2.contains("beta"))
-        );
-    }
-
-    #[test]
-    fn diff_added_key() {
-        // ARRANGE
-        let before = with_version("[host]\nport = 1\n\n[network]\nipv6 = false\n");
-        let after = with_version("[host]\nport = 1\n\n[network]\nipv6 = true\n");
-
-        // ACT
-        let changes = diff(&before, &after).unwrap();
-
-        // ASSERT
-        let found = changes.iter().any(|change| {
-            change.0 == "network.ipv6" && change.1.contains("false") && change.2.contains("true")
-        });
-        assert!(found, "expected network.ipv6 change, got: {changes:?}");
-    }
-
-    #[test]
-    fn diff_removed_key() {
-        // ARRANGE
-        let before = with_version("[host]\nport = 1\n\n[network]\nipv6 = true\n");
-        let after = with_version("[host]\nport = 1\n\n[network]\nipv6 = false\n");
-
-        // ACT
-        let changes = diff(&before, &after).unwrap();
-
-        // ASSERT
-        let found = changes.iter().any(|change| {
-            change.0 == "network.ipv6" && change.1.contains("true") && change.2.contains("false")
-        });
-        assert!(found, "expected network.ipv6 change, got: {changes:?}");
-    }
-
-    #[test]
-    fn diff_section_added_shows_field_changes_against_defaults() {
-        // ARRANGE
-        let before = with_version("[host]\nport = 1\n");
-        let after = with_version("[host]\nport = 1\n\n[network]\nipv6 = true\n");
-
-        // ACT
-        let changes = diff(&before, &after).unwrap();
-
-        // ASSERT
-        assert_eq!(
-            changes,
-            vec![(
-                "network.ipv6".to_owned(),
-                "false".to_owned(),
-                "true".to_owned()
-            )],
-            "added sections must diff field-by-field against defaults"
-        );
-    }
-
-    #[test]
-    fn diff_section_removed_shows_field_changes_against_defaults() {
-        // ARRANGE
-        let before = with_version("[host]\nport = 1\n\n[network]\nipv6 = true\n");
-        let after = with_version("[host]\nport = 1\n");
-
-        // ACT
-        let changes = diff(&before, &after).unwrap();
-
-        // ASSERT
-        assert_eq!(
-            changes,
-            vec![(
-                "network.ipv6".to_owned(),
-                "true".to_owned(),
-                "false".to_owned()
-            )],
-            "removed sections must diff field-by-field against defaults"
-        );
-    }
-
-    #[test]
     fn default_matches_default_config() {
         let from: Config = Toml::decode(DEFAULT_CONFIG).unwrap();
         let from_default = Config::default();
@@ -839,69 +509,6 @@ ntp = "pool.ntp.org"
             encoded, default_str,
             "Default impl has drifted from default config"
         );
-    }
-
-    #[test]
-    fn host_config_fields() {
-        // ARRANGE
-        let mut config = Config::default();
-        config.host.extensions = vec!["ext1".to_owned()];
-        config.host.ntp = "pool.ntp.org".to_owned();
-        config.host.secureboot = true;
-
-        // ACT
-        let serialized = serialize(&config).unwrap();
-        let restored: Config = Toml::decode(&serialized).unwrap();
-
-        // ASSERT
-        assert_eq!(restored.host.extensions, vec!["ext1"]);
-        assert_eq!(restored.host.ntp, "pool.ntp.org");
-        assert!(restored.host.secureboot);
-    }
-
-    #[test]
-    fn release_config_fields() {
-        // ARRANGE
-        let mut config = Config::default();
-        config.release.registry = "ghcr.io/muak-os".to_owned();
-        config.release.version = "v1.0.0".to_owned();
-
-        // ACT
-        let serialized = serialize(&config).unwrap();
-        let restored: Config = Toml::decode(&serialized).unwrap();
-
-        // ASSERT
-        assert_eq!(restored.release.registry, "ghcr.io/muak-os");
-        assert_eq!(restored.release.version, "v1.0.0");
-    }
-
-    #[test]
-    fn rejects_unsupported_api_version() {
-        // ARRANGE
-        let toml = "api_version = \"muak.dev/config/v999\"\n[host]\nname = \"x\"\nport = 1\n";
-
-        // ACT
-        let result = parse_from_str(toml);
-
-        // ASSERT
-        assert!(matches!(
-            result,
-            Err(ConfigError::UnsupportedVersion { found, supported })
-            if found == "muak.dev/config/v999" && supported == API_VERSION
-        ));
-    }
-
-    #[test]
-    fn rejects_missing_api_version() {
-        // ARRANGE
-        let toml = "[host]\nname = \"x\"\nport = 1\n";
-
-        // ACT
-        let result = parse_from_str(toml);
-
-        // ASSERT
-        let error = result.expect_err("missing api_version must be rejected");
-        assert!(error.to_string().contains("api_version"), "{error}");
     }
 
     #[test]
