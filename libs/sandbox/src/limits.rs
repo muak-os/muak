@@ -91,13 +91,7 @@ impl Limits {
     /// Returns whether at least one field is not [`Limit::Inherit`].
     #[cfg(feature = "spawn")]
     #[must_use = "the answer decides whether the limits mechanism is needed"]
-    pub(crate) const fn requested(&self) -> bool {
-        !matches!(self.nofile, Limit::Inherit)
-            || !matches!(self.nproc, Limit::Inherit)
-            || !matches!(self.memlock, Limit::Inherit)
-            || !matches!(self.address_space, Limit::Inherit)
-            || !matches!(self.core, Limit::Inherit)
-            || !matches!(self.file_size, Limit::Inherit)
-            || !matches!(self.stack, Limit::Inherit)
+    pub(crate) fn requested(&self) -> bool {
+        *self != Self::default()
     }
 }
