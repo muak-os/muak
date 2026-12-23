@@ -1,9 +1,24 @@
-//! 802.1Q VLAN identifier conversions and display.
+//! 802.1Q VLAN identifiers and configuration.
 
 use core::fmt;
 
-use crate::VlanId;
+use crate::Name;
 use crate::error::VlanIdError;
+
+/// A validated 802.1Q VLAN identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "u16"))]
+pub struct VlanId(u16);
+
+/// VLAN-specific configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VlanConfig {
+    /// Name of the link the VLAN is stacked on.
+    pub parent: Name,
+    /// VLAN identifier carried by the link.
+    pub id: VlanId,
+}
 
 impl VlanId {
     /// Smallest usable VLAN identifier.

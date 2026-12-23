@@ -1,6 +1,53 @@
-//! Link snapshot helpers.
+//! Link snapshots and addressing.
 
-use crate::{Link, LinkState};
+use core::net::IpAddr;
+
+use mac::Mac;
+
+use crate::{AdminState, CarrierState, LinkId, LinkKind, LinkState, Name, bond};
+
+/// A domain snapshot of a network link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// Interface label.
+    pub name: Name,
+    /// Opaque backend link identifier.
+    pub id: LinkId,
+    /// Hardware address.
+    pub mac: Mac,
+    /// Maximum transmission unit in bytes.
+    pub mtu: u32,
+    /// Administrative state.
+    pub admin: AdminState,
+    /// Carrier state.
+    pub carrier: CarrierState,
+    /// Backend-reported kind of the link.
+    pub kind: LinkKind,
+    /// Identifier of the master (bridge/bond) this device is enslaved to, if any.
+    pub master: Option<LinkId>,
+    /// Bond state the backend reports for this link, when the link is a bond.
+    pub bond: Option<bond::State>,
+}
+
+/// An IP address with its prefix length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Address {
+    /// Assigned IP address.
+    pub address: IpAddr,
+    /// Prefix length in bits.
+    pub prefix_len: u8,
+}
+
+/// A route destination with an optional gateway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Route {
+    /// Destination IP address.
+    pub destination: IpAddr,
+    /// Prefix length in bits.
+    pub prefix_len: u8,
+    /// Optional gateway for the route.
+    pub gateway: Option<IpAddr>,
+}
 
 impl Link {
     /// Returns the combined administrative and carrier state.
