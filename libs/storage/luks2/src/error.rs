@@ -1,5 +1,6 @@
 //! LUKS2 error types.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// LUKS2 operation error types.
@@ -81,6 +82,17 @@ pub enum Luks2Error {
     /// Random number generation failed.
     #[error("RNG failure")]
     Rng,
+}
+
+impl From<ByteAccessError> for Luks2Error {
+    fn from(error: ByteAccessError) -> Self {
+        match error {
+            ByteAccessError::Overflow => Self::InvalidField("buffer write overflow".into()),
+            ByteAccessError::Truncated { .. } | ByteAccessError::TooSmall { .. } => {
+                Self::InvalidField("buffer write out of bounds".into())
+            }
+        }
+    }
 }
 
 /// Result type for LUKS2 operations.

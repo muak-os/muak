@@ -3,7 +3,6 @@
 use core::ops::Range;
 use core::str;
 
-use byte_access::error::ByteAccessError;
 use sha2::{Digest as _, Sha256};
 
 use crate::error::{Luks2Error as Error, Result};
@@ -77,10 +76,12 @@ impl Header {
         let mut buf = vec![0_u8; BINARY_SIZE];
 
         write_field(&mut buf, MAGIC_OFFSET..MAGIC_END, &LUKS_MAGIC)?;
-        byte_access::write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION).map_err(write_error)?;
-        byte_access::write::u64_be(&mut buf, SIZE_OFFSET, self.size).map_err(write_error)?;
+        byte_access::write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
+        byte_access::write::u64_be(&mut buf, SIZE_OFFSET, self.size)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
         byte_access::write::u64_be(&mut buf, SEQUENCE_ID_OFFSET, self.sequence_id)
-            .map_err(write_error)?;
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
         write_field(&mut buf, LABEL_OFFSET..LABEL_END, &self.label)?;
         let alg = CHECKSUM_ALG.as_bytes();
         let checksum_alg_end = CHECKSUM_ALG_OFFSET
@@ -91,7 +92,8 @@ impl Header {
         write_field(&mut buf, UUID_OFFSET..UUID_END, &self.uuid)?;
         write_field(&mut buf, SUBSYSTEM_OFFSET..SUBSYSTEM_END, &self.subsystem)?;
         let offset = if is_primary { 0_u64 } else { self.size };
-        byte_access::write::u64_be(&mut buf, OFFSET_OFFSET, offset).map_err(write_error)?;
+        byte_access::write::u64_be(&mut buf, OFFSET_OFFSET, offset)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
 
         fill_field(&mut buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
 
@@ -116,14 +118,16 @@ impl Header {
             return Err(Error::InvalidMagic);
         }
 
-        let version = byte_access::read::u16_be(data, VERSION_OFFSET).map_err(slice_error)?;
+        let version = byte_access::read::u16_be(data, VERSION_OFFSET)
+            .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
         if version != LUKS2_VERSION {
             return Err(Error::UnsupportedVersion(version));
         }
 
-        let header_size = byte_access::read::u64_be(data, SIZE_OFFSET).map_err(slice_error)?;
-        let sequence_id =
-            byte_access::read::u64_be(data, SEQUENCE_ID_OFFSET).map_err(slice_error)?;
+        let header_size = byte_access::read::u64_be(data, SIZE_OFFSET)
+            .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
+        let sequence_id = byte_access::read::u64_be(data, SEQUENCE_ID_OFFSET)
+            .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
 
         let label = read_fixed::<48>(data, LABEL_OFFSET..LABEL_END)?;
         let salt = read_fixed::<64>(data, SALT_OFFSET..SALT_END)?;
@@ -164,14 +168,6 @@ impl Header {
     }
 }
 
-fn slice_error(_error: ByteAccessError) -> Error {
-    Error::InvalidField("header slice out of bounds".into())
-}
-
-fn write_error(_error: ByteAccessError) -> Error {
-    Error::InvalidField("header write out of bounds".into())
-}
-
 fn range_len(range: &Range<usize>, capacity: usize) -> Option<usize> {
     let len = range.end.checked_sub(range.start)?;
     if range.end > capacity {
@@ -185,7 +181,8 @@ fn read_slice(data: &[u8], range: Range<usize>) -> Result<&[u8]> {
     let len = range_len(&range, data.len())
         .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))?;
 
-    byte_access::read::bytes(data, range.start, len).map_err(slice_error)
+    byte_access::read::bytes(data, range.start, len)
+        .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))
 }
 
 fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N]> {
@@ -195,7 +192,8 @@ fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N
         return Err(Error::InvalidField("slice size mismatch".into()));
     }
 
-    byte_access::read::array::<N>(data, range.start).map_err(slice_error)
+    byte_access::read::array::<N>(data, range.start)
+        .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))
 }
 
 fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
@@ -205,7 +203,8 @@ fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
         return Err(Error::InvalidField("header write size mismatch".into()));
     }
 
-    byte_access::write::bytes(buf, range.start, src).map_err(write_error)
+    byte_access::write::bytes(buf, range.start, src)
+        .map_err(|_error| Error::InvalidField("header write out of bounds".into()))
 }
 
 fn fill_field(buf: &mut [u8], range: Range<usize>, value: u8) -> Result<()> {
