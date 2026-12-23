@@ -57,11 +57,8 @@ impl Limits {
 
     /// Returns whether at least one limit is requested.
     #[must_use = "the answer decides whether the cgroup mechanism is needed"]
-    pub(crate) const fn requested(&self) -> bool {
-        self.memory_max.is_some()
-            || self.memory_high.is_some()
-            || self.pids_max.is_some()
-            || self.cpu_max.is_some()
+    pub(crate) fn requested(&self) -> bool {
+        *self != Self::default()
     }
 
     /// Returns whether `memory.max` or `pids.max` asks for a non zero value.
