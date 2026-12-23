@@ -1,8 +1,28 @@
-//! Address family and method state rendering.
+//! Address family and method state.
 
 use core::fmt;
 
-use crate::{Family, MethodState};
+/// Address family an address method runs for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    /// IPv4.
+    V4,
+    /// IPv6.
+    V6,
+}
+
+/// Lifecycle phase of an address method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MethodState {
+    /// Acquiring address configuration.
+    Acquiring,
+    /// Configuration is bound and stable.
+    Bound,
+    /// Running with degraded configuration.
+    Degraded,
+    /// Method is stopped.
+    Stopped,
+}
 
 impl fmt::Display for Family {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -12,7 +12,17 @@ use core::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::error::NameError;
-use crate::{MAX_LEN, Name};
+
+const MAX_LEN: usize = 15;
+
+/// A validated interface label.
+///
+/// The payload is at most 15 bytes, bounded for compatibility with common Unix interface naming limits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Name {
+    bytes: [u8; MAX_LEN],
+    len: u8,
+}
 
 impl Name {
     /// Creates a new [`Name`], validating length and content.

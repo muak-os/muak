@@ -1,8 +1,43 @@
-//! Administrative and carrier state helpers.
+//! Administrative, carrier, and combined link state.
 
 use core::fmt;
 
-use crate::{AdminState, CarrierState, LinkState};
+/// Administrative state of a network link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AdminState {
+    /// Administratively enabled.
+    Up,
+    /// Administratively disabled.
+    #[default]
+    Down,
+}
+
+/// Carrier state of a network link as reported by the kernel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CarrierState {
+    /// Carrier detected.
+    Up,
+    /// Carrier down.
+    Down,
+    /// Carrier dormant, waiting for an external event.
+    Dormant,
+    /// The driver does not report a carrier state.
+    #[default]
+    Unknown,
+}
+
+/// Administrative and carrier state of a network link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkState {
+    /// Link is administratively up and the carrier is usable.
+    Up,
+    /// Link is administratively up but the carrier is down.
+    NoCarrier,
+    /// Link is administratively up and the carrier is dormant, waiting for an external event.
+    Dormant,
+    /// Link is administratively down, so its carrier is not observable. This is not a no-carrier verdict.
+    Down,
+}
 
 impl AdminState {
     /// Returns true when the interface is administratively enabled.
