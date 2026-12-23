@@ -59,18 +59,18 @@ impl PartitionEntry {
     ///
     /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
     /// count does not fit its 32-bit on-disk field, or
-    /// [`crate::error::MbrError::ByteAccess`] when writing the entry fields fails.
+    /// [`crate::error::MbrError::Bytewise`] when writing the entry fields fails.
     #[must_use = "callers need the bytes to write the entry"]
     pub fn to_bytes(self) -> Result<[u8; ENTRY_SIZE]> {
         let mut entry = [0_u8; ENTRY_SIZE];
         let starting_lba = self.starting_lba.to_u32()?;
         let size_lba = self.size_lba.to_u32()?;
-        byte_access::write::byte(&mut entry, 0, u8::from(self.bootable))?;
-        byte_access::write::bytes(&mut entry, 1, &[0x00, 0x02, 0x00])?;
-        byte_access::write::byte(&mut entry, 4, self.partition_type)?;
-        byte_access::write::bytes(&mut entry, 5, &[0xFF, 0xFF, 0xFF])?;
-        byte_access::write::u32_le(&mut entry, 8, starting_lba)?;
-        byte_access::write::u32_le(&mut entry, 12, size_lba)?;
+        bytewise::write::byte(&mut entry, 0, u8::from(self.bootable))?;
+        bytewise::write::bytes(&mut entry, 1, &[0x00, 0x02, 0x00])?;
+        bytewise::write::byte(&mut entry, 4, self.partition_type)?;
+        bytewise::write::bytes(&mut entry, 5, &[0xFF, 0xFF, 0xFF])?;
+        bytewise::write::u32_le(&mut entry, 8, starting_lba)?;
+        bytewise::write::u32_le(&mut entry, 12, size_lba)?;
 
         Ok(entry)
     }
@@ -78,16 +78,16 @@ impl PartitionEntry {
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
     #[cfg(feature = "alloc")]
     pub(crate) fn decode(bytes: &[u8; ENTRY_SIZE]) -> Option<Self> {
-        let partition_type = byte_access::read::byte(bytes, 4).ok()?;
+        let partition_type = bytewise::read::byte(bytes, 4).ok()?;
         if partition_type == 0 {
             return None;
         }
 
         Some(Self {
-            bootable: byte_access::read::byte(bytes, 0).ok()? != 0,
+            bootable: bytewise::read::byte(bytes, 0).ok()? != 0,
             partition_type,
-            starting_lba: byte_access::read::u32_le(bytes, 8).ok()?.into(),
-            size_lba: byte_access::read::u32_le(bytes, 12).ok()?.into(),
+            starting_lba: bytewise::read::u32_le(bytes, 8).ok()?.into(),
+            size_lba: bytewise::read::u32_le(bytes, 12).ok()?.into(),
         })
     }
 }
@@ -98,12 +98,12 @@ impl PartitionEntry {
 ///
 /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
 /// count does not fit its 32-bit on-disk field, or
-/// [`crate::error::MbrError::ByteAccess`] when writing the sector fields fails.
+/// [`crate::error::MbrError::Bytewise`] when writing the sector fields fails.
 #[must_use = "callers need the sector bytes to write the MBR"]
 pub fn bytes(entry: &PartitionEntry) -> Result<[u8; BYTES]> {
     let mut mbr = [0_u8; BYTES];
-    byte_access::write::bytes(&mut mbr, PARTITION_ENTRY_OFFSET, &entry.to_bytes()?)?;
-    byte_access::write::bytes(&mut mbr, BYTES - 2, &BOOT_SIGNATURE)?;
+    bytewise::write::bytes(&mut mbr, PARTITION_ENTRY_OFFSET, &entry.to_bytes()?)?;
+    bytewise::write::bytes(&mut mbr, BYTES - 2, &BOOT_SIGNATURE)?;
 
     Ok(mbr)
 }
@@ -114,7 +114,7 @@ pub fn bytes(entry: &PartitionEntry) -> Result<[u8; BYTES]> {
 ///
 /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
 /// count does not fit its 32-bit on-disk field,
-/// [`crate::error::MbrError::ByteAccess`] when writing the sector fields fails,
+/// [`crate::error::MbrError::Bytewise`] when writing the sector fields fails,
 /// or when writing the data fails.
 pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIES]) -> Result<()> {
     let mut sector = [0_u8; BYTES];
@@ -125,9 +125,9 @@ pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIE
         let Some(offset) = entry_offset(index) else {
             continue;
         };
-        byte_access::write::bytes(&mut sector, offset, &entry.to_bytes()?)?;
+        bytewise::write::bytes(&mut sector, offset, &entry.to_bytes()?)?;
     }
-    byte_access::write::bytes(&mut sector, BYTES - 2, &BOOT_SIGNATURE)?;
+    bytewise::write::bytes(&mut sector, BYTES - 2, &BOOT_SIGNATURE)?;
     writer.write_all(&sector)?;
 
     Ok(())
@@ -142,7 +142,7 @@ pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIE
 pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; ENTRIES]> {
     let mut sector = [0_u8; BYTES];
     reader.read_exact(&mut sector)?;
-    let signature = byte_access::read::bytes(&sector, BYTES - 2, BOOT_SIGNATURE.len()).ok();
+    let signature = bytewise::read::bytes(&sector, BYTES - 2, BOOT_SIGNATURE.len()).ok();
     if signature != Some(BOOT_SIGNATURE.as_slice()) {
         return Err(MbrError::BootSignature);
     }

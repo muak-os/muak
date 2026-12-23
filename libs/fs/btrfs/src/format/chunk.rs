@@ -240,35 +240,35 @@ mod tests {
 
         // ASSERT
         assert_eq!(bytes.len(), 80);
-        assert_eq!(byte_access::read::u64_le(&bytes, 0).unwrap(), 0x0080_0000);
+        assert_eq!(bytewise::read::u64_le(&bytes, 0).unwrap(), 0x0080_0000);
         assert_eq!(
-            byte_access::read::u64_le(&bytes, 8).unwrap(),
+            bytewise::read::u64_le(&bytes, 8).unwrap(),
             BTRFS_EXTENT_TREE_OBJECTID
         );
         assert_eq!(
-            byte_access::read::u64_le(&bytes, 16).unwrap(),
+            bytewise::read::u64_le(&bytes, 16).unwrap(),
             BTRFS_STRIPE_LEN
         );
         assert_eq!(
-            byte_access::read::u64_le(&bytes, 24).unwrap(),
+            bytewise::read::u64_le(&bytes, 24).unwrap(),
             BTRFS_BLOCK_GROUP_DATA
         );
         assert_eq!(
-            byte_access::read::u32_le(&bytes, 32).unwrap(),
+            bytewise::read::u32_le(&bytes, 32).unwrap(),
             BTRFS_DEFAULT_SECTORSIZE
         );
         assert_eq!(
-            byte_access::read::u32_le(&bytes, 36).unwrap(),
+            bytewise::read::u32_le(&bytes, 36).unwrap(),
             BTRFS_DEFAULT_SECTORSIZE
         );
         assert_eq!(
-            byte_access::read::u32_le(&bytes, 40).unwrap(),
+            bytewise::read::u32_le(&bytes, 40).unwrap(),
             BTRFS_DEFAULT_SECTORSIZE
         );
-        assert_eq!(byte_access::read::u16_le(&bytes, 44).unwrap(), 1);
-        assert_eq!(byte_access::read::u16_le(&bytes, 46).unwrap(), 0);
-        assert_eq!(byte_access::read::u64_le(&bytes, 48).unwrap(), 1);
-        assert_eq!(byte_access::read::u64_le(&bytes, 56).unwrap(), 0x2000_0000);
+        assert_eq!(bytewise::read::u16_le(&bytes, 44).unwrap(), 1);
+        assert_eq!(bytewise::read::u16_le(&bytes, 46).unwrap(), 0);
+        assert_eq!(bytewise::read::u64_le(&bytes, 48).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(&bytes, 56).unwrap(), 0x2000_0000);
         assert_eq!(bytes.get(64..80), Some(dev_uuid().as_slice()));
     }
 
@@ -288,14 +288,14 @@ mod tests {
         // ASSERT
         assert_eq!(bytes.len(), 112);
         assert_eq!(
-            byte_access::read::u64_le(&bytes, 24).unwrap(),
+            bytewise::read::u64_le(&bytes, 24).unwrap(),
             BTRFS_BLOCK_GROUP_SYSTEM | BTRFS_BLOCK_GROUP_DUP
         );
-        assert_eq!(byte_access::read::u16_le(&bytes, 44).unwrap(), 2);
-        assert_eq!(byte_access::read::u64_le(&bytes, 48).unwrap(), 1);
-        assert_eq!(byte_access::read::u64_le(&bytes, 56).unwrap(), 0x1000_0000);
-        assert_eq!(byte_access::read::u64_le(&bytes, 80).unwrap(), 1);
-        assert_eq!(byte_access::read::u64_le(&bytes, 88).unwrap(), 0x1400_0000);
+        assert_eq!(bytewise::read::u16_le(&bytes, 44).unwrap(), 2);
+        assert_eq!(bytewise::read::u64_le(&bytes, 48).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(&bytes, 56).unwrap(), 0x1000_0000);
+        assert_eq!(bytewise::read::u64_le(&bytes, 80).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(&bytes, 88).unwrap(), 0x1400_0000);
     }
 
     #[test]
@@ -309,8 +309,8 @@ mod tests {
         let bytes = build(&builder);
 
         // ASSERT
-        assert_eq!(byte_access::read::u64_le(&bytes, 48).unwrap(), 3);
-        assert_eq!(byte_access::read::u64_le(&bytes, 80).unwrap(), 4);
+        assert_eq!(bytewise::read::u64_le(&bytes, 48).unwrap(), 3);
+        assert_eq!(bytewise::read::u64_le(&bytes, 80).unwrap(), 4);
     }
 
     #[test]
@@ -323,8 +323,8 @@ mod tests {
 
         // ASSERT
         assert_eq!(bytes.len(), 48);
-        assert_eq!(byte_access::read::u64_le(&bytes, 0).unwrap(), 0);
-        assert_eq!(byte_access::read::u16_le(&bytes, 44).unwrap(), 0);
+        assert_eq!(bytewise::read::u64_le(&bytes, 0).unwrap(), 0);
+        assert_eq!(bytewise::read::u16_le(&bytes, 44).unwrap(), 0);
     }
 
     #[test]

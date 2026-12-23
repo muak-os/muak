@@ -1,6 +1,6 @@
 //! Bounded sequential writer over a mutable byte slice.
 
-use crate::error::{ByteAccessError, Result};
+use crate::error::{BytewiseError, Result};
 use crate::{Writer, write};
 
 macro_rules! writer_numbers {
@@ -10,8 +10,8 @@ macro_rules! writer_numbers {
             ///
             /// # Errors
             ///
-            /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-            /// [`ByteAccessError::TooSmall`] when fewer than the type size bytes remain.
+            /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+            /// [`BytewiseError::TooSmall`] when fewer than the type size bytes remain.
             #[inline]
             pub fn $method(&mut self, value: $ty) -> Result<()> {
                 write::$write(self.data, self.offset, value)?;
@@ -56,8 +56,8 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::TooSmall`] when no bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::TooSmall`] when no bytes remain.
     #[inline]
     pub fn write_u8(&mut self, value: u8) -> Result<()> {
         write::byte(self.data, self.offset, value)?;
@@ -93,8 +93,8 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::TooSmall`] when fewer than `bytes.len()` bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::TooSmall`] when fewer than `bytes.len()` bytes remain.
     #[inline]
     pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<()> {
         write::bytes(self.data, self.offset, bytes)?;
@@ -107,8 +107,8 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::TooSmall`] when fewer than `len` bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::TooSmall`] when fewer than `len` bytes remain.
     #[inline]
     pub fn fill(&mut self, len: usize, value: u8) -> Result<()> {
         write::fill(self.data, self.offset, len, value)?;
@@ -121,8 +121,8 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::TooSmall`] when fewer than `len` bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::TooSmall`] when fewer than `len` bytes remain.
     #[inline]
     pub fn skip(&mut self, len: usize) -> Result<()> {
         self.advance(len)
@@ -141,9 +141,9 @@ impl<'a> Writer<'a> {
         let end = self
             .offset
             .checked_add(len)
-            .ok_or(ByteAccessError::Overflow)?;
+            .ok_or(BytewiseError::Overflow)?;
         if end > self.data.len() {
-            return Err(ByteAccessError::TooSmall {
+            return Err(BytewiseError::TooSmall {
                 capacity: self.data.len(),
                 required: end,
             });
@@ -313,23 +313,23 @@ mod tests {
         assert_eq!(
             failed,
             (
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::Overflow),
+                Err(BytewiseError::Overflow),
             )
         );
         assert_eq!(position, 1);

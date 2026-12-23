@@ -6,7 +6,7 @@
     reason = "The public error type name intentionally includes the crate name"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum ByteAccessError {
+pub enum BytewiseError {
     /// The source slice is shorter than the requested range.
     #[error("truncated: need {required} bytes, have {available}")]
     Truncated {
@@ -29,7 +29,7 @@ pub enum ByteAccessError {
 }
 
 /// Shared result type for checked byte-slice operations.
-pub type Result<T> = core::result::Result<T, ByteAccessError>;
+pub type Result<T> = core::result::Result<T, BytewiseError>;
 
 #[cfg(test)]
 mod tests {
@@ -43,15 +43,15 @@ mod tests {
     #[test]
     fn error_messages_describe_the_failure() {
         // ARRANGE
-        let truncated = ByteAccessError::Truncated {
+        let truncated = BytewiseError::Truncated {
             available: 2,
             required: 5,
         };
-        let too_small = ByteAccessError::TooSmall {
+        let too_small = BytewiseError::TooSmall {
             capacity: 2,
             required: 5,
         };
-        let overflow = ByteAccessError::Overflow;
+        let overflow = BytewiseError::Overflow;
 
         // ACT
         let messages = (

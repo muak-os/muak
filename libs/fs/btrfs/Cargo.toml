@@ -18,7 +18,7 @@ linux = ["std", "dep:rustix"]
 thiserror = { workspace = true, default-features = false }
 
 # Internal
-byte-access = { workspace = true }
+bytewise = { workspace = true }
 blockdev = { workspace = true, optional = true, features = ["linux"] }
 
 # System/platform APIs

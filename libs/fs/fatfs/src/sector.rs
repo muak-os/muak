@@ -45,7 +45,7 @@ impl<'w, W: Write> Sink<'w, W> {
             let room = u64::try_from(BYTES.saturating_sub(self.len)).unwrap_or(0);
             let chunk = rem.min(room);
             let take = usize::try_from(chunk).unwrap_or(0);
-            byte_access::write::fill(&mut self.sector, self.len, take, 0)?;
+            bytewise::write::fill(&mut self.sector, self.len, take, 0)?;
             self.len = self.len.saturating_add(take);
             rem = rem
                 .checked_sub(chunk)
@@ -76,7 +76,7 @@ impl<'w, W: Write> Sink<'w, W> {
         };
         let take = bytes.len().min(room);
         let (chunk, tail) = bytes.split_at(take);
-        byte_access::write::bytes(&mut self.sector, self.len, chunk)?;
+        bytewise::write::bytes(&mut self.sector, self.len, chunk)?;
         self.len = self.len.saturating_add(take);
 
         Ok(tail)

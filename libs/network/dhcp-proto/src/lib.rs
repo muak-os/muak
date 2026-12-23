@@ -16,7 +16,7 @@ pub mod xid;
 
 use core::net::Ipv4Addr;
 
-use byte_access::Reader;
+use bytewise::Reader;
 
 /// Magic cookie that starts the DHCP options section.
 pub const MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];

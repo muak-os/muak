@@ -155,7 +155,7 @@ pub fn get_usage(vm_id: &str, data_dir: &str) -> Result<DiskUsage> {
         };
         offset = header_end;
 
-        let Some(data) = byte_access::read::bytes(&args.buf, offset, header.len).ok() else {
+        let Some(data) = bytewise::read::bytes(&args.buf, offset, header.len).ok() else {
             break;
         };
         let Some(data_end) = offset.checked_add(header.len) else {
@@ -164,12 +164,11 @@ pub fn get_usage(vm_id: &str, data_dir: &str) -> Result<DiskUsage> {
 
         match header.type_ {
             BTRFS_QGROUP_INFO_KEY if header.len >= size_of::<QgroupInfoItem>() => {
-                used_bytes =
-                    byte_access::read::u64_le(data, QGROUP_RFER_OFFSET).unwrap_or(used_bytes);
+                used_bytes = bytewise::read::u64_le(data, QGROUP_RFER_OFFSET).unwrap_or(used_bytes);
             }
             BTRFS_QGROUP_LIMIT_KEY if header.len >= size_of::<QgroupLimitItem>() => {
                 quota_bytes =
-                    byte_access::read::u64_le(data, QGROUP_MAX_RFER_OFFSET).unwrap_or(quota_bytes);
+                    bytewise::read::u64_le(data, QGROUP_MAX_RFER_OFFSET).unwrap_or(quota_bytes);
             }
             _ => {}
         }
@@ -219,10 +218,9 @@ fn parse_search_header(buf: &[u8], offset: usize) -> Option<ParsedSearchHeader> 
     if header_end > buf.len() {
         return None;
     }
-    let type_ =
-        byte_access::read::u32_le(buf, offset.checked_add(SEARCH_HEADER_TYPE_OFFSET)?).ok()?;
+    let type_ = bytewise::read::u32_le(buf, offset.checked_add(SEARCH_HEADER_TYPE_OFFSET)?).ok()?;
     let len = usize::try_from(
-        byte_access::read::u32_le(buf, offset.checked_add(SEARCH_HEADER_LEN_OFFSET)?).ok()?,
+        bytewise::read::u32_le(buf, offset.checked_add(SEARCH_HEADER_LEN_OFFSET)?).ok()?,
     )
     .ok()?;
 

@@ -1,5 +1,5 @@
 [package]
-name = "byte-access"
+name = "bytewise"
 description = "No std, safe, sans-io, allocation-free checked byte-slice read and write primitives"
 edition.workspace = true
 rust-version.workspace = true

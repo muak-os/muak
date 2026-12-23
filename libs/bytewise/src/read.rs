@@ -1,6 +1,6 @@
 //! Checked byte-slice read primitives.
 
-use crate::error::{ByteAccessError, Result};
+use crate::error::{BytewiseError, Result};
 
 macro_rules! numbers {
     ($($name:ident: $ty:ty, $from:ident, $order:literal;)*) => {
@@ -12,8 +12,8 @@ macro_rules! numbers {
             ///
             /// # Errors
             ///
-            /// Returns [`ByteAccessError::Overflow`] when `offset` plus the type size overflows,
-            /// and [`ByteAccessError::Truncated`] when `data` is too short.
+            /// Returns [`BytewiseError::Overflow`] when `offset` plus the type size overflows,
+            /// and [`BytewiseError::Truncated`] when `data` is too short.
             #[inline]
             pub fn $name(data: &[u8], offset: usize) -> Result<$ty> {
                 array::<{ core::mem::size_of::<$ty>() }>(data, offset).map(<$ty>::$from)
@@ -26,8 +26,8 @@ macro_rules! numbers {
 ///
 /// # Errors
 ///
-/// Returns [`ByteAccessError::Overflow`] when `offset` plus one overflows, and
-/// [`ByteAccessError::Truncated`] when `offset` is out of bounds.
+/// Returns [`BytewiseError::Overflow`] when `offset` plus one overflows, and
+/// [`BytewiseError::Truncated`] when `offset` is out of bounds.
 #[inline]
 pub fn byte(data: &[u8], offset: usize) -> Result<u8> {
     array::<1>(data, offset).map(u8::from_le_bytes)
@@ -60,13 +60,13 @@ numbers! {
 ///
 /// # Errors
 ///
-/// Returns [`ByteAccessError::Overflow`] when `offset + len` overflows, and
-/// [`ByteAccessError::Truncated`] when `data` is too short.
+/// Returns [`BytewiseError::Overflow`] when `offset + len` overflows, and
+/// [`BytewiseError::Truncated`] when `data` is too short.
 #[inline]
 pub fn bytes(data: &[u8], offset: usize, len: usize) -> Result<&[u8]> {
     let end = checked_end(data.len(), offset, len)?;
 
-    data.get(offset..end).ok_or(ByteAccessError::Truncated {
+    data.get(offset..end).ok_or(BytewiseError::Truncated {
         available: data.len(),
         required: end,
     })
@@ -76,16 +76,16 @@ pub fn bytes(data: &[u8], offset: usize, len: usize) -> Result<&[u8]> {
 ///
 /// # Errors
 ///
-/// Returns [`ByteAccessError::Overflow`] when `offset + N` overflows, and
-/// [`ByteAccessError::Truncated`] when `data` is too short.
+/// Returns [`BytewiseError::Overflow`] when `offset + N` overflows, and
+/// [`BytewiseError::Truncated`] when `data` is too short.
 #[inline]
 pub fn array<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N]> {
     let end = checked_end(data.len(), offset, N)?;
-    let slice = data.get(offset..end).ok_or(ByteAccessError::Truncated {
+    let slice = data.get(offset..end).ok_or(BytewiseError::Truncated {
         available: data.len(),
         required: end,
     })?;
-    let bytes = slice.first_chunk::<N>().ok_or(ByteAccessError::Truncated {
+    let bytes = slice.first_chunk::<N>().ok_or(BytewiseError::Truncated {
         available: data.len(),
         required: end,
     })?;
@@ -95,9 +95,9 @@ pub fn array<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N]> {
 
 #[inline]
 fn checked_end(available: usize, offset: usize, size: usize) -> Result<usize> {
-    let end = offset.checked_add(size).ok_or(ByteAccessError::Overflow)?;
+    let end = offset.checked_add(size).ok_or(BytewiseError::Overflow)?;
     if end > available {
-        return Err(ByteAccessError::Truncated {
+        return Err(BytewiseError::Truncated {
             available,
             required: end,
         });
@@ -109,7 +109,7 @@ fn checked_end(available: usize, offset: usize, size: usize) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ByteAccessError;
+    use crate::error::BytewiseError;
 
     #[test]
     fn byte_reads_at_an_unaligned_offset() {
@@ -270,11 +270,11 @@ mod tests {
             (
                 Ok(&[][..]),
                 Ok([]),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 2,
                     required: 3,
                 }),
@@ -311,19 +311,19 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 3,
                     required: 4,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 3,
                     required: 5,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 3,
                     required: 4,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 3,
                     required: 4,
                 }),
@@ -348,10 +348,10 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
+                Err(BytewiseError::Overflow),
+                Err(BytewiseError::Overflow),
+                Err(BytewiseError::Overflow),
+                Err(BytewiseError::Overflow),
             )
         );
     }

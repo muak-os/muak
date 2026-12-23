@@ -1,6 +1,6 @@
 //! LUKS2 error types.
 
-use byte_access::error::ByteAccessError;
+use bytewise::error::BytewiseError;
 use thiserror::Error;
 
 /// LUKS2 operation error types.
@@ -84,11 +84,11 @@ pub enum Luks2Error {
     Rng,
 }
 
-impl From<ByteAccessError> for Luks2Error {
-    fn from(error: ByteAccessError) -> Self {
+impl From<BytewiseError> for Luks2Error {
+    fn from(error: BytewiseError) -> Self {
         match error {
-            ByteAccessError::Overflow => Self::InvalidField("buffer write overflow".into()),
-            ByteAccessError::Truncated { .. } | ByteAccessError::TooSmall { .. } => {
+            BytewiseError::Overflow => Self::InvalidField("buffer write overflow".into()),
+            BytewiseError::Truncated { .. } | BytewiseError::TooSmall { .. } => {
                 Self::InvalidField("buffer write out of bounds".into())
             }
         }

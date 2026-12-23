@@ -5,7 +5,7 @@ use super::field;
 /// Extracts the transaction ID from a raw DHCP message, reading `0` for missing bytes.
 #[must_use = "the transaction ID is the result of parsing"]
 pub fn extract(buf: &[u8]) -> u32 {
-    byte_access::read::u32_be(buf, field::XID).unwrap_or(0)
+    bytewise::read::u32_be(buf, field::XID).unwrap_or(0)
 }
 
 #[cfg(test)]

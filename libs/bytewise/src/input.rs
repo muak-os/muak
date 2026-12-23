@@ -1,6 +1,6 @@
 //! Bounded sequential reader over a byte slice.
 
-use crate::error::{ByteAccessError, Result};
+use crate::error::{BytewiseError, Result};
 use crate::{Reader, read};
 
 macro_rules! reader_numbers {
@@ -10,8 +10,8 @@ macro_rules! reader_numbers {
             ///
             /// # Errors
             ///
-            /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-            /// [`ByteAccessError::Truncated`] when fewer than the type size bytes remain.
+            /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+            /// [`BytewiseError::Truncated`] when fewer than the type size bytes remain.
             #[inline]
             pub fn $method(&mut self) -> Result<$ty> {
                 let value = read::$read(self.data, self.offset)?;
@@ -56,8 +56,8 @@ impl<'a> Reader<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::Truncated`] when no bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::Truncated`] when no bytes remain.
     #[inline]
     pub fn read_u8(&mut self) -> Result<u8> {
         let value = read::byte(self.data, self.offset)?;
@@ -93,8 +93,8 @@ impl<'a> Reader<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::Truncated`] when fewer than `len` bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::Truncated`] when fewer than `len` bytes remain.
     #[inline]
     pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]> {
         let bytes = read::bytes(self.data, self.offset, len)?;
@@ -107,8 +107,8 @@ impl<'a> Reader<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::Truncated`] when fewer than `N` bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::Truncated`] when fewer than `N` bytes remain.
     #[inline]
     pub fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
         let value = read::array::<N>(self.data, self.offset)?;
@@ -121,8 +121,8 @@ impl<'a> Reader<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`ByteAccessError::Overflow`] when the offset arithmetic overflows, and
-    /// [`ByteAccessError::Truncated`] when fewer than `len` bytes remain.
+    /// Returns [`BytewiseError::Overflow`] when the offset arithmetic overflows, and
+    /// [`BytewiseError::Truncated`] when fewer than `len` bytes remain.
     #[inline]
     pub fn skip(&mut self, len: usize) -> Result<()> {
         self.advance(len)
@@ -132,9 +132,9 @@ impl<'a> Reader<'a> {
         let end = self
             .offset
             .checked_add(len)
-            .ok_or(ByteAccessError::Overflow)?;
+            .ok_or(BytewiseError::Overflow)?;
         if end > self.data.len() {
-            return Err(ByteAccessError::Truncated {
+            return Err(BytewiseError::Truncated {
                 available: self.data.len(),
                 required: end,
             });
@@ -325,15 +325,15 @@ mod tests {
         assert_eq!(
             beyond,
             (
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 5,
                     required: 6,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 5,
                     required: 6,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 5,
                     required: 6,
                 }),
@@ -383,23 +383,23 @@ mod tests {
         assert_eq!(
             failed,
             (
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(BytewiseError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Overflow),
+                Err(BytewiseError::Overflow),
             )
         );
         assert_eq!(position, 1);

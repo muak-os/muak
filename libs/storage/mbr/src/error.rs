@@ -1,6 +1,6 @@
 //! Error type and shared result alias.
 
-use byte_access::error::ByteAccessError;
+use bytewise::error::BytewiseError;
 use thiserror::Error;
 
 /// Errors returned by MBR operations.
@@ -19,8 +19,8 @@ pub enum MbrError {
     FieldOutOfRange(u64),
 
     /// Wraps checked byte-slice encoding failures.
-    #[error("byte access error: {0}")]
-    ByteAccess(#[from] ByteAccessError),
+    #[error("bytewise error: {0}")]
+    Bytewise(#[from] BytewiseError),
 
     /// Wraps underlying I/O failures.
     #[error("I/O error: {0}")]

@@ -137,7 +137,7 @@ pub(crate) fn append_param_request_list(buf: &mut [u8], cursor: usize) -> Result
 
 fn put(buf: &mut [u8], cursor: usize, bytes: &[u8]) -> Result<usize> {
     let capacity = buf.len();
-    byte_access::write::bytes(buf, cursor, bytes)
+    bytewise::write::bytes(buf, cursor, bytes)
         .map_err(|failure| error::from_write(failure, capacity))?;
 
     Ok(cursor.saturating_add(bytes.len()))
@@ -244,7 +244,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            byte_access::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
             FLAG_BROADCAST
         );
     }
@@ -260,7 +260,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            byte_access::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
             0
         );
     }
@@ -276,7 +276,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            byte_access::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
             FLAG_BROADCAST
         );
     }
@@ -293,7 +293,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             Ipv4Addr::from(
-                byte_access::read::array::<4>(message, field::CIADDR)
+                bytewise::read::array::<4>(message, field::CIADDR)
                     .expect("message carries a ciaddr field")
             ),
             assigned
@@ -312,7 +312,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             Ipv4Addr::from(
-                byte_access::read::array::<4>(message, field::CIADDR)
+                bytewise::read::array::<4>(message, field::CIADDR)
                     .expect("message carries a ciaddr field")
             ),
             assigned
@@ -352,7 +352,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             Ipv4Addr::from(
-                byte_access::read::array::<4>(message, field::CIADDR)
+                bytewise::read::array::<4>(message, field::CIADDR)
                     .expect("message carries a ciaddr field")
             ),
             Ipv4Addr::UNSPECIFIED
@@ -392,7 +392,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            byte_access::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
             FLAG_BROADCAST
         );
     }

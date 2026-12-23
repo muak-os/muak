@@ -1,6 +1,6 @@
 //! Checked byte-slice write primitives.
 
-use crate::error::{ByteAccessError, Result};
+use crate::error::{BytewiseError, Result};
 
 macro_rules! numbers {
     ($($name:ident: $ty:ty, $to:ident, $order:literal;)*) => {
@@ -12,13 +12,13 @@ macro_rules! numbers {
             ///
             /// # Errors
             ///
-            /// Returns [`ByteAccessError::Overflow`] when `offset` plus the type size
-            /// overflows, and [`ByteAccessError::TooSmall`] when `data` is too short.
+            /// Returns [`BytewiseError::Overflow`] when `offset` plus the type size
+            /// overflows, and [`BytewiseError::TooSmall`] when `data` is too short.
             #[inline]
             pub fn $name(data: &mut [u8], offset: usize, value: $ty) -> Result<()> {
                 let capacity = data.len();
                 let end = checked_end(capacity, offset, core::mem::size_of::<$ty>())?;
-                let slot = data.get_mut(offset..end).ok_or(ByteAccessError::TooSmall {
+                let slot = data.get_mut(offset..end).ok_or(BytewiseError::TooSmall {
                     capacity,
                     required: end,
                 })?;
@@ -34,8 +34,8 @@ macro_rules! numbers {
 ///
 /// # Errors
 ///
-/// Returns [`ByteAccessError::Overflow`] when `offset` plus one overflows, and
-/// [`ByteAccessError::TooSmall`] when `data` is too short.
+/// Returns [`BytewiseError::Overflow`] when `offset` plus one overflows, and
+/// [`BytewiseError::TooSmall`] when `data` is too short.
 #[inline]
 pub fn byte(data: &mut [u8], offset: usize, value: u8) -> Result<()> {
     bytes(data, offset, &[value])
@@ -68,13 +68,13 @@ numbers! {
 ///
 /// # Errors
 ///
-/// Returns [`ByteAccessError::Overflow`] when `offset + source.len()` overflows, and
-/// [`ByteAccessError::TooSmall`] when `data` is too short.
+/// Returns [`BytewiseError::Overflow`] when `offset + source.len()` overflows, and
+/// [`BytewiseError::TooSmall`] when `data` is too short.
 #[inline]
 pub fn bytes(data: &mut [u8], offset: usize, source: &[u8]) -> Result<()> {
     let capacity = data.len();
     let end = checked_end(capacity, offset, source.len())?;
-    let slot = data.get_mut(offset..end).ok_or(ByteAccessError::TooSmall {
+    let slot = data.get_mut(offset..end).ok_or(BytewiseError::TooSmall {
         capacity,
         required: end,
     })?;
@@ -87,13 +87,13 @@ pub fn bytes(data: &mut [u8], offset: usize, source: &[u8]) -> Result<()> {
 ///
 /// # Errors
 ///
-/// Returns [`ByteAccessError::Overflow`] when `offset + len` overflows, and
-/// [`ByteAccessError::TooSmall`] when `data` is too short.
+/// Returns [`BytewiseError::Overflow`] when `offset + len` overflows, and
+/// [`BytewiseError::TooSmall`] when `data` is too short.
 #[inline]
 pub fn fill(data: &mut [u8], offset: usize, len: usize, value: u8) -> Result<()> {
     let capacity = data.len();
     let end = checked_end(capacity, offset, len)?;
-    let slot = data.get_mut(offset..end).ok_or(ByteAccessError::TooSmall {
+    let slot = data.get_mut(offset..end).ok_or(BytewiseError::TooSmall {
         capacity,
         required: end,
     })?;
@@ -104,9 +104,9 @@ pub fn fill(data: &mut [u8], offset: usize, len: usize, value: u8) -> Result<()>
 
 #[inline]
 fn checked_end(capacity: usize, offset: usize, size: usize) -> Result<usize> {
-    let end = offset.checked_add(size).ok_or(ByteAccessError::Overflow)?;
+    let end = offset.checked_add(size).ok_or(BytewiseError::Overflow)?;
     if end > capacity {
-        return Err(ByteAccessError::TooSmall {
+        return Err(BytewiseError::TooSmall {
             capacity,
             required: end,
         });
@@ -118,7 +118,7 @@ fn checked_end(capacity: usize, offset: usize, size: usize) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ByteAccessError;
+    use crate::error::BytewiseError;
 
     #[test]
     fn byte_writes_at_an_unaligned_offset() {
@@ -314,11 +314,11 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 2,
                     required: 3,
                 }),
@@ -344,19 +344,19 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(BytewiseError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
@@ -382,10 +382,10 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
+                Err(BytewiseError::Overflow),
+                Err(BytewiseError::Overflow),
+                Err(BytewiseError::Overflow),
+                Err(BytewiseError::Overflow),
             )
         );
         assert_eq!(data, [0xAA; 4]);

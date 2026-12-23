@@ -4,7 +4,7 @@ pub mod router;
 
 use core::net::Ipv6Addr;
 
-use byte_access::Writer;
+use bytewise::Writer;
 
 use crate::error::{NdpError, Result};
 use crate::message::NeighborFlags;

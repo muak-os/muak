@@ -10,7 +10,7 @@ mod node;
 mod structures;
 mod trees;
 
-use byte_access::error::ByteAccessError;
+use bytewise::error::BytewiseError;
 use context::Mkfs;
 
 use crate::error::{BtrfsError, Result};
@@ -45,9 +45,9 @@ pub(crate) fn build<W: WriteAt>(
 }
 
 fn write_bytes(dest: &mut [u8], offset: usize, src: &[u8], context: CopyContext) -> Result<()> {
-    byte_access::write::bytes(dest, offset, src).map_err(|error| match error {
-        ByteAccessError::Overflow => BtrfsError::Mkfs(context.overflow),
-        ByteAccessError::TooSmall { .. } | ByteAccessError::Truncated { .. } => {
+    bytewise::write::bytes(dest, offset, src).map_err(|error| match error {
+        BytewiseError::Overflow => BtrfsError::Mkfs(context.overflow),
+        BytewiseError::TooSmall { .. } | BytewiseError::Truncated { .. } => {
             BtrfsError::Mkfs(context.too_small)
         }
     })

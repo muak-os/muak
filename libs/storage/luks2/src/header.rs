@@ -76,11 +76,11 @@ impl Header {
         let mut buf = vec![0_u8; BINARY_SIZE];
 
         write_field(&mut buf, MAGIC_OFFSET..MAGIC_END, &LUKS_MAGIC)?;
-        byte_access::write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION)
+        bytewise::write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION)
             .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
-        byte_access::write::u64_be(&mut buf, SIZE_OFFSET, self.size)
+        bytewise::write::u64_be(&mut buf, SIZE_OFFSET, self.size)
             .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
-        byte_access::write::u64_be(&mut buf, SEQUENCE_ID_OFFSET, self.sequence_id)
+        bytewise::write::u64_be(&mut buf, SEQUENCE_ID_OFFSET, self.sequence_id)
             .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
         write_field(&mut buf, LABEL_OFFSET..LABEL_END, &self.label)?;
         let alg = CHECKSUM_ALG.as_bytes();
@@ -92,7 +92,7 @@ impl Header {
         write_field(&mut buf, UUID_OFFSET..UUID_END, &self.uuid)?;
         write_field(&mut buf, SUBSYSTEM_OFFSET..SUBSYSTEM_END, &self.subsystem)?;
         let offset = if is_primary { 0_u64 } else { self.size };
-        byte_access::write::u64_be(&mut buf, OFFSET_OFFSET, offset)
+        bytewise::write::u64_be(&mut buf, OFFSET_OFFSET, offset)
             .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
 
         fill_field(&mut buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
@@ -118,15 +118,15 @@ impl Header {
             return Err(Error::InvalidMagic);
         }
 
-        let version = byte_access::read::u16_be(data, VERSION_OFFSET)
+        let version = bytewise::read::u16_be(data, VERSION_OFFSET)
             .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
         if version != LUKS2_VERSION {
             return Err(Error::UnsupportedVersion(version));
         }
 
-        let header_size = byte_access::read::u64_be(data, SIZE_OFFSET)
+        let header_size = bytewise::read::u64_be(data, SIZE_OFFSET)
             .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
-        let sequence_id = byte_access::read::u64_be(data, SEQUENCE_ID_OFFSET)
+        let sequence_id = bytewise::read::u64_be(data, SEQUENCE_ID_OFFSET)
             .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
 
         let label = read_fixed::<48>(data, LABEL_OFFSET..LABEL_END)?;
@@ -181,7 +181,7 @@ fn read_slice(data: &[u8], range: Range<usize>) -> Result<&[u8]> {
     let len = range_len(&range, data.len())
         .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))?;
 
-    byte_access::read::bytes(data, range.start, len)
+    bytewise::read::bytes(data, range.start, len)
         .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))
 }
 
@@ -192,7 +192,7 @@ fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N
         return Err(Error::InvalidField("slice size mismatch".into()));
     }
 
-    byte_access::read::array::<N>(data, range.start)
+    bytewise::read::array::<N>(data, range.start)
         .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))
 }
 
@@ -203,7 +203,7 @@ fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
         return Err(Error::InvalidField("header write size mismatch".into()));
     }
 
-    byte_access::write::bytes(buf, range.start, src)
+    bytewise::write::bytes(buf, range.start, src)
         .map_err(|_error| Error::InvalidField("header write out of bounds".into()))
 }
 
@@ -211,7 +211,7 @@ fn fill_field(buf: &mut [u8], range: Range<usize>, value: u8) -> Result<()> {
     let len = range_len(&range, buf.len())
         .ok_or_else(|| Error::InvalidField("header fill out of bounds".into()))?;
 
-    byte_access::write::fill(buf, range.start, len, value)
+    bytewise::write::fill(buf, range.start, len, value)
         .map_err(|_error| Error::InvalidField("header fill out of bounds".into()))
 }
 
@@ -220,7 +220,7 @@ fn write_prefix(dst: &mut [u8], src: &[u8], len: usize) -> Result<()> {
         .get(..len)
         .ok_or_else(|| Error::InvalidField("source prefix out of bounds".into()))?;
 
-    byte_access::write::bytes(dst, 0, source)
+    bytewise::write::bytes(dst, 0, source)
         .map_err(|_error| Error::InvalidField("destination prefix out of bounds".into()))
 }
 
@@ -332,7 +332,7 @@ mod tests {
         let serialized = header.serialize(true).unwrap();
 
         // ASSERT
-        let version = byte_access::read::u16_be(&serialized, VERSION_OFFSET).unwrap();
+        let version = bytewise::read::u16_be(&serialized, VERSION_OFFSET).unwrap();
         assert_eq!(version, LUKS2_VERSION);
     }
 
@@ -396,7 +396,7 @@ mod tests {
         let mut header = Header::new(uuid, "test").unwrap();
         let mut serialized = header.serialize(true).unwrap();
 
-        byte_access::write::u16_be(&mut serialized, VERSION_OFFSET, 1).unwrap();
+        bytewise::write::u16_be(&mut serialized, VERSION_OFFSET, 1).unwrap();
 
         // ACT
         let result = Header::parse(&serialized);
@@ -442,7 +442,7 @@ mod tests {
         let serialized_primary = header.serialize(true).unwrap();
 
         // ASSERT
-        let offset_primary = byte_access::read::u64_be(&serialized_primary, OFFSET_OFFSET).unwrap();
+        let offset_primary = bytewise::read::u64_be(&serialized_primary, OFFSET_OFFSET).unwrap();
         assert_eq!(offset_primary, 0);
 
         // ACT
@@ -450,7 +450,7 @@ mod tests {
 
         // ASSERT
         let offset_secondary =
-            byte_access::read::u64_be(&serialized_secondary, OFFSET_OFFSET).unwrap();
+            bytewise::read::u64_be(&serialized_secondary, OFFSET_OFFSET).unwrap();
         assert_eq!(offset_secondary, DEFAULT_SIZE);
     }
 

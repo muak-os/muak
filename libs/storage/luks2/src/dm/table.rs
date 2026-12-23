@@ -32,7 +32,7 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
 
     let mut header = DmIoctl::with_name(params.name, usize_to_u32(buffer_size)?)?;
     header.target_count = 1;
-    byte_access::write::bytes(&mut buffer, 0, dm_ioctl_bytes(&header))?;
+    bytewise::write::bytes(&mut buffer, 0, dm_ioctl_bytes(&header))?;
 
     let mut target = DmTargetSpec {
         sector_start: 0,
@@ -42,16 +42,16 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
         target_type: [0_u8; 16],
     };
     copy_prefix(&mut target.target_type, TARGET_TYPE);
-    byte_access::write::bytes(&mut buffer, header_size, dm_target_spec_bytes(&target))?;
+    bytewise::write::bytes(&mut buffer, header_size, dm_target_spec_bytes(&target))?;
 
     let params_offset = header_size
         .checked_add(target_spec_size)
         .ok_or_else(|| Error::InvalidField("dm params offset overflow".into()))?;
-    byte_access::write::bytes(&mut buffer, params_offset, params_bytes)?;
+    bytewise::write::bytes(&mut buffer, params_offset, params_bytes)?;
     let terminator_offset = params_offset
         .checked_add(params_bytes.len())
         .ok_or_else(|| Error::InvalidField("dm params terminator overflow".into()))?;
-    byte_access::write::byte(&mut buffer, terminator_offset, 0)?;
+    bytewise::write::byte(&mut buffer, terminator_offset, 0)?;
 
     Ok(buffer)
 }
@@ -168,7 +168,7 @@ mod tests {
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = byte_access::write::bytes(&mut buffer, 1, &[1, 2]).map_err(Error::from);
+        let result = bytewise::write::bytes(&mut buffer, 1, &[1, 2]).map_err(Error::from);
 
         // ASSERT
         assert!(
@@ -182,7 +182,7 @@ mod tests {
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = byte_access::write::bytes(&mut buffer, usize::MAX, &[1]).map_err(Error::from);
+        let result = bytewise::write::bytes(&mut buffer, usize::MAX, &[1]).map_err(Error::from);
 
         // ASSERT
         assert!(
@@ -196,7 +196,7 @@ mod tests {
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = byte_access::write::byte(&mut buffer, 2, 1).map_err(Error::from);
+        let result = bytewise::write::byte(&mut buffer, 2, 1).map_err(Error::from);
 
         // ASSERT
         assert!(

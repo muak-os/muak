@@ -17,7 +17,7 @@ alloc = []
 thiserror = { workspace = true, default-features = false }
 
 # Internal
-byte-access = { workspace = true }
+bytewise = { workspace = true }
 
 [lints]
 workspace = true

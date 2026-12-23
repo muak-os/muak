@@ -1,4 +1,4 @@
-# byte-access
+# bytewise
 
 No std, safe, sans-io, allocation-free checked byte-slice read and write primitives
 
@@ -8,12 +8,12 @@ No std, safe, sans-io, allocation-free checked byte-slice read and write primiti
 - `write`: checked writes of scalars, byte slices, and fills into a `&mut [u8]`
 - `Reader`: sequential cursor over a `&[u8]` that advances only on success
 - `Writer`: sequential cursor over a `&mut [u8]` that advances only on success
-- `ByteAccessError`: `Truncated`, `TooSmall`, and `Overflow` failures with exact sizes, with a `Result<T>` alias
+- `BytewiseError`: `Truncated`, `TooSmall`, and `Overflow` failures with exact sizes, with a `Result<T>` alias
 
 ## Example
 
 ```rust
-let value = byte_access::read::u16_be(&[0x12, 0x34], 0).unwrap();
+let value = bytewise::read::u16_be(&[0x12, 0x34], 0).unwrap();
 assert_eq!(value, 0x1234);
 ```
 

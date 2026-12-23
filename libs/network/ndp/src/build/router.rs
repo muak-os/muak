@@ -2,7 +2,7 @@
 
 use core::net::Ipv6Addr;
 
-use byte_access::Writer;
+use bytewise::Writer;
 
 use super::write_link_layer;
 use crate::error::{NdpError, Result};

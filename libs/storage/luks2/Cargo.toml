@@ -27,7 +27,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 # Internal
-byte-access = { workspace = true }
+bytewise = { workspace = true }
 blockdev = { workspace = true, features = ["linux"] }
 
 # System

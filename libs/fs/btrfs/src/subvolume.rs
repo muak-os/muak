@@ -122,7 +122,7 @@ fn copy_name(dest: &mut [u8; BTRFS_PATH_NAME_MAX + 1], name: &str) {
     let Some(src) = name_bytes.get(..copy_len) else {
         return;
     };
-    let Ok(()) = byte_access::write::bytes(dest, 0, src) else {
+    let Ok(()) = bytewise::write::bytes(dest, 0, src) else {
         return;
     };
 }

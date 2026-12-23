@@ -25,7 +25,7 @@ pub(crate) fn seal(
     destination: Ipv6Addr,
 ) -> Result<&mut [u8]> {
     let sum = checksum(source, destination, written);
-    byte_access::write::u16_be(written, CHECKSUM, sum)?;
+    bytewise::write::u16_be(written, CHECKSUM, sum)?;
 
     Ok(written)
 }

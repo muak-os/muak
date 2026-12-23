@@ -70,11 +70,11 @@ pub(crate) fn slot_range(number: u32) -> Option<Range<usize>> {
 
 fn encode_slot(partition: &Partition, slot: &mut [u8]) -> Option<()> {
     slot.fill(0);
-    byte_access::write::bytes(slot, ENT_TYPE_GUID, &partition.type_guid).ok()?;
-    byte_access::write::bytes(slot, ENT_UNIQUE_GUID, &partition.unique_guid).ok()?;
-    byte_access::write::u64_le(slot, ENT_STARTING_LBA, partition.starting_lba).ok()?;
-    byte_access::write::u64_le(slot, ENT_ENDING_LBA, partition.ending_lba).ok()?;
-    byte_access::write::u64_le(slot, ENT_ATTRIBUTES, partition.attributes).ok()?;
+    bytewise::write::bytes(slot, ENT_TYPE_GUID, &partition.type_guid).ok()?;
+    bytewise::write::bytes(slot, ENT_UNIQUE_GUID, &partition.unique_guid).ok()?;
+    bytewise::write::u64_le(slot, ENT_STARTING_LBA, partition.starting_lba).ok()?;
+    bytewise::write::u64_le(slot, ENT_ENDING_LBA, partition.ending_lba).ok()?;
+    bytewise::write::u64_le(slot, ENT_ATTRIBUTES, partition.attributes).ok()?;
 
     write_name(slot, partition.name.as_units())
 }
@@ -84,35 +84,35 @@ fn write_name(slot: &mut [u8], units: &[u16]) -> Option<()> {
         let offset = index
             .checked_mul(2)
             .and_then(|offset| ENT_NAME_START.checked_add(offset))?;
-        byte_access::write::u16_le(slot, offset, *unit).ok()?;
+        bytewise::write::u16_le(slot, offset, *unit).ok()?;
     }
 
     Some(())
 }
 
 fn decode_slot(slot: &[u8]) -> Option<Partition> {
-    let type_guid = byte_access::read::array::<16>(slot, ENT_TYPE_GUID).ok()?;
+    let type_guid = bytewise::read::array::<16>(slot, ENT_TYPE_GUID).ok()?;
     if type_guid == [0; 16] {
         return None;
     }
-    let unique_guid = byte_access::read::array::<16>(slot, ENT_UNIQUE_GUID).ok()?;
+    let unique_guid = bytewise::read::array::<16>(slot, ENT_UNIQUE_GUID).ok()?;
 
     Some(Partition {
         type_guid,
         unique_guid,
-        starting_lba: byte_access::read::u64_le(slot, ENT_STARTING_LBA).ok()?,
-        ending_lba: byte_access::read::u64_le(slot, ENT_ENDING_LBA).ok()?,
-        attributes: byte_access::read::u64_le(slot, ENT_ATTRIBUTES).ok()?,
+        starting_lba: bytewise::read::u64_le(slot, ENT_STARTING_LBA).ok()?,
+        ending_lba: bytewise::read::u64_le(slot, ENT_ENDING_LBA).ok()?,
+        attributes: bytewise::read::u64_le(slot, ENT_ATTRIBUTES).ok()?,
         name: decode_name(slot)?,
     })
 }
 
 fn decode_name(slot: &[u8]) -> Option<Name> {
-    let raw = byte_access::read::bytes(slot, ENT_NAME_START, ENT_NAME_MAX_BYTES).ok()?;
+    let raw = bytewise::read::bytes(slot, ENT_NAME_START, ENT_NAME_MAX_BYTES).ok()?;
     let mut units = [0_u16; UNITS];
     for (index, unit) in units.iter_mut().enumerate() {
         let offset = index.checked_mul(2)?;
-        *unit = byte_access::read::u16_le(raw, offset).ok()?;
+        *unit = bytewise::read::u16_le(raw, offset).ok()?;
     }
 
     Some(Name::from_units(&units))

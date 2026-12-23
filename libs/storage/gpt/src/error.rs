@@ -1,6 +1,6 @@
 //! Error type and shared result alias.
 
-use byte_access::error::ByteAccessError;
+use bytewise::error::BytewiseError;
 use thiserror::Error;
 
 /// Errors returned by GPT operations.
@@ -200,8 +200,8 @@ pub enum PlacementError {
     DiskGrowthOverflow,
 }
 
-impl From<ByteAccessError> for GptError {
-    fn from(_error: ByteAccessError) -> Self {
+impl From<BytewiseError> for GptError {
+    fn from(_error: BytewiseError) -> Self {
         Self::HeaderTruncated
     }
 }
@@ -271,18 +271,18 @@ mod tests {
     }
 
     #[test]
-    fn truncated_maps_byte_access_errors_to_header_truncated() {
+    fn truncated_maps_bytewise_errors_to_header_truncated() {
         // ARRANGE
         let errors = [
-            ByteAccessError::Truncated {
+            BytewiseError::Truncated {
                 available: 0,
                 required: 8,
             },
-            ByteAccessError::TooSmall {
+            BytewiseError::TooSmall {
                 capacity: 0,
                 required: 8,
             },
-            ByteAccessError::Overflow,
+            BytewiseError::Overflow,
         ];
 
         // ACT

@@ -52,8 +52,8 @@ pub(crate) fn dot_entries(me: u32, parent: u32) -> Result<[u8; DOT_BYTES]> {
     let mut entries = [0_u8; DOT_BYTES];
     let dot = entry(&dotted(b"."), ATTR_DIRECTORY, me, 0)?;
     let dotdot = entry(&dotted(b".."), ATTR_DIRECTORY, parent, 0)?;
-    byte_access::write::bytes(&mut entries, 0, &dot)?;
-    byte_access::write::bytes(&mut entries, BYTES, &dotdot)?;
+    bytewise::write::bytes(&mut entries, 0, &dot)?;
+    bytewise::write::bytes(&mut entries, BYTES, &dotdot)?;
 
     Ok(entries)
 }
@@ -65,24 +65,24 @@ pub(crate) fn volume_label(label: &[u8; short::NAME_LEN]) -> Result<[u8; BYTES]>
 
 fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> Result<[u8; BYTES]> {
     let mut encoded = [0_u8; BYTES];
-    byte_access::write::bytes(&mut encoded, 0, name)?;
-    byte_access::write::byte(&mut encoded, 11, attr)?;
-    byte_access::write::u16_le(&mut encoded, 14, FIXED_TIME)?;
-    byte_access::write::u16_le(&mut encoded, 16, FIXED_DATE)?;
-    byte_access::write::u16_le(&mut encoded, 18, FIXED_DATE)?;
-    byte_access::write::u16_le(
+    bytewise::write::bytes(&mut encoded, 0, name)?;
+    bytewise::write::byte(&mut encoded, 11, attr)?;
+    bytewise::write::u16_le(&mut encoded, 14, FIXED_TIME)?;
+    bytewise::write::u16_le(&mut encoded, 16, FIXED_DATE)?;
+    bytewise::write::u16_le(&mut encoded, 18, FIXED_DATE)?;
+    bytewise::write::u16_le(
         &mut encoded,
         20,
         u16::try_from(cluster >> 16_u32).unwrap_or(0),
     )?;
-    byte_access::write::u16_le(&mut encoded, 22, FIXED_TIME)?;
-    byte_access::write::u16_le(&mut encoded, 24, FIXED_DATE)?;
-    byte_access::write::u16_le(
+    bytewise::write::u16_le(&mut encoded, 22, FIXED_TIME)?;
+    bytewise::write::u16_le(&mut encoded, 24, FIXED_DATE)?;
+    bytewise::write::u16_le(
         &mut encoded,
         26,
         u16::try_from(cluster & 0xFFFF).unwrap_or(0),
     )?;
-    byte_access::write::u32_le(&mut encoded, 28, size)?;
+    bytewise::write::u32_le(&mut encoded, 28, size)?;
 
     Ok(encoded)
 }
@@ -122,13 +122,13 @@ mod tests {
 
         // ACT
         let dates = [
-            byte_access::read::u16_le(&encoded, 16).unwrap(),
-            byte_access::read::u16_le(&encoded, 18).unwrap(),
-            byte_access::read::u16_le(&encoded, 24).unwrap(),
+            bytewise::read::u16_le(&encoded, 16).unwrap(),
+            bytewise::read::u16_le(&encoded, 18).unwrap(),
+            bytewise::read::u16_le(&encoded, 24).unwrap(),
         ];
         let times = [
-            byte_access::read::u16_le(&encoded, 14).unwrap(),
-            byte_access::read::u16_le(&encoded, 22).unwrap(),
+            bytewise::read::u16_le(&encoded, 14).unwrap(),
+            bytewise::read::u16_le(&encoded, 22).unwrap(),
         ];
 
         // ASSERT
@@ -150,17 +150,17 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            byte_access::read::u16_le(&encoded, 20).unwrap(),
+            bytewise::read::u16_le(&encoded, 20).unwrap(),
             0x0001,
             "first cluster high word"
         );
         assert_eq!(
-            byte_access::read::u16_le(&encoded, 26).unwrap(),
+            bytewise::read::u16_le(&encoded, 26).unwrap(),
             0x2345,
             "first cluster low word"
         );
         assert_eq!(
-            byte_access::read::u32_le(&encoded, 28).unwrap(),
+            bytewise::read::u32_le(&encoded, 28).unwrap(),
             7,
             "file size"
         );
@@ -180,12 +180,12 @@ mod tests {
         assert_eq!(dot.get(11), Some(&ATTR_DIRECTORY), "`.` attribute");
         assert_eq!(dotdot.get(11), Some(&ATTR_DIRECTORY), "`..` attribute");
         assert_eq!(
-            byte_access::read::u16_le(dot, 26).unwrap(),
+            bytewise::read::u16_le(dot, 26).unwrap(),
             9,
             "`.` points at itself"
         );
         assert_eq!(
-            byte_access::read::u16_le(dotdot, 26).unwrap(),
+            bytewise::read::u16_le(dotdot, 26).unwrap(),
             2,
             "`..` points at the parent"
         );
@@ -206,13 +206,9 @@ mod tests {
             "label bytes"
         );
         assert_eq!(encoded.get(11), Some(&ATTR_VOLUME_ID), "attribute");
+        assert_eq!(bytewise::read::u32_le(&encoded, 28).unwrap(), 0, "no size");
         assert_eq!(
-            byte_access::read::u32_le(&encoded, 28).unwrap(),
-            0,
-            "no size"
-        );
-        assert_eq!(
-            byte_access::read::u16_le(&encoded, 26).unwrap(),
+            bytewise::read::u16_le(&encoded, 26).unwrap(),
             0,
             "no cluster"
         );

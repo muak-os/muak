@@ -2,7 +2,7 @@
 
 use core::net::Ipv4Addr;
 
-use byte_access::Writer;
+use bytewise::Writer;
 
 use super::Addr;
 use crate::checksum;
@@ -54,7 +54,7 @@ pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     if segment.len() < HEADER_LEN {
         return Err(IpError::Truncated(segment.len(), HEADER_LEN));
     }
-    let udp_len = usize::from(byte_access::read::u16_be(segment, 4)?);
+    let udp_len = usize::from(bytewise::read::u16_be(segment, 4)?);
     if udp_len < HEADER_LEN {
         return Err(IpError::Truncated(udp_len, HEADER_LEN));
     }
@@ -65,11 +65,11 @@ pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     Ok((
         Addr {
             ip: header.src,
-            port: byte_access::read::u16_be(segment, 0)?,
+            port: bytewise::read::u16_be(segment, 0)?,
         },
         Addr {
             ip: header.dst,
-            port: byte_access::read::u16_be(segment, 2)?,
+            port: bytewise::read::u16_be(segment, 2)?,
         },
         payload,
     ))
@@ -93,7 +93,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
     } else {
         udp_checksum
     };
-    byte_access::write::u16_be(segment, CHECKSUM_OFFSET, udp_checksum)?;
+    bytewise::write::u16_be(segment, CHECKSUM_OFFSET, udp_checksum)?;
 
     Ok(())
 }

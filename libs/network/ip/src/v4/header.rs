@@ -2,7 +2,7 @@
 
 use core::net::Ipv4Addr;
 
-use byte_access::Writer;
+use bytewise::Writer;
 
 use crate::checksum;
 use crate::error::{IpError, Result};
@@ -62,7 +62,7 @@ pub fn build(
     let head = writer.finish();
 
     let ip_checksum = checksum::sum(head);
-    byte_access::write::u16_be(head, CHECKSUM_OFFSET, ip_checksum)?;
+    bytewise::write::u16_be(head, CHECKSUM_OFFSET, ip_checksum)?;
 
     Ok(head)
 }
@@ -78,11 +78,11 @@ pub fn parse(buf: &[u8]) -> Result<Header> {
     if buf.len() < IPV4_LEN {
         return Err(IpError::Truncated(buf.len(), IPV4_LEN));
     }
-    let ihl = usize::from(byte_access::read::byte(buf, 0)? & 0x0F).saturating_mul(4);
+    let ihl = usize::from(bytewise::read::byte(buf, 0)? & 0x0F).saturating_mul(4);
     if ihl < IPV4_LEN || buf.len() < ihl {
         return Err(IpError::BadIhl(ihl));
     }
-    let total_len = usize::from(byte_access::read::u16_be(buf, 2)?);
+    let total_len = usize::from(bytewise::read::u16_be(buf, 2)?);
     if total_len < ihl {
         return Err(IpError::Truncated(total_len, ihl));
     }
@@ -92,10 +92,10 @@ pub fn parse(buf: &[u8]) -> Result<Header> {
 
     Ok(Header {
         ihl,
-        protocol: byte_access::read::byte(buf, 9)?,
+        protocol: bytewise::read::byte(buf, 9)?,
         total_len,
-        src: Ipv4Addr::from(byte_access::read::array::<4>(buf, 12)?),
-        dst: Ipv4Addr::from(byte_access::read::array::<4>(buf, 16)?),
+        src: Ipv4Addr::from(bytewise::read::array::<4>(buf, 12)?),
+        dst: Ipv4Addr::from(bytewise::read::array::<4>(buf, 16)?),
     })
 }
 
