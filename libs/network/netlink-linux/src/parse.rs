@@ -3,16 +3,66 @@
 use core::net::IpAddr;
 
 use mac::Mac;
+use netlink_packet_core::NetlinkPayload;
 use netlink_packet_route::RouteNetlinkMessage;
 use netlink_packet_route::address::AddressAttribute;
 use netlink_packet_route::link::{InfoBond, InfoData, LinkAttribute, LinkInfo, LinkMessage};
 use netmodel::{Address, Link, LinkEvent, LinkId, LinkState, Name, bond};
 
-use crate::{carrier, kind};
+use crate::{Message, carrier, kind};
 
 const DEFAULT_MTU: u32 = 1500;
 
-pub(crate) fn link(message: &RouteNetlinkMessage) -> Option<Link> {
+/// Parses a link snapshot from a link reply message.
+#[must_use = "the parsed link must be stored or forwarded"]
+pub fn link(message: &Message) -> Option<Link> {
+    link_reply(inner(message)?)
+}
+
+/// Parses an assigned address from an address reply message.
+#[must_use = "the parsed address must be stored or forwarded"]
+pub fn address(message: &Message) -> Option<Address> {
+    address_reply(inner(message)?)
+}
+
+/// Parses the link index and assigned address from an address reply message.
+#[must_use = "the parsed index and address must be stored or forwarded"]
+pub fn address_index(message: &Message) -> Option<(u32, Address)> {
+    let inner = inner(message)?;
+    let (RouteNetlinkMessage::NewAddress(ref reply) | RouteNetlinkMessage::GetAddress(ref reply)) =
+        *inner
+    else {
+        return None;
+    };
+
+    Some((reply.header.index, address_reply(inner)?))
+}
+
+/// Parses link lifecycle events from a route netlink notification.
+#[must_use = "the parsed event must be dispatched or dropped intentionally"]
+pub fn event(message: &Message, previous: Option<LinkState>) -> Option<LinkEvent> {
+    event_reply(inner(message)?, previous)
+}
+
+/// Returns the removed link identifier from a link deletion notification.
+#[must_use = "the removed link identifier must be stored or dropped intentionally"]
+pub fn deleted_link(message: &Message) -> Option<LinkId> {
+    let RouteNetlinkMessage::DelLink(ref message) = *inner(message)? else {
+        return None;
+    };
+
+    Some(LinkId::new(message.header.index))
+}
+
+const fn inner(message: &Message) -> Option<&RouteNetlinkMessage> {
+    let NetlinkPayload::InnerMessage(ref reply) = message.payload else {
+        return None;
+    };
+
+    Some(reply)
+}
+
+fn link_reply(message: &RouteNetlinkMessage) -> Option<Link> {
     let (RouteNetlinkMessage::NewLink(ref message) | RouteNetlinkMessage::GetLink(ref message)) =
         *message
     else {
@@ -36,7 +86,7 @@ pub(crate) fn link(message: &RouteNetlinkMessage) -> Option<Link> {
     })
 }
 
-pub(crate) fn address(message: &RouteNetlinkMessage) -> Option<Address> {
+fn address_reply(message: &RouteNetlinkMessage) -> Option<Address> {
     let (RouteNetlinkMessage::NewAddress(ref message)
     | RouteNetlinkMessage::GetAddress(ref message)) = *message
     else {
@@ -51,10 +101,7 @@ pub(crate) fn address(message: &RouteNetlinkMessage) -> Option<Address> {
     })
 }
 
-pub(crate) fn event(
-    message: &RouteNetlinkMessage,
-    previous: Option<LinkState>,
-) -> Option<LinkEvent> {
+fn event_reply(message: &RouteNetlinkMessage, previous: Option<LinkState>) -> Option<LinkEvent> {
     if let RouteNetlinkMessage::DelLink(ref message) = *message {
         return Some(LinkEvent::Deleted {
             name: link_name(message)?,
@@ -192,6 +239,22 @@ mod tests {
     };
 
     use super::*;
+
+    fn link(message: &RouteNetlinkMessage) -> Option<Link> {
+        link_reply(message)
+    }
+
+    fn address(message: &RouteNetlinkMessage) -> Option<Address> {
+        address_reply(message)
+    }
+
+    fn event(message: &RouteNetlinkMessage, previous: Option<LinkState>) -> Option<LinkEvent> {
+        event_reply(message, previous)
+    }
+
+    fn address_index(message: &RouteNetlinkMessage) -> Option<(u32, Address)> {
+        super::address_index(&Message::from(message.clone()))
+    }
 
     fn link_message(
         index: u32,
@@ -585,7 +648,7 @@ mod tests {
         );
 
         // ACT
-        let parsed = crate::parse_address_index(&message);
+        let parsed = address_index(&message);
 
         // ASSERT
         assert_eq!(parsed, Some(expected));
@@ -601,7 +664,7 @@ mod tests {
         ));
 
         // ACT
-        let parsed = crate::parse_address_index(&message);
+        let parsed = address_index(&message);
 
         // ASSERT
         assert_eq!(
@@ -622,7 +685,7 @@ mod tests {
         let message = RouteNetlinkMessage::NewLink(LinkMessage::default());
 
         // ACT
-        let parsed = crate::parse_address_index(&message);
+        let parsed = address_index(&message);
 
         // ASSERT
         assert_eq!(parsed, None);
@@ -920,5 +983,95 @@ mod tests {
 
         // ASSERT
         assert_eq!(parsed.map(|link| link.kind), Some(LinkKind::Virtual));
+    }
+
+    #[test]
+    fn public_parsers_read_wrapped_messages() {
+        // ARRANGE
+        let reply = RouteNetlinkMessage::NewLink(link_message(
+            7,
+            "eth0",
+            LinkFlags::Up,
+            LinkFlags::empty(),
+        ));
+        let message = Message::from(reply);
+
+        // ACT
+        let parsed = super::link(&message);
+
+        // ASSERT
+        assert_eq!(parsed.map(|link| link.id), Some(LinkId::new(7)));
+    }
+
+    #[test]
+    fn public_event_parser_reads_wrapped_notifications() {
+        // ARRANGE
+        let reply = RouteNetlinkMessage::DelLink(link_message(
+            7,
+            "eth0",
+            LinkFlags::empty(),
+            LinkFlags::empty(),
+        ));
+        let message = Message::from(reply);
+
+        // ACT
+        let parsed = super::event(&message, None);
+
+        // ASSERT
+        assert_eq!(
+            parsed,
+            Some(LinkEvent::Deleted {
+                name: "eth0".parse().expect("valid name"),
+                id: LinkId::new(7),
+            })
+        );
+    }
+
+    #[test]
+    fn public_address_parsers_read_wrapped_replies() {
+        // ARRANGE
+        let reply = RouteNetlinkMessage::NewAddress(address_message(
+            7,
+            IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10)),
+            24,
+        ));
+        let message = Message::from(reply);
+
+        // ACT
+        let parsed = super::address(&message);
+        let indexed = super::address_index(&message);
+
+        // ASSERT
+        let expected = Address {
+            address: IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10)),
+            prefix_len: 24,
+        };
+        assert_eq!(parsed, Some(expected));
+        assert_eq!(indexed, Some((7, expected)));
+    }
+
+    #[test]
+    fn public_deleted_link_reports_the_removed_index() {
+        // ARRANGE
+        let deleted = Message::from(RouteNetlinkMessage::DelLink(link_message(
+            7,
+            "eth0",
+            LinkFlags::empty(),
+            LinkFlags::empty(),
+        )));
+        let updated = Message::from(RouteNetlinkMessage::NewLink(link_message(
+            7,
+            "eth0",
+            LinkFlags::empty(),
+            LinkFlags::empty(),
+        )));
+
+        // ACT
+        let removed = deleted_link(&deleted);
+        let kept = deleted_link(&updated);
+
+        // ASSERT
+        assert_eq!(removed, Some(LinkId::new(7)));
+        assert_eq!(kept, None);
     }
 }

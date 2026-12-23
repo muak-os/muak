@@ -5,9 +5,8 @@ use std::io;
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use net_sys_linux::error::NetSysError;
-use netlink_linux::Message;
-use netlink_packet_core::{ErrorMessage, NetlinkMessage, NetlinkPayload};
-use netlink_packet_route::RouteNetlinkMessage;
+use netlink_linux::reply::Outcome;
+use netlink_linux::{Message, Protocol};
 use netlink_proto::sys::{SocketAddr, protocols};
 use netlink_proto::{Connection, ConnectionHandle, Error};
 use netlink_sys::{AsyncSocket as _, TokioSocket};
@@ -28,8 +27,8 @@ pub(crate) const ALREADY_PRESENT: &[i32] = &[libc::EEXIST];
 // Raw errno values reported when the targeted link no longer exists.
 const MISSING_LINK: &[i32] = &[libc::ENODEV, libc::ENOENT];
 
-pub(crate) type Handle = ConnectionHandle<RouteNetlinkMessage>;
-pub(crate) type Messages = UnboundedReceiver<(NetlinkMessage<RouteNetlinkMessage>, SocketAddr)>;
+pub(crate) type Handle = ConnectionHandle<Protocol>;
+pub(crate) type Messages = UnboundedReceiver<(Message, SocketAddr)>;
 
 /// Multicast mask for the route netlink link notification group.
 pub(crate) const fn link_membership() -> u32 {
@@ -39,7 +38,7 @@ pub(crate) const fn link_membership() -> u32 {
 pub(crate) fn connect() -> Result<(Handle, Messages)> {
     let runtime = tokio::runtime::Handle::try_current().map_err(|_error| TokioError::NoRuntime)?;
     let (mut connection, handle, messages) = netlink_proto::new_connection_with_socket::<
-        RouteNetlinkMessage,
+        Protocol,
         TokioSocket,
     >(protocols::NETLINK_ROUTE)?;
     subscribe(&mut connection)?;
@@ -51,22 +50,22 @@ pub(crate) fn connect() -> Result<(Handle, Messages)> {
 pub(crate) async fn execute(handle: &Handle, message: Message) -> Result<()> {
     let mut responses = handle.request(message, kernel()).map_err(request_error)?;
     while let Some(message) = responses.next().await {
-        check(message.payload)?;
+        if let Outcome::Reject(error) = netlink_linux::reply::classify(message) {
+            return Err(TokioError::Io(error));
+        }
     }
 
     Ok(())
 }
 
-pub(crate) async fn collect(handle: &Handle, message: Message) -> Result<Vec<RouteNetlinkMessage>> {
+pub(crate) async fn collect(handle: &Handle, message: Message) -> Result<Vec<Message>> {
     let mut responses = handle.request(message, kernel()).map_err(request_error)?;
     let mut replies = Vec::new();
     while let Some(message) = responses.next().await {
-        if let NetlinkPayload::Error(error) = message.payload {
-            reject(&error)?;
-            continue;
-        }
-        if let NetlinkPayload::InnerMessage(inner) = message.payload {
-            replies.push(inner);
+        match netlink_linux::reply::classify(message) {
+            Outcome::Reject(error) => return Err(TokioError::Io(error)),
+            Outcome::Reply(reply) => replies.push(reply),
+            Outcome::Ack | Outcome::Other | Outcome::Overrun => {}
         }
     }
 
@@ -74,11 +73,11 @@ pub(crate) async fn collect(handle: &Handle, message: Message) -> Result<Vec<Rou
 }
 
 pub(crate) async fn links(handle: &Handle) -> Result<Vec<netmodel::Link>> {
-    let replies = collect(handle, netlink_linux::get_links()).await?;
+    let replies = collect(handle, netlink_linux::request::get_links()).await?;
 
     Ok(replies
         .iter()
-        .filter_map(netlink_linux::parse_link)
+        .filter_map(netlink_linux::parse::link)
         .collect())
 }
 
@@ -118,7 +117,7 @@ pub(crate) fn tolerate(result: Result<()>, errnos: &[i32]) -> Result<()> {
     }
 }
 
-fn subscribe(connection: &mut Connection<RouteNetlinkMessage, TokioSocket>) -> Result<()> {
+fn subscribe(connection: &mut Connection<Protocol, TokioSocket>) -> Result<()> {
     connection
         .socket_mut()
         .socket_mut()
@@ -131,23 +130,7 @@ fn kernel() -> SocketAddr {
     SocketAddr::new(0, 0)
 }
 
-fn check(payload: NetlinkPayload<RouteNetlinkMessage>) -> Result<()> {
-    let NetlinkPayload::Error(error) = payload else {
-        return Ok(());
-    };
-
-    reject(&error)
-}
-
-fn reject(error: &ErrorMessage) -> Result<()> {
-    if error.code.is_some() {
-        return Err(TokioError::Io(error.to_io()));
-    }
-
-    Ok(())
-}
-
-fn request_error(error: Error<RouteNetlinkMessage>) -> io::Error {
+fn request_error(error: Error<Protocol>) -> io::Error {
     match error {
         Error::ConnectionClosed => {
             io::Error::new(io::ErrorKind::BrokenPipe, "netlink connection closed")
@@ -159,24 +142,13 @@ fn request_error(error: Error<RouteNetlinkMessage>) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroI32;
-
-    use netlink_packet_core::{ErrorBuffer, Parseable as _};
-
     use super::*;
-
-    fn nack(code: i32) -> ErrorMessage {
-        let bytes = code.to_le_bytes();
-        let buffer = ErrorBuffer::new_checked(&bytes).expect("error buffer");
-
-        ErrorMessage::parse(&buffer).expect("parsed error message")
-    }
 
     #[tokio::test]
     async fn subscription_joins_the_link_group() {
         // ARRANGE
         let (mut connection, _handle, _messages) = netlink_proto::new_connection_with_socket::<
-            RouteNetlinkMessage,
+            Protocol,
             TokioSocket,
         >(protocols::NETLINK_ROUTE)
         .expect("netlink connection");
@@ -198,23 +170,30 @@ mod tests {
 
     #[test]
     fn connect_requires_a_running_runtime() {
-        // ARRANGE & ACT
+        // ARRANGE
+        let expected = TokioError::NoRuntime;
+
+        // ACT
         let result = connect();
 
         // ASSERT
-        assert!(matches!(result, Err(TokioError::NoRuntime)));
+        assert_eq!(
+            result.err().map(|error| error.to_string()),
+            Some(expected.to_string())
+        );
     }
 
     #[test]
-    fn acknowledgment_is_success() {
+    fn closed_connection_maps_to_broken_pipe() {
         // ARRANGE
-        let payload = NetlinkPayload::Error(ErrorMessage::default());
+        let error = Error::<Protocol>::ConnectionClosed;
 
         // ACT
-        let result = check(payload);
+        let error = request_error(error);
 
         // ASSERT
-        result.expect("acknowledgment is accepted");
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(error.to_string(), "netlink connection closed");
     }
 
     #[test]
@@ -225,20 +204,6 @@ mod tests {
 
             // ACT
             let result = tolerate(Err(error), ALREADY_ABSENT);
-
-            // ASSERT
-            assert!(result.is_ok(), "errno {code} should be tolerated");
-        }
-    }
-
-    #[test]
-    fn kernel_nack_errno_reaches_the_absent_set() {
-        for code in [libc::ESRCH, libc::ENODEV] {
-            // ARRANGE
-            let payload = NetlinkPayload::Error(nack(-code));
-
-            // ACT
-            let result = tolerate(check(payload), ALREADY_ABSENT);
 
             // ASSERT
             assert!(result.is_ok(), "errno {code} should be tolerated");
@@ -288,21 +253,5 @@ mod tests {
 
         // ASSERT
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn kernel_rejection_becomes_an_io_error() {
-        // ARRANGE
-        let code = NonZeroI32::new(17_i32).expect("nonzero errno");
-        let payload = NetlinkPayload::Error(nack(-code.get()));
-
-        // ACT
-        let result = check(payload);
-
-        // ASSERT
-        assert!(matches!(
-            result,
-            Err(TokioError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists
-        ));
     }
 }
