@@ -5,7 +5,7 @@ use core::mem::size_of;
 use super::accessors::{write_disk_key, write_u32};
 use super::layout::BTRFS_DEFAULT_NODESIZE_USIZE;
 use super::structures::{AsBytes, BtrfsDiskKey, BtrfsHeader, BtrfsItem};
-use super::write_bytes;
+use super::{CopyContext, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Offset where leaf item data begins after the header and item array.
@@ -84,8 +84,10 @@ impl LeafBuilder {
             &mut self.data,
             self.data_len,
             data,
-            "leaf data size overflow",
-            "leaf data exceeds capacity",
+            CopyContext {
+                overflow: "leaf data size overflow",
+                too_small: "leaf data exceeds capacity",
+            },
         )?;
         *slot = LeafEntry {
             objectid,
@@ -189,8 +191,10 @@ impl LeafBuilder {
                 node,
                 header_start,
                 &item_bytes,
-                "leaf item offset overflow",
-                "leaf item exceeds node size",
+                CopyContext {
+                    overflow: "leaf item offset overflow",
+                    too_small: "leaf item exceeds node size",
+                },
             )?;
 
             let data_start = BTRFS_LEAF_DATA_OFFSET
@@ -202,8 +206,10 @@ impl LeafBuilder {
                 node,
                 data_start,
                 source,
-                "leaf data offset overflow",
-                "leaf data exceeds node size",
+                CopyContext {
+                    overflow: "leaf data offset overflow",
+                    too_small: "leaf data exceeds node size",
+                },
             )?;
         }
 

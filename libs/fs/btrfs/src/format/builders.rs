@@ -8,7 +8,7 @@ use super::structures::{
     AsBytes as _, BTRFS_UUID_SIZE, BtrfsDevExtent, BtrfsDirItem, BtrfsDiskKey, BtrfsInodeItem,
     BtrfsInodeRef, BtrfsRootItem, BtrfsTimespec,
 };
-use super::write_bytes;
+use super::{CopyContext, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Directory item file type value.
@@ -340,8 +340,10 @@ pub(super) fn build_inode_ref(name: &[u8], out: &mut [u8]) -> Result<usize> {
         out,
         header_len,
         name,
-        "inode reference size overflow",
-        "inode reference buffer too small",
+        CopyContext {
+            overflow: "inode reference size overflow",
+            too_small: "inode reference buffer too small",
+        },
     )?;
 
     Ok(end)
@@ -381,8 +383,10 @@ pub(super) fn build_dir_item(
         out,
         header_len,
         name,
-        "directory item size overflow",
-        "directory item buffer too small",
+        CopyContext {
+            overflow: "directory item size overflow",
+            too_small: "directory item buffer too small",
+        },
     )?;
 
     Ok(end)

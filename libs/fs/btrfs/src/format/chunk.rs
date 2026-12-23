@@ -8,7 +8,7 @@ use core::mem::size_of;
 use super::accessors::{write_u16, write_u32, write_u64, write_uuid};
 use super::layout::{BTRFS_DEFAULT_SECTORSIZE, BTRFS_EXTENT_TREE_OBJECTID, BTRFS_STRIPE_LEN};
 use super::structures::{AsBytes as _, BTRFS_UUID_SIZE, BtrfsChunk, BtrfsStripe};
-use super::write_bytes;
+use super::{CopyContext, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Data block-group profile flag.
@@ -191,8 +191,10 @@ impl Builder {
                 out,
                 offset,
                 &stripe_bytes,
-                "chunk buffer size overflow",
-                "chunk buffer too small",
+                CopyContext {
+                    overflow: "chunk buffer size overflow",
+                    too_small: "chunk buffer too small",
+                },
             )?;
             offset = next_offset;
         }

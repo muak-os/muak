@@ -16,6 +16,12 @@ use context::Mkfs;
 use crate::error::{BtrfsError, Result};
 use crate::{FormatConfig, WriteAt};
 
+#[derive(Clone, Copy)]
+struct CopyContext {
+    overflow: &'static str,
+    too_small: &'static str,
+}
+
 #[cfg(feature = "std")]
 impl WriteAt for std::fs::File {
     fn write_at(&mut self, offset: u64, data: &[u8]) -> core::io::Result<()> {
@@ -38,28 +44,13 @@ pub(crate) fn build<W: WriteAt>(
     ctx.make_btrfs()
 }
 
-fn write_bytes(
-    dest: &mut [u8],
-    offset: usize,
-    src: &[u8],
-    overflow: &'static str,
-    too_small: &'static str,
-) -> Result<()> {
-    byte_access::write::bytes(dest, offset, src)
-        .map_err(|error| write_error(error, overflow, too_small))
-}
-
-const fn write_error(
-    error: ByteAccessError,
-    overflow: &'static str,
-    too_small: &'static str,
-) -> BtrfsError {
-    match error {
-        ByteAccessError::Overflow => BtrfsError::Mkfs(overflow),
+fn write_bytes(dest: &mut [u8], offset: usize, src: &[u8], context: CopyContext) -> Result<()> {
+    byte_access::write::bytes(dest, offset, src).map_err(|error| match error {
+        ByteAccessError::Overflow => BtrfsError::Mkfs(context.overflow),
         ByteAccessError::TooSmall { .. } | ByteAccessError::Truncated { .. } => {
-            BtrfsError::Mkfs(too_small)
+            BtrfsError::Mkfs(context.too_small)
         }
-    }
+    })
 }
 
 #[cfg(test)]

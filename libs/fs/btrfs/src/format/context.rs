@@ -23,7 +23,7 @@ use super::trees::{
     CsumTreeBuilder, DataRelocTreeBuilder, DevTreeBuilder, ExtentTreeBuilder, FreeSpaceTreeBuilder,
     FsTreeBuilder, RootTreeBuilder, TreeBuilder, TreeContext, UuidTreeBuilder,
 };
-use super::{FormatConfig, WriteAt, write_bytes};
+use super::{CopyContext, FormatConfig, WriteAt, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Final Btrfs filesystem magic value.
@@ -435,8 +435,10 @@ fn copy_into(dest: &mut [u8], offset: usize, src: &[u8]) -> Result<()> {
         dest,
         offset,
         src,
-        "copy offset overflow",
-        "copy exceeds destination buffer",
+        CopyContext {
+            overflow: "copy offset overflow",
+            too_small: "copy exceeds destination buffer",
+        },
     )
 }
 
