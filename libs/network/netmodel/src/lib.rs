@@ -89,3 +89,7 @@ pub type Ipv4Config = settings::Ipv4Config;
 /// IPv6 address provisioning configuration.
 #[cfg(feature = "alloc")]
 pub type Ipv6Config = settings::Ipv6Config;
+
+/// Configured address families exposed for enabled feature flags.
+#[cfg(feature = "alloc")]
+pub type Families<'a> = settings::Families<'a>;

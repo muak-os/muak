@@ -35,6 +35,42 @@ pub struct InterfaceConfig {
     pub bond: Option<bond::Config>,
 }
 
+impl InterfaceConfig {
+    /// Returns the configured address families enabled by crate features.
+    #[must_use = "callers need the exposed address families"]
+    pub const fn families(&self) -> Families<'_> {
+        Families {
+            v4: if cfg!(feature = "ipv4") {
+                self.ipv4.as_ref()
+            } else {
+                None
+            },
+            v6: if cfg!(feature = "ipv6") {
+                self.ipv6.as_ref()
+            } else {
+                None
+            },
+        }
+    }
+}
+
+/// Configured address families exposed for enabled feature flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Families<'a> {
+    /// Configured IPv4 settings, if IPv4 support is enabled.
+    pub v4: Option<&'a Ipv4Config>,
+    /// Configured IPv6 settings, if IPv6 support is enabled.
+    pub v6: Option<&'a Ipv6Config>,
+}
+
+impl Families<'_> {
+    /// Returns `true` when neither address family is exposed.
+    #[must_use = "callers need to branch on whether any family is exposed"]
+    pub const fn is_empty(&self) -> bool {
+        self.v4.is_none() && self.v6.is_none()
+    }
+}
+
 /// Kind of network interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterfaceKind {

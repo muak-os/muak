@@ -10,8 +10,8 @@ categories = ["network-programming"]
 
 [features]
 default = ["ipv4", "ipv6"]
-ipv4 = ["iface/ipv4"]
-ipv6 = ["iface/ipv6"]
+ipv4 = ["iface/ipv4", "netmodel/ipv4"]
+ipv6 = ["iface/ipv6", "netmodel/ipv6"]
 
 [dependencies]
 # Internal
