@@ -8,9 +8,10 @@ pub mod common;
 mod tests {
     use std::sync::mpsc::Receiver;
 
-    use tui::live::Options;
+    use tui::glyphs::Glyphs;
     use tui::live::steps::Steps;
     use tui::live::tracker::Tracked;
+    use tui::output::{Mode, Output};
     use tui::size::Size;
     use tui::style::Theme;
 
@@ -18,7 +19,17 @@ mod tests {
 
     fn tracked(verbose: bool) -> (Tracked, Steps, Receiver<String>) {
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, Options::new(true, Theme::plain())).expect("steps");
+        let steps = Steps::new(
+            screen,
+            Output {
+                mode: Mode::Rich,
+                theme: Theme::plain(),
+                glyphs: Glyphs::rich(),
+                size: Size::default(),
+                verbose: false,
+            },
+        )
+        .expect("steps");
         let tracked = Tracked::new(steps.handle(), verbose);
 
         (tracked, steps, rx)

@@ -111,8 +111,9 @@ mod tests {
     use std::io;
     use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
-    use tui::live::Options;
+    use tui::glyphs::Glyphs;
     use tui::live::steps::Steps;
+    use tui::output::{Mode, Output};
     use tui::screen::Screen;
     use tui::size::Size;
     use tui::style::Theme;
@@ -184,7 +185,17 @@ mod tests {
 
     fn reporter(verbose: bool) -> (Terminal, Steps, Receiver<String>) {
         let (screen, rx) = RecordingScreen::new(Size::new(80, 24));
-        let steps = Steps::new(screen, Options::new(true, Theme::plain())).expect("steps");
+        let steps = Steps::new(
+            screen,
+            Output {
+                mode: Mode::Rich,
+                theme: Theme::plain(),
+                glyphs: Glyphs::rich(),
+                size: Size::default(),
+                verbose: false,
+            },
+        )
+        .expect("steps");
         let reporter = Terminal::new(steps.handle(), verbose);
 
         (reporter, steps, rx)

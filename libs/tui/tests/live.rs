@@ -5,22 +5,36 @@
 pub mod common;
 
 use tui::glyphs::Glyphs;
-use tui::live::Options;
-use tui::output::Mode;
+use tui::output::{Mode, Output};
 use tui::size::Size;
 use tui::style::Theme;
 
 use crate::common::recording::{Recorder, collect};
 
-const fn options(tty: bool) -> Options {
-    Options::new(tty, Theme::plain())
+fn make_output(tty: bool) -> Output {
+    if tty {
+        Output {
+            mode: Mode::Rich,
+            theme: Theme::plain(),
+            glyphs: Glyphs::rich(),
+            size: Size::default(),
+            verbose: false,
+        }
+    } else {
+        Output {
+            mode: Mode::Plain,
+            theme: Theme::plain(),
+            glyphs: Glyphs::plain(),
+            size: Size::default(),
+            verbose: false,
+        }
+    }
 }
 
-fn quiet_options() -> Options {
-    Options {
-        tty: false,
-        theme: Theme::plain(),
+fn quiet_output() -> Output {
+    Output {
         mode: Mode::Quiet,
+        theme: Theme::plain(),
         glyphs: Glyphs::plain(),
         size: Size::default(),
         verbose: false,
@@ -38,7 +52,7 @@ mod tests {
     fn spinner_renders_updates_and_success() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(60, 10));
-        let spinner = Spinner::start(screen, "working", options(true)).unwrap();
+        let spinner = Spinner::start(screen, "working", make_output(true)).unwrap();
 
         // ACT
         spinner.update("still working");
@@ -55,7 +69,7 @@ mod tests {
     fn spinner_renders_failure() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(60, 10));
-        let spinner = Spinner::start(screen, "working", options(true)).unwrap();
+        let spinner = Spinner::start(screen, "working", make_output(true)).unwrap();
 
         // ACT
         spinner.fail("broken").unwrap();
@@ -70,7 +84,7 @@ mod tests {
     fn spinner_plain_output_ignores_later_updates() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(60, 10));
-        let spinner = Spinner::start(screen, "waiting", options(false)).unwrap();
+        let spinner = Spinner::start(screen, "waiting", make_output(false)).unwrap();
 
         // ACT
         spinner.update("ignored");
@@ -87,7 +101,7 @@ mod tests {
     fn steps_render_ordered_phases() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, options(true)).unwrap();
+        let steps = Steps::new(screen, make_output(true)).unwrap();
 
         // ACT
         steps.start("first");
@@ -117,7 +131,7 @@ mod tests {
     fn steps_plain_output_prints_only_phases() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, options(false)).unwrap();
+        let steps = Steps::new(screen, make_output(false)).unwrap();
 
         // ACT
         steps.start("first");
@@ -140,7 +154,7 @@ mod tests {
     fn steps_render_item_counts_as_items() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, options(true)).unwrap();
+        let steps = Steps::new(screen, make_output(true)).unwrap();
 
         // ACT
         steps.start_items("download", 7);
@@ -158,7 +172,7 @@ mod tests {
     fn steps_render_byte_counts_as_bytes() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, options(true)).unwrap();
+        let steps = Steps::new(screen, make_output(true)).unwrap();
 
         // ACT
         steps.start_bytes("download", 2048);
@@ -175,7 +189,7 @@ mod tests {
     fn notes_are_frozen_above_the_active_step() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, options(true)).unwrap();
+        let steps = Steps::new(screen, make_output(true)).unwrap();
 
         // ACT
         steps.start("work");
@@ -195,7 +209,7 @@ mod tests {
     fn quiet_steps_suppress_notes_and_progress_but_keep_failures() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, quiet_options()).unwrap();
+        let steps = Steps::new(screen, quiet_output()).unwrap();
 
         // ACT
         steps.start("work");
@@ -215,7 +229,7 @@ mod tests {
     fn dropping_steps_freezes_the_active_step() {
         // ARRANGE
         let (screen, rx) = Recorder::new(Size::new(80, 24));
-        let steps = Steps::new(screen, options(true)).unwrap();
+        let steps = Steps::new(screen, make_output(true)).unwrap();
 
         // ACT
         steps.start("orphan");
