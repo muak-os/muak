@@ -40,6 +40,7 @@ impl Notifier {
             service_name: &self.service_name,
             pid: std::process::id(),
         };
+
         self.send(&notification)
     }
 
@@ -57,6 +58,7 @@ impl Notifier {
             status_text: message,
             health,
         };
+
         self.send(&notification)
     }
 
@@ -73,6 +75,7 @@ impl Notifier {
             service_name: &self.service_name,
             reason,
         };
+
         self.send(&notification)
     }
 
@@ -88,6 +91,7 @@ impl Notifier {
         let notification = Message::Watchdog {
             service_name: &self.service_name,
         };
+
         self.send(&notification)
     }
 
