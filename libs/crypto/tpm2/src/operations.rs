@@ -22,9 +22,6 @@ pub struct SealResult {
 }
 
 /// A TPM2 transport whose Storage Root Key has been verified present.
-///
-/// Operations borrow a prepared transport so the SRK existence check happens
-/// once during [`prepare`] instead of before every seal or unseal.
 pub struct Prepared<'a> {
     transport: &'a mut dyn Transport,
 }
@@ -182,6 +179,7 @@ mod tests {
     use crate::tags::{TPM2_ST_NO_SESSIONS, TPM2_ST_SESSIONS};
     use crate::transport::Transport;
 
+    const TPM_CAP_HANDLES: u32 = 0x0000_0001;
     const TPM2_CC_GET_CAPABILITY: u32 = 0x0000_017A;
     const TPM2_CC_CREATE: u32 = 0x0000_0153;
     const TPM2_CC_CREATE_PRIMARY: u32 = 0x0000_0131;
@@ -274,8 +272,21 @@ mod tests {
         out
     }
 
+    fn capability_body(handles: &[u32]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.push(0);
+        body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
+        body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
+        body.extend_from_slice(&u32::try_from(handles.len()).unwrap_or(0).to_be_bytes());
+        for handle in handles {
+            body.extend_from_slice(&handle.to_be_bytes());
+        }
+
+        body
+    }
+
     fn capability_response(handles: &[u32]) -> Vec<u8> {
-        body_response(&commands::capability_response_body(handles))
+        body_response(&capability_body(handles))
     }
 
     fn present_srk_response() -> Vec<u8> {

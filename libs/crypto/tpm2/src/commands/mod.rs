@@ -7,8 +7,6 @@ mod session;
 mod template;
 
 pub(crate) use capability::HandleExistsCommand;
-#[cfg(test)]
-pub(crate) use capability::response_body as capability_response_body;
 pub(crate) use object::{CreateCommand, CreatePrimaryCommand, LoadCommand, UnsealCommand};
 pub(crate) use persistence::EvictControlCommand;
 pub(crate) use session::{FlushContextCommand, PolicyPcrCommand, StartAuthCommand};

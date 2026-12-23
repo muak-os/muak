@@ -42,24 +42,23 @@ impl TpmCommand for HandleExistsCommand {
 }
 
 #[cfg(test)]
-pub(crate) fn response_body(handles: &[u32]) -> alloc::vec::Vec<u8> {
-    let mut body = alloc::vec::Vec::new();
-    body.push(0);
-    body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
-    body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
-    body.extend_from_slice(&u32::try_from(handles.len()).unwrap_or(0).to_be_bytes());
-    for handle in handles {
-        body.extend_from_slice(&handle.to_be_bytes());
-    }
-    body
-}
-
-#[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
     use super::*;
     use crate::tags::TPM2_ST_NO_SESSIONS;
+
+    fn response_body(handles: &[u32]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.push(0);
+        body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
+        body.extend_from_slice(&TPM_CAP_HANDLES.to_be_bytes());
+        body.extend_from_slice(&u32::try_from(handles.len()).unwrap_or(0).to_be_bytes());
+        for handle in handles {
+            body.extend_from_slice(&handle.to_be_bytes());
+        }
+        body
+    }
 
     fn response_bytes(body: &[u8]) -> Vec<u8> {
         let size = 10_usize
