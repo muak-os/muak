@@ -14,6 +14,7 @@ use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
 use blockdev::types::Disk;
 use config::system;
+use config::system::disk::Target;
 use keys::PkiResult;
 use luks2::key::Passphrase;
 use pki::InstallResult;
@@ -34,7 +35,8 @@ pub(crate) async fn run(
     progress: mpsc::Sender<InstallProgress>,
 ) -> Result<InstallResult> {
     let inventory = disk::list_disks().await?;
-    let targets = disk::target::resolve_with(&config.disk, &inventory)?;
+    let disk_target = Target::try_from(&config.disk)?;
+    let targets = disk::target::resolve_with(&disk_target, &inventory)?;
     validate_disks(
         &targets,
         inventory,

@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use blockdev::discover;
 use config::document::BuildSpec;
 use config::system;
+use config::system::disk::Target;
 use rustix::fs::sync;
 use sbolt::lifecycle::material::{self, Directory};
 use tokio::sync::mpsc;
@@ -48,7 +49,8 @@ async fn prepare_inner(
         cache::enforce();
     }
     let installed = system::config()?;
-    let target = disk::target::resolve_system(&installed.disk).await?;
+    let disk_target = Target::try_from(&installed.disk)?;
+    let target = disk::target::resolve_system(&disk_target).await?;
     verify_system_disk(&target)?;
 
     streaming::send_progress(
