@@ -5,14 +5,17 @@
 
 #![warn(missing_docs)]
 
+mod sink;
+
 extern crate alloc;
 
 use alloc::borrow::Cow;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use rustix::fd::OwnedFd;
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{IoSlice, writev};
+use sink::Sink;
 use thiserror::Error;
 
 /// Log an error message (priority 3).
@@ -131,7 +134,7 @@ const FALLBACK_PREFIX: &[u8] = b"Failed to write to kmsg (falling back to stderr
 const PATH_ENV: &str = "KMSG_PATH";
 
 static DEFAULT_COMPONENT: OnceLock<String> = OnceLock::new();
-static SINK: OnceLock<Option<OwnedFd>> = OnceLock::new();
+static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy)]
@@ -195,8 +198,8 @@ pub fn print(message: &str) {
     write_or_stderr(sink(), &pieces);
 }
 
-fn sink() -> Option<&'static OwnedFd> {
-    SINK.get_or_init(open_sink).as_ref()
+fn sink() -> &'static Mutex<Sink> {
+    SINK.get_or_init(|| Mutex::new(Sink::open()))
 }
 
 fn open_sink() -> Option<OwnedFd> {
@@ -212,17 +215,9 @@ fn path() -> Cow<'static, str> {
     std::env::var(PATH_ENV).map_or(Cow::Borrowed("/dev/kmsg"), Cow::Owned)
 }
 
-fn write_or_stderr(sink: Option<&OwnedFd>, pieces: &[&[u8]; PIECES]) {
-    if let Some(cached) = sink {
-        if write_vectored(cached, pieces) {
-            return;
-        }
-
-        // The kernel ratelimits `/dev/kmsg` per open descriptor, so a cached
-        // sink can start rejecting writes; retry once through a fresh open.
-        if open_sink().is_some_and(|fresh| write_vectored(&fresh, pieces)) {
-            return;
-        }
+fn write_or_stderr(sink: &Mutex<Sink>, pieces: &[&[u8]; PIECES]) {
+    if sink.lock().is_ok_and(|mut state| state.write(pieces)) {
+        return;
     }
 
     // Hold the stderr lock so the whole fallback line is written atomically.
@@ -323,6 +318,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, MutexGuard, OnceLock as TestOnceLock};
 
+    use super::sink::WRITE_BUDGET;
     use super::*;
 
     static LOGGER_LOCK: TestOnceLock<Mutex<()>> = TestOnceLock::new();
@@ -384,10 +380,17 @@ mod tests {
         .expect("temporary kmsg file must be openable")
     }
 
+    fn sink_with_fd(fd: OwnedFd) -> Mutex<Sink> {
+        Mutex::new(Sink {
+            fd: Some(fd),
+            writes: 0,
+        })
+    }
+
     fn capture_line(name: &str, level: Level, component: &str, message: &str) -> Vec<u8> {
         let path = prepare_output_file(name);
-        let fd = open_append(&path);
-        write_or_stderr(Some(&fd), &line_pieces(level, component, message));
+        let sink = sink_with_fd(open_append(&path));
+        write_or_stderr(&sink, &line_pieces(level, component, message));
         fs::read(&path).expect("written kmsg output must be readable")
     }
 
@@ -397,7 +400,14 @@ mod tests {
             .expect("logger lock must not be poisoned");
         let path = prepare_output_file("shared");
         let env = KmsgPathGuard::set(&path);
-        assert!(sink().is_some(), "the shared kmsg sink must be openable");
+        assert!(
+            sink()
+                .lock()
+                .expect("shared kmsg sink must not be poisoned")
+                .fd
+                .is_some(),
+            "the shared kmsg sink must be openable"
+        );
 
         SharedOutput {
             _env: env,
@@ -619,8 +629,9 @@ mod tests {
             .lock()
             .expect("logger lock must not be poisoned");
         let source = prepare_output_file("unwritable-sink");
-        let sink = open(&source, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+        let read_only = open(&source, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
             .expect("read-only sink must be openable");
+        let sink = sink_with_fd(read_only);
         let missing = std::env::temp_dir().join(format!("missing-dir-{}/kmsg", std::process::id()));
         let _path_guard = KmsgPathGuard::set(&missing);
         let captured = temp_kmsg_file("stderr-capture");
@@ -636,7 +647,7 @@ mod tests {
 
         // ACT
         rustix::stdio::dup2_stderr(&stderr_file).expect("stderr must be redirectable");
-        write_or_stderr(Some(&sink), &pieces);
+        write_or_stderr(&sink, &pieces);
         rustix::stdio::dup2_stderr(&saved).expect("stderr must be restorable");
 
         // ASSERT
@@ -656,14 +667,15 @@ mod tests {
             .lock()
             .expect("logger lock must not be poisoned");
         let stale = prepare_output_file("stale-sink");
-        let stale_sink = open(&stale, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+        let stale_fd = open(&stale, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
             .expect("read-only sink must be openable");
+        let sink = sink_with_fd(stale_fd);
         let fresh = prepare_output_file("fresh-sink");
         let _path_guard = KmsgPathGuard::set(&fresh);
         let pieces = line_pieces(Level::Info, "svc", "retried");
 
         // ACT
-        write_or_stderr(Some(&stale_sink), &pieces);
+        write_or_stderr(&sink, &pieces);
 
         // ASSERT
         assert_eq!(
@@ -751,6 +763,10 @@ mod tests {
     fn sink_path_is_resolved_once() {
         // ARRANGE
         let output = shared_output();
+        sink()
+            .lock()
+            .expect("shared kmsg sink must not be poisoned")
+            .writes = 0;
         let other = prepare_output_file("other-sink");
         let _other_guard = KmsgPathGuard::set(&other);
 
@@ -765,6 +781,102 @@ mod tests {
             "the sink must not be reopened when the environment changes"
         );
         drop(fs::remove_file(&other));
+    }
+
+    #[test]
+    fn rotates_sink_after_write_budget() {
+        // ARRANGE
+        let _lock = logger_lock()
+            .lock()
+            .expect("logger lock must not be poisoned");
+        let first = prepare_output_file("budget-first");
+        let first_guard = KmsgPathGuard::set(&first);
+        let mut sink = Sink::open();
+        let first_sink_open = sink.fd.is_some();
+        let pieces = line_pieces(Level::Info, "svc", "line");
+
+        // ACT
+        let mut within_budget = true;
+        for _ in 0..WRITE_BUDGET {
+            within_budget &= sink.write(&pieces);
+        }
+        drop(first_guard);
+        let second = prepare_output_file("budget-second");
+        let second_guard = KmsgPathGuard::set(&second);
+        let rotated = sink.write(&pieces);
+        let writes_after_rotation = sink.writes;
+
+        // ASSERT
+        assert!(first_sink_open, "the first kmsg sink must be openable");
+        assert!(within_budget, "writes within the budget must succeed");
+        assert!(rotated, "the write after the budget must succeed");
+        assert_eq!(
+            writes_after_rotation, 1,
+            "rotation must reset the write budget"
+        );
+        let expected_first = "<6>[svc] line\n".repeat(WRITE_BUDGET);
+        assert_eq!(
+            fs::read(&first).expect("first kmsg output must be readable"),
+            expected_first.as_bytes(),
+            "writes within the budget must stay on the first descriptor"
+        );
+        assert_eq!(
+            fs::read(&second).expect("second kmsg output must be readable"),
+            b"<6>[svc] line\n",
+            "the write after the budget must use a fresh descriptor"
+        );
+        drop(second_guard);
+        drop(fs::remove_file(&first));
+        drop(fs::remove_file(&second));
+    }
+
+    #[test]
+    fn transient_rotation_open_failure_retries_on_next_write() {
+        // ARRANGE
+        let _lock = logger_lock()
+            .lock()
+            .expect("logger lock must not be poisoned");
+        let first = prepare_output_file("transient-first");
+        let first_guard = KmsgPathGuard::set(&first);
+        let mut sink = Sink::open();
+        assert!(sink.fd.is_some(), "the first kmsg sink must be openable");
+        let pieces = line_pieces(Level::Info, "svc", "line");
+        for _ in 0..WRITE_BUDGET {
+            assert!(sink.write(&pieces), "writes within the budget must succeed");
+        }
+        let missing =
+            std::env::temp_dir().join(format!("missing-rotation-dir-{}/kmsg", std::process::id()));
+        drop(first_guard);
+        let missing_guard = KmsgPathGuard::set(&missing);
+
+        // ACT
+        let blocked = sink.write(&pieces);
+        let writes_after_failure = sink.writes;
+        let recovered = prepare_output_file("transient-recovered");
+        let recovered_guard = KmsgPathGuard::set(&recovered);
+        let retried = sink.write(&pieces);
+
+        // ASSERT
+        assert!(!blocked, "a failed rotation open must fail the write");
+        assert_eq!(
+            writes_after_failure, WRITE_BUDGET,
+            "a failed rotation must not reset the write budget"
+        );
+        assert!(retried, "the next write must retry opening a fresh sink");
+        assert_eq!(
+            fs::read(&recovered).expect("recovered kmsg output must be readable"),
+            b"<6>[svc] line\n",
+            "the retried write must land in the newly configured path"
+        );
+        assert_eq!(
+            fs::read(&first).expect("first kmsg output must be readable"),
+            "<6>[svc] line\n".repeat(WRITE_BUDGET).as_bytes(),
+            "the failed rotation must not write through the stale descriptor"
+        );
+        drop(recovered_guard);
+        drop(missing_guard);
+        drop(fs::remove_file(&recovered));
+        drop(fs::remove_file(&first));
     }
 
     #[test]
@@ -874,9 +986,13 @@ mod tests {
             .lock()
             .expect("logger lock must not be poisoned");
         let pieces = line_pieces(Level::Info, "svc", "fallback");
+        let sink = Mutex::new(Sink {
+            fd: None,
+            writes: 0,
+        });
 
         // ACT
-        let result = std::panic::catch_unwind(|| write_or_stderr(None, &pieces));
+        let result = std::panic::catch_unwind(|| write_or_stderr(&sink, &pieces));
 
         // ASSERT
         assert!(
