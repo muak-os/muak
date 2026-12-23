@@ -1,10 +1,14 @@
 //! TPM2 command marshalling and execution.
 
+mod capability;
 mod object;
 mod persistence;
 mod session;
 mod template;
 
+pub(crate) use capability::HandleExistsCommand;
+#[cfg(test)]
+pub(crate) use capability::response_body as capability_response_body;
 pub(crate) use object::{CreateCommand, CreatePrimaryCommand, LoadCommand, UnsealCommand};
 pub(crate) use persistence::EvictControlCommand;
 pub(crate) use session::{FlushContextCommand, PolicyPcrCommand, StartAuthCommand};
@@ -29,7 +33,7 @@ pub(crate) trait TpmCommand {
 /// Execute a TPM command by encoding it, sending it to the transport, validating, and decoding the response.
 pub(crate) fn execute<'t, T, C>(transport: &'t mut T, command: &C) -> Result<C::Output<'t>>
 where
-    T: Transport,
+    T: Transport + ?Sized,
     C: TpmCommand,
 {
     let mut buffer = Encoder::new(C::TAG, C::COMMAND_CODE);

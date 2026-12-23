@@ -26,3 +26,6 @@ pub mod transport;
 
 #[cfg(all(feature = "linux", target_os = "linux"))]
 pub mod linux;
+
+/// A TPM2 transport whose Storage Root Key has been verified present.
+pub type Prepared<'a> = operations::Prepared<'a>;
