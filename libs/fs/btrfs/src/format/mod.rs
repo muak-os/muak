@@ -10,10 +10,17 @@ mod node;
 mod structures;
 mod trees;
 
+use bytewise::error::BytewiseError;
 use context::Mkfs;
 
-use crate::error::Result;
+use crate::error::{BtrfsError, Result};
 use crate::{FormatConfig, WriteAt};
+
+#[derive(Clone, Copy)]
+struct CopyContext {
+    overflow: &'static str,
+    too_small: &'static str,
+}
 
 #[cfg(feature = "std")]
 impl WriteAt for std::fs::File {
@@ -33,7 +40,17 @@ pub(crate) fn build<W: WriteAt>(
     config: &FormatConfig<'_>,
 ) -> Result<()> {
     let mut ctx = Mkfs::new(target, device_size, config.label, config);
+
     ctx.make_btrfs()
+}
+
+fn write_bytes(dest: &mut [u8], offset: usize, src: &[u8], context: CopyContext) -> Result<()> {
+    bytewise::write::bytes(dest, offset, src).map_err(|error| match error {
+        BytewiseError::Overflow => BtrfsError::Mkfs(context.overflow),
+        BytewiseError::TooSmall { .. } | BytewiseError::Truncated { .. } => {
+            BtrfsError::Mkfs(context.too_small)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -54,11 +71,13 @@ mod tests {
     impl WriteAt for Sink {
         fn write_at(&mut self, _offset: u64, _data: &[u8]) -> core::io::Result<()> {
             self.writes = self.writes.saturating_add(1);
+
             Ok(())
         }
 
         fn sync(&mut self) -> core::io::Result<()> {
             self.synced = true;
+
             Ok(())
         }
     }

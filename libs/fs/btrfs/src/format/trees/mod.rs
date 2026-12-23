@@ -570,16 +570,8 @@ impl Default for UuidTreeBuilder {
 
 impl TreeBuilder for UuidTreeBuilder {
     fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
-        let mut objectid_buf = [0_u8; 8];
-        let mut offset_buf = [0_u8; 8];
-        if let Some(bytes) = ctx.fs_uuid.get(..8) {
-            objectid_buf.copy_from_slice(bytes);
-        }
-        if let Some(bytes) = ctx.fs_uuid.get(8..16) {
-            offset_buf.copy_from_slice(bytes);
-        }
-        let key_objectid = u64::from_le_bytes(objectid_buf);
-        let key_offset = u64::from_le_bytes(offset_buf);
+        let key_objectid = bytewise::read::u64_le(ctx.fs_uuid, 0).unwrap_or_default();
+        let key_offset = bytewise::read::u64_le(ctx.fs_uuid, 8).unwrap_or_default();
 
         builder.add_item(
             key_objectid,
@@ -615,6 +607,7 @@ impl Default for CsumTreeBuilder {
 impl TreeBuilder for CsumTreeBuilder {
     fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         debug_assert_eq!(builder.item_count(), 0, "csum tree starts empty");
+
         Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_CSUM),
             BTRFS_CSUM_TREE_OBJECTID,
@@ -671,6 +664,7 @@ impl RootTreeBuilder {
             .root_dirid(BTRFS_FIRST_FREE_OBJECTID)
             .build();
         builder.add_struct(BTRFS_DATA_RELOC_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, &ri)?;
+
         Ok(())
     }
 
@@ -692,6 +686,7 @@ impl RootTreeBuilder {
             .otime(self.now)
             .build();
         builder.add_struct(BTRFS_FS_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, &ri)?;
+
         Ok(())
     }
 
@@ -732,6 +727,7 @@ impl RootTreeBuilder {
             super::checksum::btrfs_name_hash(name),
             payload,
         )?;
+
         Ok(())
     }
 }
@@ -776,6 +772,7 @@ fn add_chunk_item(
     let payload = buf
         .get(..len)
         .ok_or(BtrfsError::Mkfs("chunk item exceeds buffer"))?;
+
     builder.add_item(objectid, BTRFS_CHUNK_ITEM_KEY, offset, payload)
 }
 
@@ -791,6 +788,7 @@ fn add_dev_extent(
     let payload = buf
         .get(..written)
         .ok_or(BtrfsError::Mkfs("device extent exceeds buffer"))?;
+
     builder.add_item(1, BTRFS_DEV_EXTENT_KEY, phys, payload)
 }
 
@@ -805,6 +803,7 @@ fn add_named_inode_ref(
     let payload = buf
         .get(..len)
         .ok_or(BtrfsError::Mkfs("inode reference exceeds buffer"))?;
+
     builder.add_item(objectid, BTRFS_INODE_REF_KEY, offset, payload)
 }
 
@@ -828,20 +827,16 @@ fn add_extent_item(
     let header_len = extent
         .write_to(&mut data)
         .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
-    let type_slot = data
-        .get_mut(header_len)
-        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
-    *type_slot = BTRFS_TREE_BLOCK_REF_KEY;
+    bytewise::write::byte(&mut data, header_len, BTRFS_TREE_BLOCK_REF_KEY)
+        .map_err(|_error| BtrfsError::Mkfs("extent item buffer too small"))?;
     let owner_start = header_len
         .checked_add(1)
         .ok_or(BtrfsError::Mkfs("extent item size overflow"))?;
+    bytewise::write::u64_le(&mut data, owner_start, owner)
+        .map_err(|_error| BtrfsError::Mkfs("extent item buffer too small"))?;
     let owner_end = owner_start
         .checked_add(8)
         .ok_or(BtrfsError::Mkfs("extent item size overflow"))?;
-    let owner_slot = data
-        .get_mut(owner_start..owner_end)
-        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
-    owner_slot.copy_from_slice(&owner.to_le_bytes());
     let payload = data
         .get(..owner_end)
         .ok_or(BtrfsError::Mkfs("extent item exceeds buffer"))?;
@@ -865,6 +860,7 @@ fn add_block_group_item(
     write_u64(&mut bg.used, used);
     write_u64(&mut bg.chunk_objectid, BTRFS_FIRST_CHUNK_TREE_OBJECTID);
     write_u64(&mut bg.flags, flags);
+
     builder.add_struct(group_offset, BTRFS_BLOCK_GROUP_ITEM_KEY, group_size, &bg)
 }
 
@@ -880,11 +876,13 @@ fn add_free_space_info(
         flags: [0; 4],
     };
     write_u32(&mut info.extent_count, extent_count);
+
     builder.add_struct(group_offset, BTRFS_FREE_SPACE_INFO_KEY, group_size, &info)
 }
 
 fn add_root_item(builder: &mut LeafBuilder, objectid: u64, bytenr: u64) -> Result<()> {
     let ri = RootItemBuilder::new().bytenr(bytenr).build();
+
     builder.add_struct(objectid, BTRFS_ROOT_ITEM_KEY, 0, &ri)
 }
 
@@ -974,14 +972,11 @@ mod tests {
         }
     }
 
-    fn le64(data: &[u8], at: usize) -> u64 {
-        u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
-    }
-
     fn build<T: TreeBuilder>(builder: &T, ctx: &TreeContext<'_>) -> Built {
         let mut leaf = LeafBuilder::new();
         let tree_ref = builder.build(ctx, &mut leaf).unwrap();
         leaf.prepare();
+
         Built {
             logical_offset: tree_ref.logical_offset,
             owner: tree_ref.owner,
@@ -1036,18 +1031,30 @@ mod tests {
         assert_eq!(result.data_len(), 98 + 80 + 112 + 112);
 
         let dev_item = item_payload(&result, 0);
-        assert_eq!(le64(dev_item, 0), 1);
-        assert_eq!(le64(dev_item, 8), DEVICE_5G);
-        assert_eq!(le64(dev_item, 16), fixture.layout.dev_bytes_used());
+        assert_eq!(bytewise::read::u64_le(dev_item, 0).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(dev_item, 8).unwrap(), DEVICE_5G);
+        assert_eq!(
+            bytewise::read::u64_le(dev_item, 16).unwrap(),
+            fixture.layout.dev_bytes_used()
+        );
         assert_eq!(dev_item.get(66..82), Some(fixture.dev_uuid.as_slice()));
         assert_eq!(dev_item.get(82..98), Some(fixture.fsid.as_slice()));
 
         let data_chunk = item_payload(&result, 1);
         assert_eq!(data_chunk.len(), 80);
-        assert_eq!(le64(data_chunk, 0), BTRFS_MKFS_DATA_GROUP_SIZE);
-        assert_eq!(le64(data_chunk, 24), BTRFS_BLOCK_GROUP_DATA);
-        assert_eq!(le64(data_chunk, 48), 1);
-        assert_eq!(le64(data_chunk, 56), fixture.layout.data_phys());
+        assert_eq!(
+            bytewise::read::u64_le(data_chunk, 0).unwrap(),
+            BTRFS_MKFS_DATA_GROUP_SIZE
+        );
+        assert_eq!(
+            bytewise::read::u64_le(data_chunk, 24).unwrap(),
+            BTRFS_BLOCK_GROUP_DATA
+        );
+        assert_eq!(bytewise::read::u64_le(data_chunk, 48).unwrap(), 1);
+        assert_eq!(
+            bytewise::read::u64_le(data_chunk, 56).unwrap(),
+            fixture.layout.data_phys()
+        );
     }
 
     #[test]
@@ -1077,10 +1084,16 @@ mod tests {
 
         let extent = item_payload(&result, 1);
         assert_eq!(extent.len(), 48);
-        assert_eq!(le64(extent, 0), 3);
-        assert_eq!(le64(extent, 8), 256);
-        assert_eq!(le64(extent, 16), fixture.layout.data_logical());
-        assert_eq!(le64(extent, 24), BTRFS_MKFS_DATA_GROUP_SIZE);
+        assert_eq!(bytewise::read::u64_le(extent, 0).unwrap(), 3);
+        assert_eq!(bytewise::read::u64_le(extent, 8).unwrap(), 256);
+        assert_eq!(
+            bytewise::read::u64_le(extent, 16).unwrap(),
+            fixture.layout.data_logical()
+        );
+        assert_eq!(
+            bytewise::read::u64_le(extent, 24).unwrap(),
+            BTRFS_MKFS_DATA_GROUP_SIZE
+        );
         assert_eq!(extent.get(32..48), Some(fixture.chunk_uuid.as_slice()));
         assert!(item_payload(&result, 0).iter().all(|&byte| byte == 0));
     }
@@ -1105,11 +1118,14 @@ mod tests {
             assert_eq!(key.1, BTRFS_METADATA_ITEM_KEY);
             let payload = item_payload(&result, index);
             assert_eq!(payload.len(), 33);
-            assert_eq!(le64(payload, 0), 1);
-            assert_eq!(le64(payload, 8), 7);
-            assert_eq!(le64(payload, 16), BTRFS_EXTENT_FLAG_TREE_BLOCK);
+            assert_eq!(bytewise::read::u64_le(payload, 0).unwrap(), 1);
+            assert_eq!(bytewise::read::u64_le(payload, 8).unwrap(), 7);
+            assert_eq!(
+                bytewise::read::u64_le(payload, 16).unwrap(),
+                BTRFS_EXTENT_FLAG_TREE_BLOCK
+            );
             assert_eq!(payload.get(24), Some(&BTRFS_TREE_BLOCK_REF_KEY));
-            assert_eq!(le64(payload, 25), owner);
+            assert_eq!(bytewise::read::u64_le(payload, 25).unwrap(), owner);
         }
     }
 
@@ -1151,21 +1167,33 @@ mod tests {
         );
 
         let data_group = item_payload(&result, 0);
-        assert_eq!(le64(data_group, 0), 0);
-        assert_eq!(le64(data_group, 8), BTRFS_FIRST_CHUNK_TREE_OBJECTID);
-        assert_eq!(le64(data_group, 16), BTRFS_BLOCK_GROUP_DATA);
+        assert_eq!(bytewise::read::u64_le(data_group, 0).unwrap(), 0);
+        assert_eq!(
+            bytewise::read::u64_le(data_group, 8).unwrap(),
+            BTRFS_FIRST_CHUNK_TREE_OBJECTID
+        );
+        assert_eq!(
+            bytewise::read::u64_le(data_group, 16).unwrap(),
+            BTRFS_BLOCK_GROUP_DATA
+        );
 
         let system_group = item_payload(&result, 1);
-        assert_eq!(le64(system_group, 0), BTRFS_DEFAULT_NODESIZE_U64);
         assert_eq!(
-            le64(system_group, 16),
+            bytewise::read::u64_le(system_group, 0).unwrap(),
+            BTRFS_DEFAULT_NODESIZE_U64
+        );
+        assert_eq!(
+            bytewise::read::u64_le(system_group, 16).unwrap(),
             BTRFS_BLOCK_GROUP_SYSTEM | BTRFS_BLOCK_GROUP_DUP
         );
 
         let meta_group = item_payload(&result, 2);
-        assert_eq!(le64(meta_group, 0), META_BYTES_USED);
         assert_eq!(
-            le64(meta_group, 16),
+            bytewise::read::u64_le(meta_group, 0).unwrap(),
+            META_BYTES_USED
+        );
+        assert_eq!(
+            bytewise::read::u64_le(meta_group, 16).unwrap(),
             BTRFS_BLOCK_GROUP_METADATA | BTRFS_BLOCK_GROUP_DUP
         );
     }
@@ -1262,15 +1290,15 @@ mod tests {
 
         let inode = item_payload(&result, 0);
         assert_eq!(inode.len(), 160);
-        assert_eq!(le64(inode, 0), 7);
-        assert_eq!(le64(inode, 112), 100);
-        assert_eq!(le64(inode, 124), 100);
-        assert_eq!(le64(inode, 136), 100);
-        assert_eq!(le64(inode, 148), 100);
+        assert_eq!(bytewise::read::u64_le(inode, 0).unwrap(), 7);
+        assert_eq!(bytewise::read::u64_le(inode, 112).unwrap(), 100);
+        assert_eq!(bytewise::read::u64_le(inode, 124).unwrap(), 100);
+        assert_eq!(bytewise::read::u64_le(inode, 136).unwrap(), 100);
+        assert_eq!(bytewise::read::u64_le(inode, 148).unwrap(), 100);
 
         let inode_ref = item_payload(&result, 1);
         assert_eq!(inode_ref.len(), 12);
-        assert_eq!(le64(inode_ref, 0), 0);
+        assert_eq!(bytewise::read::u64_le(inode_ref, 0).unwrap(), 0);
         assert_eq!(inode_ref.get(10..12), Some(b"..".as_slice()));
     }
 
@@ -1312,7 +1340,10 @@ mod tests {
         );
         let payload = item_payload(&result, 0);
         assert_eq!(payload.len(), 8);
-        assert_eq!(le64(payload, 0), BTRFS_FS_TREE_OBJECTID);
+        assert_eq!(
+            bytewise::read::u64_le(payload, 0).unwrap(),
+            BTRFS_FS_TREE_OBJECTID
+        );
     }
 
     #[test]
@@ -1377,30 +1408,39 @@ mod tests {
         let extent_root = item_payload(&result, 0);
         assert_eq!(extent_root.len(), 439);
         assert_eq!(
-            le64(extent_root, 176),
+            bytewise::read::u64_le(extent_root, 176).unwrap(),
             fixture.layout.meta_block(BLK_EXTENT)
         );
 
         let fs_root = item_payload(&result, 3);
-        assert_eq!(le64(fs_root, 160), 7);
-        assert_eq!(le64(fs_root, 176), fixture.layout.meta_block(BLK_FS));
-        assert_eq!(le64(fs_root, 64), 1_u64 << 31_u32);
+        assert_eq!(bytewise::read::u64_le(fs_root, 160).unwrap(), 7);
+        assert_eq!(
+            bytewise::read::u64_le(fs_root, 176).unwrap(),
+            fixture.layout.meta_block(BLK_FS)
+        );
+        assert_eq!(
+            bytewise::read::u64_le(fs_root, 64).unwrap(),
+            1_u64 << 31_u32
+        );
         assert_eq!(fs_root.get(247..263), Some(fixture.fs_uuid.as_slice()));
-        assert_eq!(le64(fs_root, 327), 100);
-        assert_eq!(le64(fs_root, 339), 100);
+        assert_eq!(bytewise::read::u64_le(fs_root, 327).unwrap(), 100);
+        assert_eq!(bytewise::read::u64_le(fs_root, 339).unwrap(), 100);
 
         let reloc_root = item_payload(&result, 11);
         assert_eq!(
-            le64(reloc_root, 176),
+            bytewise::read::u64_le(reloc_root, 176).unwrap(),
             fixture.layout.meta_block(BLK_DATA_RELOC)
         );
         assert_eq!(reloc_root.get(247..263), Some([0_u8; 16].as_slice()));
 
         let dir_item = item_payload(&result, 6);
         assert_eq!(dir_item.len(), 37);
-        assert_eq!(le64(dir_item, 0), BTRFS_FS_TREE_OBJECTID);
+        assert_eq!(
+            bytewise::read::u64_le(dir_item, 0).unwrap(),
+            BTRFS_FS_TREE_OBJECTID
+        );
         assert_eq!(dir_item.get(8), Some(&BTRFS_ROOT_ITEM_KEY));
-        assert_eq!(le64(dir_item, 9), u64::MAX);
+        assert_eq!(bytewise::read::u64_le(dir_item, 9).unwrap(), u64::MAX);
         assert_eq!(dir_item.get(30..37), Some(b"default".as_slice()));
     }
 }

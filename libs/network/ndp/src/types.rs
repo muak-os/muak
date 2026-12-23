@@ -5,6 +5,9 @@ use core::net::Ipv6Addr;
 /// Length of the link-layer address carried by the link-layer address options.
 pub const LINK_LAYER_LEN: usize = 6;
 
+/// Length in bytes of an IPv6 address.
+pub(crate) const ADDRESS_LEN: usize = 16;
+
 /// Source link-layer address option type.
 pub(crate) const SOURCE_LINK_LAYER: u8 = 1;
 /// Target link-layer address option type.
@@ -28,7 +31,6 @@ const MTU_VALUE_OFFSET: usize = 4;
 const DNS_LIFETIME_OFFSET: usize = 4;
 const DNS_ADDRESSES_OFFSET: usize = 8;
 const DNS_MIN_LEN: usize = 24;
-const ADDRESS_LEN: usize = 16;
 const ON_LINK_FLAG: u8 = 0x80;
 const AUTONOMOUS_FLAG: u8 = 0x40;
 
@@ -76,10 +78,10 @@ impl Iterator for DnsAddresses<'_> {
     type Item = Ipv6Addr;
 
     fn next(&mut self) -> core::option::Option<Self::Item> {
-        let (octets, remaining) = self.remaining.split_first_chunk::<ADDRESS_LEN>()?;
-        self.remaining = remaining;
+        let octets = bytewise::read::array::<ADDRESS_LEN>(self.remaining, 0).ok()?;
+        self.remaining = self.remaining.get(ADDRESS_LEN..)?;
 
-        Some(Ipv6Addr::from(*octets))
+        Some(Ipv6Addr::from(octets))
     }
 }
 
@@ -126,56 +128,58 @@ impl<'a> Iterator for Options<'a> {
     type Item = Option<'a>;
 
     fn next(&mut self) -> core::option::Option<Self::Item> {
-        core::iter::from_fn(|| self.split_next()).find_map(|(kind, option)| read(kind, option))
+        core::iter::from_fn(|| self.split_next())
+            .find_map(|(kind, option)| parse_option(kind, option))
     }
 }
 
 fn split(data: &[u8]) -> core::option::Option<(u8, &[u8], &[u8])> {
-    let header = data.get(..OPTION_HEADER_LEN)?;
-    let kind = *header.first()?;
-    let units = usize::from(*header.get(1)?);
-    let len = units.checked_mul(OPTION_UNIT_LEN)?;
+    if data.len() < OPTION_HEADER_LEN {
+        return None;
+    }
+    let kind = bytewise::read::byte(data, 0).ok()?;
+    let units = bytewise::read::byte(data, 1).ok()?;
+    let len = usize::from(units).checked_mul(OPTION_UNIT_LEN)?;
     if len < OPTION_HEADER_LEN {
         return None;
     }
 
-    let option = data.get(..len)?;
+    let option = bytewise::read::bytes(data, 0, len).ok()?;
     let remaining = data.get(len..)?;
 
     Some((kind, option, remaining))
 }
 
-fn read(kind: u8, option: &[u8]) -> core::option::Option<Option<'_>> {
+fn parse_option(kind: u8, option: &[u8]) -> core::option::Option<Option<'_>> {
     match kind {
-        SOURCE_LINK_LAYER => Some(Option::SourceLinkLayer(link_layer(option)?)),
-        TARGET_LINK_LAYER => Some(Option::TargetLinkLayer(link_layer(option)?)),
+        SOURCE_LINK_LAYER => Some(Option::SourceLinkLayer(
+            bytewise::read::array::<LINK_LAYER_LEN>(option, OPTION_HEADER_LEN).ok()?,
+        )),
+        TARGET_LINK_LAYER => Some(Option::TargetLinkLayer(
+            bytewise::read::array::<LINK_LAYER_LEN>(option, OPTION_HEADER_LEN).ok()?,
+        )),
         PREFIX_INFORMATION => Some(Option::PrefixInformation(prefix_information(option)?)),
-        MTU => Some(Option::Mtu(u32_at(option, MTU_VALUE_OFFSET)?)),
+        MTU => Some(Option::Mtu(
+            bytewise::read::u32_be(option, MTU_VALUE_OFFSET).ok()?,
+        )),
         RECURSIVE_DNS_SERVERS => Some(Option::RecursiveDnsServers(recursive_dns_servers(option)?)),
         _other => None,
     }
-}
-
-fn link_layer(option: &[u8]) -> core::option::Option<[u8; LINK_LAYER_LEN]> {
-    option
-        .get(OPTION_HEADER_LEN..)
-        .and_then(<[u8]>::first_chunk::<LINK_LAYER_LEN>)
-        .copied()
 }
 
 fn prefix_information(option: &[u8]) -> core::option::Option<PrefixInformation> {
     if option.len() < PREFIX_INFO_LEN {
         return None;
     }
-    let flags = *option.get(PREFIX_FLAGS_OFFSET)?;
+    let flags = bytewise::read::byte(option, PREFIX_FLAGS_OFFSET).ok()?;
 
     Some(PrefixInformation {
-        prefix: address_at(option, PREFIX_OFFSET)?,
-        prefix_len: *option.get(PREFIX_LEN_OFFSET)?,
+        prefix: Ipv6Addr::from(bytewise::read::array::<ADDRESS_LEN>(option, PREFIX_OFFSET).ok()?),
+        prefix_len: bytewise::read::byte(option, PREFIX_LEN_OFFSET).ok()?,
         on_link: flags & ON_LINK_FLAG != 0,
         autonomous: flags & AUTONOMOUS_FLAG != 0,
-        valid_lifetime: u32_at(option, VALID_LIFETIME_OFFSET)?,
-        preferred_lifetime: u32_at(option, PREFERRED_LIFETIME_OFFSET)?,
+        valid_lifetime: bytewise::read::u32_be(option, VALID_LIFETIME_OFFSET).ok()?,
+        preferred_lifetime: bytewise::read::u32_be(option, PREFERRED_LIFETIME_OFFSET).ok()?,
     })
 }
 
@@ -183,23 +187,14 @@ fn recursive_dns_servers(option: &[u8]) -> core::option::Option<RecursiveDnsServ
     if option.len() < DNS_MIN_LEN {
         return None;
     }
+    let addresses_len = option.len().saturating_sub(DNS_ADDRESSES_OFFSET);
 
     Some(RecursiveDnsServers {
-        lifetime: u32_at(option, DNS_LIFETIME_OFFSET)?,
-        addresses: DnsAddresses::new(option.get(DNS_ADDRESSES_OFFSET..)?),
+        lifetime: bytewise::read::u32_be(option, DNS_LIFETIME_OFFSET).ok()?,
+        addresses: DnsAddresses::new(
+            bytewise::read::bytes(option, DNS_ADDRESSES_OFFSET, addresses_len).ok()?,
+        ),
     })
-}
-
-fn u32_at(data: &[u8], offset: usize) -> core::option::Option<u32> {
-    data.get(offset..)
-        .and_then(<[u8]>::first_chunk::<4>)
-        .map(|bytes| u32::from_be_bytes(*bytes))
-}
-
-fn address_at(data: &[u8], offset: usize) -> core::option::Option<Ipv6Addr> {
-    data.get(offset..)
-        .and_then(<[u8]>::first_chunk::<ADDRESS_LEN>)
-        .map(|octets| Ipv6Addr::from(*octets))
 }
 
 #[cfg(test)]

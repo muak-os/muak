@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use bytewise::error::BytewiseError;
 use thiserror::Error;
 
 /// Errors returned by MBR operations.
@@ -16,6 +17,10 @@ pub enum MbrError {
     /// An LBA or sector count does not fit its 32-bit on-disk field.
     #[error("MBR field value {0} does not fit in 32 bits")]
     FieldOutOfRange(u64),
+
+    /// Wraps checked byte-slice encoding failures.
+    #[error("bytewise error: {0}")]
+    Bytewise(#[from] BytewiseError),
 
     /// Wraps underlying I/O failures.
     #[error("I/O error: {0}")]

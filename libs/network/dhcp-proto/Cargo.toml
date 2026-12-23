@@ -12,5 +12,8 @@ categories = ["network-programming", "no-std", "no-std::no-alloc"]
 # Error handling
 thiserror = { workspace = true, default-features = false }
 
+# Internal
+bytewise = { workspace = true }
+
 [lints]
 workspace = true

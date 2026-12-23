@@ -30,6 +30,7 @@ impl core::fmt::Debug for DirIndex<'_> {
             .iter()
             .map(|&count| usize::try_from(count).unwrap_or(usize::MAX))
             .sum::<usize>();
+
         f.debug_struct("DirIndex")
             .field("dirs", &self.len)
             .field("files", &files)

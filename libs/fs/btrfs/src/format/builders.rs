@@ -1,6 +1,6 @@
 //! Builder patterns for complex btrfs structures.
 
-use super::accessors::{write_disk_key, write_u16, write_u32, write_u64};
+use super::accessors::{write_disk_key, write_u16, write_u32, write_u64, write_uuid};
 use super::layout::{
     BTRFS_CHUNK_TREE_OBJECTID, BTRFS_DEFAULT_NODESIZE_U64, BTRFS_FIRST_CHUNK_TREE_OBJECTID,
 };
@@ -8,6 +8,7 @@ use super::structures::{
     AsBytes as _, BTRFS_UUID_SIZE, BtrfsDevExtent, BtrfsDirItem, BtrfsDiskKey, BtrfsInodeItem,
     BtrfsInodeRef, BtrfsRootItem, BtrfsTimespec,
 };
+use super::{CopyContext, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Directory item file type value.
@@ -51,6 +52,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn generation(mut self, value: u64) -> Self {
         self.generation = value;
+
         self
     }
 
@@ -58,6 +60,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn bytenr(mut self, bytenr: u64) -> Self {
         self.bytenr = bytenr;
+
         self
     }
 
@@ -65,6 +68,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn root_dirid(mut self, dirid: u64) -> Self {
         self.root_dirid = dirid;
+
         self
     }
 
@@ -72,6 +76,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn flags(mut self, flags: u64) -> Self {
         self.flags = flags;
+
         self
     }
 
@@ -79,6 +84,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn uuid(mut self, uuid: &[u8; BTRFS_UUID_SIZE]) -> Self {
         self.uuid = Some(*uuid);
+
         self
     }
 
@@ -86,6 +92,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn ctime(mut self, ctime: u64) -> Self {
         self.ctime = Some(ctime);
+
         self
     }
 
@@ -93,6 +100,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn otime(mut self, otime: u64) -> Self {
         self.otime = Some(otime);
+
         self
     }
 
@@ -190,7 +198,7 @@ impl RootItemBuilder {
         write_u64(&mut ri.inode.flags, self.flags);
 
         if let Some(uuid) = self.uuid {
-            ri.uuid.copy_from_slice(&uuid);
+            write_uuid(&mut ri.uuid, &uuid);
         }
 
         if let Some(ctime) = self.ctime {
@@ -244,6 +252,7 @@ impl InodeItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn generation(mut self, value: u64) -> Self {
         self.generation = value;
+
         self
     }
 
@@ -254,6 +263,7 @@ impl InodeItemBuilder {
         self.ctime = time;
         self.mtime = time;
         self.otime = time;
+
         self
     }
 
@@ -326,10 +336,16 @@ pub(super) fn build_inode_ref(name: &[u8], out: &mut [u8]) -> Result<usize> {
     let end = header_len
         .checked_add(name.len())
         .ok_or(BtrfsError::Mkfs("inode reference size overflow"))?;
-    let dest = out
-        .get_mut(header_len..end)
-        .ok_or(BtrfsError::Mkfs("inode reference buffer too small"))?;
-    dest.copy_from_slice(name);
+    write_bytes(
+        out,
+        header_len,
+        name,
+        CopyContext {
+            overflow: "inode reference size overflow",
+            too_small: "inode reference buffer too small",
+        },
+    )?;
+
     Ok(end)
 }
 
@@ -363,10 +379,16 @@ pub(super) fn build_dir_item(
     let end = header_len
         .checked_add(name.len())
         .ok_or(BtrfsError::Mkfs("directory item size overflow"))?;
-    let dest = out
-        .get_mut(header_len..end)
-        .ok_or(BtrfsError::Mkfs("directory item buffer too small"))?;
-    dest.copy_from_slice(name);
+    write_bytes(
+        out,
+        header_len,
+        name,
+        CopyContext {
+            overflow: "directory item size overflow",
+            too_small: "directory item buffer too small",
+        },
+    )?;
+
     Ok(end)
 }
 
@@ -388,7 +410,8 @@ pub(super) fn build_dev_extent(
     write_u64(&mut de.chunk_objectid, BTRFS_FIRST_CHUNK_TREE_OBJECTID);
     write_u64(&mut de.chunk_offset, chunk_offset);
     write_u64(&mut de.length, length);
-    de.chunk_tree_uuid.copy_from_slice(chunk_tree_uuid);
+    write_uuid(&mut de.chunk_tree_uuid, chunk_tree_uuid);
+
     de.write_to(out)
         .ok_or(BtrfsError::Mkfs("device extent buffer too small"))
 }
@@ -405,14 +428,6 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xDE, 0xAD,
             0xBE, 0xEF,
         ]
-    }
-
-    fn le64(data: &[u8], at: usize) -> u64 {
-        u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
-    }
-
-    fn le16(data: &[u8], at: usize) -> u16 {
-        u16::from_le_bytes(data[at..at.saturating_add(2)].try_into().unwrap())
     }
 
     #[test]
@@ -508,8 +523,8 @@ mod tests {
         // ASSERT
         let data = buf.get(..len).unwrap();
         assert_eq!(data.len(), 12);
-        assert_eq!(le64(data, 0), 0);
-        assert_eq!(le16(data, 8), 2);
+        assert_eq!(bytewise::read::u64_le(data, 0).unwrap(), 0);
+        assert_eq!(bytewise::read::u16_le(data, 8).unwrap(), 2);
         assert_eq!(data.get(10..12), Some(b"..".as_slice()));
     }
 
@@ -550,12 +565,12 @@ mod tests {
         // ASSERT
         let data = buf.get(..len).unwrap();
         assert_eq!(data.len(), 37);
-        assert_eq!(le64(data, 0), 5);
+        assert_eq!(bytewise::read::u64_le(data, 0).unwrap(), 5);
         assert_eq!(data.get(8), Some(&132));
-        assert_eq!(le64(data, 9), u64::MAX);
-        assert_eq!(le64(data, 17), 7);
-        assert_eq!(le16(data, 25), 0);
-        assert_eq!(le16(data, 27), 7);
+        assert_eq!(bytewise::read::u64_le(data, 9).unwrap(), u64::MAX);
+        assert_eq!(bytewise::read::u64_le(data, 17).unwrap(), 7);
+        assert_eq!(bytewise::read::u16_le(data, 25).unwrap(), 0);
+        assert_eq!(bytewise::read::u16_le(data, 27).unwrap(), 7);
         assert_eq!(data.get(29), Some(&2));
         assert_eq!(data.get(30..37), Some(b"default".as_slice()));
     }
@@ -585,10 +600,16 @@ mod tests {
         // ASSERT
         let data = buf.get(..len).unwrap();
         assert_eq!(data.len(), 48);
-        assert_eq!(le64(data, 0), BTRFS_CHUNK_TREE_OBJECTID);
-        assert_eq!(le64(data, 8), BTRFS_FIRST_CHUNK_TREE_OBJECTID);
-        assert_eq!(le64(data, 16), 0x10_0000);
-        assert_eq!(le64(data, 24), 0x40_0000);
+        assert_eq!(
+            bytewise::read::u64_le(data, 0).unwrap(),
+            BTRFS_CHUNK_TREE_OBJECTID
+        );
+        assert_eq!(
+            bytewise::read::u64_le(data, 8).unwrap(),
+            BTRFS_FIRST_CHUNK_TREE_OBJECTID
+        );
+        assert_eq!(bytewise::read::u64_le(data, 16).unwrap(), 0x10_0000);
+        assert_eq!(bytewise::read::u64_le(data, 24).unwrap(), 0x40_0000);
         assert_eq!(data.get(32..48), Some(chunk_uuid.as_slice()));
     }
 

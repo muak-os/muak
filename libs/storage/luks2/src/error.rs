@@ -1,5 +1,6 @@
 //! LUKS2 error types.
 
+use bytewise::error::BytewiseError;
 use thiserror::Error;
 
 /// LUKS2 operation error types.
@@ -81,6 +82,17 @@ pub enum Luks2Error {
     /// Random number generation failed.
     #[error("RNG failure")]
     Rng,
+}
+
+impl From<BytewiseError> for Luks2Error {
+    fn from(error: BytewiseError) -> Self {
+        match error {
+            BytewiseError::Overflow => Self::InvalidField("buffer write overflow".into()),
+            BytewiseError::Truncated { .. } | BytewiseError::TooSmall { .. } => {
+                Self::InvalidField("buffer write out of bounds".into())
+            }
+        }
+    }
 }
 
 /// Result type for LUKS2 operations.

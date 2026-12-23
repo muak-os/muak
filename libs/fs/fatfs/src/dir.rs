@@ -28,9 +28,11 @@ pub(crate) fn emit<'a, W: Write>(
     let parent = parent_cluster(tree, map, dir_index);
     let mut sink = Sink::new(writer);
     if dir_index == ROOT_INDEX {
-        sink.push(&entry::volume_label(label.as_bytes()))?;
+        let label = entry::volume_label(label.as_bytes())?;
+        sink.push(&label)?;
     } else {
-        sink.push(&entry::dot_entries(own.get(), parent.get()))?;
+        let dots = entry::dot_entries(own.get(), parent.get())?;
+        sink.push(&dots)?;
     }
     let shorts = aliases.for_dir(dir_index);
     for ((name, kind), alias) in tree.entries(files, dir_index).zip(shorts) {
@@ -53,7 +55,7 @@ pub(crate) fn emit<'a, W: Write>(
             }
         };
         for encoded in entry::entries(name, &alias, attr, cluster.get(), size) {
-            sink.push(&encoded)?;
+            sink.push(&encoded?)?;
         }
     }
 

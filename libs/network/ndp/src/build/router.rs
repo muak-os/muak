@@ -2,11 +2,13 @@
 
 use core::net::Ipv6Addr;
 
+use bytewise::Writer;
+
 use super::write_link_layer;
 use crate::error::{NdpError, Result};
 use crate::message::AdvertisementHeader;
-use crate::types::{self, LINK_LAYER_LEN, PrefixInformation};
-use crate::{ROUTER_ADVERTISEMENT, field};
+use crate::types::{self, ADDRESS_LEN, LINK_LAYER_LEN, PrefixInformation};
+use crate::{ROUTER_ADVERTISEMENT, icmpv6};
 
 const ADVERTISEMENT_LEN: usize = 16;
 const LINK_LAYER_OPTION_LEN: usize = 8;
@@ -14,7 +16,6 @@ const MTU_OPTION_LEN: usize = 8;
 const PREFIX_OPTION_LEN: usize = 32;
 const RECURSIVE_DNS_HEADER_LEN: usize = 8;
 const PREFIX_OPTION_UNITS: u8 = 4;
-const ADDRESS_LEN: usize = 16;
 const MANAGED_FLAG: u8 = 0x80;
 const OTHER_FLAG: u8 = 0x40;
 const ON_LINK_FLAG: u8 = 0x80;
@@ -62,46 +63,31 @@ pub fn advertisement<'a>(
         flag_bits |= OTHER_FLAG;
     }
 
-    let mut cursor = field::put(message, 0, &[ROUTER_ADVERTISEMENT, 0, 0, 0])?;
-    cursor = field::put(
-        message,
-        cursor,
-        &[advertisement.header.hop_limit, flag_bits],
-    )?;
-    cursor = field::put(
-        message,
-        cursor,
-        &advertisement.header.router_lifetime.to_be_bytes(),
-    )?;
-    cursor = field::put(
-        message,
-        cursor,
-        &advertisement.header.reachable_time.to_be_bytes(),
-    )?;
-    cursor = field::put(
-        message,
-        cursor,
-        &advertisement.header.retrans_timer.to_be_bytes(),
-    )?;
+    let mut writer = Writer::new(message);
+    writer.write_bytes(&[ROUTER_ADVERTISEMENT, 0, 0, 0])?;
+    writer.write_u8(advertisement.header.hop_limit)?;
+    writer.write_u8(flag_bits)?;
+    writer.write_u16_be(advertisement.header.router_lifetime)?;
+    writer.write_u32_be(advertisement.header.reachable_time)?;
+    writer.write_u32_be(advertisement.header.retrans_timer)?;
     if let Some(address) = advertisement.link_layer {
-        cursor = write_link_layer(message, cursor, types::SOURCE_LINK_LAYER, address)?;
+        write_link_layer(&mut writer, types::SOURCE_LINK_LAYER, address)?;
     }
     if let Some(mtu) = advertisement.mtu {
-        cursor = write_mtu(message, cursor, mtu)?;
+        write_mtu(&mut writer, mtu)?;
     }
     for prefix in advertisement.prefixes {
-        cursor = write_prefix_information(message, cursor, prefix)?;
+        write_prefix_information(&mut writer, prefix)?;
     }
     if !advertisement.dns_servers.is_empty() {
-        cursor = write_recursive_dns_servers(
-            message,
-            cursor,
+        write_recursive_dns_servers(
+            &mut writer,
             advertisement.dns_lifetime,
             advertisement.dns_servers,
         )?;
     }
 
-    field::seal(message, cursor, source, destination)
+    icmpv6::seal(writer.finish(), source, destination)
 }
 
 const fn advertisement_len(advertisement: &Advertisement<'_>) -> usize {
@@ -127,17 +113,14 @@ const fn advertisement_len(advertisement: &Advertisement<'_>) -> usize {
     len
 }
 
-fn write_mtu(message: &mut [u8], cursor: usize, mtu: u32) -> Result<usize> {
-    let cursor = field::put(message, cursor, &[types::MTU, 1, 0, 0])?;
+fn write_mtu(writer: &mut Writer<'_>, mtu: u32) -> Result<()> {
+    writer.write_bytes(&[types::MTU, 1, 0, 0])?;
+    writer.write_u32_be(mtu)?;
 
-    field::put(message, cursor, &mtu.to_be_bytes())
+    Ok(())
 }
 
-fn write_prefix_information(
-    message: &mut [u8],
-    cursor: usize,
-    prefix: &PrefixInformation,
-) -> Result<usize> {
+fn write_prefix_information(writer: &mut Writer<'_>, prefix: &PrefixInformation) -> Result<()> {
     let mut flag_bits = 0;
     if prefix.on_link {
         flag_bits |= ON_LINK_FLAG;
@@ -146,42 +129,34 @@ fn write_prefix_information(
         flag_bits |= AUTONOMOUS_FLAG;
     }
 
-    let mut cursor = field::put(
-        message,
-        cursor,
-        &[
-            types::PREFIX_INFORMATION,
-            PREFIX_OPTION_UNITS,
-            prefix.prefix_len,
-            flag_bits,
-        ],
-    )?;
-    cursor = field::put(message, cursor, &prefix.valid_lifetime.to_be_bytes())?;
-    cursor = field::put(message, cursor, &prefix.preferred_lifetime.to_be_bytes())?;
-    cursor = field::put(message, cursor, &[0_u8; 4])?;
+    writer.write_bytes(&[
+        types::PREFIX_INFORMATION,
+        PREFIX_OPTION_UNITS,
+        prefix.prefix_len,
+        flag_bits,
+    ])?;
+    writer.write_u32_be(prefix.valid_lifetime)?;
+    writer.write_u32_be(prefix.preferred_lifetime)?;
+    writer.write_bytes(&[0_u8; 4])?;
+    writer.write_bytes(&prefix.prefix.octets())?;
 
-    field::put(message, cursor, &prefix.prefix.octets())
+    Ok(())
 }
 
 fn write_recursive_dns_servers(
-    message: &mut [u8],
-    cursor: usize,
+    writer: &mut Writer<'_>,
     lifetime: u32,
     servers: &[Ipv6Addr],
-) -> Result<usize> {
+) -> Result<()> {
     let units = 1_usize.saturating_add(servers.len().saturating_mul(2));
     let units = u8::try_from(units).map_err(|_error| NdpError::LengthOverflow(units))?;
-    let mut cursor = field::put(
-        message,
-        cursor,
-        &[types::RECURSIVE_DNS_SERVERS, units, 0, 0],
-    )?;
-    cursor = field::put(message, cursor, &lifetime.to_be_bytes())?;
+    writer.write_bytes(&[types::RECURSIVE_DNS_SERVERS, units, 0, 0])?;
+    writer.write_u32_be(lifetime)?;
     for server in servers {
-        cursor = field::put(message, cursor, &server.octets())?;
+        writer.write_bytes(&server.octets())?;
     }
 
-    Ok(cursor)
+    Ok(())
 }
 
 #[cfg(test)]

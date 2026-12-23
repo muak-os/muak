@@ -146,6 +146,7 @@ fn pack(file: usize, prefix: usize) -> u64 {
     );
     let file = u64::try_from(file).unwrap_or(u64::MAX) & 0xFFFF_FFFF;
     let prefix = u64::try_from(prefix).unwrap_or(u64::MAX) & 0xFFFF_FFFF;
+
     (file << 32) | prefix
 }
 

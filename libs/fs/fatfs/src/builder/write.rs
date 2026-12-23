@@ -59,7 +59,7 @@ pub(crate) fn boot_sector<W: Write>(
 ) -> Result<()> {
     let boot = boot::sector(&precomputed.layout, precomputed.label)?;
     writer.write_all(&boot)?;
-    writer.write_all(&boot::fsinfo(precomputed.fs_info))?;
+    writer.write_all(&boot::fsinfo(precomputed.fs_info)?)?;
     let before_backup = u64::from(BACKUP_BOOT_SECTOR)
         .checked_sub(2)
         .ok_or_else(image_overflow)?;

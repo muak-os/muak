@@ -35,6 +35,7 @@ members = [
 
     "libs/tui",
     "libs/sandbox",
+    "libs/bytewise",
 
     "libs/network/afpacket-linux",
     "libs/network/dhcp-client",
@@ -114,6 +115,7 @@ medium = { path = "domain/medium" }
 volume = { path = "domain/volume" }
 
 ## Libraries
+bytewise = { path = "libs/bytewise", default-features = false }
 granola-api = { path = "init/granola-api" }
 granola-api-grpc = { path = "init/granola-api-grpc" }
 granola-macros = { path = "init/granola-macros" }

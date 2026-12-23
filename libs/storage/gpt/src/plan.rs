@@ -124,6 +124,7 @@ fn required_sector_count(
     };
 
     let entries = entries_sector_count(sector_size);
+
     end.get().checked_add(entries)?.checked_add(2)
 }
 
@@ -151,6 +152,7 @@ fn place_at(
 ) -> Result<()> {
     let mut entries = [0_u8; ENTRIES_BYTES];
     let mut table = Table::create(&mut entries, sector_count, sector_size, disk_guid)?;
+
     request.place(&mut table, sector_size).map(|_| ())
 }
 
@@ -164,6 +166,7 @@ fn grow_in_steps(
     let mut sector_count = SectorCount::new(base_sectors);
     let step = SectorCount::new(step_sectors);
     let mut entries = [0_u8; ENTRIES_BYTES];
+
     loop {
         let mut table = Table::create(&mut entries, sector_count.get(), sector_size, disk_guid)?;
         match request.place(&mut table, sector_size) {

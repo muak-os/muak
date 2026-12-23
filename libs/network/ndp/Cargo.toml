@@ -13,6 +13,7 @@ categories = ["network-programming", "no-std", "no-std::no-alloc"]
 thiserror = { workspace = true, default-features = false }
 
 # Internal
+bytewise = { workspace = true }
 ip = { workspace = true, features = ["v6"] }
 
 [lints]

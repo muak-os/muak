@@ -1,7 +1,5 @@
 //! GPT header wire format: parsing and encoding with CRC validation.
 
-use core::ops::Range;
-
 use mbr::units::{Lba, SectorCount};
 
 use super::error::{GptError, Result};
@@ -11,19 +9,19 @@ use super::table::geometry::validate_sector_size;
 pub(crate) const GPT_SIZE: usize = 92;
 
 // GPT header field offsets within the 92-byte header.
-const HDR_SIGNATURE: Range<usize> = 0..8;
-const HDR_REVISION: Range<usize> = 8..12;
-const HDR_SIZE: Range<usize> = 12..16;
-const HDR_CRC: Range<usize> = 16..20;
-const HDR_CURRENT_LBA: Range<usize> = 24..32;
-const HDR_BACKUP_LBA: Range<usize> = 32..40;
-const HDR_FIRST_USABLE: Range<usize> = 40..48;
-const HDR_LAST_USABLE: Range<usize> = 48..56;
-const HDR_DISK_GUID: Range<usize> = 56..72;
-const HDR_ENTRIES_LBA: Range<usize> = 72..80;
-const HDR_ENTRIES_COUNT: Range<usize> = 80..84;
-const HDR_ENTRY_SIZE: Range<usize> = 84..88;
-const HDR_ENTRIES_CRC: Range<usize> = 88..92;
+const HDR_SIGNATURE: usize = 0;
+const HDR_REVISION: usize = 8;
+const HDR_SIZE: usize = 12;
+const HDR_CRC: usize = 16;
+const HDR_CURRENT_LBA: usize = 24;
+const HDR_BACKUP_LBA: usize = 32;
+const HDR_FIRST_USABLE: usize = 40;
+const HDR_LAST_USABLE: usize = 48;
+const HDR_DISK_GUID: usize = 56;
+const HDR_ENTRIES_LBA: usize = 72;
+const HDR_ENTRIES_COUNT: usize = 80;
+const HDR_ENTRY_SIZE: usize = 84;
+const HDR_ENTRIES_CRC: usize = 88;
 
 /// The decoded fields of a GPT header.
 #[derive(Debug, Clone, Copy)]
@@ -50,27 +48,24 @@ impl Gpt {
     /// Returns an error when the signature, revision, size, or header CRC is invalid.
     #[cfg(feature = "alloc")]
     pub(crate) fn parse(sector: &[u8; 512]) -> Result<(Self, u32)> {
-        let signature = field(sector, HDR_SIGNATURE)?;
+        let signature = bytewise::read::bytes(sector, HDR_SIGNATURE, b"EFI PART".len())?;
         if signature != b"EFI PART" {
             return Err(GptError::InvalidSignature);
         }
 
-        let revision = le_u32(sector, HDR_REVISION)?;
+        let revision = bytewise::read::u32_le(sector, HDR_REVISION)?;
         if revision < 0x0001_0000 {
             return Err(GptError::UnsupportedRevision(revision));
         }
 
-        let header_size = le_u32(sector, HDR_SIZE)?;
+        let header_size = bytewise::read::u32_le(sector, HDR_SIZE)?;
         if header_size < u32::try_from(GPT_SIZE).unwrap_or(0) {
             return Err(GptError::HeaderTooSmall(header_size));
         }
 
-        let header_crc = le_u32(sector, HDR_CRC)?;
-        let mut crc_buffer = [0_u8; GPT_SIZE];
-        crc_buffer.copy_from_slice(field(sector, 0..GPT_SIZE)?);
-        if let Some(crc) = crc_buffer.get_mut(HDR_CRC) {
-            crc.copy_from_slice(&[0_u8; 4]);
-        }
+        let header_crc = bytewise::read::u32_le(sector, HDR_CRC)?;
+        let mut crc_buffer = bytewise::read::array::<GPT_SIZE>(sector, 0)?;
+        bytewise::write::u32_le(&mut crc_buffer, HDR_CRC, 0)?;
         let computed_crc = crc32fast::hash(&crc_buffer);
         if computed_crc != header_crc {
             return Err(GptError::HeaderCrc {
@@ -79,20 +74,16 @@ impl Gpt {
             });
         }
 
-        let disk_guid_bytes = field(sector, HDR_DISK_GUID)?;
-        let mut disk_guid = [0_u8; 16];
-        disk_guid.copy_from_slice(disk_guid_bytes);
-
         let header = Self {
-            entries_lba: Lba::new(le_u64(sector, HDR_ENTRIES_LBA)?),
-            first_usable_lba: Lba::new(le_u64(sector, HDR_FIRST_USABLE)?),
-            last_usable_lba: Lba::new(le_u64(sector, HDR_LAST_USABLE)?),
-            disk_guid,
-            entries_count: le_u32(sector, HDR_ENTRIES_COUNT)?,
-            entries_size: le_u32(sector, HDR_ENTRY_SIZE)?,
+            entries_lba: Lba::new(bytewise::read::u64_le(sector, HDR_ENTRIES_LBA)?),
+            first_usable_lba: Lba::new(bytewise::read::u64_le(sector, HDR_FIRST_USABLE)?),
+            last_usable_lba: Lba::new(bytewise::read::u64_le(sector, HDR_LAST_USABLE)?),
+            disk_guid: bytewise::read::array::<16>(sector, HDR_DISK_GUID)?,
+            entries_count: bytewise::read::u32_le(sector, HDR_ENTRIES_COUNT)?,
+            entries_size: bytewise::read::u32_le(sector, HDR_ENTRY_SIZE)?,
         };
 
-        Ok((header, le_u32(sector, HDR_ENTRIES_CRC)?))
+        Ok((header, bytewise::read::u32_le(sector, HDR_ENTRIES_CRC)?))
     }
 
     /// Encodes a full 512-byte GPT header sector for the primary or backup copy.
@@ -118,36 +109,20 @@ impl Gpt {
                 sectors: sector_count.get(),
             })?;
         let mut header = [0_u8; GPT_SIZE];
-        put(&mut header, HDR_SIGNATURE, b"EFI PART");
-        put(&mut header, HDR_REVISION, &0x0001_0000_u32.to_le_bytes());
-        put(
-            &mut header,
-            HDR_SIZE,
-            &u32::try_from(GPT_SIZE).unwrap_or(0).to_le_bytes(),
-        );
+        bytewise::write::bytes(&mut header, HDR_SIGNATURE, b"EFI PART")?;
+        bytewise::write::u32_le(&mut header, HDR_REVISION, 0x0001_0000)?;
+        bytewise::write::u32_le(&mut header, HDR_SIZE, u32::try_from(GPT_SIZE).unwrap_or(0))?;
 
         let (current_lba, backup_lba) = if backup {
             (last_lba, Lba::new(1))
         } else {
             (Lba::new(1), last_lba)
         };
-        put(
-            &mut header,
-            HDR_CURRENT_LBA,
-            &current_lba.get().to_le_bytes(),
-        );
-        put(&mut header, HDR_BACKUP_LBA, &backup_lba.get().to_le_bytes());
-        put(
-            &mut header,
-            HDR_FIRST_USABLE,
-            &self.first_usable_lba.get().to_le_bytes(),
-        );
-        put(
-            &mut header,
-            HDR_LAST_USABLE,
-            &self.last_usable_lba.get().to_le_bytes(),
-        );
-        put(&mut header, HDR_DISK_GUID, &self.disk_guid);
+        bytewise::write::u64_le(&mut header, HDR_CURRENT_LBA, current_lba.get())?;
+        bytewise::write::u64_le(&mut header, HDR_BACKUP_LBA, backup_lba.get())?;
+        bytewise::write::u64_le(&mut header, HDR_FIRST_USABLE, self.first_usable_lba.get())?;
+        bytewise::write::u64_le(&mut header, HDR_LAST_USABLE, self.last_usable_lba.get())?;
+        bytewise::write::bytes(&mut header, HDR_DISK_GUID, &self.disk_guid)?;
 
         let entries_lba = if backup {
             let entries_bytes = u64::from(self.entries_count)
@@ -162,61 +137,18 @@ impl Gpt {
         } else {
             self.entries_lba
         };
-        put(
-            &mut header,
-            HDR_ENTRIES_LBA,
-            &entries_lba.get().to_le_bytes(),
-        );
-        put(
-            &mut header,
-            HDR_ENTRIES_COUNT,
-            &self.entries_count.to_le_bytes(),
-        );
-        put(
-            &mut header,
-            HDR_ENTRY_SIZE,
-            &self.entries_size.to_le_bytes(),
-        );
-        put(&mut header, HDR_ENTRIES_CRC, &entries_crc.to_le_bytes());
+        bytewise::write::u64_le(&mut header, HDR_ENTRIES_LBA, entries_lba.get())?;
+        bytewise::write::u32_le(&mut header, HDR_ENTRIES_COUNT, self.entries_count)?;
+        bytewise::write::u32_le(&mut header, HDR_ENTRY_SIZE, self.entries_size)?;
+        bytewise::write::u32_le(&mut header, HDR_ENTRIES_CRC, entries_crc)?;
 
         let header_crc = crc32fast::hash(&header);
-        put(&mut header, HDR_CRC, &header_crc.to_le_bytes());
+        bytewise::write::u32_le(&mut header, HDR_CRC, header_crc)?;
 
         let mut sector = [0_u8; 512];
-        if let Some(dst) = sector.get_mut(..GPT_SIZE) {
-            dst.copy_from_slice(&header);
-        }
+        bytewise::write::bytes(&mut sector, 0, &header)?;
 
         Ok(sector)
-    }
-}
-
-#[cfg(feature = "alloc")]
-fn field(sector: &[u8; 512], range: Range<usize>) -> Result<&[u8]> {
-    sector.get(range).ok_or(GptError::HeaderTruncated)
-}
-
-#[cfg(feature = "alloc")]
-fn le_u32(sector: &[u8; 512], range: Range<usize>) -> Result<u32> {
-    let bytes: [u8; 4] = field(sector, range)?
-        .try_into()
-        .map_err(|_err| GptError::HeaderTruncated)?;
-
-    Ok(u32::from_le_bytes(bytes))
-}
-
-#[cfg(feature = "alloc")]
-fn le_u64(sector: &[u8; 512], range: Range<usize>) -> Result<u64> {
-    let bytes: [u8; 8] = field(sector, range)?
-        .try_into()
-        .map_err(|_err| GptError::HeaderTruncated)?;
-
-    Ok(u64::from_le_bytes(bytes))
-}
-
-fn put(header: &mut [u8; GPT_SIZE], range: Range<usize>, bytes: &[u8]) {
-    if let Some(dst) = header.get_mut(range) {
-        dst.copy_from_slice(bytes);
     }
 }
 
@@ -369,71 +301,6 @@ mod tests {
             sector_count.checked_sub(1).expect("last sector must exist")
         );
         assert_eq!(backup, 1);
-    }
-
-    #[cfg(feature = "alloc")]
-    #[test]
-    fn field_rejects_out_of_range() {
-        // ARRANGE
-        let sector = [0_u8; 512];
-
-        // ACT
-        let result = field(&sector, 500..600);
-
-        // ASSERT
-        assert!(matches!(result, Err(GptError::HeaderTruncated)));
-    }
-
-    #[cfg(feature = "alloc")]
-    #[test]
-    fn le_u32_rejects_truncated_field() {
-        // ARRANGE
-        let sector = [0_u8; 512];
-
-        // ACT
-        let result = le_u32(&sector, 8..10);
-
-        // ASSERT
-        assert!(matches!(result, Err(GptError::HeaderTruncated)));
-    }
-
-    #[cfg(feature = "alloc")]
-    #[test]
-    fn le_u64_rejects_truncated_field() {
-        // ARRANGE
-        let sector = [0_u8; 512];
-
-        // ACT
-        let result = le_u64(&sector, 8..10);
-
-        // ASSERT
-        assert!(matches!(result, Err(GptError::HeaderTruncated)));
-    }
-
-    #[cfg(feature = "alloc")]
-    #[test]
-    fn le_u32_rejects_out_of_range() {
-        // ARRANGE
-        let sector = [0_u8; 512];
-
-        // ACT
-        let result = le_u32(&sector, 500..600);
-
-        // ASSERT
-        assert!(matches!(result.unwrap_err(), GptError::HeaderTruncated));
-    }
-
-    #[cfg(feature = "alloc")]
-    #[test]
-    fn le_u64_rejects_out_of_range() {
-        // ARRANGE
-        let sector = [0_u8; 512];
-
-        // ACT
-        let result = le_u64(&sector, 500..600);
-
-        // ASSERT
-        assert!(matches!(result.unwrap_err(), GptError::HeaderTruncated));
     }
 
     #[test]

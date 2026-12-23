@@ -4,10 +4,12 @@ pub mod router;
 
 use core::net::Ipv6Addr;
 
+use bytewise::Writer;
+
 use crate::error::{NdpError, Result};
 use crate::message::NeighborFlags;
 use crate::types::{self, LINK_LAYER_LEN};
-use crate::{NEIGHBOR_ADVERTISEMENT, NEIGHBOR_SOLICITATION, ROUTER_SOLICITATION, field};
+use crate::{NEIGHBOR_ADVERTISEMENT, NEIGHBOR_SOLICITATION, ROUTER_SOLICITATION, icmpv6};
 
 const SOLICITATION_LEN: usize = 8;
 const NEIGHBOR_LEN: usize = 24;
@@ -37,12 +39,13 @@ pub fn router_solicitation(
         return Err(NdpError::TooSmall(required));
     }
 
-    let mut cursor = field::put(message, 0, &[ROUTER_SOLICITATION, 0, 0, 0, 0, 0, 0, 0])?;
+    let mut writer = Writer::new(message);
+    writer.write_bytes(&[ROUTER_SOLICITATION, 0, 0, 0, 0, 0, 0, 0])?;
     if let Some(address) = link_layer {
-        cursor = write_link_layer(message, cursor, types::SOURCE_LINK_LAYER, address)?;
+        write_link_layer(&mut writer, types::SOURCE_LINK_LAYER, address)?;
     }
 
-    field::seal(message, cursor, source, destination)
+    icmpv6::seal(writer.finish(), source, destination)
 }
 
 /// Writes a Neighbor Solicitation into `message` and returns the written bytes.
@@ -62,13 +65,14 @@ pub fn neighbor_solicitation(
         return Err(NdpError::TooSmall(required));
     }
 
-    let mut cursor = field::put(message, 0, &[NEIGHBOR_SOLICITATION, 0, 0, 0, 0, 0, 0, 0])?;
-    cursor = field::put(message, cursor, &target.octets())?;
+    let mut writer = Writer::new(message);
+    writer.write_bytes(&[NEIGHBOR_SOLICITATION, 0, 0, 0, 0, 0, 0, 0])?;
+    writer.write_bytes(&target.octets())?;
     if let Some(address) = link_layer {
-        cursor = write_link_layer(message, cursor, types::SOURCE_LINK_LAYER, address)?;
+        write_link_layer(&mut writer, types::SOURCE_LINK_LAYER, address)?;
     }
 
-    field::seal(message, cursor, source, destination)
+    icmpv6::seal(writer.finish(), source, destination)
 }
 
 /// Writes a Neighbor Advertisement into `message` and returns the written bytes.
@@ -100,29 +104,26 @@ pub fn neighbor_advertisement(
         flag_bits |= OVERRIDE_FLAG;
     }
 
-    let mut cursor = field::put(
-        message,
-        0,
-        &[NEIGHBOR_ADVERTISEMENT, 0, 0, 0, flag_bits, 0, 0, 0],
-    )?;
-    cursor = field::put(message, cursor, &target.octets())?;
+    let mut writer = Writer::new(message);
+    writer.write_bytes(&[NEIGHBOR_ADVERTISEMENT, 0, 0, 0, flag_bits, 0, 0, 0])?;
+    writer.write_bytes(&target.octets())?;
     if let Some(address) = link_layer {
-        cursor = write_link_layer(message, cursor, types::TARGET_LINK_LAYER, address)?;
+        write_link_layer(&mut writer, types::TARGET_LINK_LAYER, address)?;
     }
 
-    field::seal(message, cursor, source, destination)
+    icmpv6::seal(writer.finish(), source, destination)
 }
 
-/// Writes a link-layer address option and returns the cursor after it.
+/// Writes a link-layer address option into `writer`.
 pub(crate) fn write_link_layer(
-    message: &mut [u8],
-    cursor: usize,
+    writer: &mut Writer<'_>,
     kind: u8,
     address: [u8; LINK_LAYER_LEN],
-) -> Result<usize> {
-    let cursor = field::put(message, cursor, &[kind, 1])?;
+) -> Result<()> {
+    writer.write_bytes(&[kind, 1])?;
+    writer.write_bytes(&address)?;
 
-    field::put(message, cursor, &address)
+    Ok(())
 }
 
 #[cfg(test)]

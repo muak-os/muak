@@ -8,6 +8,7 @@ use core::mem::size_of;
 use super::accessors::{write_u16, write_u32, write_u64, write_uuid};
 use super::layout::{BTRFS_DEFAULT_SECTORSIZE, BTRFS_EXTENT_TREE_OBJECTID, BTRFS_STRIPE_LEN};
 use super::structures::{AsBytes as _, BTRFS_UUID_SIZE, BtrfsChunk, BtrfsStripe};
+use super::{CopyContext, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Data block-group profile flag.
@@ -119,6 +120,7 @@ impl Builder {
             .ok_or(BtrfsError::Mkfs("too many chunk stripes"))?;
         *slot = StripeConfig { devid, offset };
         self.stripe_count = next_count;
+
         Ok(())
     }
 
@@ -178,16 +180,23 @@ impl Builder {
             write_u64(&mut stripe.devid, stripe_config.devid);
             write_u64(&mut stripe.offset, stripe_config.offset);
             write_uuid(&mut stripe.dev_uuid, dev_uuid);
-            let end = offset
+            let mut stripe_bytes = [0_u8; size_of::<BtrfsStripe>()];
+            stripe
+                .write_to(&mut stripe_bytes)
+                .ok_or(BtrfsError::Mkfs("chunk stripe buffer too small"))?;
+            let next_offset = offset
                 .checked_add(size_of::<BtrfsStripe>())
                 .ok_or(BtrfsError::Mkfs("chunk buffer size overflow"))?;
-            let dest = out
-                .get_mut(offset..end)
-                .ok_or(BtrfsError::Mkfs("chunk buffer too small"))?;
-            stripe
-                .write_to(dest)
-                .ok_or(BtrfsError::Mkfs("chunk stripe buffer too small"))?;
-            offset = end;
+            write_bytes(
+                out,
+                offset,
+                &stripe_bytes,
+                CopyContext {
+                    overflow: "chunk buffer size overflow",
+                    too_small: "chunk buffer too small",
+                },
+            )?;
+            offset = next_offset;
         }
 
         Ok(offset)
@@ -217,19 +226,8 @@ mod tests {
     fn build(builder: &Builder) -> Vec<u8> {
         let mut buf = [0_u8; Builder::MAX_BYTES];
         let len = builder.build_into(&dev_uuid(), &mut buf).unwrap();
+
         buf.get(..len).unwrap().to_vec()
-    }
-
-    fn le64(data: &[u8], at: usize) -> u64 {
-        u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
-    }
-
-    fn le32(data: &[u8], at: usize) -> u32 {
-        u32::from_le_bytes(data[at..at.saturating_add(4)].try_into().unwrap())
-    }
-
-    fn le16(data: &[u8], at: usize) -> u16 {
-        u16::from_le_bytes(data[at..at.saturating_add(2)].try_into().unwrap())
     }
 
     #[test]
@@ -242,17 +240,35 @@ mod tests {
 
         // ASSERT
         assert_eq!(bytes.len(), 80);
-        assert_eq!(le64(&bytes, 0), 0x0080_0000);
-        assert_eq!(le64(&bytes, 8), BTRFS_EXTENT_TREE_OBJECTID);
-        assert_eq!(le64(&bytes, 16), BTRFS_STRIPE_LEN);
-        assert_eq!(le64(&bytes, 24), BTRFS_BLOCK_GROUP_DATA);
-        assert_eq!(le32(&bytes, 32), BTRFS_DEFAULT_SECTORSIZE);
-        assert_eq!(le32(&bytes, 36), BTRFS_DEFAULT_SECTORSIZE);
-        assert_eq!(le32(&bytes, 40), BTRFS_DEFAULT_SECTORSIZE);
-        assert_eq!(le16(&bytes, 44), 1);
-        assert_eq!(le16(&bytes, 46), 0);
-        assert_eq!(le64(&bytes, 48), 1);
-        assert_eq!(le64(&bytes, 56), 0x2000_0000);
+        assert_eq!(bytewise::read::u64_le(&bytes, 0).unwrap(), 0x0080_0000);
+        assert_eq!(
+            bytewise::read::u64_le(&bytes, 8).unwrap(),
+            BTRFS_EXTENT_TREE_OBJECTID
+        );
+        assert_eq!(
+            bytewise::read::u64_le(&bytes, 16).unwrap(),
+            BTRFS_STRIPE_LEN
+        );
+        assert_eq!(
+            bytewise::read::u64_le(&bytes, 24).unwrap(),
+            BTRFS_BLOCK_GROUP_DATA
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&bytes, 32).unwrap(),
+            BTRFS_DEFAULT_SECTORSIZE
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&bytes, 36).unwrap(),
+            BTRFS_DEFAULT_SECTORSIZE
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&bytes, 40).unwrap(),
+            BTRFS_DEFAULT_SECTORSIZE
+        );
+        assert_eq!(bytewise::read::u16_le(&bytes, 44).unwrap(), 1);
+        assert_eq!(bytewise::read::u16_le(&bytes, 46).unwrap(), 0);
+        assert_eq!(bytewise::read::u64_le(&bytes, 48).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(&bytes, 56).unwrap(), 0x2000_0000);
         assert_eq!(bytes.get(64..80), Some(dev_uuid().as_slice()));
     }
 
@@ -272,14 +288,14 @@ mod tests {
         // ASSERT
         assert_eq!(bytes.len(), 112);
         assert_eq!(
-            le64(&bytes, 24),
+            bytewise::read::u64_le(&bytes, 24).unwrap(),
             BTRFS_BLOCK_GROUP_SYSTEM | BTRFS_BLOCK_GROUP_DUP
         );
-        assert_eq!(le16(&bytes, 44), 2);
-        assert_eq!(le64(&bytes, 48), 1);
-        assert_eq!(le64(&bytes, 56), 0x1000_0000);
-        assert_eq!(le64(&bytes, 80), 1);
-        assert_eq!(le64(&bytes, 88), 0x1400_0000);
+        assert_eq!(bytewise::read::u16_le(&bytes, 44).unwrap(), 2);
+        assert_eq!(bytewise::read::u64_le(&bytes, 48).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(&bytes, 56).unwrap(), 0x1000_0000);
+        assert_eq!(bytewise::read::u64_le(&bytes, 80).unwrap(), 1);
+        assert_eq!(bytewise::read::u64_le(&bytes, 88).unwrap(), 0x1400_0000);
     }
 
     #[test]
@@ -293,8 +309,8 @@ mod tests {
         let bytes = build(&builder);
 
         // ASSERT
-        assert_eq!(le64(&bytes, 48), 3);
-        assert_eq!(le64(&bytes, 80), 4);
+        assert_eq!(bytewise::read::u64_le(&bytes, 48).unwrap(), 3);
+        assert_eq!(bytewise::read::u64_le(&bytes, 80).unwrap(), 4);
     }
 
     #[test]
@@ -307,8 +323,8 @@ mod tests {
 
         // ASSERT
         assert_eq!(bytes.len(), 48);
-        assert_eq!(le64(&bytes, 0), 0);
-        assert_eq!(le16(&bytes, 44), 0);
+        assert_eq!(bytewise::read::u64_le(&bytes, 0).unwrap(), 0);
+        assert_eq!(bytewise::read::u16_le(&bytes, 44).unwrap(), 0);
     }
 
     #[test]

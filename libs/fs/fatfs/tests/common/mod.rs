@@ -96,52 +96,71 @@ impl<'a> Volume<'a> {
 
     /// Bytes per logical sector from the BPB.
     pub(crate) fn bytes_per_sector(&self) -> usize {
-        usize::from(word(self.bytes, 11))
+        usize::from(
+            bytewise::read::u16_le(self.bytes, 11).expect("boot sector must hold bytes per sector"),
+        )
     }
 
     /// Sectors per cluster from the BPB.
     pub(crate) fn sectors_per_cluster(&self) -> usize {
-        usize::from(byte(self.bytes, 13))
+        usize::from(
+            bytewise::read::byte(self.bytes, 13)
+                .expect("boot sector must hold sectors per cluster"),
+        )
     }
 
     /// Reserved sector count from the BPB.
     pub(crate) fn reserved_sectors(&self) -> usize {
-        usize::from(word(self.bytes, 14))
+        usize::from(
+            bytewise::read::u16_le(self.bytes, 14).expect("boot sector must hold reserved sectors"),
+        )
     }
 
     /// Number of FAT copies from the BPB.
     pub(crate) fn fat_count(&self) -> usize {
-        usize::from(byte(self.bytes, 16))
+        usize::from(bytewise::read::byte(self.bytes, 16).expect("boot sector must hold FAT count"))
     }
 
     /// Sectors per FAT from the BPB.
     pub(crate) fn fat_sectors(&self) -> usize {
-        usize::try_from(dword(self.bytes, 36)).unwrap_or(0)
+        usize::try_from(
+            bytewise::read::u32_le(self.bytes, 36).expect("boot sector must hold FAT size"),
+        )
+        .expect("FAT sector count fits usize")
     }
 
     /// Total sectors from the BPB.
     pub(crate) fn total_sectors(&self) -> u32 {
-        dword(self.bytes, 32)
+        bytewise::read::u32_le(self.bytes, 32).expect("boot sector must hold total sectors")
     }
 
     /// Root directory cluster from the BPB.
     pub(crate) fn root_cluster(&self) -> u32 {
-        dword(self.bytes, 44)
+        bytewise::read::u32_le(self.bytes, 44).expect("boot sector must hold root cluster")
     }
 
     /// `FSInfo` sector from the BPB.
     pub(crate) fn fsinfo_sector(&self) -> usize {
-        usize::from(word(self.bytes, 48))
+        usize::from(
+            bytewise::read::u16_le(self.bytes, 48).expect("boot sector must hold FSInfo sector"),
+        )
     }
 
     /// Backup boot sector from the BPB.
     pub(crate) fn backup_boot_sector(&self) -> usize {
-        usize::from(word(self.bytes, 50))
+        usize::from(
+            bytewise::read::u16_le(self.bytes, 50)
+                .expect("boot sector must hold backup boot sector"),
+        )
     }
 
     /// Volume label from the BPB.
     pub(crate) fn label(&self) -> [u8; 11] {
-        array(self.bytes.get(71..82).unwrap_or(&[]))
+        array(
+            self.bytes
+                .get(71..82)
+                .expect("boot sector must hold volume label"),
+        )
     }
 
     /// Bytes per cluster.
@@ -164,7 +183,7 @@ impl<'a> Volume<'a> {
         let fats = self.fat_count().saturating_mul(self.fat_sectors());
         let overhead = self.reserved_sectors().saturating_add(fats);
         let sectors = usize::try_from(self.total_sectors())
-            .unwrap_or(0)
+            .expect("total sector count fits usize")
             .saturating_sub(overhead);
 
         sectors.div_euclid(self.sectors_per_cluster())
@@ -177,7 +196,8 @@ impl<'a> Volume<'a> {
             .saturating_mul(self.bytes_per_sector())
             .saturating_add(488);
 
-        dword(self.bytes, offset)
+        bytewise::read::u32_le(self.bytes, offset)
+            .expect("FSInfo sector must hold free cluster count")
     }
 
     /// One sector of the image.
@@ -186,19 +206,19 @@ impl<'a> Volume<'a> {
 
         self.bytes
             .get(start..start.saturating_add(SECTOR_SIZE))
-            .unwrap_or(&[])
+            .expect("sector must be present in image")
     }
 
     /// Data bytes of one cluster.
     pub(crate) fn cluster_data(&self, cluster: u32) -> &'a [u8] {
-        let index = usize::try_from(cluster.saturating_sub(2)).unwrap_or(usize::MAX);
+        let index = usize::try_from(cluster.saturating_sub(2)).expect("cluster index fits usize");
         let start = self
             .data_offset()
             .saturating_add(self.cluster_bytes().saturating_mul(index));
 
         self.bytes
             .get(start..start.saturating_add(self.cluster_bytes()))
-            .unwrap_or(&[])
+            .expect("cluster must be present in image")
     }
 
     /// The first FAT copy, limited to the valid data clusters.
@@ -209,7 +229,9 @@ impl<'a> Volume<'a> {
 
         (0..=self.cluster_count().saturating_add(1))
             .map(|index| {
-                dword(self.bytes, start.saturating_add(index.saturating_mul(4))) & 0x0FFF_FFFF
+                bytewise::read::u32_le(self.bytes, start.saturating_add(index.saturating_mul(4)))
+                    .expect("FAT entry must be present in image")
+                    & 0x0FFF_FFFF
             })
             .collect()
     }
@@ -239,7 +261,10 @@ impl<'a> Volume<'a> {
     pub(crate) fn label_entries(&self) -> Vec<[u8; 11]> {
         raw_dir(self, self.root_cluster())
             .into_iter()
-            .filter(|entry| byte(entry, 11) == ATTR_VOLUME_ID)
+            .filter(|entry| {
+                bytewise::read::byte(entry, 11).expect("directory entry must hold attribute byte")
+                    == ATTR_VOLUME_ID
+            })
             .map(|entry| array(&entry))
             .collect()
     }
@@ -262,7 +287,7 @@ pub(crate) fn build_image(files: &[(&str, &[u8])]) -> Vec<u8> {
 pub(crate) fn build_image_with_fill(files: &[(&str, &[u8])], fill: u64) -> Vec<u8> {
     let total = files
         .iter()
-        .map(|&(_, payload)| u64::try_from(payload.len()).unwrap_or(0))
+        .map(|&(_, payload)| u64::try_from(payload.len()).expect("payload length fits u64"))
         .sum::<u64>();
     let image_size = image_size_for(total).expect("image size must compute");
 
@@ -273,7 +298,10 @@ fn build_sized_with_fill(files: &[(&str, &[u8])], image_size: u64, fill: u64) ->
     let metas: Vec<FileMeta<'_>> = files
         .iter()
         .map(|&(path, payload)| {
-            FileMeta::new(path, u64::try_from(payload.len()).unwrap_or(u64::MAX))
+            FileMeta::new(
+                path,
+                u64::try_from(payload.len()).expect("payload length fits u64"),
+            )
         })
         .collect();
     let mut words = vec![fill; Scratch::words_for(&metas)];
@@ -298,7 +326,7 @@ pub(crate) fn assert_boot_sector(volume: &Volume<'_>) {
     assert_eq!(volume.sector(0).get(82..90), Some(&b"FAT32   "[..]));
     assert_eq!(
         usize::try_from(volume.total_sectors())
-            .unwrap_or(0)
+            .expect("total sector count fits usize")
             .saturating_mul(SECTOR_SIZE),
         volume.image_len(),
         "total sectors must cover the image"
@@ -328,7 +356,7 @@ pub(crate) fn assert_fsinfo(volume: &Volume<'_>) {
         .filter(|&&entry| entry == 0)
         .count();
     assert_eq!(
-        usize::try_from(volume.free_clusters()).unwrap_or(usize::MAX),
+        usize::try_from(volume.free_clusters()).expect("free cluster count fits usize"),
         free,
         "FSInfo free cluster count"
     );
@@ -416,7 +444,7 @@ pub(crate) fn assert_chains(volume: &Volume<'_>, entries: &[Entry]) {
         let chain = volume.chain(entry.cluster);
         if entry.is_file() {
             let expected = usize::try_from(entry.size)
-                .unwrap_or(0)
+                .expect("entry size fits usize")
                 .div_ceil(volume.cluster_bytes());
             assert_eq!(
                 chain.len(),
@@ -489,10 +517,10 @@ pub(crate) fn assert_conformant(volume: &Volume<'_>) {
 
 /// Renders the 8.3 name field as `BASE.EXT`.
 pub(crate) fn short_alias(name: &[u8; 11]) -> String {
-    let base = String::from_utf8_lossy(name.get(..8).unwrap_or(&[]))
+    let base = String::from_utf8_lossy(name.get(..8).expect("8.3 name must hold base"))
         .trim_end()
         .to_owned();
-    let ext = String::from_utf8_lossy(name.get(8..).unwrap_or(&[]))
+    let ext = String::from_utf8_lossy(name.get(8..).expect("8.3 name must hold extension"))
         .trim_end()
         .to_owned();
     if ext.is_empty() {
@@ -527,11 +555,12 @@ fn walk(volume: &Volume<'_>, start: u32, prefix: &str, out: &mut Vec<Entry>, dep
 fn parse_dir(volume: &Volume<'_>, start: u32, prefix: &str) -> Vec<Entry> {
     let mut pending: Vec<[u8; ENTRY_SIZE]> = Vec::new();
     let mut out = Vec::new();
-    for raw in raw_dir(volume, start)
-        .into_iter()
-        .take_while(|raw| byte(raw, 0) != 0)
-    {
-        if byte(&raw, 11) == ATTR_LFN {
+    for raw in raw_dir(volume, start).into_iter().take_while(|raw| {
+        bytewise::read::byte(raw, 0).expect("directory entry must hold name byte") != 0
+    }) {
+        if bytewise::read::byte(&raw, 11).expect("directory entry must hold attribute byte")
+            == ATTR_LFN
+        {
             pending.push(raw);
             continue;
         }
@@ -556,7 +585,7 @@ fn parse_entry(
     } else {
         short_alias(&short_name)
     };
-    let attr = byte(raw, 11);
+    let attr = bytewise::read::byte(raw, 11).expect("directory entry must hold attribute byte");
     let is_visible = long_name != "." && long_name != ".." && attr != ATTR_VOLUME_ID;
     let path = format!("{prefix}{long_name}");
     let entry = Entry {
@@ -564,9 +593,20 @@ fn parse_entry(
         long_name,
         short_name,
         attr,
-        cluster: (u32::from(word(raw, 20)).wrapping_shl(16)) | u32::from(word(raw, 26)),
-        size: dword(raw, 28),
-        dates: [word(raw, 16), word(raw, 18), word(raw, 24)],
+        cluster: (u32::from(
+            bytewise::read::u16_le(raw, 20).expect("directory entry must hold cluster high word"),
+        )
+        .wrapping_shl(16))
+            | u32::from(
+                bytewise::read::u16_le(raw, 26)
+                    .expect("directory entry must hold cluster low word"),
+            ),
+        size: bytewise::read::u32_le(raw, 28).expect("directory entry must hold file size"),
+        dates: [
+            bytewise::read::u16_le(raw, 16).expect("directory entry must hold creation date"),
+            bytewise::read::u16_le(raw, 18).expect("directory entry must hold access date"),
+            bytewise::read::u16_le(raw, 24).expect("directory entry must hold write date"),
+        ],
         lfn_ok,
     };
 
@@ -600,12 +640,18 @@ fn lfn_is_valid(entries: &[[u8; ENTRY_SIZE]], short_name: &[u8; 11]) -> bool {
         return true;
     }
     let checksum = lfn_checksum(short_name);
-    let ordinals: Vec<u8> = entries.iter().map(|entry| byte(entry, 0)).collect();
+    let ordinals: Vec<u8> = entries
+        .iter()
+        .map(|entry| bytewise::read::byte(entry, 0).expect("LFN entry must hold ordinal"))
+        .collect();
     let total = ordinals.first().map_or(0, |ordinal| ordinal & 0x3F);
     let flags_ok = ordinals.first().is_some_and(|ordinal| ordinal & 0x40 != 0);
-    let checksums_ok = entries.iter().all(|entry| byte(entry, 13) == checksum);
+    let checksums_ok = entries.iter().all(|entry| {
+        bytewise::read::byte(entry, 13).expect("LFN entry must hold checksum") == checksum
+    });
     let order_ok = ordinals.iter().enumerate().all(|(index, ordinal)| {
-        ordinal & 0x3F == total.saturating_sub(u8::try_from(index).unwrap_or(u8::MAX))
+        ordinal & 0x3F
+            == total.saturating_sub(u8::try_from(index).expect("LFN entry count fits u8"))
     });
 
     flags_ok && checksums_ok && order_ok && usize::from(total) == ordinals.len()
@@ -635,23 +681,9 @@ fn decode_lfn(entries: &[[u8; ENTRY_SIZE]]) -> String {
 fn fragment_codes(entry: &[u8; ENTRY_SIZE]) -> impl Iterator<Item = u16> + '_ {
     const OFFSETS: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
 
-    OFFSETS.into_iter().map(move |offset| word(entry, offset))
-}
-
-fn byte(buf: &[u8], offset: usize) -> u8 {
-    buf.get(offset).copied().unwrap_or(0)
-}
-
-fn word(buf: &[u8], offset: usize) -> u16 {
-    buf.get(offset..offset.saturating_add(2))
-        .and_then(|bytes| bytes.try_into().ok())
-        .map_or(0, u16::from_le_bytes)
-}
-
-fn dword(buf: &[u8], offset: usize) -> u32 {
-    buf.get(offset..offset.saturating_add(4))
-        .and_then(|bytes| bytes.try_into().ok())
-        .map_or(0, u32::from_le_bytes)
+    OFFSETS.into_iter().map(move |offset| {
+        bytewise::read::u16_le(entry, offset).expect("LFN entry must hold code unit")
+    })
 }
 
 fn array<const N: usize>(src: &[u8]) -> [u8; N] {

@@ -27,6 +27,7 @@ impl<'a> Aliases<'a> {
         let end = dir_index
             .checked_add(1)
             .map_or(0, |next| bound(self.starts, next));
+
         (start..end).map(move |index| load(slot(self.names, index)))
     }
 }

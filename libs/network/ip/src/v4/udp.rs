@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use bytewise::Writer;
+
 use super::Addr;
 use crate::checksum;
 use crate::error::{IpError, Result};
@@ -11,6 +13,7 @@ use crate::v4::header;
 pub(crate) const HEADER_LEN: usize = 8;
 
 const PROTOCOL: u8 = 17;
+const CHECKSUM_OFFSET: usize = 6;
 
 /// Writes an IPv4 header, a UDP header and `payload` into `buf`.
 ///
@@ -51,7 +54,7 @@ pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     if segment.len() < HEADER_LEN {
         return Err(IpError::Truncated(segment.len(), HEADER_LEN));
     }
-    let udp_len = usize::from(read_u16(segment, 4)?);
+    let udp_len = usize::from(bytewise::read::u16_be(segment, 4)?);
     if udp_len < HEADER_LEN {
         return Err(IpError::Truncated(udp_len, HEADER_LEN));
     }
@@ -62,11 +65,11 @@ pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     Ok((
         Addr {
             ip: header.src,
-            port: read_u16(segment, 0)?,
+            port: bytewise::read::u16_be(segment, 0)?,
         },
         Addr {
             ip: header.dst,
-            port: read_u16(segment, 2)?,
+            port: bytewise::read::u16_be(segment, 2)?,
         },
         payload,
     ))
@@ -76,22 +79,13 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
     let udp_len =
         u16::try_from(segment.len()).map_err(|_error| IpError::LengthOverflow(segment.len()))?;
 
-    super::slot(segment, 0..2)
-        .ok_or(IpError::TooSmall(HEADER_LEN))?
-        .copy_from_slice(&src.port.to_be_bytes());
-    super::slot(segment, 2..4)
-        .ok_or(IpError::TooSmall(HEADER_LEN))?
-        .copy_from_slice(&dst.port.to_be_bytes());
-    super::slot(segment, 4..6)
-        .ok_or(IpError::TooSmall(HEADER_LEN))?
-        .copy_from_slice(&udp_len.to_be_bytes());
-    super::slot(segment, 6..8)
-        .ok_or(IpError::TooSmall(HEADER_LEN))?
-        .copy_from_slice(&0_u16.to_be_bytes());
-    let payload_end = segment.len();
-    super::slot(segment, HEADER_LEN..payload_end)
-        .ok_or(IpError::TooSmall(HEADER_LEN))?
-        .copy_from_slice(payload);
+    let mut writer = Writer::new(segment);
+    writer.write_u16_be(src.port)?;
+    writer.write_u16_be(dst.port)?;
+    writer.write_u16_be(udp_len)?;
+    writer.write_u16_be(0)?;
+    writer.write_bytes(payload)?;
+    let segment = writer.finish();
 
     let udp_checksum = segment_checksum(src.ip, dst.ip, udp_len, segment);
     let udp_checksum = if udp_checksum == 0 {
@@ -99,9 +93,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
     } else {
         udp_checksum
     };
-    super::slot(segment, 6..8)
-        .ok_or(IpError::TooSmall(HEADER_LEN))?
-        .copy_from_slice(&udp_checksum.to_be_bytes());
+    bytewise::write::u16_be(segment, CHECKSUM_OFFSET, udp_checksum)?;
 
     Ok(())
 }
@@ -113,15 +105,6 @@ fn segment_checksum(src: Ipv4Addr, dst: Ipv4Addr, udp_len: u16, segment: &[u8]) 
     sum = sum.saturating_add(u32::from(udp_len));
 
     checksum::finish(checksum::accumulate(sum, segment))
-}
-
-fn read_u16(data: &[u8], offset: usize) -> Result<u16> {
-    let word = data
-        .get(offset..)
-        .and_then(<[u8]>::first_chunk::<2>)
-        .ok_or(IpError::Truncated(data.len(), offset.saturating_add(2)))?;
-
-    Ok(u16::from_be_bytes(*word))
 }
 
 #[cfg(test)]

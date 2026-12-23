@@ -16,6 +16,9 @@ alloc = []
 # Error handling
 thiserror = { workspace = true, default-features = false }
 
+# Internal
+bytewise = { workspace = true }
+
 [dev-dependencies]
 crc32c = { workspace = true }
 

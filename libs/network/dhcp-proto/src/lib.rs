@@ -16,6 +16,8 @@ pub mod xid;
 
 use core::net::Ipv4Addr;
 
+use bytewise::Reader;
+
 /// Magic cookie that starts the DHCP options section.
 pub const MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];
 /// `BOOTREQUEST` value of the DHCP `op` field.
@@ -48,8 +50,8 @@ pub struct ParsedOptions<'a> {
 /// Iterator over the DNS server addresses declared by a DHCP options section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DnsServers<'a> {
-    options: &'a [u8],
-    pending: &'a [u8],
+    options: Reader<'a>,
+    pending: Reader<'a>,
 }
 
 impl<'a> DnsServers<'a> {
@@ -57,25 +59,21 @@ impl<'a> DnsServers<'a> {
     #[must_use = "the wrapped iterator is the only result"]
     pub(crate) const fn new(options: &'a [u8]) -> Self {
         Self {
-            options,
-            pending: &[],
+            options: Reader::new(options),
+            pending: Reader::new(&[]),
         }
     }
 
     fn take_pending(&mut self) -> Option<Ipv4Addr> {
-        let (chunk, rest) = self.pending.split_first_chunk::<4>()?;
-        self.pending = rest;
-
-        Some(Ipv4Addr::from(*chunk))
+        self.pending.read_array::<4>().ok().map(Ipv4Addr::from)
     }
 
     fn split_next(&mut self) -> Option<(u8, &'a [u8])> {
         let mut rest = self.options;
         let code = core::iter::from_fn(|| take_code(&mut rest)).find(|code| *code != 0)?;
-        let length = *rest.first()?;
-        let data_end = 1_usize.saturating_add(usize::from(length));
-        let data = rest.get(1..data_end)?;
-        self.options = rest.get(data_end..)?;
+        let length = rest.read_u8().ok()?;
+        let data = rest.read_bytes(usize::from(length)).ok()?;
+        self.options = rest;
 
         Some((code, data))
     }
@@ -90,7 +88,7 @@ impl Iterator for DnsServers<'_> {
         }
         let data = core::iter::from_fn(|| self.split_next())
             .find_map(|(code, data)| is_dns_option(code, data).then_some(data))?;
-        self.pending = data;
+        self.pending = Reader::new(data);
 
         self.take_pending()
     }
@@ -98,12 +96,11 @@ impl Iterator for DnsServers<'_> {
 
 impl core::iter::FusedIterator for DnsServers<'_> {}
 
-fn take_code(rest: &mut &[u8]) -> Option<u8> {
-    let code = *rest.first()?;
+fn take_code(reader: &mut Reader<'_>) -> Option<u8> {
+    let code = reader.read_u8().ok()?;
     if code == option::END {
         return None;
     }
-    *rest = rest.get(1..)?;
 
     Some(code)
 }

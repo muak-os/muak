@@ -4,7 +4,7 @@ use core::net::Ipv4Addr;
 
 use super::{header, message_type, option};
 use crate::FLAG_BROADCAST;
-use crate::error::{DhcpProtoError, Result};
+use crate::error::{self, DhcpProtoError, Result};
 
 const MESSAGE_TYPE_LEN: usize = 3;
 const REQUESTED_IP_LEN: usize = 6;
@@ -136,16 +136,11 @@ pub(crate) fn append_param_request_list(buf: &mut [u8], cursor: usize) -> Result
 }
 
 fn put(buf: &mut [u8], cursor: usize, bytes: &[u8]) -> Result<usize> {
-    let end = cursor.saturating_add(bytes.len());
-    let Some(slot) = buf.get_mut(cursor..end) else {
-        return Err(DhcpProtoError::MessageTooLong {
-            required: end,
-            capacity: buf.len(),
-        });
-    };
-    slot.copy_from_slice(bytes);
+    let capacity = buf.len();
+    bytewise::write::bytes(buf, cursor, bytes)
+        .map_err(|failure| error::from_write(failure, capacity))?;
 
-    Ok(end)
+    Ok(cursor.saturating_add(bytes.len()))
 }
 
 #[cfg(test)]
@@ -155,24 +150,6 @@ mod tests {
 
     const MAX_MESSAGE_LEN: usize = 1500;
     const MAC: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
-
-    fn flags(message: &[u8]) -> u16 {
-        u16::from_be_bytes([
-            message.get(field::FLAGS).copied().unwrap_or(0),
-            message.get(field::FLAGS + 1).copied().unwrap_or(0),
-        ])
-    }
-
-    fn ciaddr(message: &[u8]) -> Ipv4Addr {
-        let mut octets = [0_u8; 4];
-        octets.copy_from_slice(
-            message
-                .get(field::CIADDR..field::CIADDR + 4)
-                .expect("message carries a ciaddr field"),
-        );
-
-        Ipv4Addr::from(octets)
-    }
 
     #[test]
     fn append_param_request_list_content() {
@@ -266,7 +243,10 @@ mod tests {
         let message = discover(&mut buf, 1, MAC).expect("message fits");
 
         // ASSERT
-        assert_eq!(flags(message), FLAG_BROADCAST);
+        assert_eq!(
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            FLAG_BROADCAST
+        );
     }
 
     #[test]
@@ -279,7 +259,10 @@ mod tests {
         let message = request(&mut buf, 0x1234, MAC, assigned, Mode::Renew).expect("message fits");
 
         // ASSERT
-        assert_eq!(flags(message), 0);
+        assert_eq!(
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            0
+        );
     }
 
     #[test]
@@ -292,7 +275,10 @@ mod tests {
         let message = request(&mut buf, 0x1234, MAC, assigned, Mode::Rebind).expect("message fits");
 
         // ASSERT
-        assert_eq!(flags(message), FLAG_BROADCAST);
+        assert_eq!(
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            FLAG_BROADCAST
+        );
     }
 
     #[test]
@@ -305,7 +291,13 @@ mod tests {
         let message = request(&mut buf, 0x1234, MAC, assigned, Mode::Renew).expect("message fits");
 
         // ASSERT
-        assert_eq!(ciaddr(message), assigned);
+        assert_eq!(
+            Ipv4Addr::from(
+                bytewise::read::array::<4>(message, field::CIADDR)
+                    .expect("message carries a ciaddr field")
+            ),
+            assigned
+        );
     }
 
     #[test]
@@ -318,7 +310,13 @@ mod tests {
         let message = request(&mut buf, 0x1234, MAC, assigned, Mode::Rebind).expect("message fits");
 
         // ASSERT
-        assert_eq!(ciaddr(message), assigned);
+        assert_eq!(
+            Ipv4Addr::from(
+                bytewise::read::array::<4>(message, field::CIADDR)
+                    .expect("message carries a ciaddr field")
+            ),
+            assigned
+        );
     }
 
     #[test]
@@ -352,7 +350,13 @@ mod tests {
             .expect("message fits");
 
         // ASSERT
-        assert_eq!(ciaddr(message), Ipv4Addr::UNSPECIFIED);
+        assert_eq!(
+            Ipv4Addr::from(
+                bytewise::read::array::<4>(message, field::CIADDR)
+                    .expect("message carries a ciaddr field")
+            ),
+            Ipv4Addr::UNSPECIFIED
+        );
     }
 
     #[test]
@@ -387,7 +391,10 @@ mod tests {
             .expect("message fits");
 
         // ASSERT
-        assert_eq!(flags(message), FLAG_BROADCAST);
+        assert_eq!(
+            bytewise::read::u16_be(message, field::FLAGS).unwrap_or(0),
+            FLAG_BROADCAST
+        );
     }
 
     #[test]

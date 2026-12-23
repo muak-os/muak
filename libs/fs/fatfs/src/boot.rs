@@ -47,54 +47,44 @@ pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> Result<[u8; SECT
         u32::try_from(layout.total_sectors.get()).map_err(|_conversion_error| image_overflow())?;
     let fat_sectors =
         u32::try_from(layout.fat_sectors.get()).map_err(|_conversion_error| image_overflow())?;
-    put(&mut boot, 0, &[0xEB, 0x58, 0x90]);
-    put(&mut boot, 3, b"MSWIN4.1");
-    put(
-        &mut boot,
-        11,
-        &u16::try_from(SECTOR_SIZE).unwrap_or(0).to_le_bytes(),
-    );
-    put(&mut boot, 13, &[spc]);
-    put(&mut boot, 14, &reserved.to_le_bytes());
-    put(&mut boot, 16, &[u8::try_from(FAT_COUNT).unwrap_or(0)]);
-    put(&mut boot, 21, &[MEDIA]);
-    put(&mut boot, 24, &SECTORS_PER_TRACK.to_le_bytes());
-    put(&mut boot, 26, &HEADS.to_le_bytes());
-    put(&mut boot, 32, &total_sectors.to_le_bytes());
-    put(&mut boot, 36, &fat_sectors.to_le_bytes());
-    put(&mut boot, 44, &ROOT_CLUSTER.get().to_le_bytes());
-    put(&mut boot, 48, &FSINFO_SECTOR.to_le_bytes());
-    put(&mut boot, 50, &BACKUP_BOOT_SECTOR.to_le_bytes());
-    put(&mut boot, 64, &[DRIVE_NUMBER]);
-    put(&mut boot, 66, &[EXTENDED_SIGNATURE]);
-    put(&mut boot, 67, &VOLUME_ID.to_le_bytes());
-    put(&mut boot, 71, label.as_bytes());
-    put(&mut boot, 82, b"FAT32   ");
-    put(&mut boot, 90, &CODE);
-    put(&mut boot, 510, &[0x55, 0xAA]);
+    let bytes_per_sector =
+        u16::try_from(SECTOR_SIZE).map_err(|_conversion_error| image_overflow())?;
+    let fat_count = u8::try_from(FAT_COUNT).map_err(|_conversion_error| image_overflow())?;
+    bytewise::write::bytes(&mut boot, 0, &[0xEB, 0x58, 0x90])?;
+    bytewise::write::bytes(&mut boot, 3, b"MSWIN4.1")?;
+    bytewise::write::u16_le(&mut boot, 11, bytes_per_sector)?;
+    bytewise::write::byte(&mut boot, 13, spc)?;
+    bytewise::write::u16_le(&mut boot, 14, reserved)?;
+    bytewise::write::byte(&mut boot, 16, fat_count)?;
+    bytewise::write::byte(&mut boot, 21, MEDIA)?;
+    bytewise::write::u16_le(&mut boot, 24, SECTORS_PER_TRACK)?;
+    bytewise::write::u16_le(&mut boot, 26, HEADS)?;
+    bytewise::write::u32_le(&mut boot, 32, total_sectors)?;
+    bytewise::write::u32_le(&mut boot, 36, fat_sectors)?;
+    bytewise::write::u32_le(&mut boot, 44, ROOT_CLUSTER.get())?;
+    bytewise::write::u16_le(&mut boot, 48, FSINFO_SECTOR)?;
+    bytewise::write::u16_le(&mut boot, 50, BACKUP_BOOT_SECTOR)?;
+    bytewise::write::byte(&mut boot, 64, DRIVE_NUMBER)?;
+    bytewise::write::byte(&mut boot, 66, EXTENDED_SIGNATURE)?;
+    bytewise::write::u32_le(&mut boot, 67, VOLUME_ID)?;
+    bytewise::write::bytes(&mut boot, 71, label.as_bytes())?;
+    bytewise::write::bytes(&mut boot, 82, b"FAT32   ")?;
+    bytewise::write::bytes(&mut boot, 90, &CODE)?;
+    bytewise::write::bytes(&mut boot, 510, &[0x55, 0xAA])?;
 
     Ok(boot)
 }
 
 /// Encodes the `FSInfo` sector of a FAT32 volume.
-pub(crate) fn fsinfo(info: FsInfo) -> [u8; SECTOR_BYTES] {
+pub(crate) fn fsinfo(info: FsInfo) -> Result<[u8; SECTOR_BYTES]> {
     let mut sector = [0_u8; SECTOR_BYTES];
-    put(&mut sector, 0, &FSINFO_LEAD.to_le_bytes());
-    put(&mut sector, 484, &FSINFO_STRUCT.to_le_bytes());
-    put(&mut sector, 488, &info.free_clusters.to_le_bytes());
-    put(&mut sector, 492, &info.next_free.to_le_bytes());
-    put(&mut sector, 508, &FSINFO_TRAIL.to_le_bytes());
+    bytewise::write::u32_le(&mut sector, 0, FSINFO_LEAD)?;
+    bytewise::write::u32_le(&mut sector, 484, FSINFO_STRUCT)?;
+    bytewise::write::u32_le(&mut sector, 488, info.free_clusters)?;
+    bytewise::write::u32_le(&mut sector, 492, info.next_free)?;
+    bytewise::write::u32_le(&mut sector, 508, FSINFO_TRAIL)?;
 
-    sector
-}
-
-fn put(buf: &mut [u8], offset: usize, src: &[u8]) {
-    let Some(end) = offset.checked_add(src.len()) else {
-        return;
-    };
-    if let Some(slot) = buf.get_mut(offset..end) {
-        slot.copy_from_slice(src);
-    }
+    Ok(sector)
 }
 
 #[cfg(test)]
@@ -113,22 +103,6 @@ mod tests {
         }
     }
 
-    fn read_u16(buf: &[u8], offset: usize) -> u16 {
-        offset
-            .checked_add(2)
-            .and_then(|end| buf.get(offset..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .map_or(0, u16::from_le_bytes)
-    }
-
-    fn read_u32(buf: &[u8], offset: usize) -> u32 {
-        offset
-            .checked_add(4)
-            .and_then(|end| buf.get(offset..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .map_or(0, u32::from_le_bytes)
-    }
-
     #[test]
     fn boot_sector_describes_the_volume() {
         // ARRANGE
@@ -141,21 +115,61 @@ mod tests {
         // ASSERT
         assert_eq!(boot.get(0..3), Some(&[0xEB, 0x58, 0x90][..]), "jump");
         assert_eq!(boot.get(3..11), Some(&b"MSWIN4.1"[..]), "OEM ID");
-        assert_eq!(read_u16(&boot, 11), 512, "bytes per sector");
+        assert_eq!(
+            bytewise::read::u16_le(&boot, 11).unwrap(),
+            512,
+            "bytes per sector"
+        );
         assert_eq!(boot.get(13), Some(&2), "sectors per cluster");
-        assert_eq!(read_u16(&boot, 14), 8, "reserved sectors");
+        assert_eq!(
+            bytewise::read::u16_le(&boot, 14).unwrap(),
+            8,
+            "reserved sectors"
+        );
         assert_eq!(boot.get(16), Some(&2), "FAT copies");
-        assert_eq!(read_u16(&boot, 17), 0, "root entries (FAT32)");
+        assert_eq!(
+            bytewise::read::u16_le(&boot, 17).unwrap(),
+            0,
+            "root entries (FAT32)"
+        );
         assert_eq!(boot.get(21), Some(&MEDIA), "media descriptor");
-        assert_eq!(read_u16(&boot, 22), 0, "FAT size 16 (FAT32)");
-        assert_eq!(read_u32(&boot, 32), 139_528, "total sectors");
-        assert_eq!(read_u32(&boot, 36), 546, "FAT size 32");
-        assert_eq!(read_u32(&boot, 44), ROOT_CLUSTER.get(), "root cluster");
-        assert_eq!(read_u16(&boot, 48), FSINFO_SECTOR, "FSInfo sector");
-        assert_eq!(read_u16(&boot, 50), BACKUP_BOOT_SECTOR, "backup sector");
+        assert_eq!(
+            bytewise::read::u16_le(&boot, 22).unwrap(),
+            0,
+            "FAT size 16 (FAT32)"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&boot, 32).unwrap(),
+            139_528,
+            "total sectors"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&boot, 36).unwrap(),
+            546,
+            "FAT size 32"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&boot, 44).unwrap(),
+            ROOT_CLUSTER.get(),
+            "root cluster"
+        );
+        assert_eq!(
+            bytewise::read::u16_le(&boot, 48).unwrap(),
+            FSINFO_SECTOR,
+            "FSInfo sector"
+        );
+        assert_eq!(
+            bytewise::read::u16_le(&boot, 50).unwrap(),
+            BACKUP_BOOT_SECTOR,
+            "backup sector"
+        );
         assert_eq!(boot.get(64), Some(&DRIVE_NUMBER), "drive number");
         assert_eq!(boot.get(66), Some(&EXTENDED_SIGNATURE), "boot signature");
-        assert_eq!(read_u32(&boot, 67), VOLUME_ID, "volume id");
+        assert_eq!(
+            bytewise::read::u32_le(&boot, 67).unwrap(),
+            VOLUME_ID,
+            "volume id"
+        );
         assert_eq!(
             boot.get(71..82),
             Some(&label.as_bytes()[..]),
@@ -178,18 +192,18 @@ mod tests {
         let boot = sector(&layout, VolumeLabel::DEFAULT).expect("boot sector must encode");
 
         // ASSERT
-        let reserved = u64::from(read_u16(&boot, 14));
-        let fats = u64::from(read_u32(&boot, 36))
+        let reserved = u64::from(bytewise::read::u16_le(&boot, 14).unwrap());
+        let fats = u64::from(bytewise::read::u32_le(&boot, 36).unwrap())
             .checked_mul(2)
             .expect("two FAT sectors must fit");
-        let clusters = u64::from(read_u32(&boot, 32))
+        let clusters = u64::from(bytewise::read::u32_le(&boot, 32).unwrap())
             .checked_sub(reserved)
             .and_then(|sectors| sectors.checked_sub(fats))
             .expect("reserved and FAT sectors must fit")
             .div_euclid(2);
         assert_eq!(clusters, layout.data_cluster_count, "data clusters");
         assert!(
-            u64::from(read_u32(&boot, 36))
+            u64::from(bytewise::read::u32_le(&boot, 36).unwrap())
                 .checked_mul(SECTOR_SIZE)
                 .expect("FAT bytes must fit")
                 >= layout
@@ -209,18 +223,34 @@ mod tests {
         };
 
         // ACT
-        let encoded = fsinfo(info);
+        let encoded = fsinfo(info).expect("fsinfo must encode");
 
         // ASSERT
-        assert_eq!(read_u32(&encoded, 0), FSINFO_LEAD, "lead signature");
         assert_eq!(
-            read_u32(&encoded, 484),
+            bytewise::read::u32_le(&encoded, 0).unwrap(),
+            FSINFO_LEAD,
+            "lead signature"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&encoded, 484).unwrap(),
             FSINFO_STRUCT,
             "structure signature"
         );
-        assert_eq!(read_u32(&encoded, 488), 4_096, "free clusters");
-        assert_eq!(read_u32(&encoded, 492), 65_118, "next free cluster");
-        assert_eq!(read_u32(&encoded, 508), FSINFO_TRAIL, "trail signature");
+        assert_eq!(
+            bytewise::read::u32_le(&encoded, 488).unwrap(),
+            4_096,
+            "free clusters"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&encoded, 492).unwrap(),
+            65_118,
+            "next free cluster"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&encoded, 508).unwrap(),
+            FSINFO_TRAIL,
+            "trail signature"
+        );
     }
 
     #[test]

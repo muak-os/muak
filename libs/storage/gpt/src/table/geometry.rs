@@ -10,6 +10,7 @@ pub(crate) fn last_usable_lba_for(sector_count: SectorCount, sector_size: u64) -
     validate_sector_size(sector_size)?;
 
     let entries = SectorCount::new(entries_sector_count(sector_size));
+
     sector_count
         .checked_sub(entries)
         .and_then(|count| count.checked_sub(SectorCount::new(2)))
@@ -25,6 +26,7 @@ pub(crate) fn last_usable_lba_for(sector_count: SectorCount, sector_size: u64) -
 pub(crate) fn first_usable_lba_for(sector_size: u64) -> Lba {
     let entries = entries_sector_count(sector_size);
     debug_assert!(entries <= 0x4000, "the GPT entries array is bounded");
+
     match Lba::new(2).checked_add(SectorCount::new(entries)) {
         Some(lba) => lba,
         None => Lba::new(u64::MAX),
@@ -52,6 +54,7 @@ pub(crate) fn entries_region_bytes(sector_size: u64) -> Result<u64> {
 /// Returns the size in bytes of the primary GPT region for the given sector size.
 pub(crate) fn primary_gpt_region_size(sector_size: u64) -> Result<u64> {
     validate_sector_size(sector_size)?;
+
     first_usable_lba_for(sector_size)
         .checked_byte_offset(sector_size)
         .ok_or(GptError::DiskSizeOverflow)

@@ -1,5 +1,6 @@
 //! LUKS2 binary header parsing and serialization.
 
+use core::ops::Range;
 use core::str;
 
 use sha2::{Digest as _, Sha256};
@@ -18,11 +19,8 @@ const CHECKSUM_OFFSET: usize = 376;
 const MAGIC_OFFSET: usize = 0;
 const MAGIC_END: usize = 6;
 const VERSION_OFFSET: usize = 6;
-const VERSION_END: usize = 8;
 const SIZE_OFFSET: usize = 8;
-const SIZE_END: usize = 16;
 const SEQUENCE_ID_OFFSET: usize = 16;
-const SEQUENCE_ID_END: usize = 24;
 const LABEL_OFFSET: usize = 24;
 const LABEL_END: usize = 72;
 const CHECKSUM_ALG_OFFSET: usize = 72;
@@ -33,7 +31,6 @@ const UUID_END: usize = 208;
 const SUBSYSTEM_OFFSET: usize = 208;
 const SUBSYSTEM_END: usize = 256;
 const OFFSET_OFFSET: usize = 256;
-const OFFSET_END: usize = 264;
 
 /// On-disk LUKS2 binary header.
 #[derive(Debug)]
@@ -53,12 +50,12 @@ impl Header {
         let mut label_buf = [0_u8; 48];
         let label_bytes = label.as_bytes();
         let len = label_bytes.len().min(47);
-        copy_prefix(&mut label_buf, label_bytes, len)?;
+        write_prefix(&mut label_buf, label_bytes, len)?;
 
         let mut uuid_buf = [0_u8; 40];
         let uuid_bytes = uuid_str.as_bytes();
         let size = uuid_bytes.len().min(40);
-        copy_prefix(&mut uuid_buf, uuid_bytes, size)?;
+        write_prefix(&mut uuid_buf, uuid_bytes, size)?;
 
         let mut salt = [0_u8; 64];
         getrandom::fill(&mut salt).map_err(|_error| Error::Rng)?;
@@ -78,39 +75,35 @@ impl Header {
     pub(crate) fn serialize(&mut self, is_primary: bool) -> Result<Vec<u8>> {
         let mut buf = vec![0_u8; BINARY_SIZE];
 
-        write_range(&mut buf, MAGIC_OFFSET..MAGIC_END, &LUKS_MAGIC)?;
-        write_range(
-            &mut buf,
-            VERSION_OFFSET..VERSION_END,
-            &LUKS2_VERSION.to_be_bytes(),
-        )?;
-        write_range(&mut buf, SIZE_OFFSET..SIZE_END, &self.size.to_be_bytes())?;
-        write_range(
-            &mut buf,
-            SEQUENCE_ID_OFFSET..SEQUENCE_ID_END,
-            &self.sequence_id.to_be_bytes(),
-        )?;
-        write_range(&mut buf, LABEL_OFFSET..LABEL_END, &self.label)?;
+        write_field(&mut buf, MAGIC_OFFSET..MAGIC_END, &LUKS_MAGIC)?;
+        bytewise::write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
+        bytewise::write::u64_be(&mut buf, SIZE_OFFSET, self.size)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
+        bytewise::write::u64_be(&mut buf, SEQUENCE_ID_OFFSET, self.sequence_id)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
+        write_field(&mut buf, LABEL_OFFSET..LABEL_END, &self.label)?;
         let alg = CHECKSUM_ALG.as_bytes();
         let checksum_alg_end = CHECKSUM_ALG_OFFSET
             .checked_add(alg.len())
             .ok_or_else(|| Error::InvalidField("checksum algorithm range overflow".into()))?;
-        write_range(&mut buf, CHECKSUM_ALG_OFFSET..checksum_alg_end, alg)?;
-        write_range(&mut buf, SALT_OFFSET..SALT_END, &self.salt)?;
-        write_range(&mut buf, UUID_OFFSET..UUID_END, &self.uuid)?;
-        write_range(&mut buf, SUBSYSTEM_OFFSET..SUBSYSTEM_END, &self.subsystem)?;
+        write_field(&mut buf, CHECKSUM_ALG_OFFSET..checksum_alg_end, alg)?;
+        write_field(&mut buf, SALT_OFFSET..SALT_END, &self.salt)?;
+        write_field(&mut buf, UUID_OFFSET..UUID_END, &self.uuid)?;
+        write_field(&mut buf, SUBSYSTEM_OFFSET..SUBSYSTEM_END, &self.subsystem)?;
         let offset = if is_primary { 0_u64 } else { self.size };
-        write_range(&mut buf, OFFSET_OFFSET..OFFSET_END, &offset.to_be_bytes())?;
+        bytewise::write::u64_be(&mut buf, OFFSET_OFFSET, offset)
+            .map_err(|_error| Error::InvalidField("header write out of bounds".into()))?;
 
-        fill_range(&mut buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
+        fill_field(&mut buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
 
         let hash = Sha256::digest(&buf);
-        write_range(
+        write_field(
             &mut buf,
             CHECKSUM_OFFSET..CHECKSUM_OFFSET + SHA256_LEN,
             hash.as_ref(),
         )?;
-        copy_prefix(&mut self.checksum, hash.as_ref(), SHA256_LEN)?;
+        write_prefix(&mut self.checksum, hash.as_ref(), SHA256_LEN)?;
 
         Ok(buf)
     }
@@ -121,50 +114,29 @@ impl Header {
             return Err(Error::InvalidField("header too short".into()));
         }
 
-        if read_range(data, MAGIC_OFFSET..MAGIC_END)? != LUKS_MAGIC {
+        if read_slice(data, MAGIC_OFFSET..MAGIC_END)? != LUKS_MAGIC {
             return Err(Error::InvalidMagic);
         }
 
-        let version = u16::from_be_bytes(read_array::<2>(
-            data,
-            VERSION_OFFSET..VERSION_END,
-            "version",
-        )?);
+        let version = bytewise::read::u16_be(data, VERSION_OFFSET)
+            .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
         if version != LUKS2_VERSION {
             return Err(Error::UnsupportedVersion(version));
         }
 
-        let header_size =
-            u64::from_be_bytes(read_array::<8>(data, SIZE_OFFSET..SIZE_END, "header_size")?);
-        let sequence_id = u64::from_be_bytes(read_array::<8>(
-            data,
-            SEQUENCE_ID_OFFSET..SEQUENCE_ID_END,
-            "sequence_id",
-        )?);
+        let header_size = bytewise::read::u64_be(data, SIZE_OFFSET)
+            .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
+        let sequence_id = bytewise::read::u64_be(data, SEQUENCE_ID_OFFSET)
+            .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))?;
 
-        let mut label = [0_u8; 48];
-        copy_exact(&mut label, read_range(data, LABEL_OFFSET..LABEL_END)?)?;
+        let label = read_fixed::<48>(data, LABEL_OFFSET..LABEL_END)?;
+        let salt = read_fixed::<64>(data, SALT_OFFSET..SALT_END)?;
+        let uuid = read_fixed::<40>(data, UUID_OFFSET..UUID_END)?;
+        let subsystem = read_fixed::<48>(data, SUBSYSTEM_OFFSET..SUBSYSTEM_END)?;
+        let checksum = read_fixed::<64>(data, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64)?;
 
-        let mut salt = [0_u8; 64];
-        copy_exact(&mut salt, read_range(data, SALT_OFFSET..SALT_END)?)?;
-
-        let mut uuid = [0_u8; 40];
-        copy_exact(&mut uuid, read_range(data, UUID_OFFSET..UUID_END)?)?;
-
-        let mut subsystem = [0_u8; 48];
-        copy_exact(
-            &mut subsystem,
-            read_range(data, SUBSYSTEM_OFFSET..SUBSYSTEM_END)?,
-        )?;
-
-        let mut checksum = [0_u8; 64];
-        copy_exact(
-            &mut checksum,
-            read_range(data, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64)?,
-        )?;
-
-        let mut verify_buf = read_range(data, 0..BINARY_SIZE)?.to_vec();
-        fill_range(&mut verify_buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
+        let mut verify_buf = read_slice(data, 0..BINARY_SIZE)?.to_vec();
+        fill_field(&mut verify_buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
         let computed_hash = Sha256::digest(&verify_buf);
         let computed: &[u8] = computed_hash.as_ref();
         if computed != &checksum[..SHA256_LEN] {
@@ -188,6 +160,7 @@ impl Header {
             .iter()
             .position(|&byte| byte == 0)
             .unwrap_or(self.uuid.len());
+
         self.uuid
             .get(..end)
             .and_then(|uuid| str::from_utf8(uuid).ok())
@@ -195,61 +168,60 @@ impl Header {
     }
 }
 
-fn copy_prefix(dst: &mut [u8], src: &[u8], len: usize) -> Result<()> {
-    let dst = dst
-        .get_mut(..len)
-        .ok_or_else(|| Error::InvalidField("destination prefix out of bounds".into()))?;
-    let src = src
-        .get(..len)
-        .ok_or_else(|| Error::InvalidField("source prefix out of bounds".into()))?;
-    dst.copy_from_slice(src);
+fn range_len(range: &Range<usize>, capacity: usize) -> Option<usize> {
+    let len = range.end.checked_sub(range.start)?;
+    if range.end > capacity {
+        return None;
+    }
 
-    Ok(())
+    Some(len)
 }
 
-fn copy_exact<const N: usize>(dst: &mut [u8; N], src: &[u8]) -> Result<()> {
-    if src.len() != N {
+fn read_slice(data: &[u8], range: Range<usize>) -> Result<&[u8]> {
+    let len = range_len(&range, data.len())
+        .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))?;
+
+    bytewise::read::bytes(data, range.start, len)
+        .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))
+}
+
+fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N]> {
+    let len = range_len(&range, data.len())
+        .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))?;
+    if len != N {
         return Err(Error::InvalidField("slice size mismatch".into()));
     }
-    dst.copy_from_slice(src);
 
-    Ok(())
+    bytewise::read::array::<N>(data, range.start)
+        .map_err(|_error| Error::InvalidField("header slice out of bounds".into()))
 }
 
-fn read_range(data: &[u8], range: core::ops::Range<usize>) -> Result<&[u8]> {
-    data.get(range)
-        .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))
-}
-
-fn read_array<const N: usize>(
-    data: &[u8],
-    range: core::ops::Range<usize>,
-    field: &str,
-) -> Result<[u8; N]> {
-    read_range(data, range)?
-        .try_into()
-        .map_err(|_error| Error::InvalidField(field.into()))
-}
-
-fn write_range(buf: &mut [u8], range: core::ops::Range<usize>, src: &[u8]) -> Result<()> {
-    let dst = buf
-        .get_mut(range)
+fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
+    let len = range_len(&range, buf.len())
         .ok_or_else(|| Error::InvalidField("header write out of bounds".into()))?;
-    if dst.len() != src.len() {
+    if len != src.len() {
         return Err(Error::InvalidField("header write size mismatch".into()));
     }
-    dst.copy_from_slice(src);
 
-    Ok(())
+    bytewise::write::bytes(buf, range.start, src)
+        .map_err(|_error| Error::InvalidField("header write out of bounds".into()))
 }
 
-fn fill_range(buf: &mut [u8], range: core::ops::Range<usize>, value: u8) -> Result<()> {
-    let dst = buf
-        .get_mut(range)
+fn fill_field(buf: &mut [u8], range: Range<usize>, value: u8) -> Result<()> {
+    let len = range_len(&range, buf.len())
         .ok_or_else(|| Error::InvalidField("header fill out of bounds".into()))?;
-    dst.fill(value);
 
-    Ok(())
+    bytewise::write::fill(buf, range.start, len, value)
+        .map_err(|_error| Error::InvalidField("header fill out of bounds".into()))
+}
+
+fn write_prefix(dst: &mut [u8], src: &[u8], len: usize) -> Result<()> {
+    let source = src
+        .get(..len)
+        .ok_or_else(|| Error::InvalidField("source prefix out of bounds".into()))?;
+
+    bytewise::write::bytes(dst, 0, source)
+        .map_err(|_error| Error::InvalidField("destination prefix out of bounds".into()))
 }
 
 #[cfg(test)]
@@ -360,8 +332,7 @@ mod tests {
         let serialized = header.serialize(true).unwrap();
 
         // ASSERT
-        let version_bytes = serialized[6..8].try_into().unwrap();
-        let version = u16::from_be_bytes(version_bytes);
+        let version = bytewise::read::u16_be(&serialized, VERSION_OFFSET).unwrap();
         assert_eq!(version, LUKS2_VERSION);
     }
 
@@ -425,7 +396,7 @@ mod tests {
         let mut header = Header::new(uuid, "test").unwrap();
         let mut serialized = header.serialize(true).unwrap();
 
-        serialized[6..8].copy_from_slice(&1_u16.to_be_bytes());
+        bytewise::write::u16_be(&mut serialized, VERSION_OFFSET, 1).unwrap();
 
         // ACT
         let result = Header::parse(&serialized);
@@ -471,16 +442,15 @@ mod tests {
         let serialized_primary = header.serialize(true).unwrap();
 
         // ASSERT
-        let offset_primary_bytes = serialized_primary[256..264].try_into().unwrap();
-        let offset_primary = u64::from_be_bytes(offset_primary_bytes);
+        let offset_primary = bytewise::read::u64_be(&serialized_primary, OFFSET_OFFSET).unwrap();
         assert_eq!(offset_primary, 0);
 
         // ACT
         let serialized_secondary = header.serialize(false).unwrap();
 
         // ASSERT
-        let offset_secondary_bytes = serialized_secondary[256..264].try_into().unwrap();
-        let offset_secondary = u64::from_be_bytes(offset_secondary_bytes);
+        let offset_secondary =
+            bytewise::read::u64_be(&serialized_secondary, OFFSET_OFFSET).unwrap();
         assert_eq!(offset_secondary, DEFAULT_SIZE);
     }
 
@@ -520,12 +490,12 @@ mod tests {
     }
 
     #[test]
-    fn write_range_rejects_mismatched_lengths() {
+    fn write_field_rejects_mismatched_lengths() {
         // ARRANGE
         let mut buffer = [0_u8; 4];
 
         // ACT
-        let result = write_range(&mut buffer, 0..2, &[1, 2, 3]);
+        let result = write_field(&mut buffer, 0..2, &[1, 2, 3]);
 
         // ASSERT
         assert!(
@@ -534,12 +504,26 @@ mod tests {
     }
 
     #[test]
-    fn copy_exact_rejects_wrong_length() {
+    fn write_field_rejects_out_of_bounds_range() {
         // ARRANGE
-        let mut dst = [0_u8; 4];
+        let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = copy_exact(&mut dst, &[1, 2]);
+        let result = write_field(&mut buffer, 0..3, &[1, 2, 3]);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Error::InvalidField(field)) if field == "header write out of bounds")
+        );
+    }
+
+    #[test]
+    fn read_fixed_rejects_size_mismatch() {
+        // ARRANGE
+        let data = [0_u8; 4];
+
+        // ACT
+        let result = read_fixed::<4>(&data, 0..2);
 
         // ASSERT
         assert!(
@@ -548,9 +532,12 @@ mod tests {
     }
 
     #[test]
-    fn read_range_rejects_out_of_bounds_range() {
+    fn read_slice_rejects_out_of_bounds_range() {
+        // ARRANGE
+        let data = [0_u8; 2];
+
         // ACT
-        let result = read_range(&[0_u8; 2], 0..3);
+        let result = read_slice(&data, 0..3);
 
         // ASSERT
         assert!(
@@ -559,12 +546,26 @@ mod tests {
     }
 
     #[test]
-    fn fill_range_rejects_out_of_bounds_range() {
+    fn read_slice_rejects_reversed_range() {
+        // ARRANGE
+        let data = [0_u8; 4];
+
+        // ACT
+        let result = read_slice(&data, Range { start: 3, end: 1 });
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Error::InvalidField(field)) if field == "header slice out of bounds")
+        );
+    }
+
+    #[test]
+    fn fill_field_rejects_out_of_bounds_range() {
         // ARRANGE
         let mut dst = [0_u8; 2];
 
         // ACT
-        let result = fill_range(&mut dst, 0..3, 0);
+        let result = fill_field(&mut dst, 0..3, 0);
 
         // ASSERT
         assert!(

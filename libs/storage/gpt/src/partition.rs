@@ -14,11 +14,11 @@ pub const LINUX_FS_GUID: [u8; 16] = [
 const ENTRY_BYTES: usize = 128;
 
 // Partition entry field offsets within the 128-byte entry.
-const ENT_TYPE_GUID: Range<usize> = 0..16;
-const ENT_UNIQUE_GUID: Range<usize> = 16..32;
-const ENT_STARTING_LBA: Range<usize> = 32..40;
-const ENT_ENDING_LBA: Range<usize> = 40..48;
-const ENT_ATTRIBUTES: Range<usize> = 48..56;
+const ENT_TYPE_GUID: usize = 0;
+const ENT_UNIQUE_GUID: usize = 16;
+const ENT_STARTING_LBA: usize = 32;
+const ENT_ENDING_LBA: usize = 40;
+const ENT_ATTRIBUTES: usize = 48;
 const ENT_NAME_START: usize = 56;
 const ENT_NAME_MAX_BYTES: usize = 72;
 
@@ -45,16 +45,9 @@ impl Partition {
         let Some(slot) = slot.get_mut(..ENTRY_BYTES) else {
             return;
         };
-        slot.fill(0);
-        put(slot, ENT_TYPE_GUID, &self.type_guid);
-        put(slot, ENT_UNIQUE_GUID, &self.unique_guid);
-        put(slot, ENT_STARTING_LBA, &self.starting_lba.to_le_bytes());
-        put(slot, ENT_ENDING_LBA, &self.ending_lba.to_le_bytes());
-        put(slot, ENT_ATTRIBUTES, &self.attributes.to_le_bytes());
-
-        for (index, unit) in self.name.as_units().iter().enumerate() {
-            put_name_unit(slot, index, *unit);
-        }
+        let Some(()) = encode_slot(self, slot) else {
+            return;
+        };
     }
 
     /// Decodes slot `number`, returning `None` for unused (zeroed) slots.
@@ -75,60 +68,54 @@ pub(crate) fn slot_range(number: u32) -> Option<Range<usize>> {
     Some(start..start.checked_add(size)?)
 }
 
-fn put_name_unit(slot: &mut [u8], index: usize, unit: u16) {
-    let Some(start) = index
-        .checked_mul(2)
-        .and_then(|offset| ENT_NAME_START.checked_add(offset))
-    else {
-        return;
-    };
-    let Some(end) = start.checked_add(2) else {
-        return;
-    };
-    put(slot, start..end, &unit.to_le_bytes());
+fn encode_slot(partition: &Partition, slot: &mut [u8]) -> Option<()> {
+    slot.fill(0);
+    bytewise::write::bytes(slot, ENT_TYPE_GUID, &partition.type_guid).ok()?;
+    bytewise::write::bytes(slot, ENT_UNIQUE_GUID, &partition.unique_guid).ok()?;
+    bytewise::write::u64_le(slot, ENT_STARTING_LBA, partition.starting_lba).ok()?;
+    bytewise::write::u64_le(slot, ENT_ENDING_LBA, partition.ending_lba).ok()?;
+    bytewise::write::u64_le(slot, ENT_ATTRIBUTES, partition.attributes).ok()?;
+
+    write_name(slot, partition.name.as_units())
+}
+
+fn write_name(slot: &mut [u8], units: &[u16]) -> Option<()> {
+    for (index, unit) in units.iter().enumerate() {
+        let offset = index
+            .checked_mul(2)
+            .and_then(|offset| ENT_NAME_START.checked_add(offset))?;
+        bytewise::write::u16_le(slot, offset, *unit).ok()?;
+    }
+
+    Some(())
 }
 
 fn decode_slot(slot: &[u8]) -> Option<Partition> {
-    let type_guid: [u8; 16] = slice(slot, ENT_TYPE_GUID)?.try_into().ok()?;
+    let type_guid = bytewise::read::array::<16>(slot, ENT_TYPE_GUID).ok()?;
     if type_guid == [0; 16] {
         return None;
     }
-    let unique_guid: [u8; 16] = slice(slot, ENT_UNIQUE_GUID)?.try_into().ok()?;
+    let unique_guid = bytewise::read::array::<16>(slot, ENT_UNIQUE_GUID).ok()?;
 
     Some(Partition {
         type_guid,
         unique_guid,
-        starting_lba: le_u64(slot, ENT_STARTING_LBA)?,
-        ending_lba: le_u64(slot, ENT_ENDING_LBA)?,
-        attributes: le_u64(slot, ENT_ATTRIBUTES)?,
+        starting_lba: bytewise::read::u64_le(slot, ENT_STARTING_LBA).ok()?,
+        ending_lba: bytewise::read::u64_le(slot, ENT_ENDING_LBA).ok()?,
+        attributes: bytewise::read::u64_le(slot, ENT_ATTRIBUTES).ok()?,
         name: decode_name(slot)?,
     })
 }
 
 fn decode_name(slot: &[u8]) -> Option<Name> {
-    let raw = slice(slot, ENT_NAME_START..ENT_NAME_START + ENT_NAME_MAX_BYTES)?;
+    let raw = bytewise::read::bytes(slot, ENT_NAME_START, ENT_NAME_MAX_BYTES).ok()?;
     let mut units = [0_u16; UNITS];
-    for (dst, chunk) in units.iter_mut().zip(raw.as_chunks::<2>().0) {
-        *dst = u16::from_le_bytes(*chunk);
+    for (index, unit) in units.iter_mut().enumerate() {
+        let offset = index.checked_mul(2)?;
+        *unit = bytewise::read::u16_le(raw, offset).ok()?;
     }
 
     Some(Name::from_units(&units))
-}
-
-fn slice(slot: &[u8], range: Range<usize>) -> Option<&[u8]> {
-    slot.get(range)
-}
-
-fn le_u64(slot: &[u8], range: Range<usize>) -> Option<u64> {
-    let value: [u8; 8] = slice(slot, range)?.try_into().ok()?;
-
-    Some(u64::from_le_bytes(value))
-}
-
-fn put(slot: &mut [u8], range: Range<usize>, data: &[u8]) {
-    if let Some(dst) = slot.get_mut(range) {
-        dst.copy_from_slice(data);
-    }
 }
 
 #[cfg(test)]
@@ -250,38 +237,40 @@ mod tests {
     }
 
     #[test]
-    fn le_u64_rejects_truncated_field() {
+    fn encode_into_ignores_short_slot() {
         // ARRANGE
-        let slot = [0_u8; ENTRY_BYTES];
+        let partition = sample();
+        let mut slot = [0xAA_u8; ENTRY_BYTES - 1];
 
         // ACT
-        let result = le_u64(&slot, 0..4);
+        partition.encode_into(&mut slot);
 
         // ASSERT
-        assert!(result.is_none());
+        assert_eq!(slot, [0xAA_u8; ENTRY_BYTES - 1]);
     }
 
     #[test]
-    fn le_u64_rejects_out_of_range() {
+    fn decode_returns_none_for_truncated_slot() {
         // ARRANGE
-        let slot = [0_u8; ENTRY_BYTES];
+        let mut slot = [0_u8; 16];
+        slot[0] = 1;
 
         // ACT
-        let result = le_u64(&slot, ENTRY_BYTES..ENTRY_BYTES + 8);
+        let decoded = decode_slot(&slot);
 
         // ASSERT
-        assert!(result.is_none());
+        assert!(decoded.is_none());
     }
 
     #[test]
-    fn slice_rejects_out_of_range() {
+    fn decode_returns_none_for_truncated_name_field() {
         // ARRANGE
-        let slot = [0_u8; ENTRY_BYTES];
+        let slot = [0_u8; ENT_NAME_START + ENT_NAME_MAX_BYTES - 1];
 
         // ACT
-        let result = slice(&slot, ENTRY_BYTES..ENTRY_BYTES + 8);
+        let name = decode_name(&slot);
 
         // ASSERT
-        assert!(result.is_none());
+        assert!(name.is_none());
     }
 }

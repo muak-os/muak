@@ -178,6 +178,7 @@ impl Metadata {
             .get_mut(..json.len())
             .ok_or_else(|| Luks2Error::InvalidField("json buffer too small".into()))?;
         prefix.copy_from_slice(&json);
+
         Ok(buf)
     }
 
@@ -190,6 +191,7 @@ impl Metadata {
         let json = data
             .get(..end)
             .ok_or_else(|| Luks2Error::InvalidField("json buffer end out of bounds".into()))?;
+
         Ok(serde_json::from_slice(json)?)
     }
 
@@ -197,6 +199,7 @@ impl Metadata {
     pub(crate) fn add_tpm2_token(&mut self, token: &Tpm2Token) -> Result<()> {
         let id = self.next_token_id();
         self.tokens.insert(id, serde_json::to_value(token)?);
+
         Ok(())
     }
 
@@ -213,6 +216,7 @@ impl Metadata {
             let id = self.next_token_id();
             self.tokens.insert(id, serde_json::to_value(token)?);
         }
+
         Ok(())
     }
 
@@ -222,6 +226,7 @@ impl Metadata {
         while self.tokens.contains_key(&id.to_string()) {
             id = id.saturating_add(1);
         }
+
         id.to_string()
     }
 }

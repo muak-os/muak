@@ -32,7 +32,7 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
 
     let mut header = DmIoctl::with_name(params.name, usize_to_u32(buffer_size)?)?;
     header.target_count = 1;
-    write_bytes(&mut buffer, 0, dm_ioctl_bytes(&header))?;
+    bytewise::write::bytes(&mut buffer, 0, dm_ioctl_bytes(&header))?;
 
     let mut target = DmTargetSpec {
         sector_start: 0,
@@ -42,19 +42,16 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
         target_type: [0_u8; 16],
     };
     copy_prefix(&mut target.target_type, TARGET_TYPE);
-    write_bytes(&mut buffer, header_size, dm_target_spec_bytes(&target))?;
+    bytewise::write::bytes(&mut buffer, header_size, dm_target_spec_bytes(&target))?;
 
     let params_offset = header_size
         .checked_add(target_spec_size)
         .ok_or_else(|| Error::InvalidField("dm params offset overflow".into()))?;
-    write_bytes(&mut buffer, params_offset, params_bytes)?;
-    write_byte(
-        &mut buffer,
-        params_offset
-            .checked_add(params_bytes.len())
-            .ok_or_else(|| Error::InvalidField("dm params terminator overflow".into()))?,
-        0,
-    )?;
+    bytewise::write::bytes(&mut buffer, params_offset, params_bytes)?;
+    let terminator_offset = params_offset
+        .checked_add(params_bytes.len())
+        .ok_or_else(|| Error::InvalidField("dm params terminator overflow".into()))?;
+    bytewise::write::byte(&mut buffer, terminator_offset, 0)?;
 
     Ok(buffer)
 }
@@ -79,27 +76,6 @@ fn params_string(params: &Params<'_>, key_hex: &str) -> String {
 
 fn hex_encode(data: &[u8]) -> String {
     base16ct::lower::encode_string(data)
-}
-
-fn write_bytes(buffer: &mut [u8], offset: usize, src: &[u8]) -> Result<()> {
-    let end = offset
-        .checked_add(src.len())
-        .ok_or_else(|| Error::InvalidField("buffer write overflow".into()))?;
-    let dst = buffer
-        .get_mut(offset..end)
-        .ok_or_else(|| Error::InvalidField("buffer write out of bounds".into()))?;
-    dst.copy_from_slice(src);
-
-    Ok(())
-}
-
-fn write_byte(buffer: &mut [u8], offset: usize, value: u8) -> Result<()> {
-    let dst = buffer
-        .get_mut(offset)
-        .ok_or_else(|| Error::InvalidField("buffer byte write out of bounds".into()))?;
-    *dst = value;
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -187,12 +163,12 @@ mod tests {
     }
 
     #[test]
-    fn write_bytes_rejects_out_of_bounds_write() {
+    fn bytes_write_maps_out_of_bounds_write() {
         // ARRANGE
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write_bytes(&mut buffer, 1, &[1, 2]);
+        let result = bytewise::write::bytes(&mut buffer, 1, &[1, 2]).map_err(Error::from);
 
         // ASSERT
         assert!(
@@ -201,16 +177,30 @@ mod tests {
     }
 
     #[test]
-    fn write_byte_rejects_out_of_bounds_write() {
+    fn bytes_write_maps_overflow() {
         // ARRANGE
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write_byte(&mut buffer, 2, 1);
+        let result = bytewise::write::bytes(&mut buffer, usize::MAX, &[1]).map_err(Error::from);
 
         // ASSERT
         assert!(
-            matches!(result, Err(Error::InvalidField(field)) if field == "buffer byte write out of bounds")
+            matches!(result, Err(Error::InvalidField(field)) if field == "buffer write overflow")
+        );
+    }
+
+    #[test]
+    fn byte_write_maps_out_of_bounds_write() {
+        // ARRANGE
+        let mut buffer = [0_u8; 2];
+
+        // ACT
+        let result = bytewise::write::byte(&mut buffer, 2, 1).map_err(Error::from);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Error::InvalidField(field)) if field == "buffer write out of bounds")
         );
     }
 }

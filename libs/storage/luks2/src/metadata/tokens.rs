@@ -67,6 +67,7 @@ impl Tpm2Token {
                 "tpm2-policy-hash is not a 32-byte digest".into(),
             ));
         }
+
         Ok(digest)
     }
 }

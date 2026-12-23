@@ -241,6 +241,7 @@ fn checked_end_lba(start: Lba, lbas: SectorCount) -> Result<Lba> {
     let offset = lbas
         .checked_sub(SectorCount::new(1))
         .ok_or(PlacementError::ZeroSize)?;
+
     start
         .checked_add(offset)
         .ok_or_else(|| PlacementError::EndOverflow.into())

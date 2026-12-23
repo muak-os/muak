@@ -155,23 +155,20 @@ pub fn get_usage(vm_id: &str, data_dir: &str) -> Result<DiskUsage> {
         };
         offset = header_end;
 
-        let Some(data_end) = offset.checked_add(header.len) else {
+        let Some(data) = bytewise::read::bytes(&args.buf, offset, header.len).ok() else {
             break;
         };
-        if data_end > BTRFS_SEARCH_ARGS_BUFSIZE {
-            break;
-        }
-
-        let Some(data) = args.buf.get(offset..data_end) else {
+        let Some(data_end) = offset.checked_add(header.len) else {
             break;
         };
 
         match header.type_ {
             BTRFS_QGROUP_INFO_KEY if header.len >= size_of::<QgroupInfoItem>() => {
-                used_bytes = read_u64_le(data, QGROUP_RFER_OFFSET).unwrap_or(used_bytes);
+                used_bytes = bytewise::read::u64_le(data, QGROUP_RFER_OFFSET).unwrap_or(used_bytes);
             }
             BTRFS_QGROUP_LIMIT_KEY if header.len >= size_of::<QgroupLimitItem>() => {
-                quota_bytes = read_u64_le(data, QGROUP_MAX_RFER_OFFSET).unwrap_or(quota_bytes);
+                quota_bytes =
+                    bytewise::read::u64_le(data, QGROUP_MAX_RFER_OFFSET).unwrap_or(quota_bytes);
             }
             _ => {}
         }
@@ -217,19 +214,15 @@ fn calculate_usage_percent(used: u64, quota: u64) -> u16 {
 }
 
 fn parse_search_header(buf: &[u8], offset: usize) -> Option<ParsedSearchHeader> {
-    let header = buf.get(offset..offset.checked_add(size_of::<SearchHeader>())?)?;
-    let type_ = read_u32_le(header, SEARCH_HEADER_TYPE_OFFSET)?;
-    let len = usize::try_from(read_u32_le(header, SEARCH_HEADER_LEN_OFFSET)?).ok()?;
+    let header_end = offset.checked_add(size_of::<SearchHeader>())?;
+    if header_end > buf.len() {
+        return None;
+    }
+    let type_ = bytewise::read::u32_le(buf, offset.checked_add(SEARCH_HEADER_TYPE_OFFSET)?).ok()?;
+    let len = usize::try_from(
+        bytewise::read::u32_le(buf, offset.checked_add(SEARCH_HEADER_LEN_OFFSET)?).ok()?,
+    )
+    .ok()?;
 
     Some(ParsedSearchHeader { type_, len })
-}
-
-fn read_u32_le(buf: &[u8], offset: usize) -> Option<u32> {
-    let bytes = buf.get(offset..offset.checked_add(size_of::<u32>())?)?;
-    Some(u32::from_le_bytes(bytes.try_into().ok()?))
-}
-
-fn read_u64_le(buf: &[u8], offset: usize) -> Option<u64> {
-    let bytes = buf.get(offset..offset.checked_add(size_of::<u64>())?)?;
-    Some(u64::from_le_bytes(bytes.try_into().ok()?))
 }

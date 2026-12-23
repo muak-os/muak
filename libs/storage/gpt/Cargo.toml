@@ -21,6 +21,7 @@ thiserror = { workspace = true, default-features = false }
 crc32fast = { workspace = true, default-features = false }
 
 # Internal
+bytewise = { workspace = true }
 mbr = { workspace = true, default-features = false }
 
 [dev-dependencies]

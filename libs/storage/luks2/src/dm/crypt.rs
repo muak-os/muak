@@ -115,6 +115,7 @@ fn remove_device(fd: &OwnedFd, name: &str) -> Result<()> {
     // SAFETY: The updater references a live `DmIoctl` buffer for the duration of the call.
     unsafe { ioctl(fd, remove_updater) }
         .map_err(|error| Error::DeviceMapper(format!("DM_DEV_REMOVE failed: {error}")))?;
+
     Ok(())
 }
 

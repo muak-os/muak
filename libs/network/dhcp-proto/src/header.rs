@@ -2,8 +2,10 @@
 
 use core::net::Ipv4Addr;
 
+use bytewise::error::BytewiseError;
+
 use super::{BOOTREQUEST, FLAG_BROADCAST, MAGIC_COOKIE, field};
-use crate::error::{DhcpProtoError, Result};
+use crate::error::{self, DhcpProtoError, Result};
 
 const HTYPE_ETHERNET: u8 = 1;
 const HLEN_ETHERNET: u8 = 6;
@@ -23,22 +25,16 @@ pub fn build_with(
     ciaddr: Ipv4Addr,
     flags: u16,
 ) -> Result<&mut [u8]> {
+    let capacity = buf.len();
     let Some(out) = buf.get_mut(..LEN) else {
         return Err(DhcpProtoError::MessageTooLong {
             required: LEN,
-            capacity: buf.len(),
+            capacity,
         });
     };
     out.fill(0);
-    set_byte(out, field::OP, BOOTREQUEST);
-    set_byte(out, field::HTYPE, HTYPE_ETHERNET);
-    set_byte(out, field::HLEN, HLEN_ETHERNET);
-    set_byte(out, field::HOPS, 0);
-    set_bytes(out, field::XID, &xid.to_be_bytes());
-    set_bytes(out, field::CIADDR, &ciaddr.octets());
-    set_bytes(out, field::FLAGS, &flags.to_be_bytes());
-    set_bytes(out, field::CHADDR, &mac);
-    set_bytes(out, field::HEADER_LEN, &MAGIC_COOKIE);
+    write_fields(out, xid, mac, ciaddr, flags)
+        .map_err(|failure| error::from_write(failure, capacity))?;
 
     Ok(out)
 }
@@ -64,29 +60,32 @@ pub fn build_unicast(buf: &mut [u8], xid: u32, mac: [u8; 6]) -> Result<&mut [u8]
 /// Extracts `yiaddr` from a raw DHCP message, reading `0` for missing bytes.
 #[must_use = "the address is the result of parsing"]
 pub fn yiaddr(buf: &[u8]) -> Ipv4Addr {
-    Ipv4Addr::from([
-        byte_at(buf, field::YIADDR),
-        byte_at(buf, field::YIADDR.saturating_add(1)),
-        byte_at(buf, field::YIADDR.saturating_add(2)),
-        byte_at(buf, field::YIADDR.saturating_add(3)),
-    ])
+    Ipv4Addr::new(
+        bytewise::read::byte(buf, field::YIADDR).unwrap_or(0),
+        bytewise::read::byte(buf, field::YIADDR + 1).unwrap_or(0),
+        bytewise::read::byte(buf, field::YIADDR + 2).unwrap_or(0),
+        bytewise::read::byte(buf, field::YIADDR + 3).unwrap_or(0),
+    )
 }
 
-fn set_byte(buf: &mut [u8], index: usize, value: u8) {
-    if let Some(byte) = buf.get_mut(index) {
-        *byte = value;
-    }
-}
+fn write_fields(
+    out: &mut [u8],
+    xid: u32,
+    mac: [u8; 6],
+    ciaddr: Ipv4Addr,
+    flags: u16,
+) -> core::result::Result<(), BytewiseError> {
+    bytewise::write::byte(out, field::OP, BOOTREQUEST)?;
+    bytewise::write::byte(out, field::HTYPE, HTYPE_ETHERNET)?;
+    bytewise::write::byte(out, field::HLEN, HLEN_ETHERNET)?;
+    bytewise::write::byte(out, field::HOPS, 0)?;
+    bytewise::write::u32_be(out, field::XID, xid)?;
+    bytewise::write::bytes(out, field::CIADDR, &ciaddr.octets())?;
+    bytewise::write::u16_be(out, field::FLAGS, flags)?;
+    bytewise::write::bytes(out, field::CHADDR, &mac)?;
+    bytewise::write::bytes(out, field::HEADER_LEN, &MAGIC_COOKIE)?;
 
-fn set_bytes(buf: &mut [u8], start: usize, value: &[u8]) {
-    let end = start.saturating_add(value.len());
-    if let Some(slot) = buf.get_mut(start..end) {
-        slot.copy_from_slice(value);
-    }
-}
-
-fn byte_at(data: &[u8], index: usize) -> u8 {
-    data.get(index).copied().unwrap_or(0)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -117,10 +116,22 @@ mod tests {
         let header = build(&mut buf, 0xDEAD_BEEF, MAC).expect("header fits");
 
         // ASSERT
-        assert_eq!(byte_at(header, field::OP), BOOTREQUEST);
-        assert_eq!(byte_at(header, field::HTYPE), HTYPE_ETHERNET);
-        assert_eq!(byte_at(header, field::HLEN), HLEN_ETHERNET);
-        assert_eq!(byte_at(header, field::HOPS), 0);
+        assert_eq!(
+            bytewise::read::byte(header, field::OP).expect("header has op"),
+            BOOTREQUEST
+        );
+        assert_eq!(
+            bytewise::read::byte(header, field::HTYPE).expect("header has htype"),
+            HTYPE_ETHERNET
+        );
+        assert_eq!(
+            bytewise::read::byte(header, field::HLEN).expect("header has hlen"),
+            HLEN_ETHERNET
+        );
+        assert_eq!(
+            bytewise::read::byte(header, field::HOPS).expect("header has hops"),
+            0
+        );
         assert_eq!(
             header.get(field::XID..field::XID + 4),
             Some(&0xDEAD_BEEF_u32.to_be_bytes()[..])
@@ -174,10 +185,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            u16::from_be_bytes([
-                byte_at(header, field::FLAGS),
-                byte_at(header, field::FLAGS.saturating_add(1)),
-            ]),
+            bytewise::read::u16_be(header, field::FLAGS).expect("header has flags"),
             FLAG_BROADCAST
         );
     }
@@ -192,10 +200,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            u16::from_be_bytes([
-                byte_at(header, field::FLAGS),
-                byte_at(header, field::FLAGS.saturating_add(1)),
-            ]),
+            bytewise::read::u16_be(header, field::FLAGS).expect("header has flags"),
             0
         );
     }
@@ -261,5 +266,18 @@ mod tests {
 
         // ASSERT
         assert_eq!(result, assigned);
+    }
+
+    #[test]
+    fn yiaddr_partial_field_zero_fills_missing_bytes() {
+        // ARRANGE
+        let mut buf = [0_u8; field::YIADDR + 1];
+        buf[field::YIADDR] = 10;
+
+        // ACT
+        let result = yiaddr(&buf);
+
+        // ASSERT
+        assert_eq!(result, Ipv4Addr::new(10, 0, 0, 0));
     }
 }

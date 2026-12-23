@@ -1,6 +1,7 @@
 //! 32-byte FAT directory entry encoding.
 
 use super::{lfn, short};
+use crate::error::Result;
 use crate::types::{ATTR_DIRECTORY, ATTR_VOLUME_ID};
 
 /// Length in bytes of one directory entry on disk.
@@ -22,7 +23,7 @@ pub(crate) fn entries<'a>(
     attr: u8,
     cluster: u32,
     size: u32,
-) -> impl Iterator<Item = [u8; BYTES]> + 'a {
+) -> impl Iterator<Item = Result<[u8; BYTES]>> + 'a {
     (!short::fits(alias, name))
         .then(|| lfn::fragments(name, lfn::checksum(alias)))
         .into_iter()
@@ -47,67 +48,43 @@ pub(crate) fn bytes_len(name: &str, alias: &[u8; short::NAME_LEN]) -> u64 {
 }
 
 /// Encodes the `.` and `..` entries of a directory.
-pub(crate) fn dot_entries(me: u32, parent: u32) -> [u8; DOT_BYTES] {
+pub(crate) fn dot_entries(me: u32, parent: u32) -> Result<[u8; DOT_BYTES]> {
     let mut entries = [0_u8; DOT_BYTES];
-    if let Some(slot) = entries.get_mut(..BYTES) {
-        slot.copy_from_slice(&entry(&dotted(b"."), ATTR_DIRECTORY, me, 0));
-    }
-    if let Some(slot) = entries.get_mut(BYTES..) {
-        slot.copy_from_slice(&entry(&dotted(b".."), ATTR_DIRECTORY, parent, 0));
-    }
+    let dot = entry(&dotted(b"."), ATTR_DIRECTORY, me, 0)?;
+    let dotdot = entry(&dotted(b".."), ATTR_DIRECTORY, parent, 0)?;
+    bytewise::write::bytes(&mut entries, 0, &dot)?;
+    bytewise::write::bytes(&mut entries, BYTES, &dotdot)?;
 
-    entries
+    Ok(entries)
 }
 
 /// Encodes the volume label entry of the root directory.
-pub(crate) fn volume_label(label: &[u8; short::NAME_LEN]) -> [u8; BYTES] {
+pub(crate) fn volume_label(label: &[u8; short::NAME_LEN]) -> Result<[u8; BYTES]> {
     entry(label, ATTR_VOLUME_ID, 0, 0)
 }
 
-fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> [u8; BYTES] {
+fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> Result<[u8; BYTES]> {
     let mut encoded = [0_u8; BYTES];
-    if let Some(slot) = encoded.get_mut(..short::NAME_LEN) {
-        slot.copy_from_slice(name);
-    }
-    if let Some(slot) = encoded.get_mut(11) {
-        *slot = attr;
-    }
-    put_u16(&mut encoded, 14, FIXED_TIME);
-    put_u16(&mut encoded, 16, FIXED_DATE);
-    put_u16(&mut encoded, 18, FIXED_DATE);
-    put_u16(
+    bytewise::write::bytes(&mut encoded, 0, name)?;
+    bytewise::write::byte(&mut encoded, 11, attr)?;
+    bytewise::write::u16_le(&mut encoded, 14, FIXED_TIME)?;
+    bytewise::write::u16_le(&mut encoded, 16, FIXED_DATE)?;
+    bytewise::write::u16_le(&mut encoded, 18, FIXED_DATE)?;
+    bytewise::write::u16_le(
         &mut encoded,
         20,
         u16::try_from(cluster >> 16_u32).unwrap_or(0),
-    );
-    put_u16(&mut encoded, 22, FIXED_TIME);
-    put_u16(&mut encoded, 24, FIXED_DATE);
-    put_u16(
+    )?;
+    bytewise::write::u16_le(&mut encoded, 22, FIXED_TIME)?;
+    bytewise::write::u16_le(&mut encoded, 24, FIXED_DATE)?;
+    bytewise::write::u16_le(
         &mut encoded,
         26,
         u16::try_from(cluster & 0xFFFF).unwrap_or(0),
-    );
-    put_u32(&mut encoded, 28, size);
+    )?;
+    bytewise::write::u32_le(&mut encoded, 28, size)?;
 
-    encoded
-}
-
-fn put_u16(buf: &mut [u8; BYTES], offset: usize, value: u16) {
-    let Some(end) = offset.checked_add(2) else {
-        return;
-    };
-    if let Some(slot) = buf.get_mut(offset..end) {
-        slot.copy_from_slice(&value.to_le_bytes());
-    }
-}
-
-fn put_u32(buf: &mut [u8; BYTES], offset: usize, value: u32) {
-    let Some(end) = offset.checked_add(4) else {
-        return;
-    };
-    if let Some(slot) = buf.get_mut(offset..end) {
-        slot.copy_from_slice(&value.to_le_bytes());
-    }
+    Ok(encoded)
 }
 
 fn dotted(name: &[u8]) -> [u8; short::NAME_LEN] {
@@ -138,34 +115,21 @@ mod tests {
             .expect("alias must be assigned")
     }
 
-    fn read_u16(buf: &[u8], offset: usize) -> u16 {
-        offset
-            .checked_add(2)
-            .and_then(|end| buf.get(offset..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .map_or(0, u16::from_le_bytes)
-    }
-
-    fn read_u32(buf: &[u8], offset: usize) -> u32 {
-        offset
-            .checked_add(4)
-            .and_then(|end| buf.get(offset..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .map_or(0, u32::from_le_bytes)
-    }
-
     #[test]
     fn short_entries_carry_a_valid_timestamp() {
         // ARRANGE
-        let encoded = entry(&alias("CONFIG.TXT"), ATTR_ARCHIVE, 0, 0);
+        let encoded = entry(&alias("CONFIG.TXT"), ATTR_ARCHIVE, 0, 0).expect("entry must encode");
 
         // ACT
         let dates = [
-            read_u16(&encoded, 16),
-            read_u16(&encoded, 18),
-            read_u16(&encoded, 24),
+            bytewise::read::u16_le(&encoded, 16).unwrap(),
+            bytewise::read::u16_le(&encoded, 18).unwrap(),
+            bytewise::read::u16_le(&encoded, 24).unwrap(),
         ];
-        let times = [read_u16(&encoded, 14), read_u16(&encoded, 22)];
+        let times = [
+            bytewise::read::u16_le(&encoded, 14).unwrap(),
+            bytewise::read::u16_le(&encoded, 22).unwrap(),
+        ];
 
         // ASSERT
         assert_eq!(dates, [FIXED_DATE; 3], "creation, access and write dates");
@@ -182,18 +146,30 @@ mod tests {
         let cluster = 0x0001_2345_u32;
 
         // ACT
-        let encoded = entry(&alias("a.bin"), ATTR_ARCHIVE, cluster, 7);
+        let encoded = entry(&alias("a.bin"), ATTR_ARCHIVE, cluster, 7).expect("entry must encode");
 
         // ASSERT
-        assert_eq!(read_u16(&encoded, 20), 0x0001, "first cluster high word");
-        assert_eq!(read_u16(&encoded, 26), 0x2345, "first cluster low word");
-        assert_eq!(read_u32(&encoded, 28), 7, "file size");
+        assert_eq!(
+            bytewise::read::u16_le(&encoded, 20).unwrap(),
+            0x0001,
+            "first cluster high word"
+        );
+        assert_eq!(
+            bytewise::read::u16_le(&encoded, 26).unwrap(),
+            0x2345,
+            "first cluster low word"
+        );
+        assert_eq!(
+            bytewise::read::u32_le(&encoded, 28).unwrap(),
+            7,
+            "file size"
+        );
     }
 
     #[test]
     fn dot_entries_point_at_the_directory_and_its_parent() {
         // ARRANGE
-        let entries = dot_entries(9, 2);
+        let entries = dot_entries(9, 2).expect("dot entries must encode");
 
         // ACT
         let (dot, dotdot) = entries.split_at(BYTES);
@@ -203,8 +179,16 @@ mod tests {
         assert_eq!(dotdot.get(..3), Some(&b".. "[..]), "`..` name");
         assert_eq!(dot.get(11), Some(&ATTR_DIRECTORY), "`.` attribute");
         assert_eq!(dotdot.get(11), Some(&ATTR_DIRECTORY), "`..` attribute");
-        assert_eq!(read_u16(dot, 26), 9, "`.` points at itself");
-        assert_eq!(read_u16(dotdot, 26), 2, "`..` points at the parent");
+        assert_eq!(
+            bytewise::read::u16_le(dot, 26).unwrap(),
+            9,
+            "`.` points at itself"
+        );
+        assert_eq!(
+            bytewise::read::u16_le(dotdot, 26).unwrap(),
+            2,
+            "`..` points at the parent"
+        );
     }
 
     #[test]
@@ -213,7 +197,7 @@ mod tests {
         let label = crate::types::VolumeLabel::DEFAULT;
 
         // ACT
-        let encoded = volume_label(label.as_bytes());
+        let encoded = volume_label(label.as_bytes()).expect("label entry must encode");
 
         // ASSERT
         assert_eq!(
@@ -222,8 +206,12 @@ mod tests {
             "label bytes"
         );
         assert_eq!(encoded.get(11), Some(&ATTR_VOLUME_ID), "attribute");
-        assert_eq!(read_u32(&encoded, 28), 0, "no size");
-        assert_eq!(read_u16(&encoded, 26), 0, "no cluster");
+        assert_eq!(bytewise::read::u32_le(&encoded, 28).unwrap(), 0, "no size");
+        assert_eq!(
+            bytewise::read::u16_le(&encoded, 26).unwrap(),
+            0,
+            "no cluster"
+        );
     }
 
     #[test]
@@ -240,7 +228,9 @@ mod tests {
         for (name, wants_lfn) in cases {
             let short = alias(name);
 
-            let encoded: Vec<[u8; BYTES]> = entries(name, &short, ATTR_ARCHIVE, 2, 0).collect();
+            let encoded: Vec<[u8; BYTES]> = entries(name, &short, ATTR_ARCHIVE, 2, 0)
+                .collect::<Result<_>>()
+                .expect("entries must encode");
             let byte_count = encoded.len().checked_mul(BYTES).expect("entry bytes fit");
             let len = u64::try_from(byte_count).unwrap_or(u64::MAX);
             assert_eq!(len, bytes_len(name, &short), "length of {name}");
