@@ -6,7 +6,6 @@
 
 pub mod build;
 pub mod error;
-mod field;
 pub mod icmpv6;
 pub mod message;
 pub mod parse;

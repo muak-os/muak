@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Errors returned by IP framing operations.
@@ -26,7 +27,60 @@ pub enum IpError {
     /// Caller supplied buffer cannot hold the requested frame.
     #[error("buffer too small: {0} bytes required")]
     TooSmall(usize),
+    /// Offset arithmetic overflowed while locating a field.
+    #[error("offset arithmetic overflow")]
+    Overflow,
+}
+
+impl From<ByteAccessError> for IpError {
+    fn from(error: ByteAccessError) -> Self {
+        match error {
+            ByteAccessError::Truncated {
+                available,
+                required,
+            } => Self::Truncated(available, required),
+            ByteAccessError::TooSmall { required, .. } => Self::TooSmall(required),
+            ByteAccessError::Overflow => Self::Overflow,
+        }
+    }
 }
 
 /// Shared result type for IP framing operations.
 pub type Result<T> = core::result::Result<T, IpError>;
+
+#[cfg(test)]
+mod tests {
+    use byte_access::error::ByteAccessError;
+
+    use super::IpError;
+
+    #[test]
+    fn maps_byte_access_errors_to_matching_variants() {
+        // ARRANGE
+        let truncated = ByteAccessError::Truncated {
+            available: 4,
+            required: 8,
+        };
+        let too_small = ByteAccessError::TooSmall {
+            capacity: 4,
+            required: 8,
+        };
+
+        // ACT
+        let mapped = (
+            IpError::from(truncated),
+            IpError::from(too_small),
+            IpError::from(ByteAccessError::Overflow),
+        );
+
+        // ASSERT
+        assert_eq!(
+            mapped,
+            (
+                IpError::Truncated(4, 8),
+                IpError::TooSmall(8),
+                IpError::Overflow,
+            )
+        );
+    }
+}

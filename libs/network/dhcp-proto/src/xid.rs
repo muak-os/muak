@@ -1,15 +1,13 @@
 //! DHCP transaction ID extraction.
 
+use byte_access::read;
+
 use super::field;
 
 /// Extracts the transaction ID from a raw DHCP message, reading `0` for missing bytes.
 #[must_use = "the transaction ID is the result of parsing"]
 pub fn extract(buf: &[u8]) -> u32 {
-    let end = field::XID.saturating_add(4);
-
-    buf.get(field::XID..end)
-        .and_then(|slot| slot.first_chunk::<4>())
-        .map_or(0, |octets| u32::from_be_bytes(*octets))
+    read::u32_be(buf, field::XID).unwrap_or(0)
 }
 
 #[cfg(test)]

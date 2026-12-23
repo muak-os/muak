@@ -2,9 +2,11 @@
 
 use core::io::Write;
 
+use byte_access::write;
+
 use crate::cluster::Map;
 use crate::error::{FatError, Result};
-use crate::sector::{self, BYTES, Sink};
+use crate::sector::{self, Sink};
 use crate::types::{
     FAT_ENTRY_SIZE, FAT32_EOC, FatLayout, ROOT_CLUSTER, SECTOR_SIZE, image_overflow,
 };
@@ -21,8 +23,8 @@ pub(crate) fn emit<W: Write>(writer: &mut W, map: &Map<'_>, layout: &FatLayout) 
         .checked_mul(SECTOR_SIZE)
         .ok_or_else(image_overflow)?;
     let mut sink = Sink::new(writer);
-    sink.push(&0x0FFF_FFF8_u32.to_le_bytes())?;
-    sink.push(&FAT32_EOC.to_le_bytes())?;
+    push_u32(&mut sink, 0x0FFF_FFF8_u32)?;
+    push_u32(&mut sink, FAT32_EOC)?;
     let mut next = ROOT_CLUSTER;
     for i in 0..map.dir_len() {
         let start = map.dir_start(i).ok_or(FatError::ClusterIndexOutOfRange)?;
@@ -70,27 +72,26 @@ fn emit_chain<W: Write>(
                 .ok_or(FatError::ClusterOverflow)?
                 .get()
         };
-        sink.push(&value.to_le_bytes())?;
+        push_u32(sink, value)?;
     }
     *next = after;
 
     Ok(())
 }
 
+fn push_u32<W: Write>(sink: &mut Sink<'_, W>, value: u32) -> Result<()> {
+    let mut encoded = [0_u8; 4];
+    write::u32_le(&mut encoded, 0, value)?;
+
+    sink.push(&encoded)
+}
+
 fn push_zeroes<W: Write>(sink: &mut Sink<'_, W>, entries: u64) -> Result<()> {
-    let sector = u64::try_from(BYTES).unwrap_or(u64::MAX);
-    let zeros = [0_u8; BYTES];
-    let mut rem = entries
+    let bytes = entries
         .checked_mul(FAT_ENTRY_SIZE)
         .ok_or(FatError::ClusterOverflow)?;
-    while rem > 0 {
-        let chunk = rem.min(sector);
-        let n = usize::try_from(chunk).unwrap_or(BYTES);
-        sink.push(zeros.get(..n).unwrap_or(&[]))?;
-        rem = rem.checked_sub(chunk).ok_or(FatError::ClusterOverflow)?;
-    }
 
-    Ok(())
+    sink.push_zeroes(bytes)
 }
 
 #[cfg(test)]

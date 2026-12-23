@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use byte_access::{Writer, read, write};
+
 use crate::checksum;
 use crate::error::{IpError, Result};
 
@@ -11,6 +13,7 @@ pub(crate) const IPV4_LEN: usize = 20;
 const IPV4_VERSION_IHL: u8 = 0x45;
 const IPV4_TTL: u8 = 64;
 const IPV4_FLAG_DONT_FRAGMENT: u16 = 0x4000;
+const CHECKSUM_OFFSET: usize = 10;
 
 /// IPv4 header fields needed to locate and identify the payload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,41 +48,21 @@ pub fn build(
     let total_len =
         u16::try_from(total_len).map_err(|_error| IpError::LengthOverflow(total_len))?;
 
-    super::slot(head, 0..1)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&[IPV4_VERSION_IHL]);
-    super::slot(head, 1..2)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&[0]);
-    super::slot(head, 2..4)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&total_len.to_be_bytes());
-    super::slot(head, 4..6)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&0_u16.to_be_bytes());
-    super::slot(head, 6..8)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&IPV4_FLAG_DONT_FRAGMENT.to_be_bytes());
-    super::slot(head, 8..9)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&[IPV4_TTL]);
-    super::slot(head, 9..10)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&[protocol]);
-    super::slot(head, 10..12)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&0_u16.to_be_bytes());
-    super::slot(head, 12..16)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&src.octets());
-    super::slot(head, 16..20)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&dst.octets());
+    let mut writer = Writer::new(head);
+    writer.write_u8(IPV4_VERSION_IHL)?;
+    writer.write_u8(0)?;
+    writer.write_u16_be(total_len)?;
+    writer.write_u16_be(0)?;
+    writer.write_u16_be(IPV4_FLAG_DONT_FRAGMENT)?;
+    writer.write_u8(IPV4_TTL)?;
+    writer.write_u8(protocol)?;
+    writer.write_u16_be(0)?;
+    writer.write_bytes(&src.octets())?;
+    writer.write_bytes(&dst.octets())?;
+    let head = writer.finish();
 
     let ip_checksum = checksum::sum(head);
-    super::slot(head, 10..12)
-        .ok_or(IpError::TooSmall(IPV4_LEN))?
-        .copy_from_slice(&ip_checksum.to_be_bytes());
+    write::u16_be(head, CHECKSUM_OFFSET, ip_checksum)?;
 
     Ok(head)
 }
@@ -95,11 +78,11 @@ pub fn parse(buf: &[u8]) -> Result<Header> {
     if buf.len() < IPV4_LEN {
         return Err(IpError::Truncated(buf.len(), IPV4_LEN));
     }
-    let ihl = usize::from(byte_at(buf, 0) & 0x0F).saturating_mul(4);
+    let ihl = usize::from(read::byte(buf, 0)? & 0x0F).saturating_mul(4);
     if ihl < IPV4_LEN || buf.len() < ihl {
         return Err(IpError::BadIhl(ihl));
     }
-    let total_len = usize::from(u16::from_be_bytes([byte_at(buf, 2), byte_at(buf, 3)]));
+    let total_len = usize::from(read::u16_be(buf, 2)?);
     if total_len < ihl {
         return Err(IpError::Truncated(total_len, ihl));
     }
@@ -109,24 +92,11 @@ pub fn parse(buf: &[u8]) -> Result<Header> {
 
     Ok(Header {
         ihl,
-        protocol: byte_at(buf, 9),
+        protocol: read::byte(buf, 9)?,
         total_len,
-        src: read_addr(buf, 12),
-        dst: read_addr(buf, 16),
+        src: Ipv4Addr::from(read::array::<4>(buf, 12)?),
+        dst: Ipv4Addr::from(read::array::<4>(buf, 16)?),
     })
-}
-
-fn read_addr(data: &[u8], offset: usize) -> Ipv4Addr {
-    Ipv4Addr::new(
-        byte_at(data, offset),
-        byte_at(data, offset.saturating_add(1)),
-        byte_at(data, offset.saturating_add(2)),
-        byte_at(data, offset.saturating_add(3)),
-    )
-}
-
-fn byte_at(data: &[u8], index: usize) -> u8 {
-    data.get(index).copied().unwrap_or(0)
 }
 
 #[cfg(test)]

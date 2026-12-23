@@ -115,6 +115,7 @@ medium = { path = "domain/medium" }
 volume = { path = "domain/volume" }
 
 ## Libraries
+byte-access = { path = "libs/byte-access", default-features = false }
 granola-api = { path = "init/granola-api" }
 granola-api-grpc = { path = "init/granola-api-grpc" }
 granola-macros = { path = "init/granola-macros" }

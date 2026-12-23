@@ -23,7 +23,7 @@ use super::trees::{
     CsumTreeBuilder, DataRelocTreeBuilder, DevTreeBuilder, ExtentTreeBuilder, FreeSpaceTreeBuilder,
     FsTreeBuilder, RootTreeBuilder, TreeBuilder, TreeContext, UuidTreeBuilder,
 };
-use super::{FormatConfig, WriteAt};
+use super::{FormatConfig, WriteAt, write_bytes};
 use crate::error::{BtrfsError, Result};
 
 // Final Btrfs filesystem magic value.
@@ -425,14 +425,13 @@ const fn btrfs_sb_offset(mirror: u32) -> u64 {
 }
 
 fn copy_into(dest: &mut [u8], offset: usize, src: &[u8]) -> Result<()> {
-    let end = offset
-        .checked_add(src.len())
-        .ok_or(BtrfsError::Mkfs("copy offset overflow"))?;
-    let dest = dest
-        .get_mut(offset..end)
-        .ok_or(BtrfsError::Mkfs("copy exceeds destination buffer"))?;
-    dest.copy_from_slice(src);
-    Ok(())
+    write_bytes(
+        dest,
+        offset,
+        src,
+        "copy offset overflow",
+        "copy exceeds destination buffer",
+    )
 }
 
 const fn invalid_checksum_range() -> BtrfsError {
@@ -447,6 +446,8 @@ const fn invalid_superblock_checksum_range() -> BtrfsError {
 #[cfg(feature = "std")]
 mod tests {
     use std::fs::{File, OpenOptions};
+
+    use byte_access::read;
 
     use super::super::node::LeafBuilder;
     use super::*;
@@ -500,7 +501,10 @@ mod tests {
         let result = copy_into(&mut dest, usize::MAX, &[1]);
 
         // ASSERT
-        assert!(matches!(result, Err(BtrfsError::Mkfs(_))));
+        assert!(matches!(
+            result,
+            Err(BtrfsError::Mkfs("copy offset overflow"))
+        ));
     }
 
     #[test]
@@ -512,7 +516,10 @@ mod tests {
         let result = copy_into(&mut dest, 2, &[1, 2, 3]);
 
         // ASSERT
-        assert!(matches!(result, Err(BtrfsError::Mkfs(_))));
+        assert!(matches!(
+            result,
+            Err(BtrfsError::Mkfs("copy exceeds destination buffer"))
+        ));
     }
 
     #[test]
@@ -532,21 +539,15 @@ mod tests {
 
         // ASSERT
         assert_eq!(node.len(), 0x4000);
-        assert_eq!(
-            u64::from_le_bytes(node[48..56].try_into().unwrap()),
-            123_456
-        );
-        assert_eq!(
-            u64::from_le_bytes(node[56..64].try_into().unwrap()),
-            0x0100_0000_0000_0001
-        );
+        assert_eq!(read::u64_le(&node, 48).unwrap(), 123_456);
+        assert_eq!(read::u64_le(&node, 56).unwrap(), 0x0100_0000_0000_0001);
         assert_eq!(node.get(32..48), Some(context.fsid.as_slice()));
         assert_eq!(node.get(64..80), Some(context.chunk_uuid.as_slice()));
-        assert_eq!(u64::from_le_bytes(node[80..88].try_into().unwrap()), 1);
-        assert_eq!(u64::from_le_bytes(node[88..96].try_into().unwrap()), 5);
-        assert_eq!(u32::from_le_bytes(node[96..100].try_into().unwrap()), 1);
+        assert_eq!(read::u64_le(&node, 80).unwrap(), 1);
+        assert_eq!(read::u64_le(&node, 88).unwrap(), 5);
+        assert_eq!(read::u32_le(&node, 96).unwrap(), 1);
         assert_eq!(node.get(100), Some(&0));
-        assert_eq!(u64::from_le_bytes(node[101..109].try_into().unwrap()), 1);
+        assert_eq!(read::u64_le(&node, 101).unwrap(), 1);
         assert_eq!(node.get(109), Some(&84));
         assert_eq!(node.get(16_380..0x4000), Some([0xAB; 4].as_slice()));
         assert_eq!(node.get(0..4), Some(compute(&node[32..]).as_slice()));

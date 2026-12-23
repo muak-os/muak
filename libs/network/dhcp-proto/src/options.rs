@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use byte_access::{Reader, read};
+
 use super::option;
 use crate::{DnsServers, ParsedOptions};
 
@@ -17,58 +19,46 @@ pub fn parse(options_bytes: &[u8]) -> ParsedOptions<'_> {
         lease_time: None,
     };
 
-    let mut cursor = 0;
-    while cursor < options_bytes.len() {
-        let Some(&code) = options_bytes.get(cursor) else {
-            break;
-        };
+    let mut reader = Reader::new(options_bytes);
+    while let Ok(code) = reader.read_u8() {
         if code == option::END {
             break;
         }
         if code == 0 {
-            cursor = cursor.saturating_add(1);
             continue;
         }
-        let Some(&length) = options_bytes.get(cursor.saturating_add(1)) else {
+        let Ok(length) = reader.read_u8() else {
             break;
         };
-        let data_start = cursor.saturating_add(2);
-        let data_end = data_start.saturating_add(usize::from(length));
-        let Some(data) = options_bytes.get(data_start..data_end) else {
+        let Ok(data) = reader.read_bytes(usize::from(length)) else {
             break;
         };
 
         match code {
             option::MESSAGE_TYPE if length == 1 => {
-                parsed.message_type = data.first().copied();
+                parsed.message_type = read::byte(data, 0).ok();
             }
             option::SUBNET_MASK if length == 4 => {
-                parsed.subnet_mask = data
-                    .first_chunk::<4>()
-                    .map(|octets| Ipv4Addr::from(*octets));
+                parsed.subnet_mask = ipv4(data);
             }
             option::ROUTER if length >= 4 => {
-                parsed.router = data
-                    .first_chunk::<4>()
-                    .map(|octets| Ipv4Addr::from(*octets));
+                parsed.router = ipv4(data);
             }
             option::LEASE_TIME if length == 4 => {
-                parsed.lease_time = data
-                    .first_chunk::<4>()
-                    .map(|octets| u32::from_be_bytes(*octets));
+                parsed.lease_time = read::u32_be(data, 0).ok();
             }
             option::SERVER_ID if length == 4 => {
-                parsed.server_id = data
-                    .first_chunk::<4>()
-                    .map(|octets| Ipv4Addr::from(*octets));
+                parsed.server_id = ipv4(data);
             }
             _ => {}
         }
-
-        cursor = data_end;
     }
 
     parsed
+}
+
+fn ipv4(data: &[u8]) -> Option<Ipv4Addr> {
+    read::array::<4>(data, 0).ok().map(Ipv4Addr::from)
 }
 
 #[cfg(test)]

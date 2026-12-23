@@ -1,6 +1,6 @@
 //! Builder patterns for complex btrfs structures.
 
-use super::accessors::{write_disk_key, write_u16, write_u32, write_u64};
+use super::accessors::{write_disk_key, write_u16, write_u32, write_u64, write_uuid};
 use super::layout::{
     BTRFS_CHUNK_TREE_OBJECTID, BTRFS_DEFAULT_NODESIZE_U64, BTRFS_FIRST_CHUNK_TREE_OBJECTID,
 };
@@ -8,6 +8,7 @@ use super::structures::{
     AsBytes as _, BTRFS_UUID_SIZE, BtrfsDevExtent, BtrfsDirItem, BtrfsDiskKey, BtrfsInodeItem,
     BtrfsInodeRef, BtrfsRootItem, BtrfsTimespec,
 };
+use super::write_bytes;
 use crate::error::{BtrfsError, Result};
 
 // Directory item file type value.
@@ -190,7 +191,7 @@ impl RootItemBuilder {
         write_u64(&mut ri.inode.flags, self.flags);
 
         if let Some(uuid) = self.uuid {
-            ri.uuid.copy_from_slice(&uuid);
+            write_uuid(&mut ri.uuid, &uuid);
         }
 
         if let Some(ctime) = self.ctime {
@@ -326,10 +327,13 @@ pub(super) fn build_inode_ref(name: &[u8], out: &mut [u8]) -> Result<usize> {
     let end = header_len
         .checked_add(name.len())
         .ok_or(BtrfsError::Mkfs("inode reference size overflow"))?;
-    let dest = out
-        .get_mut(header_len..end)
-        .ok_or(BtrfsError::Mkfs("inode reference buffer too small"))?;
-    dest.copy_from_slice(name);
+    write_bytes(
+        out,
+        header_len,
+        name,
+        "inode reference size overflow",
+        "inode reference buffer too small",
+    )?;
     Ok(end)
 }
 
@@ -363,10 +367,13 @@ pub(super) fn build_dir_item(
     let end = header_len
         .checked_add(name.len())
         .ok_or(BtrfsError::Mkfs("directory item size overflow"))?;
-    let dest = out
-        .get_mut(header_len..end)
-        .ok_or(BtrfsError::Mkfs("directory item buffer too small"))?;
-    dest.copy_from_slice(name);
+    write_bytes(
+        out,
+        header_len,
+        name,
+        "directory item size overflow",
+        "directory item buffer too small",
+    )?;
     Ok(end)
 }
 
@@ -388,7 +395,7 @@ pub(super) fn build_dev_extent(
     write_u64(&mut de.chunk_objectid, BTRFS_FIRST_CHUNK_TREE_OBJECTID);
     write_u64(&mut de.chunk_offset, chunk_offset);
     write_u64(&mut de.length, length);
-    de.chunk_tree_uuid.copy_from_slice(chunk_tree_uuid);
+    write_uuid(&mut de.chunk_tree_uuid, chunk_tree_uuid);
     de.write_to(out)
         .ok_or(BtrfsError::Mkfs("device extent buffer too small"))
 }
@@ -397,6 +404,8 @@ pub(super) fn build_dev_extent(
 #[cfg(feature = "std")]
 mod tests {
     use alloc::vec;
+
+    use byte_access::read;
 
     use super::*;
 
@@ -408,11 +417,11 @@ mod tests {
     }
 
     fn le64(data: &[u8], at: usize) -> u64 {
-        u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
+        read::u64_le(data, at).unwrap()
     }
 
     fn le16(data: &[u8], at: usize) -> u16 {
-        u16::from_le_bytes(data[at..at.saturating_add(2)].try_into().unwrap())
+        read::u16_le(data, at).unwrap()
     }
 
     #[test]

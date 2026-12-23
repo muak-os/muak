@@ -2,6 +2,8 @@
 
 use core::mem::size_of;
 
+use byte_access::error::ByteAccessError;
+use byte_access::write;
 use zeroize::Zeroize as _;
 
 use super::abi::{
@@ -32,7 +34,7 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
 
     let mut header = DmIoctl::with_name(params.name, usize_to_u32(buffer_size)?)?;
     header.target_count = 1;
-    write_bytes(&mut buffer, 0, dm_ioctl_bytes(&header))?;
+    write::bytes(&mut buffer, 0, dm_ioctl_bytes(&header)).map_err(write_error)?;
 
     let mut target = DmTargetSpec {
         sector_start: 0,
@@ -42,19 +44,16 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
         target_type: [0_u8; 16],
     };
     copy_prefix(&mut target.target_type, TARGET_TYPE);
-    write_bytes(&mut buffer, header_size, dm_target_spec_bytes(&target))?;
+    write::bytes(&mut buffer, header_size, dm_target_spec_bytes(&target)).map_err(write_error)?;
 
     let params_offset = header_size
         .checked_add(target_spec_size)
         .ok_or_else(|| Error::InvalidField("dm params offset overflow".into()))?;
-    write_bytes(&mut buffer, params_offset, params_bytes)?;
-    write_byte(
-        &mut buffer,
-        params_offset
-            .checked_add(params_bytes.len())
-            .ok_or_else(|| Error::InvalidField("dm params terminator overflow".into()))?,
-        0,
-    )?;
+    write::bytes(&mut buffer, params_offset, params_bytes).map_err(write_error)?;
+    let terminator_offset = params_offset
+        .checked_add(params_bytes.len())
+        .ok_or_else(|| Error::InvalidField("dm params terminator overflow".into()))?;
+    write::byte(&mut buffer, terminator_offset, 0).map_err(byte_write_error)?;
 
     Ok(buffer)
 }
@@ -81,25 +80,17 @@ fn hex_encode(data: &[u8]) -> String {
     base16ct::lower::encode_string(data)
 }
 
-fn write_bytes(buffer: &mut [u8], offset: usize, src: &[u8]) -> Result<()> {
-    let end = offset
-        .checked_add(src.len())
-        .ok_or_else(|| Error::InvalidField("buffer write overflow".into()))?;
-    let dst = buffer
-        .get_mut(offset..end)
-        .ok_or_else(|| Error::InvalidField("buffer write out of bounds".into()))?;
-    dst.copy_from_slice(src);
-
-    Ok(())
+fn write_error(error: ByteAccessError) -> Error {
+    match error {
+        ByteAccessError::Overflow => Error::InvalidField("buffer write overflow".into()),
+        ByteAccessError::Truncated { .. } | ByteAccessError::TooSmall { .. } => {
+            Error::InvalidField("buffer write out of bounds".into())
+        }
+    }
 }
 
-fn write_byte(buffer: &mut [u8], offset: usize, value: u8) -> Result<()> {
-    let dst = buffer
-        .get_mut(offset)
-        .ok_or_else(|| Error::InvalidField("buffer byte write out of bounds".into()))?;
-    *dst = value;
-
-    Ok(())
+fn byte_write_error(_error: ByteAccessError) -> Error {
+    Error::InvalidField("buffer byte write out of bounds".into())
 }
 
 #[cfg(test)]
@@ -187,12 +178,12 @@ mod tests {
     }
 
     #[test]
-    fn write_bytes_rejects_out_of_bounds_write() {
+    fn write_error_maps_out_of_bounds_write() {
         // ARRANGE
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write_bytes(&mut buffer, 1, &[1, 2]);
+        let result = write::bytes(&mut buffer, 1, &[1, 2]).map_err(write_error);
 
         // ASSERT
         assert!(
@@ -201,12 +192,26 @@ mod tests {
     }
 
     #[test]
-    fn write_byte_rejects_out_of_bounds_write() {
+    fn write_error_maps_overflow() {
         // ARRANGE
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write_byte(&mut buffer, 2, 1);
+        let result = write::bytes(&mut buffer, usize::MAX, &[1]).map_err(write_error);
+
+        // ASSERT
+        assert!(
+            matches!(result, Err(Error::InvalidField(field)) if field == "buffer write overflow")
+        );
+    }
+
+    #[test]
+    fn byte_write_error_maps_out_of_bounds_write() {
+        // ARRANGE
+        let mut buffer = [0_u8; 2];
+
+        // ACT
+        let result = write::byte(&mut buffer, 2, 1).map_err(byte_write_error);
 
         // ASSERT
         assert!(

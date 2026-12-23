@@ -2,9 +2,12 @@
 
 use core::mem::size_of;
 
+use byte_access::read;
+
 use super::accessors::{write_disk_key, write_u32};
 use super::layout::BTRFS_DEFAULT_NODESIZE_USIZE;
 use super::structures::{AsBytes, BtrfsDiskKey, BtrfsHeader, BtrfsItem};
+use super::write_bytes;
 use crate::error::{BtrfsError, Result};
 
 // Offset where leaf item data begins after the header and item array.
@@ -79,11 +82,13 @@ impl LeafBuilder {
             .entries
             .get_mut(self.count)
             .ok_or(BtrfsError::Mkfs("too many leaf items"))?;
-        let dest = self
-            .data
-            .get_mut(self.data_len..end)
-            .ok_or(BtrfsError::Mkfs("leaf data exceeds capacity"))?;
-        dest.copy_from_slice(data);
+        write_bytes(
+            &mut self.data,
+            self.data_len,
+            data,
+            "leaf data size overflow",
+            "leaf data exceeds capacity",
+        )?;
         *slot = LeafEntry {
             objectid,
             type_,
@@ -177,29 +182,29 @@ impl LeafBuilder {
                 .checked_mul(item_size)
                 .and_then(|offset| items_start.checked_add(offset))
                 .ok_or(BtrfsError::Mkfs("leaf item offset overflow"))?;
-            let header_end = header_start
-                .checked_add(item_size)
-                .ok_or(BtrfsError::Mkfs("leaf item offset overflow"))?;
-            let header_dest = node
-                .get_mut(header_start..header_end)
+            let mut item_bytes = [0_u8; size_of::<BtrfsItem>()];
+            item.write_to(&mut item_bytes)
                 .ok_or(BtrfsError::Mkfs("leaf item exceeds node size"))?;
-            item.write_to(header_dest)
-                .ok_or(BtrfsError::Mkfs("leaf item exceeds node size"))?;
+            write_bytes(
+                node,
+                header_start,
+                &item_bytes,
+                "leaf item offset overflow",
+                "leaf item exceeds node size",
+            )?;
 
             let data_start = BTRFS_LEAF_DATA_OFFSET
                 .checked_add(current_offset)
                 .ok_or(BtrfsError::Mkfs("leaf data offset overflow"))?;
-            let data_end = data_start
-                .checked_add(entry.data_len)
-                .ok_or(BtrfsError::Mkfs("leaf data offset overflow"))?;
-            let source = self
-                .data
-                .get(entry.data_start..entry.data_start.saturating_add(entry.data_len))
-                .ok_or(BtrfsError::Mkfs("leaf data range invalid"))?;
-            let dest = node
-                .get_mut(data_start..data_end)
-                .ok_or(BtrfsError::Mkfs("leaf data exceeds node size"))?;
-            dest.copy_from_slice(source);
+            let source = read::bytes(&self.data, entry.data_start, entry.data_len)
+                .map_err(|_error| BtrfsError::Mkfs("leaf data range invalid"))?;
+            write_bytes(
+                node,
+                data_start,
+                source,
+                "leaf data offset overflow",
+                "leaf data exceeds node size",
+            )?;
         }
 
         Ok(())
@@ -271,13 +276,11 @@ mod tests {
         let start = 101_usize
             .checked_add(index.checked_mul(25).unwrap())
             .unwrap();
-        let item = &node[start..start.checked_add(25).unwrap()];
-        assert!(item.len() > 24);
-        let objectid = u64::from_le_bytes(item[0..8].try_into().unwrap());
-        let type_ = item[8];
-        let offset = u64::from_le_bytes(item[9..17].try_into().unwrap());
-        let data_offset = u32::from_le_bytes(item[17..21].try_into().unwrap());
-        let size = u32::from_le_bytes(item[21..25].try_into().unwrap());
+        let objectid = read::u64_le(node, start).unwrap();
+        let type_ = read::byte(node, start.saturating_add(8)).unwrap();
+        let offset = read::u64_le(node, start.saturating_add(9)).unwrap();
+        let data_offset = read::u32_le(node, start.saturating_add(17)).unwrap();
+        let size = read::u32_le(node, start.saturating_add(21)).unwrap();
         (objectid, type_, offset, data_offset, size)
     }
 

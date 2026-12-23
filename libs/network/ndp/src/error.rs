@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Errors returned by `ICMPv6` codec operations.
@@ -23,7 +24,60 @@ pub enum NdpError {
     /// The value is the offending option length in 8 byte units, as RFC 4861 option length fields count 8 byte units.
     #[error("length {0} does not fit its length field")]
     LengthOverflow(usize),
+    /// Offset arithmetic overflowed while locating a field.
+    #[error("offset arithmetic overflow")]
+    Overflow,
+}
+
+impl From<ByteAccessError> for NdpError {
+    fn from(error: ByteAccessError) -> Self {
+        match error {
+            ByteAccessError::Truncated {
+                available,
+                required,
+            } => Self::Truncated(available, required),
+            ByteAccessError::TooSmall { required, .. } => Self::TooSmall(required),
+            ByteAccessError::Overflow => Self::Overflow,
+        }
+    }
 }
 
 /// Shared result type for `ICMPv6` codec operations.
 pub type Result<T> = core::result::Result<T, NdpError>;
+
+#[cfg(test)]
+mod tests {
+    use byte_access::error::ByteAccessError;
+
+    use super::NdpError;
+
+    #[test]
+    fn maps_byte_access_errors_to_matching_variants() {
+        // ARRANGE
+        let truncated = ByteAccessError::Truncated {
+            available: 4,
+            required: 8,
+        };
+        let too_small = ByteAccessError::TooSmall {
+            capacity: 4,
+            required: 8,
+        };
+
+        // ACT
+        let mapped = (
+            NdpError::from(truncated),
+            NdpError::from(too_small),
+            NdpError::from(ByteAccessError::Overflow),
+        );
+
+        // ASSERT
+        assert_eq!(
+            mapped,
+            (
+                NdpError::Truncated(4, 8),
+                NdpError::TooSmall(8),
+                NdpError::Overflow,
+            )
+        );
+    }
+}

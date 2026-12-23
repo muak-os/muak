@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::path::PathBuf;
 
+use byte_access::write;
 use rustix::fs::{Mode, OFlags, open};
 use rustix::ioctl::{Setter, ioctl};
 
@@ -119,7 +120,56 @@ fn copy_name(dest: &mut [u8; BTRFS_PATH_NAME_MAX + 1], name: &str) {
     let name_bytes = name.as_bytes();
     let copy_len = name_bytes.len().min(BTRFS_PATH_NAME_MAX);
 
-    if let (Some(dest), Some(src)) = (dest.get_mut(..copy_len), name_bytes.get(..copy_len)) {
-        dest.copy_from_slice(src);
+    let Some(src) = name_bytes.get(..copy_len) else {
+        return;
+    };
+    let Ok(()) = write::bytes(dest, 0, src) else {
+        return;
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_name_copies_short_name() {
+        // ARRANGE
+        let mut dest = [0_u8; BTRFS_PATH_NAME_MAX + 1];
+        let name = "vm-01";
+
+        // ACT
+        copy_name(&mut dest, name);
+
+        // ASSERT
+        assert_eq!(dest.get(..name.len()), Some(name.as_bytes()));
+        assert!(
+            dest.get(name.len()..)
+                .unwrap_or(&[])
+                .iter()
+                .all(|&byte| byte == 0),
+            "remaining buffer must stay zeroed"
+        );
+    }
+
+    #[test]
+    fn copy_name_truncates_to_max_name_length() {
+        // ARRANGE
+        let mut dest = [0_u8; BTRFS_PATH_NAME_MAX + 1];
+        let raw = [b'x'; BTRFS_PATH_NAME_MAX.saturating_add(10)];
+        let name = core::str::from_utf8(&raw).expect("ascii name must be valid UTF-8");
+
+        // ACT
+        copy_name(&mut dest, name);
+
+        // ASSERT
+        assert!(
+            dest.get(..BTRFS_PATH_NAME_MAX)
+                .unwrap_or(&[])
+                .iter()
+                .all(|&byte| byte == b'x'),
+            "name must be truncated to the maximum length"
+        );
+        assert_eq!(dest.get(BTRFS_PATH_NAME_MAX), Some(&0));
     }
 }

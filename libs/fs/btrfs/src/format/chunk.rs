@@ -8,6 +8,7 @@ use core::mem::size_of;
 use super::accessors::{write_u16, write_u32, write_u64, write_uuid};
 use super::layout::{BTRFS_DEFAULT_SECTORSIZE, BTRFS_EXTENT_TREE_OBJECTID, BTRFS_STRIPE_LEN};
 use super::structures::{AsBytes as _, BTRFS_UUID_SIZE, BtrfsChunk, BtrfsStripe};
+use super::write_bytes;
 use crate::error::{BtrfsError, Result};
 
 // Data block-group profile flag.
@@ -178,16 +179,21 @@ impl Builder {
             write_u64(&mut stripe.devid, stripe_config.devid);
             write_u64(&mut stripe.offset, stripe_config.offset);
             write_uuid(&mut stripe.dev_uuid, dev_uuid);
-            let end = offset
+            let mut stripe_bytes = [0_u8; size_of::<BtrfsStripe>()];
+            stripe
+                .write_to(&mut stripe_bytes)
+                .ok_or(BtrfsError::Mkfs("chunk stripe buffer too small"))?;
+            let next_offset = offset
                 .checked_add(size_of::<BtrfsStripe>())
                 .ok_or(BtrfsError::Mkfs("chunk buffer size overflow"))?;
-            let dest = out
-                .get_mut(offset..end)
-                .ok_or(BtrfsError::Mkfs("chunk buffer too small"))?;
-            stripe
-                .write_to(dest)
-                .ok_or(BtrfsError::Mkfs("chunk stripe buffer too small"))?;
-            offset = end;
+            write_bytes(
+                out,
+                offset,
+                &stripe_bytes,
+                "chunk buffer size overflow",
+                "chunk buffer too small",
+            )?;
+            offset = next_offset;
         }
 
         Ok(offset)
@@ -205,6 +211,8 @@ impl Default for Builder {
 mod tests {
     use alloc::vec::Vec;
 
+    use byte_access::read;
+
     use super::*;
 
     const fn dev_uuid() -> [u8; BTRFS_UUID_SIZE] {
@@ -221,15 +229,15 @@ mod tests {
     }
 
     fn le64(data: &[u8], at: usize) -> u64 {
-        u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
+        read::u64_le(data, at).unwrap()
     }
 
     fn le32(data: &[u8], at: usize) -> u32 {
-        u32::from_le_bytes(data[at..at.saturating_add(4)].try_into().unwrap())
+        read::u32_le(data, at).unwrap()
     }
 
     fn le16(data: &[u8], at: usize) -> u16 {
-        u16::from_le_bytes(data[at..at.saturating_add(2)].try_into().unwrap())
+        read::u16_le(data, at).unwrap()
     }
 
     #[test]

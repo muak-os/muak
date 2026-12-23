@@ -10,9 +10,11 @@ mod node;
 mod structures;
 mod trees;
 
+use byte_access::error::ByteAccessError;
+use byte_access::write;
 use context::Mkfs;
 
-use crate::error::Result;
+use crate::error::{BtrfsError, Result};
 use crate::{FormatConfig, WriteAt};
 
 #[cfg(feature = "std")]
@@ -34,6 +36,29 @@ pub(crate) fn build<W: WriteAt>(
 ) -> Result<()> {
     let mut ctx = Mkfs::new(target, device_size, config.label, config);
     ctx.make_btrfs()
+}
+
+fn write_bytes(
+    dest: &mut [u8],
+    offset: usize,
+    src: &[u8],
+    overflow: &'static str,
+    too_small: &'static str,
+) -> Result<()> {
+    write::bytes(dest, offset, src).map_err(|error| write_error(error, overflow, too_small))
+}
+
+const fn write_error(
+    error: ByteAccessError,
+    overflow: &'static str,
+    too_small: &'static str,
+) -> BtrfsError {
+    match error {
+        ByteAccessError::Overflow => BtrfsError::Mkfs(overflow),
+        ByteAccessError::TooSmall { .. } | ByteAccessError::Truncated { .. } => {
+            BtrfsError::Mkfs(too_small)
+        }
+    }
 }
 
 #[cfg(test)]

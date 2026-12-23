@@ -17,6 +17,10 @@ pub enum MbrError {
     #[error("MBR field value {0} does not fit in 32 bits")]
     FieldOutOfRange(u64),
 
+    /// Wraps checked byte-slice encoding failures.
+    #[error("byte access error: {0}")]
+    ByteAccess(#[from] byte_access::error::ByteAccessError),
+
     /// Wraps underlying I/O failures.
     #[error("I/O error: {0}")]
     Io(#[from] core::io::Error),

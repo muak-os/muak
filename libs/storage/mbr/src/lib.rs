@@ -15,7 +15,10 @@ pub mod units;
 #[cfg(feature = "alloc")]
 use alloc::io::Read;
 use core::io::Write;
-use core::ops::Range;
+
+#[cfg(feature = "alloc")]
+use byte_access::read;
+use byte_access::write;
 
 #[cfg(feature = "alloc")]
 use crate::error::MbrError;
@@ -59,18 +62,19 @@ impl PartitionEntry {
     /// # Errors
     ///
     /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
-    /// count does not fit its 32-bit on-disk field.
+    /// count does not fit its 32-bit on-disk field, or
+    /// [`crate::error::MbrError::ByteAccess`] when writing the entry fields fails.
     #[must_use = "callers need the bytes to write the entry"]
     pub fn to_bytes(self) -> Result<[u8; ENTRY_SIZE]> {
         let mut entry = [0_u8; ENTRY_SIZE];
         let starting_lba = self.starting_lba.to_u32()?;
         let size_lba = self.size_lba.to_u32()?;
-        put(&mut entry, 0..1, &[u8::from(self.bootable)]);
-        put(&mut entry, 1..4, &[0x00, 0x02, 0x00]);
-        put(&mut entry, 4..5, &[self.partition_type]);
-        put(&mut entry, 5..8, &[0xFF, 0xFF, 0xFF]);
-        put(&mut entry, 8..12, &starting_lba.to_le_bytes());
-        put(&mut entry, 12..16, &size_lba.to_le_bytes());
+        write::byte(&mut entry, 0, u8::from(self.bootable))?;
+        write::bytes(&mut entry, 1, &[0x00, 0x02, 0x00])?;
+        write::byte(&mut entry, 4, self.partition_type)?;
+        write::bytes(&mut entry, 5, &[0xFF, 0xFF, 0xFF])?;
+        write::u32_le(&mut entry, 8, starting_lba)?;
+        write::u32_le(&mut entry, 12, size_lba)?;
 
         Ok(entry)
     }
@@ -78,16 +82,16 @@ impl PartitionEntry {
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
     #[cfg(feature = "alloc")]
     pub(crate) fn decode(bytes: &[u8; ENTRY_SIZE]) -> Option<Self> {
-        let partition_type = *bytes.get(4)?;
+        let partition_type = read::byte(bytes, 4).ok()?;
         if partition_type == 0 {
             return None;
         }
 
         Some(Self {
-            bootable: *bytes.first()? != 0,
+            bootable: read::byte(bytes, 0).ok()? != 0,
             partition_type,
-            starting_lba: le_u32(bytes, 8..12)?.into(),
-            size_lba: le_u32(bytes, 12..16)?.into(),
+            starting_lba: read::u32_le(bytes, 8).ok()?.into(),
+            size_lba: read::u32_le(bytes, 12).ok()?.into(),
         })
     }
 }
@@ -97,16 +101,13 @@ impl PartitionEntry {
 /// # Errors
 ///
 /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
-/// count does not fit its 32-bit on-disk field.
+/// count does not fit its 32-bit on-disk field, or
+/// [`crate::error::MbrError::ByteAccess`] when writing the sector fields fails.
 #[must_use = "callers need the sector bytes to write the MBR"]
 pub fn bytes(entry: &PartitionEntry) -> Result<[u8; BYTES]> {
     let mut mbr = [0_u8; BYTES];
-    put(
-        &mut mbr,
-        PARTITION_ENTRY_OFFSET..PARTITION_ENTRY_OFFSET + ENTRY_SIZE,
-        &entry.to_bytes()?,
-    );
-    put(&mut mbr, BYTES - 2..BYTES, &BOOT_SIGNATURE);
+    write::bytes(&mut mbr, PARTITION_ENTRY_OFFSET, &entry.to_bytes()?)?;
+    write::bytes(&mut mbr, BYTES - 2, &BOOT_SIGNATURE)?;
 
     Ok(mbr)
 }
@@ -116,31 +117,24 @@ pub fn bytes(entry: &PartitionEntry) -> Result<[u8; BYTES]> {
 /// # Errors
 ///
 /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
-/// count does not fit its 32-bit on-disk field, or when writing the data fails.
+/// count does not fit its 32-bit on-disk field,
+/// [`crate::error::MbrError::ByteAccess`] when writing the sector fields fails,
+/// or when writing the data fails.
 pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIES]) -> Result<()> {
     let mut sector = [0_u8; BYTES];
     for (index, entry) in entries.iter().copied().enumerate() {
         let Some(entry) = entry else {
             continue;
         };
-        let Some(range) = entry_range(index) else {
+        let Some(offset) = entry_offset(index) else {
             continue;
         };
-        put(&mut sector, range, &entry.to_bytes()?);
+        write::bytes(&mut sector, offset, &entry.to_bytes()?)?;
     }
-    put(&mut sector, BYTES - 2..BYTES, &BOOT_SIGNATURE);
+    write::bytes(&mut sector, BYTES - 2, &BOOT_SIGNATURE)?;
     writer.write_all(&sector)?;
 
     Ok(())
-}
-
-fn entry_range(index: usize) -> Option<Range<usize>> {
-    let start = index
-        .checked_mul(ENTRY_SIZE)
-        .and_then(|offset| PARTITION_ENTRY_OFFSET.checked_add(offset))?;
-    let end = start.checked_add(ENTRY_SIZE)?;
-
-    Some(start..end)
 }
 
 /// Reads and parses the four partition entries of an MBR sector.
@@ -152,7 +146,7 @@ fn entry_range(index: usize) -> Option<Range<usize>> {
 pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; ENTRIES]> {
     let mut sector = [0_u8; BYTES];
     reader.read_exact(&mut sector)?;
-    let signature = sector.get(BYTES - 2..BYTES);
+    let signature = read::bytes(&sector, BYTES - 2, BOOT_SIGNATURE.len()).ok();
     if signature != Some(BOOT_SIGNATURE.as_slice()) {
         return Err(MbrError::BootSignature);
     }
@@ -171,17 +165,11 @@ pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; ENTRIES]
     Ok(entries)
 }
 
-fn put(bytes: &mut [u8], range: Range<usize>, data: &[u8]) {
-    if let Some(dst) = bytes.get_mut(range) {
-        dst.copy_from_slice(data);
+const fn entry_offset(index: usize) -> Option<usize> {
+    match index.checked_mul(ENTRY_SIZE) {
+        Some(offset) => PARTITION_ENTRY_OFFSET.checked_add(offset),
+        None => None,
     }
-}
-
-#[cfg(feature = "alloc")]
-fn le_u32(bytes: &[u8; ENTRY_SIZE], range: Range<usize>) -> Option<u32> {
-    let value: [u8; 4] = bytes.get(range)?.try_into().ok()?;
-
-    Some(u32::from_le_bytes(value))
 }
 
 #[cfg(test)]

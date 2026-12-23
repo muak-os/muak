@@ -1,6 +1,9 @@
 //! Long file name entry encoding.
 
+use byte_access::write;
+
 use super::short::NAME_LEN;
+use crate::error::Result;
 use crate::types::ATTR_LFN;
 
 // Largest number of UTF-16 units an LFN may carry.
@@ -35,7 +38,10 @@ pub(crate) fn checksum(alias: &[u8; NAME_LEN]) -> u8 {
 }
 
 /// Yields the LFN entries of `name` in on-disk order for `checksum`.
-pub(crate) fn fragments(name: &str, checksum: u8) -> impl Iterator<Item = [u8; ENTRY_BYTES]> + '_ {
+pub(crate) fn fragments(
+    name: &str,
+    checksum: u8,
+) -> impl Iterator<Item = Result<[u8; ENTRY_BYTES]>> + '_ {
     let total = usize::try_from(fragment_count(name)).unwrap_or(0);
 
     (0..total).rev().map(move |index| {
@@ -58,29 +64,16 @@ pub(crate) fn fragments(name: &str, checksum: u8) -> impl Iterator<Item = [u8; E
     })
 }
 
-fn fragment(ordinal: u8, checksum: u8, chars: &[u16]) -> [u8; ENTRY_BYTES] {
+fn fragment(ordinal: u8, checksum: u8, chars: &[u16]) -> Result<[u8; ENTRY_BYTES]> {
     let mut entry = [0_u8; ENTRY_BYTES];
-    if let Some(slot) = entry.first_mut() {
-        *slot = ordinal;
-    }
-    if let Some(slot) = entry.get_mut(11) {
-        *slot = ATTR_LFN;
-    }
-    if let Some(slot) = entry.get_mut(13) {
-        *slot = checksum;
-    }
+    write::byte(&mut entry, 0, ordinal)?;
+    write::byte(&mut entry, 11, ATTR_LFN)?;
+    write::byte(&mut entry, 13, checksum)?;
     for (index, &code) in chars.iter().enumerate() {
-        let offset = char_offset(index);
-        let Some(slot) = offset
-            .checked_add(2)
-            .and_then(|end| entry.get_mut(offset..end))
-        else {
-            continue;
-        };
-        slot.copy_from_slice(&code.to_le_bytes());
+        write::u16_le(&mut entry, char_offset(index), code)?;
     }
 
-    entry
+    Ok(entry)
 }
 
 const fn char_offset(index: usize) -> usize {
@@ -113,7 +106,9 @@ mod tests {
     }
 
     fn fragments(name: &str) -> Vec<[u8; ENTRY_BYTES]> {
-        super::fragments(name, checksum(&alias(name))).collect()
+        super::fragments(name, checksum(&alias(name)))
+            .collect::<Result<_>>()
+            .expect("fragments must encode")
     }
 
     fn decode(entry: &[u8; ENTRY_BYTES]) -> String {

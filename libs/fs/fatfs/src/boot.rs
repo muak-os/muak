@@ -1,5 +1,7 @@
 //! FAT32 boot sector and `FSInfo` encoding.
 
+use byte_access::write;
+
 use crate::error::Result;
 use crate::types::{
     BACKUP_BOOT_SECTOR, FAT_COUNT, FSINFO_SECTOR, FatLayout, FsInfo, ROOT_CLUSTER, SECTOR_SIZE,
@@ -47,54 +49,44 @@ pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> Result<[u8; SECT
         u32::try_from(layout.total_sectors.get()).map_err(|_conversion_error| image_overflow())?;
     let fat_sectors =
         u32::try_from(layout.fat_sectors.get()).map_err(|_conversion_error| image_overflow())?;
-    put(&mut boot, 0, &[0xEB, 0x58, 0x90]);
-    put(&mut boot, 3, b"MSWIN4.1");
-    put(
-        &mut boot,
-        11,
-        &u16::try_from(SECTOR_SIZE).unwrap_or(0).to_le_bytes(),
-    );
-    put(&mut boot, 13, &[spc]);
-    put(&mut boot, 14, &reserved.to_le_bytes());
-    put(&mut boot, 16, &[u8::try_from(FAT_COUNT).unwrap_or(0)]);
-    put(&mut boot, 21, &[MEDIA]);
-    put(&mut boot, 24, &SECTORS_PER_TRACK.to_le_bytes());
-    put(&mut boot, 26, &HEADS.to_le_bytes());
-    put(&mut boot, 32, &total_sectors.to_le_bytes());
-    put(&mut boot, 36, &fat_sectors.to_le_bytes());
-    put(&mut boot, 44, &ROOT_CLUSTER.get().to_le_bytes());
-    put(&mut boot, 48, &FSINFO_SECTOR.to_le_bytes());
-    put(&mut boot, 50, &BACKUP_BOOT_SECTOR.to_le_bytes());
-    put(&mut boot, 64, &[DRIVE_NUMBER]);
-    put(&mut boot, 66, &[EXTENDED_SIGNATURE]);
-    put(&mut boot, 67, &VOLUME_ID.to_le_bytes());
-    put(&mut boot, 71, label.as_bytes());
-    put(&mut boot, 82, b"FAT32   ");
-    put(&mut boot, 90, &CODE);
-    put(&mut boot, 510, &[0x55, 0xAA]);
+    let bytes_per_sector =
+        u16::try_from(SECTOR_SIZE).map_err(|_conversion_error| image_overflow())?;
+    let fat_count = u8::try_from(FAT_COUNT).map_err(|_conversion_error| image_overflow())?;
+    write::bytes(&mut boot, 0, &[0xEB, 0x58, 0x90])?;
+    write::bytes(&mut boot, 3, b"MSWIN4.1")?;
+    write::u16_le(&mut boot, 11, bytes_per_sector)?;
+    write::byte(&mut boot, 13, spc)?;
+    write::u16_le(&mut boot, 14, reserved)?;
+    write::byte(&mut boot, 16, fat_count)?;
+    write::byte(&mut boot, 21, MEDIA)?;
+    write::u16_le(&mut boot, 24, SECTORS_PER_TRACK)?;
+    write::u16_le(&mut boot, 26, HEADS)?;
+    write::u32_le(&mut boot, 32, total_sectors)?;
+    write::u32_le(&mut boot, 36, fat_sectors)?;
+    write::u32_le(&mut boot, 44, ROOT_CLUSTER.get())?;
+    write::u16_le(&mut boot, 48, FSINFO_SECTOR)?;
+    write::u16_le(&mut boot, 50, BACKUP_BOOT_SECTOR)?;
+    write::byte(&mut boot, 64, DRIVE_NUMBER)?;
+    write::byte(&mut boot, 66, EXTENDED_SIGNATURE)?;
+    write::u32_le(&mut boot, 67, VOLUME_ID)?;
+    write::bytes(&mut boot, 71, label.as_bytes())?;
+    write::bytes(&mut boot, 82, b"FAT32   ")?;
+    write::bytes(&mut boot, 90, &CODE)?;
+    write::bytes(&mut boot, 510, &[0x55, 0xAA])?;
 
     Ok(boot)
 }
 
 /// Encodes the `FSInfo` sector of a FAT32 volume.
-pub(crate) fn fsinfo(info: FsInfo) -> [u8; SECTOR_BYTES] {
+pub(crate) fn fsinfo(info: FsInfo) -> Result<[u8; SECTOR_BYTES]> {
     let mut sector = [0_u8; SECTOR_BYTES];
-    put(&mut sector, 0, &FSINFO_LEAD.to_le_bytes());
-    put(&mut sector, 484, &FSINFO_STRUCT.to_le_bytes());
-    put(&mut sector, 488, &info.free_clusters.to_le_bytes());
-    put(&mut sector, 492, &info.next_free.to_le_bytes());
-    put(&mut sector, 508, &FSINFO_TRAIL.to_le_bytes());
+    write::u32_le(&mut sector, 0, FSINFO_LEAD)?;
+    write::u32_le(&mut sector, 484, FSINFO_STRUCT)?;
+    write::u32_le(&mut sector, 488, info.free_clusters)?;
+    write::u32_le(&mut sector, 492, info.next_free)?;
+    write::u32_le(&mut sector, 508, FSINFO_TRAIL)?;
 
-    sector
-}
-
-fn put(buf: &mut [u8], offset: usize, src: &[u8]) {
-    let Some(end) = offset.checked_add(src.len()) else {
-        return;
-    };
-    if let Some(slot) = buf.get_mut(offset..end) {
-        slot.copy_from_slice(src);
-    }
+    Ok(sector)
 }
 
 #[cfg(test)]
@@ -209,7 +201,7 @@ mod tests {
         };
 
         // ACT
-        let encoded = fsinfo(info);
+        let encoded = fsinfo(info).expect("fsinfo must encode");
 
         // ASSERT
         assert_eq!(read_u32(&encoded, 0), FSINFO_LEAD, "lead signature");

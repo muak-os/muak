@@ -263,6 +263,7 @@ name = "btrfs"
 version = "0.0.0"
 dependencies = [
  "blockdev",
+ "byte-access",
  "rustix",
  "thiserror",
 ]
@@ -530,6 +531,7 @@ dependencies = [
 name = "dhcp-proto"
 version = "0.0.0"
 dependencies = [
+ "byte-access",
  "thiserror",
 ]
 
@@ -655,6 +657,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 name = "fatfs"
 version = "0.0.0"
 dependencies = [
+ "byte-access",
  "crc32c",
  "thiserror",
 ]
@@ -822,6 +825,7 @@ dependencies = [
 name = "gpt"
 version = "0.0.0"
 dependencies = [
+ "byte-access",
  "crc32fast",
  "esp",
  "mbr",
@@ -1127,6 +1131,7 @@ dependencies = [
 name = "ip"
 version = "0.0.0"
 dependencies = [
+ "byte-access",
  "thiserror",
 ]
 
@@ -1347,6 +1352,7 @@ dependencies = [
  "base16ct",
  "base64ct",
  "blockdev",
+ "byte-access",
  "getrandom 0.4.4",
  "pbkdf2",
  "rustix",
@@ -1376,6 +1382,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 name = "mbr"
 version = "0.0.0"
 dependencies = [
+ "byte-access",
  "thiserror",
 ]
 
@@ -1523,6 +1530,7 @@ dependencies = [
 name = "ndp"
 version = "0.0.0"
 dependencies = [
+ "byte-access",
  "ip",
  "thiserror",
 ]

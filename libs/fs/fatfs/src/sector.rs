@@ -2,6 +2,8 @@
 
 use core::io::Write;
 
+use byte_access::write;
+
 use crate::error::Result;
 
 /// Bytes buffered before a write reaches the sink.
@@ -31,7 +33,25 @@ impl<'w, W: Write> Sink<'w, W> {
         let mut rest = bytes;
         while !rest.is_empty() {
             self.flush_full()?;
-            rest = self.fill(rest);
+            rest = self.fill(rest)?;
+        }
+
+        Ok(())
+    }
+
+    /// Buffers `count` zero bytes, flushing whole sectors as they fill.
+    pub(crate) fn push_zeroes(&mut self, count: u64) -> Result<()> {
+        let mut rem = count;
+        while rem > 0 {
+            self.flush_full()?;
+            let room = u64::try_from(BYTES.saturating_sub(self.len)).unwrap_or(0);
+            let chunk = rem.min(room);
+            let take = usize::try_from(chunk).unwrap_or(0);
+            write::fill(&mut self.sector, self.len, take, 0)?;
+            self.len = self.len.saturating_add(take);
+            rem = rem
+                .checked_sub(chunk)
+                .ok_or_else(crate::types::image_overflow)?;
         }
 
         Ok(())
@@ -52,21 +72,16 @@ impl<'w, W: Write> Sink<'w, W> {
         Ok(())
     }
 
-    fn fill<'b>(&mut self, bytes: &'b [u8]) -> &'b [u8] {
+    fn fill<'b>(&mut self, bytes: &'b [u8]) -> Result<&'b [u8]> {
         let Some(room) = BYTES.checked_sub(self.len) else {
-            return bytes;
+            return Ok(bytes);
         };
         let take = bytes.len().min(room);
         let (chunk, tail) = bytes.split_at(take);
-        let Some(end) = self.len.checked_add(take) else {
-            return bytes;
-        };
-        if let Some(slot) = self.sector.get_mut(self.len..end) {
-            slot.copy_from_slice(chunk);
-        }
-        self.len = end;
+        write::bytes(&mut self.sector, self.len, chunk)?;
+        self.len = self.len.saturating_add(take);
 
-        tail
+        Ok(tail)
     }
 
     fn flush(&mut self) -> Result<()> {
@@ -174,6 +189,45 @@ mod tests {
             out.as_slice(),
             payload.as_slice(),
             "payload reached the sink"
+        );
+    }
+
+    #[test]
+    fn push_zeroes_spans_a_sector_boundary() {
+        // ARRANGE
+        let mut out = Vec::new();
+        let mut sink = Sink::new(&mut out);
+        let prefix = [0x5A_u8; 4];
+        let zeros = u64::try_from(BYTES)
+            .expect("sector size fits u64")
+            .saturating_add(8);
+
+        // ACT
+        sink.push(&prefix).expect("push must succeed");
+        sink.push_zeroes(zeros).expect("zero fill must succeed");
+        let written = sink.finish().expect("finish must succeed");
+
+        // ASSERT
+        let expected_len = usize::try_from(zeros)
+            .expect("zero count fits usize")
+            .saturating_add(prefix.len());
+        assert_eq!(
+            usize::try_from(written).unwrap_or(0),
+            expected_len,
+            "reported total"
+        );
+        assert_eq!(out.len(), expected_len, "bytes reached the sink");
+        assert_eq!(
+            out.get(..prefix.len()),
+            Some(prefix.as_slice()),
+            "prefix preserved"
+        );
+        assert!(
+            out.get(prefix.len()..)
+                .unwrap_or(&[])
+                .iter()
+                .all(|&byte| byte == 0),
+            "remaining bytes zeroed"
         );
     }
 }

@@ -5,6 +5,8 @@
 
 use core::mem::size_of;
 
+use byte_access::{read, write};
+
 use super::accessors::{write_u32, write_u64, write_uuid};
 use super::builders::{
     InodeItemBuilder, RootItemBuilder, build_dev_extent, build_dir_item, build_inode_ref,
@@ -570,16 +572,8 @@ impl Default for UuidTreeBuilder {
 
 impl TreeBuilder for UuidTreeBuilder {
     fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
-        let mut objectid_buf = [0_u8; 8];
-        let mut offset_buf = [0_u8; 8];
-        if let Some(bytes) = ctx.fs_uuid.get(..8) {
-            objectid_buf.copy_from_slice(bytes);
-        }
-        if let Some(bytes) = ctx.fs_uuid.get(8..16) {
-            offset_buf.copy_from_slice(bytes);
-        }
-        let key_objectid = u64::from_le_bytes(objectid_buf);
-        let key_offset = u64::from_le_bytes(offset_buf);
+        let key_objectid = read::u64_le(ctx.fs_uuid, 0).unwrap_or_default();
+        let key_offset = read::u64_le(ctx.fs_uuid, 8).unwrap_or_default();
 
         builder.add_item(
             key_objectid,
@@ -828,20 +822,16 @@ fn add_extent_item(
     let header_len = extent
         .write_to(&mut data)
         .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
-    let type_slot = data
-        .get_mut(header_len)
-        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
-    *type_slot = BTRFS_TREE_BLOCK_REF_KEY;
+    write::byte(&mut data, header_len, BTRFS_TREE_BLOCK_REF_KEY)
+        .map_err(|_error| BtrfsError::Mkfs("extent item buffer too small"))?;
     let owner_start = header_len
         .checked_add(1)
         .ok_or(BtrfsError::Mkfs("extent item size overflow"))?;
+    write::u64_le(&mut data, owner_start, owner)
+        .map_err(|_error| BtrfsError::Mkfs("extent item buffer too small"))?;
     let owner_end = owner_start
         .checked_add(8)
         .ok_or(BtrfsError::Mkfs("extent item size overflow"))?;
-    let owner_slot = data
-        .get_mut(owner_start..owner_end)
-        .ok_or(BtrfsError::Mkfs("extent item buffer too small"))?;
-    owner_slot.copy_from_slice(&owner.to_le_bytes());
     let payload = data
         .get(..owner_end)
         .ok_or(BtrfsError::Mkfs("extent item exceeds buffer"))?;
@@ -893,6 +883,8 @@ fn add_root_item(builder: &mut LeafBuilder, objectid: u64, bytenr: u64) -> Resul
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
+
+    use byte_access::read;
 
     use super::super::chunk::{
         BTRFS_BLOCK_GROUP_DATA, BTRFS_BLOCK_GROUP_DUP, BTRFS_BLOCK_GROUP_METADATA,
@@ -975,7 +967,7 @@ mod tests {
     }
 
     fn le64(data: &[u8], at: usize) -> u64 {
-        u64::from_le_bytes(data[at..at.saturating_add(8)].try_into().unwrap())
+        read::u64_le(data, at).unwrap()
     }
 
     fn build<T: TreeBuilder>(builder: &T, ctx: &TreeContext<'_>) -> Built {
