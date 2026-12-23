@@ -6,7 +6,6 @@ mod state;
 
 use state::{Command, run};
 
-use crate::live::Options;
 use crate::live::renderer::{Handle as RendererHandle, Renderer};
 use crate::output::{Flags, Output};
 use crate::progress::Unit;
@@ -32,9 +31,9 @@ impl Steps {
     /// # Errors
     ///
     /// Returns an error when the renderer thread cannot start.
-    pub fn new<S: Screen + Send + 'static>(screen: S, options: Options) -> std::io::Result<Self> {
+    pub fn new<S: Screen + Send + 'static>(screen: S, output: Output) -> std::io::Result<Self> {
         let renderer = Renderer::start("tui-steps", Command::Stop, move |rx| {
-            run(screen, options, rx)
+            run(screen, output, rx)
         })?;
         let handle = renderer
             .handle()
@@ -72,7 +71,7 @@ impl Steps {
     pub fn stdout_with(output: Output) -> std::io::Result<Self> {
         let screen = Ansi::new(std::io::stdout(), output.size);
 
-        Self::new(screen, Options::from_output(output))
+        Self::new(screen, output)
     }
 
     /// Starts a step display on standard error with resolved `output`.
@@ -83,7 +82,7 @@ impl Steps {
     pub fn stderr_with(output: Output) -> std::io::Result<Self> {
         let screen = Ansi::new(std::io::stderr(), output.size);
 
-        Self::new(screen, Options::from_output(output))
+        Self::new(screen, output)
     }
 
     /// Returns a cloneable handle for updating steps.

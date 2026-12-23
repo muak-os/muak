@@ -3,16 +3,15 @@
 use std::io;
 
 use super::state::Active;
-use crate::live::Options;
 use crate::live::lines::{message_line, note_line, spinner_line, status_line};
 use crate::live::renderer::{write_active, write_frozen, write_plain};
-use crate::output::Mode;
+use crate::output::{Mode, Output};
 use crate::progress::{self, State};
 use crate::screen::Screen;
 
 pub(super) fn draw<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     active: Option<&Active>,
     frame: usize,
 ) -> io::Result<()> {
@@ -31,15 +30,15 @@ pub(super) fn draw<S: Screen>(
                 eta: progress.eta,
             },
             width,
-            options.theme,
-            options.glyphs,
+            output.theme,
+            output.glyphs,
         ),
         None => spinner_line(
             &step.label,
             frame,
             width,
-            options.theme,
-            options.glyphs,
+            output.theme,
+            output.glyphs,
             Some(step.started.elapsed()),
         ),
     };
@@ -49,14 +48,14 @@ pub(super) fn draw<S: Screen>(
 
 pub(super) fn freeze<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     message: &str,
     success: bool,
 ) -> io::Result<()> {
     let width = usize::from(screen.size().cols);
-    let line = status_line(message, success, width, options.theme, options.glyphs);
+    let line = status_line(message, success, width, output.theme, output.glyphs);
 
-    if options.tty {
+    if output.animates() {
         write_frozen(screen, &line)
     } else {
         write_plain(screen, &line)
@@ -69,18 +68,18 @@ pub(super) fn message<S: Screen>(screen: &mut S, text: &str, width: usize) -> io
 
 pub(super) fn note<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     active: Option<&Active>,
     frame: usize,
     message: &str,
 ) -> io::Result<()> {
-    if options.mode == Mode::Quiet {
+    if output.mode == Mode::Quiet {
         return Ok(());
     }
 
     let width = usize::from(screen.size().cols);
-    let line = note_line(message, width, options.theme, options.glyphs);
-    let redraw = options.tty && active.is_some();
+    let line = note_line(message, width, output.theme, output.glyphs);
+    let redraw = output.animates() && active.is_some();
 
     if redraw {
         screen.move_to_column(0)?;
@@ -88,7 +87,7 @@ pub(super) fn note<S: Screen>(
     }
     write_plain(screen, &line)?;
     if redraw {
-        draw(screen, options, active, frame)?;
+        draw(screen, output, active, frame)?;
     }
 
     Ok(())

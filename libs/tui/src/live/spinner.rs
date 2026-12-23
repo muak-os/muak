@@ -3,7 +3,6 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Instant;
 
-use crate::live::Options;
 use crate::live::lines::{message_line, spinner_line, status_line};
 use crate::live::renderer::{FRAME_DURATION, Renderer, write_active, write_frozen, write_plain};
 use crate::output::{Flags, Mode, Output};
@@ -31,13 +30,13 @@ impl Spinner {
     /// # Errors
     ///
     /// Returns an error when the renderer thread cannot start.
-    pub fn start<S, M>(screen: S, message: M, options: Options) -> std::io::Result<Self>
+    pub fn start<S, M>(screen: S, message: M, output: Output) -> std::io::Result<Self>
     where
         S: Screen + Send + 'static,
         M: Into<String>,
     {
         let renderer = Renderer::start("tui-spinner", Command::Stop, move |rx| {
-            run(screen, options, rx)
+            run(screen, output, rx)
         })?;
 
         if let Some(handle) = renderer.handle() {
@@ -73,7 +72,7 @@ impl Spinner {
     pub fn stdout_with<M: Into<String>>(message: M, output: Output) -> std::io::Result<Self> {
         let screen = Ansi::new(std::io::stdout(), output.size);
 
-        Self::start(screen, message, Options::from_output(output))
+        Self::start(screen, message, output)
     }
 
     /// Starts a spinner on standard error with resolved `output`.
@@ -84,7 +83,7 @@ impl Spinner {
     pub fn stderr_with<M: Into<String>>(message: M, output: Output) -> std::io::Result<Self> {
         let screen = Ansi::new(std::io::stderr(), output.size);
 
-        Self::start(screen, message, Options::from_output(output))
+        Self::start(screen, message, output)
     }
 
     /// Updates the spinner message.
@@ -130,38 +129,31 @@ impl Spinner {
     }
 }
 
-fn run<S: Screen>(mut screen: S, options: Options, rx: &Receiver<Command>) -> std::io::Result<()> {
+fn run<S: Screen>(mut screen: S, output: Output, rx: &Receiver<Command>) -> std::io::Result<()> {
     let mut message: Option<String> = None;
     let mut frame = 0_usize;
     let started = Instant::now();
 
     loop {
-        let command = next_command(rx, options.tty, message.is_some());
+        let command = next_command(rx, output.animates(), message.is_some());
 
         match command {
             Command::Update(text) => {
-                update(
-                    &mut screen,
-                    options,
-                    &mut message,
-                    &mut frame,
-                    started,
-                    text,
-                )?;
+                update(&mut screen, output, &mut message, &mut frame, started, text)?;
             }
-            Command::Tick => tick(&mut screen, options, message.as_ref(), &mut frame, started)?,
+            Command::Tick => tick(&mut screen, output, message.as_ref(), &mut frame, started)?,
             Command::Success(text) => {
-                finish(&mut screen, options, &text, true)?;
+                finish(&mut screen, output, &text, true)?;
 
                 return Ok(());
             }
             Command::Fail(text) => {
-                finish(&mut screen, options, &text, false)?;
+                finish(&mut screen, output, &text, false)?;
 
                 return Ok(());
             }
             Command::Stop => {
-                clear(&mut screen, options)?;
+                clear(&mut screen, output)?;
 
                 return Ok(());
             }
@@ -171,17 +163,17 @@ fn run<S: Screen>(mut screen: S, options: Options, rx: &Receiver<Command>) -> st
 
 fn update<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     message: &mut Option<String>,
     frame: &mut usize,
     started: Instant,
     text: String,
 ) -> std::io::Result<()> {
-    if options.tty {
-        draw(screen, options, &text, *frame, started)?;
+    if output.animates() {
+        draw(screen, output, &text, *frame, started)?;
         *frame = frame.saturating_add(1);
         *message = Some(text);
-    } else if options.mode == Mode::Plain && message.is_none() {
+    } else if output.mode == Mode::Plain && message.is_none() {
         let width = usize::from(screen.size().cols);
         write_plain(screen, &message_line(&text, width))?;
         *message = Some(text);
@@ -194,7 +186,7 @@ fn update<S: Screen>(
 
 fn tick<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     message: Option<&String>,
     frame: &mut usize,
     started: Instant,
@@ -203,7 +195,7 @@ fn tick<S: Screen>(
         return Ok(());
     };
 
-    draw(screen, options, text, *frame, started)?;
+    draw(screen, output, text, *frame, started)?;
     *frame = frame.saturating_add(1);
 
     Ok(())
@@ -211,26 +203,26 @@ fn tick<S: Screen>(
 
 fn finish<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     message: &str,
     success: bool,
 ) -> std::io::Result<()> {
-    if options.mode == Mode::Quiet && success {
+    if output.mode == Mode::Quiet && success {
         return Ok(());
     }
 
     let width = usize::from(screen.size().cols);
-    let line = status_line(message, success, width, options.theme, options.glyphs);
+    let line = status_line(message, success, width, output.theme, output.glyphs);
 
-    if options.tty {
+    if output.animates() {
         write_frozen(screen, &line)
     } else {
         write_plain(screen, &line)
     }
 }
 
-fn clear<S: Screen>(screen: &mut S, options: Options) -> std::io::Result<()> {
-    if !options.tty {
+fn clear<S: Screen>(screen: &mut S, output: Output) -> std::io::Result<()> {
+    if !output.animates() {
         return Ok(());
     }
 
@@ -253,7 +245,7 @@ fn next_command(rx: &Receiver<Command>, tty: bool, animating: bool) -> Command {
 
 fn draw<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     message: &str,
     frame: usize,
     started: Instant,
@@ -263,8 +255,8 @@ fn draw<S: Screen>(
         message,
         frame,
         width,
-        options.theme,
-        options.glyphs,
+        output.theme,
+        output.glyphs,
         Some(started.elapsed()),
     );
 

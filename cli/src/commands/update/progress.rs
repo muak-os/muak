@@ -70,8 +70,9 @@ const fn node_title(state: PrepareNodeState) -> &'static str {
 mod tests {
     use std::fs;
 
-    use tui::live::Options;
+    use tui::glyphs::Glyphs;
     use tui::live::steps::Steps;
+    use tui::output::{Mode, Output};
     use tui::screen::ansi::Ansi;
     use tui::size::Size;
     use tui::style::Theme;
@@ -88,7 +89,13 @@ mod tests {
         let file = fs::File::create(&path).expect("steps output file");
         let steps = Steps::new(
             Ansi::new(file, Size::new(80, 24)),
-            Options::new(false, Theme::plain()),
+            Output {
+                mode: Mode::Plain,
+                theme: Theme::plain(),
+                glyphs: Glyphs::plain(),
+                size: Size::default(),
+                verbose: false,
+            },
         )
         .expect("steps");
         let progress = Progress::new(&steps, verbose);

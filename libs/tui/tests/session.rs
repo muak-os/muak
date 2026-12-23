@@ -10,7 +10,6 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     use tui::glyphs::Glyphs;
-    use tui::live::Options;
     use tui::live::session::Session;
     use tui::live::steps::Steps;
     use tui::output::{Mode, Output};
@@ -32,10 +31,7 @@ mod tests {
     fn steps(output: Output) -> (Steps, Receiver<String>) {
         let (screen, rx) = Recorder::new(Size::new(80, 24));
 
-        (
-            Steps::new(screen, Options::from_output(output)).expect("steps"),
-            rx,
-        )
+        (Steps::new(screen, output).expect("steps"), rx)
     }
 
     #[test]

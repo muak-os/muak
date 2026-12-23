@@ -6,9 +6,8 @@ use std::time::Instant;
 
 use super::progress::Progress;
 use super::render::{draw, freeze, note};
-use crate::live::Options;
 use crate::live::renderer::FRAME_DURATION;
-use crate::output::Mode;
+use crate::output::{Mode, Output};
 use crate::progress::Unit;
 use crate::screen::Screen;
 
@@ -37,15 +36,15 @@ pub(super) struct Active {
 
 pub(super) fn run<S: Screen>(
     mut screen: S,
-    options: Options,
+    output: Output,
     rx: &Receiver<Command>,
 ) -> io::Result<()> {
     let mut active: Option<Active> = None;
     let mut frame = 0_usize;
 
     loop {
-        let command = next_command(rx, options.tty, active.is_some());
-        if handle(command, &mut screen, options, &mut active, &mut frame)? {
+        let command = next_command(rx, output.animates(), active.is_some());
+        if handle(command, &mut screen, output, &mut active, &mut frame)? {
             return Ok(());
         }
     }
@@ -66,51 +65,44 @@ fn next_command(rx: &Receiver<Command>, tty: bool, animating: bool) -> Command {
 fn handle<S: Screen>(
     command: Command,
     screen: &mut S,
-    options: Options,
+    output: Output,
     active: &mut Option<Active>,
     frame: &mut usize,
 ) -> io::Result<bool> {
     match command {
-        Command::Start(message) => begin(screen, options, active, frame, &message, None)?,
+        Command::Start(message) => begin(screen, output, active, frame, &message, None)?,
         Command::StartProgress {
             message,
             total,
             unit,
         } => {
-            begin(
-                screen,
-                options,
-                active,
-                frame,
-                &message,
-                Some((total, unit)),
-            )?;
+            begin(screen, output, active, frame, &message, Some((total, unit)))?;
         }
-        Command::SetLabel(message) => label(screen, options, active, *frame, message)?,
-        Command::Progress(current) => progress(screen, options, active, *frame, current)?,
-        Command::Note(message) => note(screen, options, active.as_ref(), *frame, &message)?,
+        Command::SetLabel(message) => label(screen, output, active, *frame, message)?,
+        Command::Progress(current) => progress(screen, output, active, *frame, current)?,
+        Command::Note(message) => note(screen, output, active.as_ref(), *frame, &message)?,
         Command::Complete(message) => {
             *active = None;
-            if options.mode != Mode::Quiet {
-                freeze(screen, options, &message, true)?;
+            if output.mode != Mode::Quiet {
+                freeze(screen, output, &message, true)?;
             }
         }
         Command::Fail(message) => {
             *active = None;
-            freeze(screen, options, &message, false)?;
+            freeze(screen, output, &message, false)?;
         }
         Command::Stop => {
             let step = active.take();
-            if options.mode != Mode::Quiet
+            if output.mode != Mode::Quiet
                 && let Some(step) = step
             {
-                freeze(screen, options, &step.label, true)?;
+                freeze(screen, output, &step.label, true)?;
             }
 
             return Ok(true);
         }
         Command::Tick => {
-            draw(screen, options, active.as_ref(), *frame)?;
+            draw(screen, output, active.as_ref(), *frame)?;
             *frame = frame.saturating_add(1);
         }
     }
@@ -120,7 +112,7 @@ fn handle<S: Screen>(
 
 fn label<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     active: &mut Option<Active>,
     frame: usize,
     message: String,
@@ -130,8 +122,8 @@ fn label<S: Screen>(
     };
 
     step.label = message;
-    if options.tty {
-        draw(screen, options, active.as_ref(), frame)?;
+    if output.animates() {
+        draw(screen, output, active.as_ref(), frame)?;
     }
 
     Ok(())
@@ -139,7 +131,7 @@ fn label<S: Screen>(
 
 fn progress<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     active: &mut Option<Active>,
     frame: usize,
     current: u64,
@@ -152,8 +144,8 @@ fn progress<S: Screen>(
     };
 
     value.set(current);
-    if options.tty {
-        draw(screen, options, active.as_ref(), frame)?;
+    if output.animates() {
+        draw(screen, output, active.as_ref(), frame)?;
     }
 
     Ok(())
@@ -161,14 +153,14 @@ fn progress<S: Screen>(
 
 fn begin<S: Screen>(
     screen: &mut S,
-    options: Options,
+    output: Output,
     active: &mut Option<Active>,
     frame: &mut usize,
     message: &str,
     progress: Option<(u64, Unit)>,
 ) -> io::Result<()> {
     if let Some(previous) = active.take() {
-        freeze(screen, options, &previous.label, true)?;
+        freeze(screen, output, &previous.label, true)?;
     }
 
     let step = Active {
@@ -176,12 +168,12 @@ fn begin<S: Screen>(
         progress: progress.map(|(total, unit)| Progress::new(total, unit)),
         started: Instant::now(),
     };
-    if options.tty {
+    if output.animates() {
         *frame = 0;
         *active = Some(step);
-        draw(screen, options, active.as_ref(), *frame)?;
+        draw(screen, output, active.as_ref(), *frame)?;
     } else {
-        if options.mode == Mode::Plain {
+        if output.mode == Mode::Plain {
             let width = usize::from(screen.size().cols);
             super::render::message(screen, message, width)?;
         }
