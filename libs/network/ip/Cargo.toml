@@ -9,6 +9,7 @@ keywords = ["ip", "ipv4", "ipv6", "udp", "no_std"]
 categories = ["network-programming", "no-std", "no-std::no-alloc"]
 
 [dependencies]
+# Error handling
 thiserror = { workspace = true, default-features = false }
 
 # Internal
