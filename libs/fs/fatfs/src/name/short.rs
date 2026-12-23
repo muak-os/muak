@@ -58,7 +58,6 @@ impl Normalized {
     /// Returns the numeric-tail form of the normalized name.
     pub(crate) fn tailed(&self, tail: u32) -> [u8; NAME_LEN] {
         let suffix = digits(tail).saturating_add(1);
-        // A tail wider than the base clamps the kept root to zero characters.
         let base_max = BASE_MAX.saturating_sub(suffix);
         let used = self.root().len().min(base_max);
         let mut alias = self.field(used);
@@ -144,7 +143,6 @@ fn uppercase(name: &str, buf: &mut [u8; UPPER_CAP]) -> Option<usize> {
         let mut scratch = [0_u8; 4];
         for &byte in upper.encode_utf8(&mut scratch).as_bytes() {
             *buf.get_mut(len)? = byte;
-            // `get_mut` guarantees `len < UPPER_CAP`, so increment cannot overflow.
             len = len.saturating_add(1);
         }
     }

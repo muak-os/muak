@@ -80,7 +80,6 @@ fn locate(files: &[FileMeta<'_>], dir_file: &[u64], len: usize, path: &str) -> O
     let mut low = 0_usize;
     let mut high = len;
     while low < high {
-        // `low` and `high` stay inside the sorted slice bounds.
         let mid = low.saturating_add(high.saturating_sub(low).saturating_div(2));
         let other = resolve(files, at(dir_file, mid));
         match (path.len(), path).cmp(&(other.len(), other)) {
@@ -169,7 +168,6 @@ fn prefix_sum(lengths: &[u64], starts: &mut [u64], len: usize) {
     let mut running = 0_u64;
     for index in 0..len {
         set_word(starts, index, running);
-        // Counts come from the arena's slice lengths, so the sum stays bounded.
         running = running.saturating_add(at(lengths, index));
     }
 }

@@ -91,8 +91,6 @@ pub(crate) const fn align_fat_sectors(
 
 pub(crate) const fn min_image_size() -> u64 {
     let entries_per_sector = SECTOR_SIZE.div_euclid(FAT_ENTRY_SIZE);
-    // All bounds are fixed constants, so these saturations are unreachable; they
-    // keep the const expression total without panicking.
     let entries_minus_fats = entries_per_sector.saturating_sub(FAT_COUNT);
     let fat_sectors = FAT32_MIN_CLUSTERS
         .saturating_add(2)

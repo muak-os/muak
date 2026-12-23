@@ -149,7 +149,6 @@ pub(crate) struct Views<'a> {
 
 fn dir_bound(files: &[FileMeta<'_>]) -> usize {
     files.iter().fold(1_usize, |bound, file| {
-        // Saturating to `usize::MAX` keeps the scratch bound larger than any slice.
         bound.saturating_add(file.path.matches('/').count())
     })
 }
