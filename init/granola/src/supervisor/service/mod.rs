@@ -36,7 +36,6 @@ impl Service {
     }
 }
 
-// Incremental argv builder that tracks quote state.
 #[derive(Default)]
 struct ArgvBuilder {
     args: Vec<String>,
@@ -45,7 +44,6 @@ struct ArgvBuilder {
 }
 
 impl ArgvBuilder {
-    // Accumulates one command character into the builder.
     fn accept(&mut self, ch: char) {
         match self.quote {
             Some(opening) if ch == opening => self.quote = None,
@@ -54,7 +52,6 @@ impl ArgvBuilder {
         }
     }
 
-    // Accumulates one character while outside of a quoted section.
     fn accept_unquoted(&mut self, ch: char) {
         if ch == '"' || ch == '\'' {
             self.quote = Some(ch);
@@ -65,7 +62,6 @@ impl ArgvBuilder {
         }
     }
 
-    // Pushes the current word onto the argument list, if any.
     fn flush(&mut self) {
         if self.current.is_empty() {
             return;

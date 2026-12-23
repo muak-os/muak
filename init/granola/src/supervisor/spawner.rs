@@ -14,7 +14,6 @@ use sandbox::{cgroup, probe};
 
 use super::service::State;
 
-// Descriptor the child expects its prebound listener on.
 const LISTENER_FD: RawFd = 3;
 
 /// Output file descriptors produced by spawning a service.
@@ -117,7 +116,6 @@ impl Spawn for Spawner {
     }
 }
 
-// Stops a child whose start transition was rejected and discards its cgroup.
 fn refuse(tree: Tree<'_>, name: &str, state: &State, child: &spawn::Child) -> Error {
     if let Err(error) = child.kill() {
         kmsg::warn!(
@@ -139,7 +137,6 @@ fn refuse(tree: Tree<'_>, name: &str, state: &State, child: &spawn::Child) -> Er
     discard(tree, name, error)
 }
 
-// Removes the cgroup of a service whose spawn failed and hands the failure back.
 fn discard(tree: Tree<'_>, name: &str, error: Error) -> Error {
     if let Err(failed) = tree.remove() {
         kmsg::warn!("cgroup: removing the cgroup of {name} after a failed spawn failed: {failed}");
@@ -148,7 +145,6 @@ fn discard(tree: Tree<'_>, name: &str, error: Error) -> Error {
     error
 }
 
-// Returns the program and the argument vector of `tokens`.
 fn command_line(tokens: &[String]) -> Result<(CString, Vec<CString>)> {
     let program = tokens.first().context("command must not be empty")?;
     let program = cstring(program.as_bytes())?;

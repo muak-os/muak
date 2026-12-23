@@ -3,7 +3,6 @@ use super::service::{MAX_ATTEMPTS, State};
 use super::spawner::Spawn;
 use super::{Supervisor, cgroup, restart, status};
 
-// Processes a batch of child exits and publishes the resulting state.
 pub(super) async fn process_exits<S: Spawn, R: Reap>(
     sup: &mut Supervisor<S, R>,
     exits: Vec<(String, ChildExit)>,
@@ -14,7 +13,6 @@ pub(super) async fn process_exits<S: Spawn, R: Reap>(
     status::publish(&sup.services, &sup.status);
 }
 
-// Records a service exit, releases its cgroup and schedules a restart or failure as needed.
 pub(super) async fn handle_service_exit<S: Spawn, R: Reap>(
     sup: &mut Supervisor<S, R>,
     name: &str,
@@ -53,7 +51,6 @@ pub(super) async fn handle_service_exit<S: Spawn, R: Reap>(
     }
 }
 
-// Spawns a service and records a retry or permanent failure when spawning fails.
 pub(super) fn spawn_or_log<S: Spawn, R: Reap>(sup: &mut Supervisor<S, R>, name: &str) {
     let Err(error) = sup.spawn_service(name) else {
         return;
@@ -73,7 +70,6 @@ pub(super) fn spawn_or_log<S: Spawn, R: Reap>(sup: &mut Supervisor<S, R>, name: 
     status::publish(&sup.services, &sup.status);
 }
 
-// Counts a failed spawn attempt and reports whether a retry should be queued.
 fn record_spawn_failure(state: &mut State, error: &str) -> bool {
     state.begin_restart_attempt();
     kmsg::error!(
@@ -96,7 +92,6 @@ fn record_spawn_failure(state: &mut State, error: &str) -> bool {
     true
 }
 
-// Logs the scheduled retry and the delay applied before it runs.
 fn log_retry(state: &State) {
     kmsg::info!(
         "Will restart {} (attempt {}/{}) after {:?}",

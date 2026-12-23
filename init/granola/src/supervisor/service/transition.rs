@@ -1,6 +1,5 @@
 use granola_api::service::Status;
 
-// Explicit transition table: event, allowed source statuses, target status.
 const RULES: &[(Event, &[Status], Status)] = &[
     (Event::Started, &[Status::Pending], Status::Starting),
     (
@@ -73,7 +72,6 @@ pub(super) enum Event {
     RestartAttempt,
 }
 
-// Returns the target status when the event is allowed from the current status.
 pub(super) fn target(current: &Status, event: Event) -> Option<Status> {
     let rule = RULES.iter().find(|rule| rule.0 == event)?;
     if !rule.1.contains(current) {

@@ -4,7 +4,6 @@ use granola_api::service::Status;
 
 use super::service::{Service, State};
 
-// Checks if all dependencies of a service definition are in the `Ready` state.
 pub(super) fn are_satisfied(service: &Service, services: &HashMap<String, State>) -> bool {
     service.depends_on.iter().all(|dep| {
         services
@@ -13,7 +12,6 @@ pub(super) fn are_satisfied(service: &Service, services: &HashMap<String, State>
     })
 }
 
-// Returns the names of all `Pending` services whose dependencies are satisfied.
 pub(super) fn collect_startable(services: &HashMap<String, State>) -> Vec<String> {
     services
         .iter()

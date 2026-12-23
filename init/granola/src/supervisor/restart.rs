@@ -3,22 +3,18 @@ use std::time::Instant;
 
 pub(super) const DELAY: Duration = Duration::from_secs(1);
 
-// Delay applied when a restart is due but its dependencies are not ready.
 const RESCHEDULE_DELAY: Duration = Duration::from_secs(1);
 
-// Signals that terminate a non-oneshot service cleanly, as systemd classifies them.
 const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
 const SIGPIPE: i32 = 13;
 const SIGTERM: i32 = 15;
 
-// A pending restart entry with a scheduled time.
 struct Scheduled {
     name: String,
     due_at: Instant,
 }
 
-// Manages restart scheduling purely as a time queue.
 pub(super) struct Queue {
     pending: Vec<Scheduled>,
 }
@@ -30,7 +26,6 @@ impl Queue {
         }
     }
 
-    // Schedules a restart for the named service after the configured delay.
     pub(super) fn schedule(&mut self, name: &str) {
         self.pending.push(Scheduled {
             name: name.to_owned(),
@@ -40,17 +35,14 @@ impl Queue {
         });
     }
 
-    // Drops every pending restart for the named service.
     pub(super) fn cancel(&mut self, name: &str) {
         self.pending.retain(|restart| restart.name != name);
     }
 
-    // Returns whether the service already has a restart scheduled.
     pub(super) fn is_queued(&self, name: &str) -> bool {
         self.pending.iter().any(|restart| restart.name == name)
     }
 
-    // Returns the names of services whose restart delay has elapsed.
     pub(super) fn take_due<F>(&mut self, deps_ready: F) -> Vec<String>
     where
         F: Fn(&str) -> bool,
@@ -66,12 +58,10 @@ impl Queue {
         ready
     }
 
-    // Returns the earliest scheduled restart time, if any restart is pending.
     pub(super) fn next_due(&self) -> Option<Instant> {
         self.pending.iter().map(|restart| restart.due_at).min()
     }
 
-    // Either re-queues a pending restart or collects it as ready to run.
     fn resolve_pending<G>(
         &mut self,
         restart: Scheduled,
@@ -96,15 +86,12 @@ impl Queue {
     }
 }
 
-// Waits until the given restart deadline, or forever when no restart is pending.
 pub(super) async fn wait(deadline: Option<Instant>) {
     if let Some(deadline) = deadline {
         tokio::time::sleep_until(deadline.into()).await;
     }
 }
 
-// Returns whether an exit cause counts as clean: exit code 0, or termination by
-// SIGHUP, SIGINT, SIGPIPE or SIGTERM. Anything else is unclean and restarts.
 pub(super) fn is_clean(exit_code: Option<i32>, signal: Option<i32>) -> bool {
     if exit_code == Some(0_i32) {
         return true;

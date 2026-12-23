@@ -15,16 +15,13 @@ use tokio::io::unix::AsyncFd;
 
 use super::service::State;
 
-// Maximum size of a notification datagram.
 const MAX_DATAGRAM_SIZE: usize = 4096;
 
-// Processed notification together with the kernel-verified pid that sent it.
 pub(super) struct Notification<'a> {
     pub(super) sender: i32,
     pub(super) kind: ServiceNotification<'a>,
 }
 
-// Processed notification ready for the supervisor to act on.
 pub(super) enum ServiceNotification<'a> {
     Ready {
         service_name: &'a str,
@@ -49,13 +46,11 @@ impl ServiceNotification<'_> {
     }
 }
 
-// Listens for notifications from supervised services over a UNIX datagram socket.
 pub(super) struct Listener {
     socket: AsyncFd<UnixDatagram>,
 }
 
 impl Listener {
-    // Creates a new listener bound to the notify socket in the given services directory.
     pub(super) fn new(services_dir: &Path) -> Result<Self> {
         let socket_path = services_dir.join("granola-notify.sock");
         drop(std::fs::remove_file(&socket_path));
@@ -76,14 +71,12 @@ impl Listener {
         Ok(Self { socket })
     }
 
-    // Resolves once at least one notification datagram is pending on the socket.
     pub(super) async fn wait_readable(&self) {
         if let Err(error) = self.socket.readable().await {
             kmsg::error!("Failed to wait for notify readiness: {error}");
         }
     }
 
-    // Drains all pending datagrams, applying each one, and reports whether any was applied.
     pub(super) fn drain<F>(&self, mut apply: F) -> bool
     where
         F: FnMut(Notification<'_>),
@@ -101,7 +94,6 @@ impl Listener {
         received
     }
 
-    // Drains all pending notifications into `services`, reporting whether any was received.
     pub(super) fn drain_services(&self, services: &mut HashMap<String, State>) -> bool {
         self.drain(|notification| apply(services, notification))
     }
@@ -132,7 +124,6 @@ where
     true
 }
 
-// Applies a single service notification to the corresponding service state.
 fn apply(services: &mut HashMap<String, State>, notification: Notification<'_>) {
     let Notification { sender, kind } = notification;
     let Some(state) = attributed(services, kind.service_name(), sender) else {
@@ -153,7 +144,6 @@ fn apply(services: &mut HashMap<String, State>, notification: Notification<'_>) 
     }
 }
 
-// Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
 fn attributed<'a>(
     services: &'a mut HashMap<String, State>,
     service_name: &str,
