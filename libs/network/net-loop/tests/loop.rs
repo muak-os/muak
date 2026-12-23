@@ -1142,6 +1142,21 @@ fn add_interface_exposes_the_controller_without_a_wake() {
     assert!(driver.next_wake(now).is_none());
 }
 
+#[test]
+fn add_interface_ignores_a_known_link_name() {
+    // ARRANGE
+    let mut driver: Loop<Mock> = Loop::new(runtime(), netmodel::Config::default());
+
+    // ACT
+    driver.add_interface(link("eth1", 3));
+    driver.add_interface(link("eth1", 4));
+    let controllers = driver.interfaces();
+
+    // ASSERT
+    assert_eq!(controllers.len(), 1);
+    assert_eq!(controllers[0].link().id, netmodel::LinkId::new(3));
+}
+
 #[cfg(feature = "ipv4")]
 fn dhcp_interface() -> netmodel::InterfaceConfig {
     netmodel::InterfaceConfig {

@@ -20,7 +20,6 @@ impl<R: net_runtime::Runtime> Loop<R> {
             supervisor: net_supervisor::Supervisor::new(config),
             journal: net_observe::journal::Journal::new(),
             interfaces: Vec::new(),
-            names: Vec::new(),
             owners: Vec::new(),
             sockets: SocketTable::new(),
             resolver: Nameservers::default(),
@@ -117,16 +116,26 @@ impl<R: net_runtime::Runtime> Loop<R> {
     }
 }
 
+/// Returns the position of the controller for an interface name.
+pub(crate) fn index<R: net_runtime::Runtime>(
+    driver: &Loop<R>,
+    name: &netmodel::Name,
+) -> Option<usize> {
+    driver
+        .interfaces
+        .iter()
+        .position(|controller| &controller.link().name == name)
+}
+
 /// Ensures exactly one controller exists per interface name.
 pub(crate) fn ensure<R: net_runtime::Runtime>(
     driver: &mut Loop<R>,
     link: ip_method::LinkInfo,
 ) -> bool {
-    if driver.names.contains(&link.name) {
+    if index(driver, &link.name).is_some() {
         return false;
     }
 
-    driver.names.push(link.name);
     driver.interfaces.push(iface::Controller::new(link));
 
     true
