@@ -222,7 +222,7 @@ impl ProvisionService for ServiceImpl {
             .await
             .map_err(|e| Status::internal(format!("Failed to list disks: {e}")))?;
 
-        let proto_disks = disks.into_iter().map(to_disk_info).collect();
+        let proto_disks = disks.iter().map(to_disk_info).collect();
 
         Ok(Response::new(ListDisksResponse {
             disks: proto_disks,
@@ -245,7 +245,7 @@ impl ProvisionService for ServiceImpl {
         let refusal = check::enforce(&verdict.checks)
             .err()
             .map(|e| format!("{e:#}"));
-        let mut response = wipe_response(refusal, verdict.disk, verdict.checks);
+        let mut response = wipe_response(refusal, &verdict.disk, verdict.checks);
 
         if !response.success {
             return Ok(Response::new(response));
@@ -457,7 +457,7 @@ pub(crate) fn service() -> ProvisionServiceServer<ServiceImpl> {
     ProvisionServiceServer::new(ServiceImpl)
 }
 
-fn wipe_response(refusal: Option<String>, disk: Disk, checks: Vec<Check>) -> WipeDiskResponse {
+fn wipe_response(refusal: Option<String>, disk: &Disk, checks: Vec<Check>) -> WipeDiskResponse {
     WipeDiskResponse {
         success: refusal.is_none(),
         error: refusal.unwrap_or_default(),
@@ -510,15 +510,17 @@ fn extract_author<T>(request: &Request<T>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn disk() -> Disk {
-        Disk {
-            name: "nvme0n1".to_owned(),
-            path: "/dev/nvme0n1".to_owned(),
-            size_bytes: 1024,
-            ..Disk::default()
-        }
+        Disk::new(
+            "nvme0n1".to_owned(),
+            PathBuf::from("/dev/nvme0n1"),
+            1024,
+            "Model".to_owned(),
+        )
     }
 
     #[test]
@@ -562,7 +564,7 @@ mod tests {
         ];
 
         // ACT
-        let response = wipe_response(None, disk(), checks);
+        let response = wipe_response(None, &disk(), checks);
 
         // ASSERT
         let disk = response.disk.expect("resolved disk");
@@ -579,7 +581,7 @@ mod tests {
         let checks = vec![Check::fail("read_only", "read-only".to_owned())];
 
         // ACT
-        let response = wipe_response(Some("read-only".to_owned()), disk(), checks);
+        let response = wipe_response(Some("read-only".to_owned()), &disk(), checks);
 
         // ASSERT
         assert!(!response.success);

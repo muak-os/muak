@@ -72,6 +72,8 @@ fn device_path(disk_name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use blockdev::types::Disk;
     use tempfile::NamedTempFile;
 
@@ -79,12 +81,12 @@ mod tests {
     use crate::disk::constants::MIN_DISK_SIZE;
 
     fn disk(path: &str) -> Disk {
-        Disk {
-            name: path.rsplit('/').next().unwrap_or_default().to_owned(),
-            path: path.to_owned(),
-            size_bytes: MIN_DISK_SIZE,
-            ..Disk::default()
-        }
+        Disk::new(
+            path.rsplit('/').next().unwrap_or_default().to_owned(),
+            PathBuf::from(path),
+            MIN_DISK_SIZE,
+            "Model".to_owned(),
+        )
     }
 
     #[test]

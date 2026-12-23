@@ -26,7 +26,7 @@ pub(crate) fn find_by_partname_in(roots: &Roots, partname: &str) -> Vec<String> 
         let Ok(content) = fs::read_to_string(path.join("uevent")) else {
             continue;
         };
-        if attrs::partname(&content) != partname {
+        if attrs::partname(&content).as_deref() != Some(partname) {
             continue;
         }
 

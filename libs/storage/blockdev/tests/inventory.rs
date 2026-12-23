@@ -45,7 +45,7 @@ mod tests {
         let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
 
         // ASSERT
-        let names: Vec<&str> = disks.iter().map(|disk| disk.name.as_str()).collect();
+        let names: Vec<&str> = disks.iter().map(Disk::name).collect();
         assert_eq!(names, ["sda", "sdb"], "pseudo devices and empty disks");
     }
 
@@ -66,15 +66,79 @@ mod tests {
         let disk: &Disk = disks.first().expect("disk");
 
         // ASSERT
-        assert_eq!(disk.path, fixture.roots().dev.join("sda").to_string_lossy());
-        assert_eq!(disk.size_bytes, 4096 * gpt::plan::SECTOR_SIZE);
-        assert_eq!(disk.model, "Samsung SSD");
-        assert_eq!(disk.serial, "SN123");
-        assert_eq!(disk.wwid, "naa.5000");
-        assert_eq!(disk.subsystem, "scsi");
-        assert!(disk.rotational, "rotational media");
-        assert!(disk.removable, "removable media");
-        assert!(disk.read_only, "read only media");
+        let expected_path = fixture.roots().dev.join("sda");
+        assert_eq!(disk.path(), expected_path.as_path());
+        assert_eq!(disk.size_bytes(), 4096 * gpt::plan::SECTOR_SIZE);
+        assert_eq!(disk.model(), "Samsung SSD");
+        assert_eq!(disk.serial(), Some("SN123"));
+        assert_eq!(disk.wwid(), Some("naa.5000"));
+        assert_eq!(disk.subsystem(), Some("scsi"));
+        assert!(disk.rotational(), "rotational media");
+        assert!(disk.removable(), "removable media");
+        assert!(disk.read_only(), "read only media");
+    }
+
+    #[test]
+    fn falls_back_to_the_disk_name_for_a_blank_or_missing_model() {
+        // ARRANGE
+        let fixture = Fixture::new();
+        fixture.disk("sda", 4096);
+        fixture.disk("sdb", 4096);
+        fixture.attribute("sda", "device/model", " \t\n");
+        std::fs::remove_file(fixture.roots().block.join("sdb/device/model")).expect("remove model");
+
+        // ACT
+        let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
+
+        // ASSERT
+        let models: Vec<(&str, &str)> = disks
+            .iter()
+            .map(|disk| (disk.name(), disk.model()))
+            .collect();
+        assert_eq!(
+            models,
+            [("sda", "sda"), ("sdb", "sdb")],
+            "blank and missing models fall back to the disk name"
+        );
+    }
+
+    #[test]
+    fn reports_no_bus_path_when_the_device_target_is_missing() {
+        // ARRANGE
+        let fixture = Fixture::new();
+        fixture.disk("sda", 4096);
+        std::fs::remove_dir_all(fixture.roots().block.join("sda/device")).expect("remove device");
+
+        // ACT
+        let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
+        let disk: &Disk = disks.first().expect("disk");
+
+        // ASSERT
+        assert_eq!(disk.bus_path(), None);
+    }
+
+    #[test]
+    fn reads_absent_facts_as_none_and_falls_back_to_the_disk_name_for_the_model() {
+        // ARRANGE
+        let fixture = Fixture::new();
+        fixture.disk("sda", 4096);
+        let sysfs = fixture.roots().block.join("sda");
+        std::fs::remove_file(sysfs.join("device/model")).expect("remove model");
+        std::fs::remove_file(sysfs.join("device/subsystem")).expect("remove link");
+
+        // ACT
+        let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
+        let disk: &Disk = disks.first().expect("disk");
+
+        // ASSERT
+        assert_eq!(
+            disk.model(),
+            "sda",
+            "a missing model falls back to the name"
+        );
+        assert_eq!(disk.serial(), None);
+        assert_eq!(disk.wwid(), None);
+        assert_eq!(disk.subsystem(), None);
     }
 
     #[test]
@@ -92,22 +156,43 @@ mod tests {
 
         // ACT
         let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
-        let partitions = &disks.first().expect("disk").partitions;
+        let partitions = disks.first().expect("disk").partitions();
 
         // ASSERT
         assert_eq!(partitions.len(), 2);
         let first = partitions.first().expect("first partition");
-        assert_eq!(first.number, 1, "partitions are sorted by number");
-        assert_eq!(first.start_sector, 2048);
-        assert_eq!(first.size_bytes, 1024 * gpt::plan::SECTOR_SIZE);
-        assert_eq!(first.name, "sda1");
-        assert_eq!(first.path, state.to_string_lossy());
-        assert_eq!(first.gpt_name, "STATE");
-        assert_eq!(first.mount_point, "/run/state");
-        assert_eq!(first.fstype, "");
+        assert_eq!(first.number(), 1, "partitions are sorted by number");
+        assert_eq!(first.start_sector(), 2048);
+        assert_eq!(first.size_bytes(), 1024 * gpt::plan::SECTOR_SIZE);
+        assert_eq!(first.name(), "sda1");
+        assert_eq!(first.path(), state.as_path());
+        assert_eq!(first.gpt_name(), Some("STATE"));
+        assert_eq!(first.mount_point(), Some("/run/state"));
+        assert_eq!(first.fstype(), None);
         let second = partitions.get(1).expect("second partition");
-        assert_eq!(second.number, 2, "partitions are sorted by number");
-        assert_eq!(second.mount_point, "");
+        assert_eq!(second.number(), 2, "partitions are sorted by number");
+        assert_eq!(second.mount_point(), None);
+    }
+
+    #[test]
+    fn reads_an_empty_partname_as_no_gpt_name() {
+        // ARRANGE
+        let fixture = Fixture::new();
+        fixture.disk("sda", 8192);
+        fixture.partition("sda", "sda1", 1, "", 2048, 1024);
+
+        // ACT
+        let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
+        let gpt_name = disks
+            .first()
+            .expect("disk")
+            .partitions()
+            .first()
+            .expect("partition")
+            .gpt_name();
+
+        // ASSERT
+        assert_eq!(gpt_name, None);
     }
 
     #[test]
@@ -121,16 +206,16 @@ mod tests {
 
         // ACT
         let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
-        let fstype = &disks
+        let fstype = disks
             .first()
             .expect("disk")
-            .partitions
+            .partitions()
             .first()
             .expect("partition")
-            .fstype;
+            .fstype();
 
         // ASSERT
-        assert_eq!(fstype, "ext4");
+        assert_eq!(fstype, Some("ext4"));
     }
 
     #[test]
@@ -147,16 +232,16 @@ mod tests {
 
         // ACT
         let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
-        let fstype = &disks
+        let fstype = disks
             .first()
             .expect("disk")
-            .partitions
+            .partitions()
             .first()
             .expect("partition")
-            .fstype;
+            .fstype();
 
         // ASSERT
-        assert_eq!(fstype, "btrfs");
+        assert_eq!(fstype, Some("btrfs"));
     }
 
     #[test]
@@ -169,16 +254,16 @@ mod tests {
 
         // ACT
         let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
-        let fstype = &disks
+        let fstype = disks
             .first()
             .expect("disk")
-            .partitions
+            .partitions()
             .first()
             .expect("partition")
-            .fstype;
+            .fstype();
 
         // ASSERT
-        assert_eq!(fstype, "crypto_LUKS");
+        assert_eq!(fstype, Some("crypto_LUKS"));
     }
 
     #[test]
@@ -193,7 +278,7 @@ mod tests {
         let disks = Linux::rooted(&fixture.roots()).disks().expect("disks");
 
         // ASSERT
-        let names: Vec<&str> = disks.iter().map(|disk| disk.name.as_str()).collect();
+        let names: Vec<&str> = disks.iter().map(Disk::name).collect();
         assert_eq!(names, ["sda"], "an unreadable disk is skipped");
     }
 

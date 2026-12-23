@@ -9,7 +9,7 @@ use crate::install::plan::{Plan as DomainPlan, PlannedPartition as DomainPartiti
 /// Converts an install plan into its protobuf representation.
 pub(crate) fn to_proto(plan: DomainPlan) -> InstallPlan {
     InstallPlan {
-        system_disk: Some(to_disk_info(plan.system)),
+        system_disk: Some(to_disk_info(&plan.system)),
         wipe: plan.wipe,
         partitions: plan
             .partitions

@@ -35,7 +35,9 @@ fn resolve_device(target: &Target<'_>, disks: &[Disk]) -> Result<String> {
 }
 
 fn resolve_selector(target: &Target<'_>, disks: &[Disk]) -> Result<String> {
-    Ok(select::resolve(target, disks)?.path.clone())
+    let disk = select::resolve(target, disks)?;
+
+    Ok(disk.path().to_string_lossy().into_owned())
 }
 
 fn canonical_device(path: &str) -> Result<String> {
@@ -51,17 +53,20 @@ fn canonical_device(path: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use config::system::disk::Selector;
 
     use super::*;
 
     fn disk(name: &str, serial: &str) -> Disk {
-        Disk {
-            name: name.to_owned(),
-            path: format!("/dev/{name}"),
-            serial: serial.to_owned(),
-            ..Disk::default()
-        }
+        Disk::new(
+            name.to_owned(),
+            PathBuf::from(format!("/dev/{name}")),
+            0,
+            name.to_owned(),
+        )
+        .with_serial(Some(serial.to_owned()))
     }
 
     #[test]

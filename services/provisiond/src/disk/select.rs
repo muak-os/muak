@@ -12,15 +12,15 @@ pub(crate) fn matches(target: &Target<'_>, disk: &Disk) -> bool {
         return false;
     };
 
-    !disk.read_only
-        && string_matches(matchers.serial(), &disk.serial)
-        && string_matches(matchers.wwid(), &disk.wwid)
-        && string_matches(matchers.model(), &disk.model)
-        && string_matches(matchers.subsystem(), &disk.subsystem)
-        && string_matches(matchers.bus_path(), &disk.bus_path)
+    !disk.read_only()
+        && string_matches(matchers.serial(), disk.serial().unwrap_or_default())
+        && string_matches(matchers.wwid(), disk.wwid().unwrap_or_default())
+        && string_matches(matchers.model(), disk.model())
+        && string_matches(matchers.subsystem(), disk.subsystem().unwrap_or_default())
+        && string_matches(matchers.bus_path(), disk.bus_path().unwrap_or_default())
         && matchers
             .rotational()
-            .is_none_or(|expected| expected == disk.rotational)
+            .is_none_or(|expected| expected == disk.rotational())
 }
 
 /// Resolves the disk selected by `target`, refusing ambiguous matches.
@@ -28,7 +28,7 @@ pub(crate) fn resolve<'a>(target: &Target<'_>, disks: &'a [Disk]) -> Result<&'a 
     let candidates: Vec<&Disk> = disks.iter().filter(|disk| matches(target, disk)).collect();
 
     if candidates.is_empty() {
-        let available: Vec<&str> = disks.iter().map(|disk| disk.name.as_str()).collect();
+        let available: Vec<&str> = disks.iter().map(Disk::name).collect();
         bail!(
             "no disk matches {} (available: {})",
             describe(target),
@@ -82,18 +82,18 @@ fn push_matcher(parts: &mut Vec<String>, name: &str, value: Option<&str>) {
 
 fn identify(disk: &Disk) -> String {
     let mut facts = Vec::new();
-    if !disk.serial.is_empty() {
-        facts.push(format!("serial {}", disk.serial));
+    if let Some(serial) = disk.serial() {
+        facts.push(format!("serial {serial}"));
     }
-    if !disk.wwid.is_empty() {
-        facts.push(format!("wwid {}", disk.wwid));
+    if let Some(wwid) = disk.wwid() {
+        facts.push(format!("wwid {wwid}"));
     }
 
     if facts.is_empty() {
-        return disk.name.clone();
+        return disk.name().to_owned();
     }
 
-    format!("{} ({})", disk.name, facts.join(", "))
+    format!("{} ({})", disk.name(), facts.join(", "))
 }
 
 fn names(disks: &[&str]) -> String {
@@ -106,16 +106,23 @@ fn names(disks: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use config::system::disk::Selector;
 
     use super::*;
 
+    fn disk_with_model(name: &str, model: &str) -> Disk {
+        Disk::new(
+            name.to_owned(),
+            PathBuf::from(format!("/dev/{name}")),
+            0,
+            model.to_owned(),
+        )
+    }
+
     fn disk(name: &str) -> Disk {
-        Disk {
-            name: name.to_owned(),
-            path: format!("/dev/{name}"),
-            ..Disk::default()
-        }
+        disk_with_model(name, name)
     }
 
     fn selector() -> Selector {
@@ -129,13 +136,12 @@ mod tests {
     #[test]
     fn matches_each_matcher_field() {
         // ARRANGE
-        let mut disk = disk("sda");
-        disk.serial = "SN123".to_owned();
-        disk.wwid = "naa.5000".to_owned();
-        disk.model = "Samsung SSD".to_owned();
-        disk.subsystem = "scsi".to_owned();
-        disk.bus_path = "/pci0000:00/0000:00:1f.2/ata1".to_owned();
-        disk.rotational = true;
+        let disk = disk_with_model("sda", "Samsung SSD")
+            .with_serial(Some("SN123".to_owned()))
+            .with_wwid(Some("naa.5000".to_owned()))
+            .with_subsystem(Some("scsi".to_owned()))
+            .with_bus_path(Some("/pci0000:00/0000:00:1f.2/ata1".to_owned()))
+            .with_rotational(true);
 
         let mut entry = selector();
         entry.serial = Some("SN123".to_owned());
@@ -155,13 +161,12 @@ mod tests {
     #[test]
     fn matches_accepts_each_matcher_on_its_own() {
         // ARRANGE
-        let mut disk = disk("sda");
-        disk.serial = "SN123".to_owned();
-        disk.wwid = "naa.5000".to_owned();
-        disk.model = "Samsung SSD".to_owned();
-        disk.subsystem = "scsi".to_owned();
-        disk.bus_path = "/pci0000:00/ata1".to_owned();
-        disk.rotational = true;
+        let disk = disk_with_model("sda", "Samsung SSD")
+            .with_serial(Some("SN123".to_owned()))
+            .with_wwid(Some("naa.5000".to_owned()))
+            .with_subsystem(Some("scsi".to_owned()))
+            .with_bus_path(Some("/pci0000:00/ata1".to_owned()))
+            .with_rotational(true);
 
         // ACT & ASSERT
         let mut entry = selector();
@@ -187,9 +192,9 @@ mod tests {
     #[test]
     fn matches_supports_glob_patterns() {
         // ARRANGE
-        let mut disk = disk("nvme0n1");
-        disk.serial = "S3Z8NX0M123456".to_owned();
-        disk.subsystem = "nvme".to_owned();
+        let disk = disk("nvme0n1")
+            .with_serial(Some("S3Z8NX0M123456".to_owned()))
+            .with_subsystem(Some("nvme".to_owned()));
 
         let mut entry = selector();
         entry.serial = Some("S3Z8*456".to_owned());
@@ -203,11 +208,23 @@ mod tests {
     }
 
     #[test]
+    fn matches_maps_an_absent_fact_to_an_empty_string() {
+        // ARRANGE
+        let disk = disk("sda");
+        let mut entry = selector();
+        entry.serial = Some("*".to_owned());
+
+        // ACT
+        let matched = matches(&target(&entry), &disk);
+
+        // ASSERT
+        assert!(matched, "an absent fact behaves like an empty string");
+    }
+
+    #[test]
     fn matches_requires_all_matchers() {
         // ARRANGE
-        let mut disk = disk("sda");
-        disk.serial = "SN123".to_owned();
-        disk.model = "Other".to_owned();
+        let disk = disk_with_model("sda", "Other").with_serial(Some("SN123".to_owned()));
 
         let mut entry = selector();
         entry.serial = Some("SN123".to_owned());
@@ -223,8 +240,7 @@ mod tests {
     #[test]
     fn matches_rejects_device_entries() {
         // ARRANGE
-        let mut disk = disk("sda");
-        disk.serial = "SN123".to_owned();
+        let disk = disk("sda").with_serial(Some("SN123".to_owned()));
         let entry = Selector::device("/dev/sda");
 
         // ACT
@@ -237,9 +253,9 @@ mod tests {
     #[test]
     fn matches_rejects_read_only_disks() {
         // ARRANGE
-        let mut disk = disk("sda");
-        disk.serial = "SN123".to_owned();
-        disk.read_only = true;
+        let disk = disk("sda")
+            .with_serial(Some("SN123".to_owned()))
+            .with_read_only(true);
 
         let mut entry = selector();
         entry.serial = Some("SN123".to_owned());
@@ -270,10 +286,8 @@ mod tests {
     #[test]
     fn resolve_returns_the_only_match() {
         // ARRANGE
-        let mut matched = disk("sda");
-        matched.serial = "SN123".to_owned();
-        let mut other = disk("sdb");
-        other.serial = "SN456".to_owned();
+        let matched = disk("sda").with_serial(Some("SN123".to_owned()));
+        let other = disk("sdb").with_serial(Some("SN456".to_owned()));
         let disks = vec![matched, other];
         let mut entry = selector();
         entry.serial = Some("SN123".to_owned());
@@ -282,18 +296,18 @@ mod tests {
         let selected = resolve(&target(&entry), &disks).unwrap();
 
         // ASSERT
-        assert_eq!(selected.name, "sda");
+        assert_eq!(selected.name(), "sda");
     }
 
     #[test]
     fn resolve_errors_on_several_matches() {
         // ARRANGE
-        let mut first = disk("sda");
-        first.serial = "SN123".to_owned();
-        first.wwid = "naa.5000".to_owned();
-        let mut second = disk("sdb");
-        second.serial = "SN456".to_owned();
-        second.wwid = "naa.6000".to_owned();
+        let first = disk("sda")
+            .with_serial(Some("SN123".to_owned()))
+            .with_wwid(Some("naa.5000".to_owned()));
+        let second = disk("sdb")
+            .with_serial(Some("SN456".to_owned()))
+            .with_wwid(Some("naa.6000".to_owned()));
         let disks = vec![first, second];
         let mut entry = selector();
         entry.rotational = Some(false);

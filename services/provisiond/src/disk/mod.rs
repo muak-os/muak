@@ -15,6 +15,8 @@ pub(crate) mod target;
 pub(crate) mod validate;
 pub(crate) mod wipe;
 
+use std::path::Path;
+
 use ::disk::document::Document;
 use anyhow::{Context as _, Result};
 use blockdev::inventory;
@@ -36,7 +38,7 @@ pub(crate) async fn list_disks() -> Result<Vec<Disk>> {
 pub(crate) fn listed<'a>(inventory: &'a [Disk], device: &str, role: &str) -> Result<&'a Disk> {
     inventory
         .iter()
-        .find(|disk| disk.path == device)
+        .find(|disk| disk.path() == Path::new(device))
         .with_context(|| {
             format!(
                 "resolved {role} disk '{device}' is missing from the disk inventory, confirm the disk is attached and is a whole disk"
