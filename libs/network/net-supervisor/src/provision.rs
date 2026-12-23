@@ -3,7 +3,7 @@
 use netmodel::{InterfaceConfig, InterfaceKind, Name};
 
 use crate::actions::Action;
-use crate::{Supervisor, topology, view};
+use crate::{Effect, Supervisor, topology, view};
 
 /// Queues link creation, port enslavement, and address configuration.
 pub(crate) fn all(supervisor: &mut Supervisor) {
@@ -89,11 +89,9 @@ pub(crate) fn queue_configure(supervisor: &mut Supervisor, index: usize, target:
     if !has_config(config) || !supervisor.topology.known.contains(&target) {
         return;
     }
-    supervisor.queue.push_back(Action::Configure {
-        #[cfg(any(feature = "ipv4", feature = "ipv6"))]
-        index,
-        target,
-    });
+    supervisor
+        .queue
+        .push_back(Action::Configure { index, target });
 }
 
 /// Reconciles an interface through `target`, configuring it when its methods stopped.
@@ -110,15 +108,11 @@ pub(crate) fn queue_reapply(supervisor: &mut Supervisor, index: usize, target: N
         .get(&target)
         .is_some_and(view::is_active);
     if active {
+        supervisor.queue_effect(Effect::ReconcileInterface { name: target });
+    } else {
         supervisor
             .queue
-            .push_back(Action::ReconcileInterface { name: target });
-    } else {
-        supervisor.queue.push_back(Action::Configure {
-            #[cfg(any(feature = "ipv4", feature = "ipv6"))]
-            index,
-            target,
-        });
+            .push_back(Action::Configure { index, target });
     }
 }
 
@@ -142,8 +136,7 @@ pub(crate) fn resolve_owner(supervisor: &Supervisor, name: &Name) -> Name {
 
 /// Returns true when the interface declares configuration for an enabled family.
 pub(crate) const fn has_config(iface: &InterfaceConfig) -> bool {
-    (cfg!(feature = "ipv4") && iface.ipv4.is_some())
-        || (cfg!(feature = "ipv6") && iface.ipv6.is_some())
+    !iface.families().is_empty()
 }
 
 fn addresses(supervisor: &mut Supervisor, index: usize) {
