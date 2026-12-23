@@ -120,6 +120,7 @@ impl Builder {
             .ok_or(BtrfsError::Mkfs("too many chunk stripes"))?;
         *slot = StripeConfig { devid, offset };
         self.stripe_count = next_count;
+
         Ok(())
     }
 
@@ -223,6 +224,7 @@ mod tests {
     fn build(builder: &Builder) -> Vec<u8> {
         let mut buf = [0_u8; Builder::MAX_BYTES];
         let len = builder.build_into(&dev_uuid(), &mut buf).unwrap();
+
         buf.get(..len).unwrap().to_vec()
     }
 

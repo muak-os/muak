@@ -65,6 +65,7 @@ numbers! {
 #[inline]
 pub fn bytes(data: &[u8], offset: usize, len: usize) -> Result<&[u8]> {
     let end = checked_end(data.len(), offset, len)?;
+
     data.get(offset..end).ok_or(ByteAccessError::Truncated {
         available: data.len(),
         required: end,
@@ -88,6 +89,7 @@ pub fn array<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N]> {
         available: data.len(),
         required: end,
     })?;
+
     Ok(*bytes)
 }
 
@@ -100,5 +102,6 @@ fn checked_end(available: usize, offset: usize, size: usize) -> Result<usize> {
             required: end,
         });
     }
+
     Ok(end)
 }

@@ -11,6 +11,7 @@ pub(super) fn crc32c_append(crc: u32, data: &[u8]) -> u32 {
             state = (state >> 1_u32) ^ (CRC32C_POLYNOMIAL & mask);
         }
     }
+
     !state
 }
 

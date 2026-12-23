@@ -8,6 +8,7 @@ macro_rules! impl_as_bytes {
                     let written = value.write_to(dest.get_mut(offset..)?)?;
                     offset = offset.checked_add(written)?;
                 )+
+
                 Some(offset)
             }
         }
@@ -40,6 +41,7 @@ pub(super) trait AsBytes {
 impl AsBytes for u8 {
     fn write_to(&self, dest: &mut [u8]) -> Option<usize> {
         *dest.first_mut()? = *self;
+
         Some(1)
     }
 }
@@ -51,6 +53,7 @@ impl<T: AsBytes, const N: usize> AsBytes for [T; N] {
             let written = item.write_to(dest.get_mut(offset..)?)?;
             offset = offset.checked_add(written)?;
         }
+
         Some(offset)
     }
 }

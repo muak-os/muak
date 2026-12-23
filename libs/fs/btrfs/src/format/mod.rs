@@ -35,6 +35,7 @@ pub(crate) fn build<W: WriteAt>(
     config: &FormatConfig<'_>,
 ) -> Result<()> {
     let mut ctx = Mkfs::new(target, device_size, config.label, config);
+
     ctx.make_btrfs()
 }
 
@@ -79,11 +80,13 @@ mod tests {
     impl WriteAt for Sink {
         fn write_at(&mut self, _offset: u64, _data: &[u8]) -> core::io::Result<()> {
             self.writes = self.writes.saturating_add(1);
+
             Ok(())
         }
 
         fn sync(&mut self) -> core::io::Result<()> {
             self.synced = true;
+
             Ok(())
         }
     }

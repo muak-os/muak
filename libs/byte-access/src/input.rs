@@ -16,6 +16,7 @@ macro_rules! reader_numbers {
             pub fn $method(&mut self) -> Result<$ty> {
                 let value = read::$read(self.data, self.offset)?;
                 self.advance(core::mem::size_of::<$ty>())?;
+
                 Ok(value)
             }
         )*
@@ -61,6 +62,7 @@ impl<'a> Reader<'a> {
     pub fn read_u8(&mut self) -> Result<u8> {
         let value = read::byte(self.data, self.offset)?;
         self.advance(1)?;
+
         Ok(value)
     }
 
@@ -97,6 +99,7 @@ impl<'a> Reader<'a> {
     pub fn read_bytes(&mut self, len: usize) -> Result<&'a [u8]> {
         let bytes = read::bytes(self.data, self.offset, len)?;
         self.advance(len)?;
+
         Ok(bytes)
     }
 
@@ -110,6 +113,7 @@ impl<'a> Reader<'a> {
     pub fn read_array<const N: usize>(&mut self) -> Result<[u8; N]> {
         let value = read::array::<N>(self.data, self.offset)?;
         self.advance(N)?;
+
         Ok(value)
     }
 
@@ -136,6 +140,7 @@ impl<'a> Reader<'a> {
             });
         }
         self.offset = end;
+
         Ok(())
     }
 }

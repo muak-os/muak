@@ -23,6 +23,7 @@ macro_rules! numbers {
                     required: end,
                 })?;
                 slot.copy_from_slice(&value.$to());
+
                 Ok(())
             }
         )*
@@ -78,6 +79,7 @@ pub fn bytes(data: &mut [u8], offset: usize, source: &[u8]) -> Result<()> {
         required: end,
     })?;
     slot.copy_from_slice(source);
+
     Ok(())
 }
 
@@ -96,6 +98,7 @@ pub fn fill(data: &mut [u8], offset: usize, len: usize, value: u8) -> Result<()>
         required: end,
     })?;
     slot.fill(value);
+
     Ok(())
 }
 
@@ -108,5 +111,6 @@ fn checked_end(capacity: usize, offset: usize, size: usize) -> Result<usize> {
             required: end,
         });
     }
+
     Ok(end)
 }

@@ -52,6 +52,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn generation(mut self, value: u64) -> Self {
         self.generation = value;
+
         self
     }
 
@@ -59,6 +60,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn bytenr(mut self, bytenr: u64) -> Self {
         self.bytenr = bytenr;
+
         self
     }
 
@@ -66,6 +68,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn root_dirid(mut self, dirid: u64) -> Self {
         self.root_dirid = dirid;
+
         self
     }
 
@@ -73,6 +76,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn flags(mut self, flags: u64) -> Self {
         self.flags = flags;
+
         self
     }
 
@@ -80,6 +84,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn uuid(mut self, uuid: &[u8; BTRFS_UUID_SIZE]) -> Self {
         self.uuid = Some(*uuid);
+
         self
     }
 
@@ -87,6 +92,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn ctime(mut self, ctime: u64) -> Self {
         self.ctime = Some(ctime);
+
         self
     }
 
@@ -94,6 +100,7 @@ impl RootItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn otime(mut self, otime: u64) -> Self {
         self.otime = Some(otime);
+
         self
     }
 
@@ -245,6 +252,7 @@ impl InodeItemBuilder {
     #[must_use = "dropping it discards the value just set"]
     pub(super) const fn generation(mut self, value: u64) -> Self {
         self.generation = value;
+
         self
     }
 
@@ -255,6 +263,7 @@ impl InodeItemBuilder {
         self.ctime = time;
         self.mtime = time;
         self.otime = time;
+
         self
     }
 
@@ -334,6 +343,7 @@ pub(super) fn build_inode_ref(name: &[u8], out: &mut [u8]) -> Result<usize> {
         "inode reference size overflow",
         "inode reference buffer too small",
     )?;
+
     Ok(end)
 }
 
@@ -374,6 +384,7 @@ pub(super) fn build_dir_item(
         "directory item size overflow",
         "directory item buffer too small",
     )?;
+
     Ok(end)
 }
 
@@ -396,6 +407,7 @@ pub(super) fn build_dev_extent(
     write_u64(&mut de.chunk_offset, chunk_offset);
     write_u64(&mut de.length, length);
     write_uuid(&mut de.chunk_tree_uuid, chunk_tree_uuid);
+
     de.write_to(out)
         .ok_or(BtrfsError::Mkfs("device extent buffer too small"))
 }

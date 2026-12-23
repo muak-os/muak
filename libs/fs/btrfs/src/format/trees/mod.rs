@@ -609,6 +609,7 @@ impl Default for CsumTreeBuilder {
 impl TreeBuilder for CsumTreeBuilder {
     fn build(&self, ctx: &TreeContext<'_>, builder: &mut LeafBuilder) -> Result<TreeRef> {
         debug_assert_eq!(builder.item_count(), 0, "csum tree starts empty");
+
         Ok(TreeRef::new(
             ctx.layout.meta_block(layout::BLK_CSUM),
             BTRFS_CSUM_TREE_OBJECTID,
@@ -665,6 +666,7 @@ impl RootTreeBuilder {
             .root_dirid(BTRFS_FIRST_FREE_OBJECTID)
             .build();
         builder.add_struct(BTRFS_DATA_RELOC_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, &ri)?;
+
         Ok(())
     }
 
@@ -686,6 +688,7 @@ impl RootTreeBuilder {
             .otime(self.now)
             .build();
         builder.add_struct(BTRFS_FS_TREE_OBJECTID, BTRFS_ROOT_ITEM_KEY, 0, &ri)?;
+
         Ok(())
     }
 
@@ -726,6 +729,7 @@ impl RootTreeBuilder {
             super::checksum::btrfs_name_hash(name),
             payload,
         )?;
+
         Ok(())
     }
 }
@@ -770,6 +774,7 @@ fn add_chunk_item(
     let payload = buf
         .get(..len)
         .ok_or(BtrfsError::Mkfs("chunk item exceeds buffer"))?;
+
     builder.add_item(objectid, BTRFS_CHUNK_ITEM_KEY, offset, payload)
 }
 
@@ -785,6 +790,7 @@ fn add_dev_extent(
     let payload = buf
         .get(..written)
         .ok_or(BtrfsError::Mkfs("device extent exceeds buffer"))?;
+
     builder.add_item(1, BTRFS_DEV_EXTENT_KEY, phys, payload)
 }
 
@@ -799,6 +805,7 @@ fn add_named_inode_ref(
     let payload = buf
         .get(..len)
         .ok_or(BtrfsError::Mkfs("inode reference exceeds buffer"))?;
+
     builder.add_item(objectid, BTRFS_INODE_REF_KEY, offset, payload)
 }
 
@@ -855,6 +862,7 @@ fn add_block_group_item(
     write_u64(&mut bg.used, used);
     write_u64(&mut bg.chunk_objectid, BTRFS_FIRST_CHUNK_TREE_OBJECTID);
     write_u64(&mut bg.flags, flags);
+
     builder.add_struct(group_offset, BTRFS_BLOCK_GROUP_ITEM_KEY, group_size, &bg)
 }
 
@@ -870,11 +878,13 @@ fn add_free_space_info(
         flags: [0; 4],
     };
     write_u32(&mut info.extent_count, extent_count);
+
     builder.add_struct(group_offset, BTRFS_FREE_SPACE_INFO_KEY, group_size, &info)
 }
 
 fn add_root_item(builder: &mut LeafBuilder, objectid: u64, bytenr: u64) -> Result<()> {
     let ri = RootItemBuilder::new().bytenr(bytenr).build();
+
     builder.add_struct(objectid, BTRFS_ROOT_ITEM_KEY, 0, &ri)
 }
 
@@ -968,6 +978,7 @@ mod tests {
         let mut leaf = LeafBuilder::new();
         let tree_ref = builder.build(ctx, &mut leaf).unwrap();
         leaf.prepare();
+
         Built {
             logical_offset: tree_ref.logical_offset,
             owner: tree_ref.owner,

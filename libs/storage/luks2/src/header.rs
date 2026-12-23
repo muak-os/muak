@@ -155,6 +155,7 @@ impl Header {
             .iter()
             .position(|&byte| byte == 0)
             .unwrap_or(self.uuid.len());
+
         self.uuid
             .get(..end)
             .and_then(|uuid| str::from_utf8(uuid).ok())
@@ -182,6 +183,7 @@ fn range_len(range: &Range<usize>, capacity: usize) -> Option<usize> {
 fn read_slice(data: &[u8], range: Range<usize>) -> Result<&[u8]> {
     let len = range_len(&range, data.len())
         .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))?;
+
     read::bytes(data, range.start, len).map_err(slice_error)
 }
 
@@ -191,6 +193,7 @@ fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N
     if len != N {
         return Err(Error::InvalidField("slice size mismatch".into()));
     }
+
     read::array::<N>(data, range.start).map_err(slice_error)
 }
 
@@ -200,12 +203,14 @@ fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
     if len != src.len() {
         return Err(Error::InvalidField("header write size mismatch".into()));
     }
+
     write::bytes(buf, range.start, src).map_err(write_error)
 }
 
 fn fill_field(buf: &mut [u8], range: Range<usize>, value: u8) -> Result<()> {
     let len = range_len(&range, buf.len())
         .ok_or_else(|| Error::InvalidField("header fill out of bounds".into()))?;
+
     write::fill(buf, range.start, len, value)
         .map_err(|_error| Error::InvalidField("header fill out of bounds".into()))
 }
@@ -214,6 +219,7 @@ fn write_prefix(dst: &mut [u8], src: &[u8], len: usize) -> Result<()> {
     let source = src
         .get(..len)
         .ok_or_else(|| Error::InvalidField("source prefix out of bounds".into()))?;
+
     write::bytes(dst, 0, source)
         .map_err(|_error| Error::InvalidField("destination prefix out of bounds".into()))
 }

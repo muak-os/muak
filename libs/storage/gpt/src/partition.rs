@@ -77,6 +77,7 @@ fn encode_slot(partition: &Partition, slot: &mut [u8]) -> Option<()> {
     write::u64_le(slot, ENT_STARTING_LBA, partition.starting_lba).ok()?;
     write::u64_le(slot, ENT_ENDING_LBA, partition.ending_lba).ok()?;
     write::u64_le(slot, ENT_ATTRIBUTES, partition.attributes).ok()?;
+
     write_name(slot, partition.name.as_units())
 }
 

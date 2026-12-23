@@ -18,6 +18,7 @@ struct Counting;
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+
         // SAFETY: the layout is passed through unchanged to the system allocator, which honours the
         // same contract.
         unsafe { System.alloc(layout) }

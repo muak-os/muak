@@ -132,6 +132,7 @@ impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
             .unwrap_or(0)
             .saturating_mul(BTRFS_DEFAULT_SECTORSIZE_U64);
         let layout = Layout::new(device_size);
+
         Self {
             device,
             device_size,
@@ -197,6 +198,7 @@ impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
         let phys_1 = phys_0.saturating_add(self.layout.meta_stripe_size());
         self.device.write_at(phys_0, &node)?;
         self.device.write_at(phys_1, &node)?;
+
         Ok(())
     }
 
@@ -228,6 +230,7 @@ impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
             self.layout.sys_phys_0(),
             self.layout.sys_phys_1(),
         );
+
         sys_chunk.build_into(&self.dev_uuid, sys_chunk_out)
     }
 
@@ -251,6 +254,7 @@ impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
             let ctx = self.create_context();
             builder.build(&ctx, &mut leaf)?
         };
+
         self.write_meta_leaf(tree_ref.logical_offset, tree_ref.owner, &mut leaf)
     }
 
@@ -287,6 +291,7 @@ impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
         copy_into(&mut buf, 0, &csum)?;
 
         self.device.write_at(bytenr, &buf)?;
+
         Ok(())
     }
 
@@ -299,6 +304,7 @@ impl<'a, 'b, W: WriteAt> Mkfs<'a, 'b, W> {
         for mirror in mirrors {
             self.write_superblock(sb, btrfs_sb_offset(mirror))?;
         }
+
         Ok(())
     }
 

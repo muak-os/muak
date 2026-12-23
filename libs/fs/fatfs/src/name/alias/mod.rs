@@ -181,6 +181,7 @@ fn position(sorted: &[u64], filled: usize, alias: &[u8; short::NAME_LEN]) -> usi
             high = mid;
         }
     }
+
     low
 }
 

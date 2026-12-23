@@ -106,6 +106,7 @@ impl DmIoctl {
     pub(super) fn with_name_and_uuid(name: &str, uuid: &str, data_size: u32) -> Result<Self> {
         let mut header = Self::with_name(name, data_size)?;
         copy_c_string(&mut header.uuid, uuid.as_bytes());
+
         Ok(header)
     }
 }
@@ -136,12 +137,14 @@ pub(super) fn copy_prefix(dst: &mut [u8], src: &[u8]) {
 
 pub(super) const fn dm_ioctl_bytes(header: &DmIoctl) -> &[u8] {
     let ptr = ptr::from_ref(header).cast::<u8>();
+
     // SAFETY: `DmIoctl` is `#[repr(C)]` and this exposes exactly its initialized bytes.
     unsafe { slice::from_raw_parts(ptr, size_of::<DmIoctl>()) }
 }
 
 pub(super) const fn dm_target_spec_bytes(target: &DmTargetSpec) -> &[u8] {
     let ptr = ptr::from_ref(target).cast::<u8>();
+
     // SAFETY: `DmTargetSpec` is `#[repr(C)]` and this exposes exactly its initialized bytes.
     unsafe { slice::from_raw_parts(ptr, size_of::<DmTargetSpec>()) }
 }

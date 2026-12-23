@@ -81,5 +81,6 @@ pub fn format_with<W: WriteAt>(
 ) -> error::Result<()> {
     format::build(target, device_size, config)?;
     target.sync()?;
+
     Ok(())
 }

@@ -244,6 +244,7 @@ fn verify_candidate(candidate: &[u8], slot_id: &str, meta: &Metadata) -> bool {
 
 fn read_metadata(device: &str) -> Result<Metadata> {
     let fd = dm::device::open(device, OFlags::RDONLY)?;
+
     read_json_metadata(&fd)
 }
 
@@ -281,6 +282,7 @@ mod tests {
     fn create_test_device(size: u64) -> tempfile::NamedTempFile {
         let file = tempfile::NamedTempFile::new().unwrap();
         file.as_file().set_len(size).unwrap();
+
         file
     }
 
@@ -295,6 +297,7 @@ mod tests {
     fn create_test_metadata() -> Metadata {
         let mut meta = Metadata::new(4096);
         meta.add_keyslot("0", &[0x42_u8; 64]);
+
         meta
     }
 

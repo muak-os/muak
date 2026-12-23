@@ -101,6 +101,7 @@ impl LeafBuilder {
             .checked_add(1)
             .ok_or(BtrfsError::Mkfs("too many leaf items"))?;
         self.data_len = end;
+
         Ok(())
     }
 
@@ -138,6 +139,7 @@ impl LeafBuilder {
         self.data_len = start
             .checked_add(len)
             .ok_or(BtrfsError::Mkfs("leaf data size overflow"))?;
+
         Ok(())
     }
 
@@ -232,6 +234,7 @@ impl LeafBuilder {
     #[cfg(feature = "std")]
     pub(super) fn key(&self, index: usize) -> Option<(u64, u8, u64)> {
         let entry = self.entries.get(index)?;
+
         Some((entry.objectid, entry.type_, entry.offset))
     }
 
@@ -240,6 +243,7 @@ impl LeafBuilder {
     pub(super) fn payload(&self, index: usize) -> Option<&[u8]> {
         let entry = self.entries.get(index)?;
         let end = entry.data_start.checked_add(entry.data_len)?;
+
         self.data.get(entry.data_start..end)
     }
 
@@ -269,6 +273,7 @@ mod tests {
     fn build_node_slice(builder: &mut LeafBuilder) -> [u8; BTRFS_DEFAULT_NODESIZE_USIZE] {
         let mut node = [0_u8; BTRFS_DEFAULT_NODESIZE_USIZE];
         builder.write_into(&mut node).unwrap();
+
         node
     }
 
@@ -281,6 +286,7 @@ mod tests {
         let offset = read::u64_le(node, start.saturating_add(9)).unwrap();
         let data_offset = read::u32_le(node, start.saturating_add(17)).unwrap();
         let size = read::u32_le(node, start.saturating_add(21)).unwrap();
+
         (objectid, type_, offset, data_offset, size)
     }
 

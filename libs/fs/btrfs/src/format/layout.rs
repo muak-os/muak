@@ -347,6 +347,7 @@ pub(super) fn compute_dup_meta_stripe_size(device_size: u64) -> u64 {
     };
 
     let stripe = stripe.max(BTRFS_MKFS_META_DUP_MIN_STRIPE);
+
     round_down(stripe, BTRFS_STRIPE_LEN)
 }
 

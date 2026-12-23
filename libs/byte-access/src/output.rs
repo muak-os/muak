@@ -16,6 +16,7 @@ macro_rules! writer_numbers {
             pub fn $method(&mut self, value: $ty) -> Result<()> {
                 write::$write(self.data, self.offset, value)?;
                 self.advance(core::mem::size_of::<$ty>())?;
+
                 Ok(())
             }
         )*
@@ -61,6 +62,7 @@ impl<'a> Writer<'a> {
     pub fn write_u8(&mut self, value: u8) -> Result<()> {
         write::byte(self.data, self.offset, value)?;
         self.advance(1)?;
+
         Ok(())
     }
 
@@ -97,6 +99,7 @@ impl<'a> Writer<'a> {
     pub fn write_bytes(&mut self, bytes: &[u8]) -> Result<()> {
         write::bytes(self.data, self.offset, bytes)?;
         self.advance(bytes.len())?;
+
         Ok(())
     }
 
@@ -110,6 +113,7 @@ impl<'a> Writer<'a> {
     pub fn fill(&mut self, len: usize, value: u8) -> Result<()> {
         write::fill(self.data, self.offset, len, value)?;
         self.advance(len)?;
+
         Ok(())
     }
 
@@ -129,6 +133,7 @@ impl<'a> Writer<'a> {
     #[must_use = "the written prefix is the value the caller asked for"]
     pub fn finish(self) -> &'a mut [u8] {
         let Self { data, offset } = self;
+
         data.get_mut(..offset).unwrap_or_default()
     }
 
@@ -144,6 +149,7 @@ impl<'a> Writer<'a> {
             });
         }
         self.offset = end;
+
         Ok(())
     }
 }
