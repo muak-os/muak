@@ -4,6 +4,7 @@ pub mod disk;
 pub mod host;
 pub mod network;
 pub mod release;
+pub mod schema;
 pub mod vm;
 
 mod diff;
@@ -11,6 +12,7 @@ mod store;
 
 use std::path::Path;
 
+use schema::ApiVersion;
 use serde::{Deserialize, Serialize};
 
 use crate::codec::{Codec as _, Toml};
@@ -31,7 +33,7 @@ pub(crate) const DEFAULT_CONFIG: &str = include_str!("../../default.toml");
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Schema version of this document.
-    pub api_version: String,
+    pub api_version: ApiVersion,
     /// Host-level configuration (name, ports, extensions, etc.).
     #[serde(default)]
     pub host: host::Config,
@@ -49,10 +51,15 @@ pub struct Config {
     pub vm: vm::Config,
 }
 
+#[derive(Deserialize)]
+struct VersionHeader {
+    api_version: String,
+}
+
 impl Default for Config {
     fn default() -> Self {
         toml::from_str(DEFAULT_CONFIG).unwrap_or_else(|_| Config {
-            api_version: API_VERSION.to_owned(),
+            api_version: ApiVersion::default(),
             host: host::Config::default(),
             release: release::Config::default(),
             disk: disk::Selector::default(),
@@ -63,6 +70,12 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Returns the schema version string of this config document.
+    #[must_use = "callers must compare the schema version"]
+    pub const fn api_version(&self) -> &str {
+        self.api_version.as_str()
+    }
+
     /// Returns `true` when both configs describe the same system.
     #[must_use = "callers must branch on whether the system changed"]
     pub fn same_as(&self, other: &Config) -> bool {
@@ -242,15 +255,10 @@ pub fn load_from_path(path: &Path) -> Result<Config> {
 
 /// Deserializes a [`Config`], rejecting unsupported schema versions.
 pub(crate) fn decode(contents: &str) -> Result<Config> {
-    let config: Config = Toml::decode(contents)?;
-    if config.api_version != API_VERSION {
-        return Err(ConfigError::UnsupportedVersion {
-            found: config.api_version,
-            supported: API_VERSION.to_owned(),
-        });
-    }
+    let header: VersionHeader = Toml::decode(contents)?;
+    ApiVersion::try_from(header.api_version)?;
 
-    Ok(config)
+    Toml::decode(contents)
 }
 
 #[cfg(test)]
@@ -641,19 +649,5 @@ mod tests {
 
         // ASSERT
         assert!(!same, "vm changes must be detected");
-    }
-
-    #[test]
-    fn same_as_detects_api_version_change() {
-        // ARRANGE
-        let installed = Config::default();
-        let mut requested = installed.clone();
-        requested.api_version = "muak.dev/config/v999".to_owned();
-
-        // ACT
-        let same = requested.same_as(&installed);
-
-        // ASSERT
-        assert!(!same, "api_version changes must be detected");
     }
 }
