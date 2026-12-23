@@ -74,7 +74,7 @@ pub fn annotations(
         .await?;
         let parsed = oci::manifest::parse(&json)?;
 
-        Ok(parsed.annotations.unwrap_or_default().into_iter().collect())
+        Ok(parsed.annotations.unwrap_or_default())
     })
 }
 

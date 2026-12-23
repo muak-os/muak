@@ -1,8 +1,6 @@
 //! TOC layout pieces.
 
-use core::hash::BuildHasher;
-use std::collections::HashMap;
-
+use oci::model::Annotations;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
@@ -89,7 +87,7 @@ pub struct Record {
 
 /// Returns whether `annotations` mark a layer as eStargz.
 #[must_use = "callers must branch on whether the layer is eStargz"]
-pub fn is_estargz<S: BuildHasher>(annotations: &HashMap<String, String, S>) -> bool {
+pub fn is_estargz(annotations: &Annotations) -> bool {
     annotations.contains_key(DIGEST_ANNOTATION)
 }
 
@@ -160,11 +158,11 @@ mod tests {
     #[test]
     fn is_estargz_reads_the_toc_digest_annotation() {
         // ARRANGE
-        let mut annotated = HashMap::new();
+        let mut annotated = Annotations::new();
         annotated.insert(DIGEST_ANNOTATION.to_owned(), "sha256:x".to_owned());
 
         // ACT / ASSERT
         assert!(is_estargz(&annotated));
-        assert!(!is_estargz(&HashMap::new()));
+        assert!(!is_estargz(&Annotations::new()));
     }
 }

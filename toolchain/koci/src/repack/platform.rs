@@ -1,9 +1,7 @@
 //! Repacks one image manifest's layers into eStargz from the registry.
 
-use std::collections::HashMap;
-
 use oci::digest::sha256_hex;
-use oci::model::Descriptor;
+use oci::model::{Annotations, Descriptor};
 use oci_client::blob::report::Noop;
 use oci_client::client::Client;
 
@@ -22,7 +20,7 @@ pub(crate) async fn repack(
     client: &Client,
     config_descriptor: &Descriptor,
     layers: &[Descriptor],
-    annotations: Option<&HashMap<String, String>>,
+    annotations: Option<&Annotations>,
     reporter: &dyn Reporter,
 ) -> Result<(Vec<u8>, String)> {
     let authorization = client.authorization().map(str::to_owned);
@@ -73,7 +71,7 @@ pub(crate) async fn repack(
 
     let config = config::splice(&config_bytes, &diff_ids)?;
     upload::put_blob(client, &config.digest, config.bytes.clone(), &Noop).await?;
-    let bytes = manifest::build(&config, &descriptors, annotations.cloned())?;
+    let bytes = manifest::build(&config, descriptors, annotations.cloned())?;
     let digest = format!("sha256:{}", sha256_hex(&bytes));
 
     Ok((bytes, digest))

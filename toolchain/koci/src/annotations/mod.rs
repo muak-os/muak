@@ -1,7 +1,6 @@
 //! OCI manifest annotation commands.
 
 use oci::digest::sha256_hex;
-use oci::error::OciError;
 use oci_client::auth::Access;
 use oci_client::client::Client;
 use oci_client::manifest;
@@ -50,42 +49,35 @@ async fn rewrite(reference: &str, mutation: Mutation<'_>) -> Result<()> {
     let client = registry::connect(reference, Access::PullPush).await?;
     let root_bytes = manifest::fetch(&client, &client.image().manifest_ref).await?;
     let root_json = registry::manifest_text(&root_bytes)?;
-    let parsed = oci::manifest::parse(root_json)?;
+    let mut manifest = oci::manifest::parse(root_json)?;
 
-    if parsed.manifests.is_empty() {
+    let Some(descriptors) = manifest
+        .manifests
+        .as_mut()
+        .filter(|entries| !entries.is_empty())
+    else {
         let (body, content_type) = mutation.transform(&client, root_json)?;
 
         return Ok(
             manifest::put(&client, &client.image().manifest_ref, &content_type, body).await?,
         );
-    }
+    };
 
-    let mut index: serde_json::Value = serde_json::from_str(root_json).map_err(|error| {
-        KociError::Oci(OciError::Parse(format!(
-            "Failed to parse manifest JSON: {error}"
-        )))
-    })?;
-    let entries = index
-        .get_mut("manifests")
-        .and_then(serde_json::Value::as_array_mut)
-        .ok_or_else(|| {
-            KociError::Oci(OciError::InvalidFormat(
-                "Index manifests is not an array".to_owned(),
-            ))
-        })?;
-
-    for (entry, descriptor) in entries.iter_mut().zip(&parsed.manifests) {
+    for descriptor in descriptors {
         let platform_bytes = manifest::fetch(&client, &descriptor.digest).await?;
         let platform_json = registry::manifest_text(&platform_bytes)?;
         let (body, content_type) = mutation.transform(&client, platform_json)?;
         let digest = format!("sha256:{}", sha256_hex(&body));
-        let size = body.len();
+        let size = u64::try_from(body.len()).map_err(|error| {
+            KociError::PushError(format!("manifest size out of range: {error}"))
+        })?;
         manifest::put(&client, &digest, &content_type, body).await?;
-        entry["digest"] = serde_json::Value::String(digest);
-        entry["size"] = serde_json::Value::from(size);
+        descriptor.digest = digest;
+        descriptor.size = Some(size);
     }
 
-    let (body, content_type) = mutation.transform(&client, &serde_json::to_string(&index)?)?;
+    let index_json = serde_json::to_string(&manifest)?;
+    let (body, content_type) = mutation.transform(&client, &index_json)?;
 
     manifest::put(&client, &client.image().manifest_ref, &content_type, body).await?;
 

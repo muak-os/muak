@@ -4,10 +4,10 @@ use oci::arch::Arch;
 use oci::digest::sha256_hex;
 use oci::error::OciError;
 use oci::media::{
-    DOCKER_MANIFEST_LIST_TYPE, DOCKER_MANIFEST_TYPE, OCI_IMAGE_INDEX_TYPE,
-    OCI_MANIFEST_ACCEPT_HEADERS, OCI_MANIFEST_TYPE,
+    OCI_IMAGE_INDEX_TYPE, OCI_MANIFEST_ACCEPT_HEADERS, OCI_MANIFEST_TYPE, is_image_manifest,
+    is_index,
 };
-use oci::model::{Descriptor, Platform};
+use oci::model::{Descriptor, Manifest, Platform};
 use oci_client::auth::Access;
 use oci_client::client::Client;
 use oci_client::{http, manifest};
@@ -77,7 +77,7 @@ async fn assemble(image: &str, tags: &[String], sources: &[Source]) -> Result<St
         descriptors.push(resolve_descriptor(&client, source).await?);
     }
 
-    let index = build_index(&descriptors)?;
+    let index = build_index(descriptors)?;
     let digest = format!("sha256:{}", sha256_hex(&index));
     for tag in tags {
         manifest::put(&client, tag, OCI_IMAGE_INDEX_TYPE, index.clone()).await?;
@@ -124,12 +124,13 @@ async fn resolve_descriptor(client: &Client, source: &Source) -> Result<Descript
     Ok(Descriptor {
         media_type: Some(media_type),
         digest,
-        size: manifest_size(body.len())?,
+        size: Some(manifest_size(body.len())?),
         platform: Some(Platform {
             architecture: Some(source.arch.as_str().to_owned()),
             os: Some("linux".to_owned()),
+            ..Platform::default()
         }),
-        annotations: None,
+        ..Descriptor::default()
     })
 }
 
@@ -137,14 +138,16 @@ async fn resolve_descriptor(client: &Client, source: &Source) -> Result<Descript
 fn validate_media_type(media_type: Option<&str>) -> Result<String> {
     let media_type = media_type.unwrap_or(OCI_MANIFEST_TYPE);
 
-    match media_type {
-        OCI_MANIFEST_TYPE | DOCKER_MANIFEST_TYPE => Ok(media_type.to_owned()),
-        OCI_IMAGE_INDEX_TYPE | DOCKER_MANIFEST_LIST_TYPE => Err(KociError::MergeError(
+    if is_image_manifest(media_type) {
+        Ok(media_type.to_owned())
+    } else if is_index(media_type) {
+        Err(KociError::MergeError(
             "source is already a multi-arch index; sources must be image manifests".to_owned(),
-        )),
-        other => Err(KociError::MergeError(format!(
-            "unsupported manifest media type '{other}'"
-        ))),
+        ))
+    } else {
+        Err(KociError::MergeError(format!(
+            "unsupported manifest media type '{media_type}'"
+        )))
     }
 }
 
@@ -170,12 +173,12 @@ fn manifest_size(len: usize) -> Result<u64> {
 }
 
 /// Serialize the OCI index wrapping the given descriptors.
-fn build_index(descriptors: &[Descriptor]) -> Result<Vec<u8>> {
-    let index = serde_json::json!({
-        "schemaVersion": 2_i32,
-        "mediaType": OCI_IMAGE_INDEX_TYPE,
-        "manifests": descriptors,
-    });
+fn build_index(descriptors: Vec<Descriptor>) -> Result<Vec<u8>> {
+    let index = Manifest {
+        media_type: Some(OCI_IMAGE_INDEX_TYPE.to_owned()),
+        manifests: Some(descriptors),
+        ..Manifest::default()
+    };
 
     Ok(serde_json::to_vec(&index)?)
 }
@@ -272,16 +275,17 @@ mod tests {
         let descriptors = vec![Descriptor {
             media_type: Some(OCI_MANIFEST_TYPE.to_owned()),
             digest: "sha256:abc".to_owned(),
-            size: 123,
+            size: Some(123),
             platform: Some(Platform {
                 architecture: Some("amd64".to_owned()),
                 os: Some("linux".to_owned()),
+                ..Platform::default()
             }),
-            annotations: None,
+            ..Descriptor::default()
         }];
 
         // ACT
-        let bytes = build_index(&descriptors).expect("build index");
+        let bytes = build_index(descriptors).expect("build index");
 
         // ASSERT
         let parsed: serde_json::Value = serde_json::from_slice(&bytes).expect("parse index");
@@ -315,6 +319,49 @@ mod tests {
                 .and_then(|platform| platform.get("os"))
                 .and_then(serde_json::Value::as_str),
             Some("linux")
+        );
+    }
+
+    #[test]
+    fn build_index_matches_captured_bytes_and_digest() {
+        // ARRANGE
+        let descriptors = vec![
+            Descriptor {
+                media_type: Some(OCI_MANIFEST_TYPE.to_owned()),
+                digest: "sha256:amd".to_owned(),
+                size: Some(100),
+                platform: Some(Platform {
+                    architecture: Some("amd64".to_owned()),
+                    os: Some("linux".to_owned()),
+                    ..Platform::default()
+                }),
+                ..Descriptor::default()
+            },
+            Descriptor {
+                media_type: Some(OCI_MANIFEST_TYPE.to_owned()),
+                digest: "sha256:arm".to_owned(),
+                size: Some(200),
+                platform: Some(Platform {
+                    architecture: Some("arm64".to_owned()),
+                    os: Some("linux".to_owned()),
+                    ..Platform::default()
+                }),
+                ..Descriptor::default()
+            },
+        ];
+        let expected = r#"{"manifests":[{"digest":"sha256:amd","mediaType":"application/vnd.oci.image.manifest.v1+json","platform":{"architecture":"amd64","os":"linux"},"size":100},{"digest":"sha256:arm","mediaType":"application/vnd.oci.image.manifest.v1+json","platform":{"architecture":"arm64","os":"linux"},"size":200}],"mediaType":"application/vnd.oci.image.index.v1+json","schemaVersion":2}"#;
+
+        // ACT
+        let bytes = build_index(descriptors).expect("build index");
+
+        // ASSERT
+        assert_eq!(
+            String::from_utf8(bytes.clone()).expect("utf8 index"),
+            expected
+        );
+        assert_eq!(
+            format!("sha256:{}", sha256_hex(&bytes)),
+            "sha256:aef295a61aa2e23b2275b0a66eec478688b71e7986eb6d1f7dfb121b38fb5b6a"
         );
     }
 }

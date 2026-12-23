@@ -666,6 +666,15 @@ mod tests {
                 .any(|digest| *digest == first_platform_digest || *digest == second_platform_digest),
             "index must reference the NEW digests of the signed platform manifests",
         );
+        assert!(
+            index
+                .get("manifests")
+                .and_then(Value::as_array)
+                .expect("index manifests array")
+                .iter()
+                .all(|entry| entry.get("mediaType").is_none()),
+            "signing must leave index descriptor media types untouched",
+        );
 
         let signed_paths: Vec<String> = digests
             .iter()

@@ -101,7 +101,7 @@ pub(crate) async fn pack(
     let blob_reporter = UploadReporter(reporter);
     upload::put_blob(client, &config.digest, config.bytes.clone(), &blob_reporter).await?;
     upload::put_blob(client, &layer.digest, layer.bytes, &blob_reporter).await?;
-    let bytes = manifest::build(&config, &[descriptor], None)?;
+    let bytes = manifest::build(&config, vec![descriptor], None)?;
     let digest = format!("sha256:{}", sha256_hex(&bytes));
 
     Ok((bytes, digest))
@@ -292,7 +292,7 @@ mod tests {
         };
 
         // ACT
-        let bytes = manifest::build(&config, &[manifest::layer_descriptor(&layer)], None)
+        let bytes = manifest::build(&config, vec![manifest::layer_descriptor(&layer)], None)
             .expect("build manifest");
 
         // ASSERT

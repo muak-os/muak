@@ -103,8 +103,8 @@ impl Store {
         let referenced = parsed
             .config
             .iter()
-            .chain(&parsed.layers)
-            .chain(&parsed.manifests);
+            .chain(parsed.layers())
+            .chain(parsed.manifests());
         let mut body = String::new();
         for descriptor in referenced {
             body.push_str(&descriptor.digest);

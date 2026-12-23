@@ -6,6 +6,7 @@ pub(crate) mod tree;
 use alloc::collections::BTreeMap;
 
 use oci::digest::sha256_hex;
+use oci::media::is_index;
 use oci_client::auth::Access;
 use oci_client::client::Client;
 use oci_client::manifest;
@@ -143,7 +144,7 @@ async fn collect_tree(
 
     let root_digest = record_manifest(&mut manifests, &root)?;
     let mut pending: Vec<(String, usize)> = Vec::new();
-    if tree::is_index(&tree::media_type(&root)?) {
+    if is_index(&tree::media_type(&root)?) {
         pending.extend(
             tree::children(&root)?
                 .into_iter()
@@ -174,7 +175,7 @@ async fn collect_tree(
         );
 
         extend_blobs(&mut blobs, &bytes)?;
-        if tree::is_index(&media_type) {
+        if is_index(&media_type) {
             let deeper = remaining.saturating_sub(1);
             pending.extend(
                 tree::children(&bytes)?
