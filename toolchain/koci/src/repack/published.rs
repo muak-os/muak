@@ -1,7 +1,7 @@
 //! Repacks a published image's layers into eStargz, in place.
 
 use oci::digest::sha256_hex;
-use oci::media::{OCI_MANIFEST_TYPE, canonical_manifest_type};
+use oci::media::OCI_MANIFEST_TYPE;
 use oci::model::Manifest;
 use oci_client::client::Client;
 use oci_client::manifest;
@@ -31,7 +31,7 @@ pub(crate) async fn run(
     let reference = client.image().manifest_ref.clone();
     let root_bytes = manifest::fetch(client, &reference).await?;
     let root = oci::manifest::parse_bytes(&root_bytes)?;
-    let media = canonical_manifest_type(root.media_type.as_deref());
+    let media = oci::media::canonical_manifest_type(root.media_type.as_deref());
 
     let (body, digest) = if root.manifests().is_empty() {
         reporter.report(Event::IndexFetched { platforms: 1 });

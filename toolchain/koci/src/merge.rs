@@ -3,10 +3,7 @@
 use oci::arch::Arch;
 use oci::digest::sha256_hex;
 use oci::error::OciError;
-use oci::media::{
-    OCI_IMAGE_INDEX_TYPE, OCI_MANIFEST_ACCEPT_HEADERS, OCI_MANIFEST_TYPE, is_image_manifest,
-    is_index,
-};
+use oci::media::{OCI_IMAGE_INDEX_TYPE, OCI_MANIFEST_ACCEPT_HEADERS, OCI_MANIFEST_TYPE};
 use oci::model::{Descriptor, Manifest, Platform};
 use oci_client::auth::Access;
 use oci_client::client::Client;
@@ -138,9 +135,9 @@ async fn resolve_descriptor(client: &Client, source: &Source) -> Result<Descript
 fn validate_media_type(media_type: Option<&str>) -> Result<String> {
     let media_type = media_type.unwrap_or(OCI_MANIFEST_TYPE);
 
-    if is_image_manifest(media_type) {
+    if oci::media::is_image_manifest(media_type) {
         Ok(media_type.to_owned())
-    } else if is_index(media_type) {
+    } else if oci::media::is_index(media_type) {
         Err(KociError::MergeError(
             "source is already a multi-arch index; sources must be image manifests".to_owned(),
         ))

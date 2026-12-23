@@ -5,7 +5,7 @@ use std::io::Read;
 
 use flate2::read::MultiGzDecoder;
 use oci::digest::Verifier;
-use oci::media::{LayerCompression, layer_compression};
+use oci::media::LayerCompression;
 use oci::reference::Image;
 use oci_client::auth::Access;
 use oci_client::blob::build_url;
@@ -92,7 +92,7 @@ impl Tracker for ByteProgress {
 
 fn codec(media_type: Option<&str>) -> Result<LayerCompression> {
     match media_type {
-        Some(media_type) => layer_compression(media_type)
+        Some(media_type) => oci::media::layer_compression(media_type)
             .ok_or_else(|| KociError::UnsupportedLayerMediaType(media_type.to_owned())),
         None => Ok(LayerCompression::Plain),
     }

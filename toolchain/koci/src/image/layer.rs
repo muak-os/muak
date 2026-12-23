@@ -2,7 +2,7 @@
 
 use flate2::read::MultiGzDecoder;
 use oci::digest::Verifier;
-use oci::media::{LayerCompression, OCI_LAYER_GZIP_TYPE, layer_compression};
+use oci::media::{LayerCompression, OCI_LAYER_GZIP_TYPE};
 use oci::model::{Annotations, Descriptor};
 
 use crate::error::{KociError, Result};
@@ -41,7 +41,7 @@ pub(crate) fn prepare(raw: Vec<u8>, source: &Descriptor) -> Result<Prepared> {
 
 fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
     let codec = match media_type {
-        Some(media_type) => layer_compression(media_type)
+        Some(media_type) => oci::media::layer_compression(media_type)
             .ok_or_else(|| KociError::UnsupportedLayerMediaType(media_type.to_owned()))?,
         None => {
             return Err(KociError::PushError(
