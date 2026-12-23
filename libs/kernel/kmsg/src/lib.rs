@@ -213,8 +213,16 @@ fn path() -> Cow<'static, str> {
 }
 
 fn write_or_stderr(sink: Option<&OwnedFd>, pieces: &[&[u8]; PIECES]) {
-    if sink.is_some_and(|fd| write_vectored(fd, pieces)) {
-        return;
+    if let Some(cached) = sink {
+        if write_vectored(cached, pieces) {
+            return;
+        }
+
+        // The kernel ratelimits `/dev/kmsg` per open descriptor, so a cached
+        // sink can start rejecting writes; retry once through a fresh open.
+        if open_sink().is_some_and(|fresh| write_vectored(&fresh, pieces)) {
+            return;
+        }
     }
 
     // Hold the stderr lock so the whole fallback line is written atomically.
@@ -613,6 +621,8 @@ mod tests {
         let source = prepare_output_file("unwritable-sink");
         let sink = open(&source, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
             .expect("read-only sink must be openable");
+        let missing = std::env::temp_dir().join(format!("missing-dir-{}/kmsg", std::process::id()));
+        let _path_guard = KmsgPathGuard::set(&missing);
         let captured = temp_kmsg_file("stderr-capture");
         drop(fs::remove_file(&captured));
         let stderr_file = open(
@@ -637,6 +647,32 @@ mod tests {
         );
         drop(fs::remove_file(&captured));
         drop(fs::remove_file(&source));
+    }
+
+    #[test]
+    fn failing_cached_sink_retries_through_fresh_open() {
+        // ARRANGE
+        let _lock = logger_lock()
+            .lock()
+            .expect("logger lock must not be poisoned");
+        let stale = prepare_output_file("stale-sink");
+        let stale_sink = open(&stale, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+            .expect("read-only sink must be openable");
+        let fresh = prepare_output_file("fresh-sink");
+        let _path_guard = KmsgPathGuard::set(&fresh);
+        let pieces = line_pieces(Level::Info, "svc", "retried");
+
+        // ACT
+        write_or_stderr(Some(&stale_sink), &pieces);
+
+        // ASSERT
+        assert_eq!(
+            fs::read(&fresh).expect("fresh kmsg output must be readable"),
+            b"<6>[svc] retried\n",
+            "a failing cached sink must be retried through a freshly opened KMSG_PATH"
+        );
+        drop(fs::remove_file(&fresh));
+        drop(fs::remove_file(&stale));
     }
 
     #[test]
