@@ -43,7 +43,7 @@ mod tests {
 
     use super::*;
 
-    /// Serializes the tests when they share one process, so the shared counter cannot race.
+    // Serializes the tests when they share one process, so the shared counter cannot race.
     static LOCK: Mutex<()> = Mutex::new(());
 
     #[cfg(feature = "alloc")]
@@ -113,7 +113,7 @@ mod tests {
         assert_queries_and_errors_do_not_allocate();
     }
 
-    /// Proves the counting allocator is the one in force, so a zero count is meaningful.
+    // Proves the counting allocator is the one in force, so a zero count is meaningful.
     fn assert_allocator_is_live() {
         let before = ALLOCATIONS.load(Ordering::SeqCst);
         let probe = vec![0_u8; 1];
@@ -124,7 +124,7 @@ mod tests {
         drop(probe);
     }
 
-    /// Proves the sizing query and an error exit stay allocation free as well.
+    // Proves the sizing query and an error exit stay allocation free as well.
     fn assert_queries_and_errors_do_not_allocate() {
         // ARRANGE
         let mut no_words: [u64; 0] = [];

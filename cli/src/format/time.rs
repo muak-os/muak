@@ -53,7 +53,7 @@ pub(crate) fn format_timestamp(timestamp: i64) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
 }
 
-/// Determines if a year is a leap year.
+// Determines if a year is a leap year.
 const fn is_leap_year(year: u64) -> bool {
     year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400)
 }

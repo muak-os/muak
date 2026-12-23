@@ -67,7 +67,7 @@ pub(super) async fn handle(
     Ok(())
 }
 
-/// Validates kernel file exists.
+// Validates kernel file exists.
 fn validate_kernel(kernel: Option<&str>) -> Result<String> {
     let kernel = kernel.ok_or_else(|| anyhow::anyhow!("--kernel is required"))?;
 
@@ -78,7 +78,7 @@ fn validate_kernel(kernel: Option<&str>) -> Result<String> {
     Ok(kernel.to_owned())
 }
 
-/// Validates initrd file exists if specified.
+// Validates initrd file exists if specified.
 fn validate_initrd(initrd: Option<&str>) -> Result<()> {
     if let Some(path) = initrd
         && !std::path::Path::new(path).exists()
@@ -88,7 +88,7 @@ fn validate_initrd(initrd: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Validates all disk files exist.
+// Validates all disk files exist.
 fn validate_disks(disks: &[String]) -> Result<()> {
     for disk_path in disks {
         if !std::path::Path::new(disk_path).exists() {
@@ -98,7 +98,7 @@ fn validate_disks(disks: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Parses hypervisor string to enum variant.
+// Parses hypervisor string to enum variant.
 fn parse_hypervisor(vmm: &str, console: &Console) -> Hypervisor {
     match vmm.to_lowercase().as_str() {
         "firecracker" | "fc" => Hypervisor::Firecracker,
@@ -111,7 +111,7 @@ fn parse_hypervisor(vmm: &str, console: &Console) -> Hypervisor {
     }
 }
 
-/// Builds disk configuration from paths.
+// Builds disk configuration from paths.
 fn build_disk_configs(disks: &[String]) -> Vec<DiskConfig> {
     disks
         .iter()
@@ -126,7 +126,7 @@ fn build_disk_configs(disks: &[String]) -> Vec<DiskConfig> {
         .collect()
 }
 
-/// Builds VM configuration from parameters.
+// Builds VM configuration from parameters.
 fn build_vm_config(args: &VmSpec, disks: Vec<DiskConfig>, hypervisor: Hypervisor) -> VmConfig {
     VmConfig {
         name: args.name.clone(),
@@ -145,7 +145,7 @@ fn build_vm_config(args: &VmSpec, disks: Vec<DiskConfig>, hypervisor: Hypervisor
     }
 }
 
-/// Creates VM on the server and returns VM ID.
+// Creates VM on the server and returns VM ID.
 async fn provision(
     client: &mut VmServiceClient<Channel>,
     config: VmConfig,
@@ -174,7 +174,7 @@ async fn provision(
     Ok(vm_id)
 }
 
-/// Uploads kernel, initrd, and disk files to the VM.
+// Uploads kernel, initrd, and disk files to the VM.
 async fn upload_vm_files(
     client: &mut VmServiceClient<Channel>,
     vm_id: &str,
@@ -194,7 +194,7 @@ async fn upload_vm_files(
     Ok(())
 }
 
-/// Uploads kernel file to the VM.
+// Uploads kernel file to the VM.
 async fn upload_kernel(
     client: &mut VmServiceClient<Channel>,
     vm_id: &str,
@@ -214,7 +214,7 @@ async fn upload_kernel(
     }
 }
 
-/// Uploads initrd file to the VM.
+// Uploads initrd file to the VM.
 async fn upload_initrd(
     client: &mut VmServiceClient<Channel>,
     vm_id: &str,
@@ -234,7 +234,7 @@ async fn upload_initrd(
     }
 }
 
-/// Uploads all disk files to the VM.
+// Uploads all disk files to the VM.
 async fn upload_disks(
     client: &mut VmServiceClient<Channel>,
     vm_id: &str,
@@ -257,7 +257,7 @@ async fn upload_disks(
     Ok(())
 }
 
-/// Starts the VM after files are uploaded.
+// Starts the VM after files are uploaded.
 async fn start_vm(client: &mut VmServiceClient<Channel>, vm_id: &str, steps: &Steps) -> Result<()> {
     steps.start(format!("Starting VM {vm_id}..."));
 
@@ -277,7 +277,7 @@ async fn start_vm(client: &mut VmServiceClient<Channel>, vm_id: &str, steps: &St
     }
 }
 
-/// Cleans up VM on failure.
+// Cleans up VM on failure.
 async fn cleanup_vm(client: &mut VmServiceClient<Channel>, vm_id: &str, console: &Console) {
     let delete_request = tonic::Request::new(DeleteVmRequest {
         vm_id: vm_id.to_owned(),

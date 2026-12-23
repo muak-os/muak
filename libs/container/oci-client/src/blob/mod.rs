@@ -14,10 +14,10 @@ use crate::client::Client;
 use crate::error::{ClientError, Result};
 use crate::{endpoint, http};
 
-/// Size below which the blob still travels in one request.
+// Size below which the blob still travels in one request.
 const SMALL_LIMIT: usize = 4 * 1024 * 1024;
 
-/// Maximum PATCH chunk size, and the streaming upload buffer limit once a session is open.
+// Maximum PATCH chunk size, and the streaming upload buffer limit once a session is open.
 const CHUNK_SIZE: usize = 2 * 1024 * 1024;
 
 /// Build the blob URL for a given image reference and digest.

@@ -27,17 +27,17 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// Source node meaning no dependencies.
+// Source node meaning no dependencies.
 const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
-/// Overlay assets are inputs of the tar and media nodes, never requested artifacts.
+// Overlay assets are inputs of the tar and media nodes, never requested artifacts.
 const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
-/// Sizes and names the overlay output streams from the discovered assets.
+// Sizes and names the overlay output streams from the discovered assets.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let assets = ctx
         .build
@@ -65,7 +65,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Pulls the overlay source with one demux pass.
+// Pulls the overlay source with one demux pass.
 fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let overlay = ctx
         .build
@@ -90,7 +90,7 @@ fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> R
     Ok(None)
 }
 
-/// Single-pass demux: routes every entry to its output stream in one walk.
+// Single-pass demux: routes every entry to its output stream in one walk.
 fn demux_pass(
     session: &Session,
     reference: &str,

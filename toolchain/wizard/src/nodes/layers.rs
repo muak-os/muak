@@ -30,7 +30,7 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
 
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
 
-/// Payloads staged by preflight for [`run`]: one pull and one EROFS plan per build instead of two.
+// Payloads staged by preflight for [`run`]: one pull and one EROFS plan per build instead of two.
 type Staged = Vec<(mumi::payload::Payload, mumi::payload::Planned)>;
 
 /// One layer payload.
@@ -43,12 +43,12 @@ pub(crate) struct Layer {
     pub(crate) output_prefix: &'static str,
 }
 
-/// Source node meaning no dependencies.
+// Source node meaning no dependencies.
 const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
-/// Layer payloads are initramfs members, never requested artifacts.
+// Layer payloads are initramfs members, never requested artifacts.
 const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }

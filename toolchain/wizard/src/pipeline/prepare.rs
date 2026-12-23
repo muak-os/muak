@@ -15,7 +15,7 @@ pub(crate) struct PreparedNode<'name, 'writer> {
     pub(crate) ports: NodePorts<'name, 'writer>,
 }
 
-/// Construction-time ownership ledger for pipe and fused endpoints.
+// Construction-time ownership ledger for pipe and fused endpoints.
 struct PortTable<'name, 'writer> {
     inputs: Vec<Vec<Option<InputStream<'name>>>>,
     outputs: Vec<Option<OutputStream<'writer>>>,
@@ -114,7 +114,7 @@ fn bind_node<'name, 'writer>(
     })
 }
 
-/// Creates one pipe per intermediate stream destination and one fused writer per terminal stream.
+// Creates one pipe per intermediate stream destination and one fused writer per terminal stream.
 fn allocate<'name, 'writer>(
     graph: &'name Graph,
     writers: &mut TargetWriters<'writer>,

@@ -45,9 +45,9 @@ pub(crate) const ATTR_LFN: u8 = 0x0F;
 pub(crate) const ATTR_DIRECTORY: u8 = 0x10;
 /// Attribute value of the volume label entry.
 pub(crate) const ATTR_VOLUME_ID: u8 = 0x08;
-/// Deepest directory level the reader walks.
+// Deepest directory level the reader walks.
 const MAX_DEPTH: usize = 4;
-/// End-of-chain threshold of the FAT.
+// End-of-chain threshold of the FAT.
 const EOC: u32 = 0x0FFF_FFF8;
 
 /// One directory entry as found on disk.

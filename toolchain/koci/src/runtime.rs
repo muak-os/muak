@@ -6,7 +6,7 @@ use tokio::runtime::Runtime;
 
 use crate::error::{KociError, Result};
 
-/// Lazily initialized multi-thread runtime driving the async machinery.
+// Lazily initialized multi-thread runtime driving the async machinery.
 static RUNTIME: OnceLock<core::result::Result<Runtime, String>> = OnceLock::new();
 
 /// Return the lazily initialized runtime, propagating startup failures.

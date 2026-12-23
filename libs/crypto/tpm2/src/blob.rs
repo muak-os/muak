@@ -3,10 +3,10 @@
 use crate::buffer::u16_len;
 use crate::error::{Result, Tpm2Error};
 
-/// Maximum encoded public area size of a sealed object.
+// Maximum encoded public area size of a sealed object.
 const MAX_PUBLIC_SIZE: usize = 256;
 
-/// Maximum encoded private area size of a sealed object.
+// Maximum encoded private area size of a sealed object.
 const MAX_PRIVATE_SIZE: usize = 256;
 
 /// Sealed blob format: `[pub_size:u16][pub_data][priv_size:u16][priv_data]`.

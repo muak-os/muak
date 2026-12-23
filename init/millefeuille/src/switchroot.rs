@@ -28,7 +28,7 @@ pub(crate) fn exec_init(env: &[(&str, &str)]) -> Result<()> {
     bail!("Failed to exec {}: {}", init_path.display(), err);
 }
 
-/// Moves pseudo-filesystem mounts from the initramfs into the new root.
+// Moves pseudo-filesystem mounts from the initramfs into the new root.
 fn move_pseudo_mounts(newroot: &str) -> Result<()> {
     for mnt in mount::CORE {
         let target = format!("{newroot}{mnt}");
@@ -40,7 +40,7 @@ fn move_pseudo_mounts(newroot: &str) -> Result<()> {
     Ok(())
 }
 
-/// Frees RAM by deleting all initramfs contents from the old root, preserving moved mounts.
+// Frees RAM by deleting all initramfs contents from the old root, preserving moved mounts.
 fn free_ramfs_at(root: &Path) -> Result<()> {
     let entries = std::fs::read_dir(root).context("Failed to read root directory")?;
 
@@ -63,14 +63,14 @@ fn free_ramfs_at(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Returns true when `name` is the last path component of a core pseudo mount.
+// Returns true when `name` is the last path component of a core pseudo mount.
 fn is_core_mount(name: &str) -> bool {
     mount::CORE
         .iter()
         .any(|core| core.trim_start_matches('/') == name)
 }
 
-/// Finds the init binary in the new root filesystem.
+// Finds the init binary in the new root filesystem.
 fn find_init(root: &Path) -> Result<std::path::PathBuf> {
     let init_paths = ["sbin/init", "bin/init", "init"];
 

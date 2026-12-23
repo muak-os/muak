@@ -35,17 +35,17 @@ use crate::client::vm_service::vm_service_client::VmServiceClient;
 use crate::client::{connect, connect_tls_insecure};
 use crate::{Cli, Commands};
 
-/// Resolves the connection based on CLI flags and config.
-///
-/// Priority:
-/// 1. `--insecure` flag: TOFU TLS mode (no cert verification, no client cert).
-///    Requires `--endpoint` to specify the server address.
-/// 2. `--endpoint` flag (without `--insecure`): use context credentials with
-///    the provided endpoint address override.
-/// 3. `--context` flag or `MUAK_CONTEXT` env: use specified context.
-/// 4. Config default context: use current context from config.
-///
-/// Returns (`Channel`, `endpoint_address`, `context`).
+// Resolves the connection based on CLI flags and config.
+//
+// Priority:
+// 1. `--insecure` flag: TOFU TLS mode (no cert verification, no client cert).
+//    Requires `--endpoint` to specify the server address.
+// 2. `--endpoint` flag (without `--insecure`): use context credentials with
+//    the provided endpoint address override.
+// 3. `--context` flag or `MUAK_CONTEXT` env: use specified context.
+// 4. Config default context: use current context from config.
+//
+// Returns (`Channel`, `endpoint_address`, `context`).
 async fn resolve_connection(
     cli: &Cli,
     timeout_secs: u64,
@@ -98,7 +98,7 @@ async fn resolve_connection(
     Ok((channel, endpoint, Some(context)))
 }
 
-/// Checks CLI vs server version and prints a warning to stderr on mismatch.
+// Checks CLI vs server version and prints a warning to stderr on mismatch.
 async fn run_version_preflight(channel: Channel, console: &Console) {
     let client_ver = env!("CARGO_PKG_VERSION");
     let mut vc = VersionServiceClient::new(channel);
@@ -141,7 +141,7 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     handle_cmd(cli, channel, endpoint, context_name, console).await
 }
 
-/// Handles commands that don't require a server connection.
+// Handles commands that don't require a server connection.
 async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
     match cli.command {
         Commands::Config {
@@ -205,7 +205,7 @@ async fn handle_offline_cmd(cli: &Cli, console: &Console) -> Result<bool> {
     }
 }
 
-/// Returns true when the user already has credentials for the target endpoint.
+// Returns true when the user already has credentials for the target endpoint.
 fn has_existing_credentials(cli: &Cli) -> Result<bool> {
     if !cli.insecure {
         return Ok(false);
@@ -218,7 +218,7 @@ fn has_existing_credentials(cli: &Cli) -> Result<bool> {
     Ok(config.has_credentials_for_endpoint(endpoint))
 }
 
-/// Handles commands that require a server connection.
+// Handles commands that require a server connection.
 async fn handle_cmd(
     cli: Cli,
     channel: Channel,

@@ -25,7 +25,7 @@ pub(crate) async fn handle(
     }
 }
 
-/// Lists running processes.
+// Lists running processes.
 async fn list(client: &mut ProcessServiceClient<Channel>, console: &Console) -> Result<()> {
     let request = tonic::Request::new(ListProcessesRequest {});
 

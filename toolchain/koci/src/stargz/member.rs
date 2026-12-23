@@ -8,13 +8,13 @@ use super::toc::Record;
 use super::{Entry, Source, encode, toc as toc_mod};
 use crate::error::{KociError, Result};
 
-/// Name of the prefetch landmark recorded by stargz-snapshotter tools.
+// Name of the prefetch landmark recorded by stargz-snapshotter tools.
 const PREFETCH_LANDMARK: &str = ".prefetch.landmark";
 
-/// Name of the no-prefetch landmark recorded first in every blob.
+// Name of the no-prefetch landmark recorded first in every blob.
 const NO_PREFETCH_LANDMARK: &str = ".no.prefetch.landmark";
 
-/// The landmark file's single content byte.
+// The landmark file's single content byte.
 const LANDMARK_CONTENT: [u8; 1] = [0x0f];
 
 /// Returns whether `path` is an eStargz bookkeeping entry, not real content.

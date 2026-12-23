@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// Directory holding the journal entries.
 pub(crate) const DIR: &str = "/run/state/journal";
 
-/// Maximum number of journal entries to retain.
+// Maximum number of journal entries to retain.
 const MAX_ENTRIES: usize = 1000;
 
 /// Schema version of the journal entry document.

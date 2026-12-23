@@ -22,7 +22,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 const EVENT_CHANNEL_CAPACITY: usize = 256;
 
-/// Events that drive the daemon's main loop.
+// Events that drive the daemon's main loop.
 enum DaemonEvent {
     Tick,
     Kmsg(String),

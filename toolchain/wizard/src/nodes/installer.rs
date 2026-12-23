@@ -23,17 +23,17 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// Source node meaning no dependencies.
+// Source node meaning no dependencies.
 const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
-/// The installer produces no requested artifact directly.
+// The installer produces no requested artifact directly.
 const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
-/// Exact initramfs size, measured from the image's eStargz TOC.
+// Exact initramfs size, measured from the image's eStargz TOC.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let build = ctx.build;
 
@@ -57,7 +57,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Pulls the installer once and writes its initramfs to the output stream.
+// Pulls the installer once and writes its initramfs to the output stream.
 fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let mut output = ports.output(INITRAMFS)?;
 

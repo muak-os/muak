@@ -14,16 +14,16 @@ use oci::digest::Verifier;
 use super::cache;
 use crate::error::{KociError, Result};
 
-/// Age at which an orphaned ingest file is garbage collected.
+// Age at which an orphaned ingest file is garbage collected.
 const STALE_INGEST: Duration = Duration::from_mins(60);
 
-/// Size of the staging read window while hashing a resume prefix.
+// Size of the staging read window while hashing a resume prefix.
 const PREFIX_WINDOW: usize = 16 * 1024;
 
-/// Sequence number for unique ingest file names.
+// Sequence number for unique ingest file names.
 static INGEST_SEQ: AtomicUsize = AtomicUsize::new(0);
 
-/// Staging files claimed by an in-progress ingest, per digest.
+// Staging files claimed by an in-progress ingest, per digest.
 static CLAIMED_STAGES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 /// A content-addressed store holding layer blobs under `blobs/sha256/`.

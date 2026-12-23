@@ -110,7 +110,7 @@ pub(super) fn signal_cli_contact() {
     CLI_CONTACT.notify_one();
 }
 
-/// Returns true if the current cmdline lacks the update marker (kexec did not boot).
+// Returns true if the current cmdline lacks the update marker (kexec did not boot).
 fn is_old_kernel(update_id: &str) -> bool {
     let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
 
@@ -140,7 +140,7 @@ fn isolating_change(previous: Option<&str>, next: &config::system::Config) -> bo
     }
 }
 
-/// Runs all health checks required to declare the update valid.
+// Runs all health checks required to declare the update valid.
 fn health_checks() -> Result<()> {
     check_state_partition_writable()?;
     check_network_interfaces()?;
@@ -148,7 +148,7 @@ fn health_checks() -> Result<()> {
     Ok(())
 }
 
-/// Checks if the STATE partition is writable.
+// Checks if the STATE partition is writable.
 fn check_state_partition_writable() -> Result<()> {
     let test_path = Path::new(DIR).join(".health_check");
     std::fs::write(&test_path, b"ok").context("STATE partition not writable")?;
@@ -157,7 +157,7 @@ fn check_state_partition_writable() -> Result<()> {
     Ok(())
 }
 
-/// Checks if at least one non-loopback network interface is available.
+// Checks if at least one non-loopback network interface is available.
 fn check_network_interfaces() -> Result<()> {
     let net_dir =
         std::fs::read_dir("/sys/class/net").context("Failed to read network interfaces")?;

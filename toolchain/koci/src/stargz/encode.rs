@@ -43,11 +43,11 @@ impl Uncompressed {
     }
 }
 
-/// Streams one tar member, after raw `prefix` bytes, into its own gzip member.
-///
-/// # Errors
-///
-/// Returns an error when the header metadata is invalid or gzip writing fails.
+// Streams one tar member, after raw `prefix` bytes, into its own gzip member.
+//
+// # Errors
+//
+// Returns an error when the header metadata is invalid or gzip writing fails.
 struct HashingRead<'a, R: Read> {
     inner: R,
     digest: &'a mut Sha256,

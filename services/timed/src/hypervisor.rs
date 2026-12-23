@@ -9,7 +9,7 @@ use rustix::time::{DynamicClockId, Timespec, clock_gettime_dynamic};
 
 use crate::clock;
 
-/// Path of the first PTP hardware clock device registered by the kernel.
+// Path of the first PTP hardware clock device registered by the kernel.
 const PTP_DEVICE_PATH: &str = "/dev/ptp0";
 
 /// Reads the current hypervisor clock time as a UNIX `Timespec`.

@@ -14,10 +14,10 @@ use crate::error::{KociError, Result};
 use crate::progress::{Event, Operation, Phase, Reporter, Unit};
 use crate::{registry, runtime};
 
-/// How many index levels a copy follows before refusing deeper nesting.
+// How many index levels a copy follows before refusing deeper nesting.
 const MAX_INDEX_DEPTH: usize = 8;
 
-/// One manifest of the copied tree, kept in its original bytes.
+// One manifest of the copied tree, kept in its original bytes.
 #[derive(Debug, Clone)]
 struct CopiedManifest {
     media_type: String,

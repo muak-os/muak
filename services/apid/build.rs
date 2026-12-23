@@ -27,7 +27,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
-/// Valid permission strings that map to Permission enum variants.
+// Valid permission strings that map to Permission enum variants.
 const VALID_PERMISSIONS: &[(&str, &str)] = &[
     ("admin", "Admin"),
     ("vm:read", "VmRead"),
@@ -43,14 +43,14 @@ const VALID_PERMISSIONS: &[(&str, &str)] = &[
     ("security:read", "SecurityRead"),
 ];
 
-/// Represents a parsed RPC method with its RBAC requirement.
+// Represents a parsed RPC method with its RBAC requirement.
 #[derive(Debug)]
 struct RpcMethod {
     full_path: String,
     requirement: RbacRequirement,
 }
 
-/// RBAC requirement for a method.
+// RBAC requirement for a method.
 #[derive(Debug)]
 enum RbacRequirement {
     Unauthenticated,
@@ -58,7 +58,7 @@ enum RbacRequirement {
     MaintenanceOrPermission(String),
 }
 
-/// Shared state while parsing a proto file.
+// Shared state while parsing a proto file.
 struct ProtoParser<'a> {
     lines: &'a [&'a str],
     package: &'a str,
@@ -128,7 +128,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Parses a proto file and extracts RPC methods with their RBAC annotations.
+// Parses a proto file and extracts RPC methods with their RBAC annotations.
 fn parse_proto(
     content: &str,
     filename: &str,
@@ -176,7 +176,7 @@ fn parse_proto(
     }
 }
 
-/// Extracts the proto package name, if any.
+// Extracts the proto package name, if any.
 fn extract_package(content: &str) -> &str {
     content
         .lines()
@@ -196,7 +196,7 @@ fn extract_package(content: &str) -> &str {
         .unwrap_or("")
 }
 
-/// Parses a single `rpc` line and appends the resulting method or error.
+// Parses a single `rpc` line and appends the resulting method or error.
 fn parse_rpc_line(
     parser: &mut ProtoParser<'_>,
     trimmed: &str,
@@ -255,14 +255,14 @@ fn parse_rpc_line(
     });
 }
 
-/// Extracts the method name from an RPC line like `rpc MethodName(...)`.
+// Extracts the method name from an RPC line like `rpc MethodName(...)`.
 fn extract_method_name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("rpc ")?.trim();
     let end = rest.find('(')?;
     Some(rest.get(..end).unwrap_or_default().trim())
 }
 
-/// Extracts the `@rbac:` annotation value from a comment line.
+// Extracts the `@rbac:` annotation value from a comment line.
 fn extract_rbac_annotation(line: &str) -> Option<String> {
     let trimmed = line.trim();
     if let Some(rest) = trimmed.strip_prefix("//") {
@@ -274,7 +274,7 @@ fn extract_rbac_annotation(line: &str) -> Option<String> {
     None
 }
 
-/// Parses an `@rbac` annotation value into an `RbacRequirement`.
+// Parses an `@rbac` annotation value into an `RbacRequirement`.
 fn parse_rbac_annotation(
     annotation: &str,
     perm_map: &HashMap<&str, &str>,
@@ -299,7 +299,7 @@ fn parse_rbac_annotation(
         .ok_or_else(|| format!("Unknown permission: '{annotation}'"))
 }
 
-/// Generates the Rust code for RBAC rules.
+// Generates the Rust code for RBAC rules.
 fn generate_rust_code(methods: &[RpcMethod]) -> Result<String, core::fmt::Error> {
     let mut code = String::new();
 

@@ -77,14 +77,14 @@ impl FileContexts {
     }
 }
 
-/// Categorization of a `file_contexts` pattern.
+// Categorization of a `file_contexts` pattern.
 enum PatternKind {
     Default,
     Exact(String),
     Prefix(String),
 }
 
-/// Categorize a pattern into exact, prefix, or catch-all default.
+// Categorize a pattern into exact, prefix, or catch-all default.
 fn categorize_pattern(pattern: &str) -> PatternKind {
     if pattern == "/.*" {
         return PatternKind::Default;
@@ -98,14 +98,14 @@ fn categorize_pattern(pattern: &str) -> PatternKind {
     }
 }
 
-/// Strip trailing glob characters to extract the fixed prefix.
+// Strip trailing glob characters to extract the fixed prefix.
 fn strip_glob_tail(pattern: &str) -> String {
     let end = pattern.find(['*', '?', '[']).unwrap_or(pattern.len());
 
     pattern.get(..end).unwrap_or_default().to_owned()
 }
 
-/// Parse a single `file_contexts` line into `(pattern, context)`.
+// Parse a single `file_contexts` line into `(pattern, context)`.
 fn parse_line(line: &str) -> Result<(String, String)> {
     let mut parts = line.split_whitespace();
     let pattern = parts

@@ -55,7 +55,7 @@ pub(crate) fn handle(action: &Action, console: &Console) -> Result<()> {
     }
 }
 
-/// Lists all configured contexts.
+// Lists all configured contexts.
 fn list(console: &Console) -> Result<()> {
     let config = ClientConfig::load()?;
 
@@ -89,7 +89,7 @@ fn list(console: &Console) -> Result<()> {
     Ok(())
 }
 
-/// Switches to the specified context.
+// Switches to the specified context.
 fn switch(name: &str, console: &Console) -> Result<()> {
     let mut config = ClientConfig::load()?;
     config.set_current(name)?;
@@ -100,7 +100,7 @@ fn switch(name: &str, console: &Console) -> Result<()> {
     Ok(())
 }
 
-/// Displays information about the current context.
+// Displays information about the current context.
 fn info(console: &Console) -> Result<()> {
     let config = ClientConfig::load()?;
 
@@ -134,7 +134,7 @@ fn info(console: &Console) -> Result<()> {
     Ok(())
 }
 
-/// Adds a new context with optional mTLS credentials.
+// Adds a new context with optional mTLS credentials.
 fn add(
     name: &str,
     endpoint: &str,
@@ -185,7 +185,7 @@ fn add(
     Ok(())
 }
 
-/// Removes a context by name.
+// Removes a context by name.
 fn remove(name: &str, console: &Console) -> Result<()> {
     let mut config = ClientConfig::load()?;
     config.remove_context(name)?;

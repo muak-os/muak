@@ -8,11 +8,11 @@ pub(crate) const LEN: u64 = 32;
 
 /// Bytes in one directory entry.
 pub(crate) const BYTES: usize = 32;
-/// Bytes in the `.` and `..` entry pair.
+// Bytes in the `.` and `..` entry pair.
 const DOT_BYTES: usize = 64;
-/// Fixed creation, access and write date: 1980-01-01, the FAT epoch.
+// Fixed creation, access and write date: 1980-01-01, the FAT epoch.
 const FIXED_DATE: u16 = 0x0021;
-/// Fixed creation, access and write time: 00:00:00.
+// Fixed creation, access and write time: 00:00:00.
 const FIXED_TIME: u16 = 0;
 
 /// Yields the directory entry bytes of `name` using its allocated 8.3 alias.

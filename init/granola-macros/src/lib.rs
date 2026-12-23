@@ -18,7 +18,7 @@ pub fn service(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 }
 
-/// Generates the wrapper code for a service entry point.
+// Generates the wrapper code for a service entry point.
 fn generate(name: &LitStr, mut input: ItemFn) -> Result<proc_macro2::TokenStream, syn::Error> {
     let notifier_ident = extract_notifier_param(&mut input)?;
     validate_return_type(&input)?;
@@ -48,7 +48,7 @@ fn generate(name: &LitStr, mut input: ItemFn) -> Result<proc_macro2::TokenStream
     }
 }
 
-/// Generates the async wrapper variant.
+// Generates the async wrapper variant.
 fn generate_async(
     attrs: &[syn::Attribute],
     service_name: &LitStr,
@@ -76,7 +76,7 @@ fn generate_async(
     }
 }
 
-/// Generates the sync wrapper variant.
+// Generates the sync wrapper variant.
 fn generate_sync(
     attrs: &[syn::Attribute],
     service_name: &LitStr,
@@ -104,7 +104,7 @@ fn generate_sync(
     }
 }
 
-/// Extracts and removes the `NotifyClient` parameter from the function signature.
+// Extracts and removes the `NotifyClient` parameter from the function signature.
 fn extract_notifier_param(input: &mut ItemFn) -> Result<syn::Ident, syn::Error> {
     if input.sig.inputs.len() != 1 {
         return Err(syn::Error::new_spanned(
@@ -132,7 +132,7 @@ fn extract_notifier_param(input: &mut ItemFn) -> Result<syn::Ident, syn::Error> 
     Ok(pat_ident.ident)
 }
 
-/// Validates that the function returns `Result<()>`.
+// Validates that the function returns `Result<()>`.
 fn validate_return_type(input: &ItemFn) -> Result<(), syn::Error> {
     if matches!(input.sig.output, ReturnType::Default) {
         return Err(syn::Error::new_spanned(

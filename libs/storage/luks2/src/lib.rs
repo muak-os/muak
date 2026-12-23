@@ -184,7 +184,7 @@ pub fn set_tpm2_tokens(device: &str, tokens: &[metadata::tokens::Tpm2Token]) -> 
     edit_metadata(device, |meta| meta.set_tpm2_tokens(tokens))
 }
 
-/// Attempts to decrypt each keyslot and verify against digests.
+// Attempts to decrypt each keyslot and verify against digests.
 fn try_keyslots<Fd: AsFd>(
     fd: &Fd,
     passphrase: &[u8],

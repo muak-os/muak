@@ -97,7 +97,7 @@ pub(crate) fn build_detached_signed_data(
     wrap_signed_data_content_info(&signed_data_der)
 }
 
-/// Build `SignedData` with optional content and signed attributes.
+// Build `SignedData` with optional content and signed attributes.
 fn build_signed_data_with_cms(
     content_type: ObjectIdentifier,
     content: Option<&[u8]>,
@@ -152,7 +152,7 @@ fn build_signed_data_with_cms(
     Ok(signed_data.to_der()?)
 }
 
-/// Build `SignerInfo` using CMS types.
+// Build `SignerInfo` using CMS types.
 fn build_signer_info_cms(
     signature: &[u8],
     certificate: &Certificate,

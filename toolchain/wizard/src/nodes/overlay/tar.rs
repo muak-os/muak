@@ -26,7 +26,7 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// One stream per overlay asset, in image entry order.
+// One stream per overlay asset, in image entry order.
 fn dependencies(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     let assets = ctx.build.overlay_assets().unwrap_or(&[]);
     let mut dependencies = Vec::with_capacity(assets.len());
@@ -41,12 +41,12 @@ fn dependencies(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     dependencies
 }
 
-/// The overlay assets tar archive.
+// The overlay assets tar archive.
 fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     vec![(OUTPUT, Artifact::Overlays)]
 }
 
-/// tar size = headers + file data + padding per entry, plus the two zero trailer blocks.
+// tar size = headers + file data + padding per entry, plus the two zero trailer blocks.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let assets = ctx
         .build
@@ -67,7 +67,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Emits one tar entry per overlay ESP file, skipping raw blobs.
+// Emits one tar entry per overlay ESP file, skipping raw blobs.
 fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let assets = ctx
         .build

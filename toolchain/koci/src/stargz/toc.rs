@@ -17,13 +17,13 @@ pub const DIGEST_ANNOTATION: &str = "containerd.io/snapshot/stargz/toc.digest";
 /// Layer descriptor annotation carrying the layer's uncompressed byte count.
 pub const UNCOMPRESSED_SIZE_ANNOTATION: &str = "io.containers.estargz.uncompressed-size";
 
-/// gzip header magic and flags of the footer member.
+// gzip header magic and flags of the footer member.
 const FOOTER_HEAD: [u8; 10] = [0x1f, 0x8b, 0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// Deflate framing of an empty stored block, padding the footer member.
+// Deflate framing of an empty stored block, padding the footer member.
 const EMPTY_BLOCK: [u8; 5] = [0x01, 0x00, 0x00, 0xff, 0xff];
 
-/// Hex digits used by the footer's Extra field.
+// Hex digits used by the footer's Extra field.
 const HEX: &[u8] = b"0123456789abcdef";
 
 /// Serializes the JSON table of contents.

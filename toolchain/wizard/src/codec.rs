@@ -6,7 +6,7 @@ use flate2::write::GzEncoder;
 
 use crate::error::{Result, WizardError};
 
-/// The zstd compression level used by [`Codec::Zstd`].
+// The zstd compression level used by [`Codec::Zstd`].
 const ZSTD_LEVEL: i32 = 6;
 
 /// Transport codec applied to compressible artifacts.

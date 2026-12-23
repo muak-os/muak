@@ -4,13 +4,13 @@ use std::io::Write;
 
 use crate::error::{RamuneError, Result};
 
-/// CPIO `newc` format magic number.
+// CPIO `newc` format magic number.
 const NEWC_MAGIC: &str = "070701";
 
-/// Trailer entry name marking the end of the archive.
+// Trailer entry name marking the end of the archive.
 const TRAILER: &str = "TRAILER!!!";
 
-/// Fields for a CPIO `newc` format header entry.
+// Fields for a CPIO `newc` format header entry.
 #[derive(Debug, Default)]
 struct Header {
     ino: u32,

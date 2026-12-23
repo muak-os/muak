@@ -106,7 +106,7 @@ pub(crate) fn af_merge(data: &[u8], key_size: usize, stripes: u32) -> Result<Vec
     Ok(diffusion)
 }
 
-/// SHA-256 based diffusion function for anti-forensic splitting.
+// SHA-256 based diffusion function for anti-forensic splitting.
 fn af_diffuse(data: &mut [u8]) -> Result<()> {
     let (chunks, remainder) = data.as_chunks_mut::<SHA256_LEN>();
     let mut chunk_count = 0_usize;

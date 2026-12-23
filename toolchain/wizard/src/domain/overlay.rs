@@ -57,8 +57,8 @@ impl Asset {
     }
 }
 
-/// Where an overlay entry sits, once its OCI path is parsed and its partition
-/// GUID or blob offset validated.
+// Where an overlay entry sits, once its OCI path is parsed and its partition
+// GUID or blob offset validated.
 #[derive(Debug)]
 enum Placement {
     /// An ESP file at its stripped path.
@@ -167,7 +167,7 @@ fn classify_one(
     Ok(())
 }
 
-/// Parses an OCI entry path into its placement, relative to the overlay name.
+// Parses an OCI entry path into its placement, relative to the overlay name.
 fn placement(overlay: &Overlay, path: &str) -> Result<Option<Placement>> {
     let prefix = format!("{}/", overlay.name);
     let Some(rel) = path.strip_prefix(&prefix) else {

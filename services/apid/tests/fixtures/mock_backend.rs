@@ -81,7 +81,7 @@ impl Drop for MockBackend {
     }
 }
 
-/// Accepts connections until shutdown is requested, serving each in a task.
+// Accepts connections until shutdown is requested, serving each in a task.
 async fn accept_loop<F>(listener: UnixListener, shutdown: Arc<AtomicBool>, handler: Arc<F>)
 where
     F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
@@ -103,7 +103,7 @@ where
     }
 }
 
-/// Serves one HTTP/2 connection using the given handler.
+// Serves one HTTP/2 connection using the given handler.
 async fn serve_connection<F>(stream: UnixStream, handler: Arc<F>)
 where
     F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
@@ -122,7 +122,7 @@ where
         .await;
 }
 
-/// Builds a gRPC success response.
+// Builds a gRPC success response.
 fn grpc_ok_response() -> Response<Full<Bytes>> {
     Response::builder()
         .status(200)

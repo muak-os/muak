@@ -15,19 +15,19 @@ use super::fetch::download_blob;
 use crate::error::{KociError, Result};
 use crate::progress::{ByteSample, Event, Phase, Reporter, Unit};
 
-/// Default maximum number of layers downloading concurrently.
+// Default maximum number of layers downloading concurrently.
 const DEFAULT_DOWNLOADS: usize = 4;
 
-/// Environment variable overriding the parallel download limit.
+// Environment variable overriding the parallel download limit.
 const DOWNLOADS_ENV: &str = "KOCI_PARALLEL_DOWNLOADS";
 
-/// Sentinel stored in [`DOWNLOADS`] when no limit is configured.
+// Sentinel stored in [`DOWNLOADS`] when no limit is configured.
 const UNSET_DOWNLOADS: usize = 0;
 
-/// Process-wide parallel download limit, when set programmatically.
+// Process-wide parallel download limit, when set programmatically.
 static DOWNLOADS: AtomicUsize = AtomicUsize::new(UNSET_DOWNLOADS);
 
-/// Result of one worker batch: layer positions paired with their fetched bytes.
+// Result of one worker batch: layer positions paired with their fetched bytes.
 type FetchBatch = Vec<(usize, Result<Option<Vec<u8>>>)>;
 
 /// Configure the maximum number of layers that download concurrently.

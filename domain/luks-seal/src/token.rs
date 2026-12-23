@@ -5,7 +5,7 @@ use luks2::metadata::tokens::Tpm2Token;
 use crate::error::{LuksSealError, Result};
 use crate::measurement::POLICY_PCR;
 
-/// Hash algorithm that the Muak policy seals with.
+// Hash algorithm that the Muak policy seals with.
 const POLICY_HASH: &str = "sha256";
 
 /// Adds `token` to each device header, keeping every existing token.

@@ -38,7 +38,7 @@ impl Reaper {
         })
     }
 
-    /// Forwards a child exit to the supervisor when its PID is known.
+    // Forwards a child exit to the supervisor when its PID is known.
     fn dispatch_exit(
         &mut self,
         service_exits: &mut Vec<(String, ChildExit)>,
@@ -57,7 +57,7 @@ impl Reaper {
         }
     }
 
-    /// Decodes one terminated child and forwards it when it exited.
+    // Decodes one terminated child and forwards it when it exited.
     fn reap_child(
         &mut self,
         service_exits: &mut Vec<(String, ChildExit)>,

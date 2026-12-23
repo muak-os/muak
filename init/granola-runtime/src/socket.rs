@@ -6,7 +6,7 @@ use std::os::unix::net::UnixListener as StdUnixListener;
 use anyhow::{Context as _, Result};
 use tokio::net::UnixListener;
 
-/// FD number where granola places the pre-bound service socket.
+// FD number where granola places the pre-bound service socket.
 const LISTENER_FD: i32 = 3;
 
 /// Returns the pre-bound asynchronous UNIX listener.

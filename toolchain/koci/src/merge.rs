@@ -83,7 +83,7 @@ async fn assemble(image: &str, tags: &[String], sources: &[Source]) -> Result<St
     Ok(digest)
 }
 
-/// Reject duplicate platform architectures in the source list.
+// Reject duplicate platform architectures in the source list.
 fn validate_platforms(sources: &[Source]) -> Result<()> {
     for (position, source) in sources.iter().enumerate() {
         if sources
@@ -100,7 +100,7 @@ fn validate_platforms(sources: &[Source]) -> Result<()> {
     Ok(())
 }
 
-/// Fetch one source manifest and describe it for the index.
+// Fetch one source manifest and describe it for the index.
 async fn resolve_descriptor(client: &Client, source: &Source) -> Result<Descriptor> {
     let url = manifest::build_url(client.image(), &source.reference);
     let resp = http::get(
@@ -131,7 +131,7 @@ async fn resolve_descriptor(client: &Client, source: &Source) -> Result<Descript
     })
 }
 
-/// Validate the manifest media type of a source response, defaulting to OCI.
+// Validate the manifest media type of a source response, defaulting to OCI.
 fn validate_media_type(media_type: Option<&str>) -> Result<String> {
     let media_type = media_type.unwrap_or(OCI_MANIFEST_TYPE);
 
@@ -148,7 +148,7 @@ fn validate_media_type(media_type: Option<&str>) -> Result<String> {
     }
 }
 
-/// Compute the manifest digest, verifying it against a `sha256:` reference.
+// Compute the manifest digest, verifying it against a `sha256:` reference.
 fn verify_digest(reference: &str, body: &[u8]) -> Result<String> {
     let digest = format!("sha256:{}", sha256_hex(body));
     if reference.starts_with("sha256:") && reference != digest {
@@ -163,13 +163,13 @@ fn verify_digest(reference: &str, body: &[u8]) -> Result<String> {
     Ok(digest)
 }
 
-/// Convert a manifest byte length into a descriptor size.
+// Convert a manifest byte length into a descriptor size.
 fn manifest_size(len: usize) -> Result<u64> {
     u64::try_from(len)
         .map_err(|error| KociError::MergeError(format!("manifest size out of range: {error}")))
 }
 
-/// Serialize the OCI index wrapping the given descriptors.
+// Serialize the OCI index wrapping the given descriptors.
 fn build_index(descriptors: Vec<Descriptor>) -> Result<Vec<u8>> {
     let index = Manifest {
         media_type: Some(OCI_IMAGE_INDEX_TYPE.to_owned()),
@@ -180,7 +180,7 @@ fn build_index(descriptors: Vec<Descriptor>) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&index)?)
 }
 
-/// Build an invalid-source error for a specification.
+// Build an invalid-source error for a specification.
 fn invalid_source(spec: &str, details: &str) -> KociError {
     KociError::MergeError(format!("invalid source '{spec}': {details}"))
 }

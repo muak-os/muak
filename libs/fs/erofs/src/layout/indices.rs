@@ -119,7 +119,7 @@ pub(super) fn assign_inos(
     }
 }
 
-/// Check whether the inode at the given relative path is a directory.
+// Check whether the inode at the given relative path is a directory.
 fn is_dir(inodes: &[Inode], path_to_idx: &BTreeMap<&str, usize>, rel: &str) -> bool {
     path_to_idx
         .get(rel)
@@ -127,7 +127,7 @@ fn is_dir(inodes: &[Inode], path_to_idx: &BTreeMap<&str, usize>, rel: &str) -> b
         .is_some_and(|inode| inode.file_type == EROFS_FT_DIRECTORY)
 }
 
-/// Set the inode number of a single inode and return the next number.
+// Set the inode number of a single inode and return the next number.
 fn set_ino(inodes: &mut [Inode], path_to_idx: &BTreeMap<&str, usize>, rel: &str, ino: u32) -> u32 {
     let Some(&idx) = path_to_idx.get(rel) else {
         return ino;

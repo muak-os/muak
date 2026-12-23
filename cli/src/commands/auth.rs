@@ -46,7 +46,7 @@ pub(crate) async fn handle(channel: Channel, action: Action, console: &Console) 
     }
 }
 
-/// Lists pending authentication requests (admin only).
+// Lists pending authentication requests (admin only).
 async fn requests(channel: Channel, console: &Console) -> Result<()> {
     let mut auth_client = AuthServiceClient::new(channel);
 
@@ -85,7 +85,7 @@ async fn requests(channel: Channel, console: &Console) -> Result<()> {
     Ok(())
 }
 
-/// Approves a pending authentication request (admin only).
+// Approves a pending authentication request (admin only).
 async fn approve(
     channel: Channel,
     fingerprint: &str,
@@ -152,7 +152,7 @@ async fn approve(
     Ok(())
 }
 
-/// Revokes a certificate (admin only).
+// Revokes a certificate (admin only).
 async fn revoke(channel: Channel, fingerprint: &str, console: &Console) -> Result<()> {
     let mut auth_client = AuthServiceClient::new(channel);
 
@@ -206,7 +206,7 @@ async fn revoke(channel: Channel, fingerprint: &str, console: &Console) -> Resul
     Ok(())
 }
 
-/// Lists all authorized users (admin only).
+// Lists all authorized users (admin only).
 async fn list(channel: Channel, console: &Console) -> Result<()> {
     let mut auth_client = AuthServiceClient::new(channel);
 
@@ -318,7 +318,7 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
     .await
 }
 
-/// Polls the server until the CSR is approved, rejected, or no longer found.
+// Polls the server until the CSR is approved, rejected, or no longer found.
 async fn wait_for_approval(
     endpoint: &str,
     fingerprint: &str,

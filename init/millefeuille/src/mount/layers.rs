@@ -10,7 +10,7 @@ pub(super) fn discover() -> Vec<String> {
     discover_in(Path::new("/"), &default_skip_set())
 }
 
-/// Recursively discovers image files under `root`, skipping any path present in `skip`.
+// Recursively discovers image files under `root`, skipping any path present in `skip`.
 fn discover_in(root: &Path, skip: &HashSet<String>) -> Vec<String> {
     let mut images = Vec::new();
     walk(root, "", skip, &mut images);

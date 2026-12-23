@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::error::Result;
 
-/// RSA key size in bits required for UEFI Secure Boot.
+// RSA key size in bits required for UEFI Secure Boot.
 const KEY_SIZE_BITS: usize = 2048;
 
 /// PKCS#1 v1.5 signer over SHA-256 for UEFI Secure Boot key operations.
@@ -116,7 +116,7 @@ impl signature::Signer<Signature> for Signer {
 
 #[cfg(test)]
 mod tests {
-    /// RSA-2048 signature size in bytes (`KEY_SIZE_BITS / 8`).
+    // RSA-2048 signature size in bytes (`KEY_SIZE_BITS / 8`).
     const KEY_SIZE_BYTES: usize = 256;
 
     use rsa::traits::PublicKeyParts as _;

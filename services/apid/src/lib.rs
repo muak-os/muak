@@ -28,7 +28,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::proxy::BackendPool;
 
-/// How often the accept loop re-checks for a shutdown request while idle.
+// How often the accept loop re-checks for a shutdown request while idle.
 const ACCEPT_POLL: Duration = Duration::from_millis(100);
 
 /// Default listen port used when the system config is unavailable.
@@ -136,7 +136,7 @@ pub async fn run<S>(
     }
 }
 
-/// Handles the TLS handshake and connection for a single client.
+// Handles the TLS handshake and connection for a single client.
 async fn handle_tls_connection(
     pool: Arc<BackendPool>,
     acceptor: TlsAcceptor,

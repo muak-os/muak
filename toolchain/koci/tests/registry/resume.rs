@@ -118,7 +118,7 @@ struct RequestHead {
 }
 
 impl RequestHead {
-    /// The staged offset requested in the `Range` header, if any.
+    // The staged offset requested in the `Range` header, if any.
     fn range_offset(&self) -> Option<usize> {
         self.range_value
             .as_deref()?
@@ -130,7 +130,7 @@ impl RequestHead {
     }
 }
 
-/// Wait for a connection, returning `None` when the server must shut down.
+// Wait for a connection, returning `None` when the server must shut down.
 fn wait_for_connection(listener: &TcpListener, shutdown: &AtomicBool) -> Option<TcpStream> {
     loop {
         if shutdown.load(Ordering::SeqCst) {
@@ -146,7 +146,7 @@ fn wait_for_connection(listener: &TcpListener, shutdown: &AtomicBool) -> Option<
     }
 }
 
-/// Answer one HTTP request: manifest, truncated blob, or 206 resume.
+// Answer one HTTP request: manifest, truncated blob, or 206 resume.
 fn answer_one(
     mut stream: TcpStream,
     layer: &[u8],
@@ -193,7 +193,7 @@ fn answer_one(
     }
 }
 
-/// Write a 206 response serving the staged remainder of the blob.
+// Write a 206 response serving the staged remainder of the blob.
 fn respond_resumable(stream: &mut TcpStream, offset: usize, rest: &[u8], total: usize) {
     let header = format!(
         "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nConnection: close\r\n\r\n",
@@ -209,7 +209,7 @@ fn respond_resumable(stream: &mut TcpStream, offset: usize, rest: &[u8], total: 
     stream.flush().expect("flush resume response");
 }
 
-/// Write a response with `Connection: close`, truncating blob bodies halfway.
+// Write a response with `Connection: close`, truncating blob bodies halfway.
 fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
     let header = format!(
         "{status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -227,7 +227,7 @@ fn respond(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]
     stream.flush().expect("flush response");
 }
 
-/// Read an HTTP request head from `stream`, extracting path and Range value.
+// Read an HTTP request head from `stream`, extracting path and Range value.
 fn read_request_head(stream: &mut TcpStream) -> Option<RequestHead> {
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 1024];

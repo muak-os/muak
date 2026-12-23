@@ -14,10 +14,10 @@ use crate::error::{ClientError, Result};
 use crate::transport::Transport;
 use crate::{redirect, request, retry};
 
-/// Deadline for a request to reach its response head.
+// Deadline for a request to reach its response head.
 const TIMEOUT: Duration = Duration::from_mins(1);
 
-/// Per-frame read deadline for streamed response bodies.
+// Per-frame read deadline for streamed response bodies.
 const BODY_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// A byte range for resumable downloads.

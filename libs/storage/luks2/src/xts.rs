@@ -84,14 +84,14 @@ fn process(key: &[u8], tweak: &[u8; 16], data: &mut [u8], mode: Mode) -> Result<
     Ok(())
 }
 
-/// XOR a 16-byte block with a tweak value.
+// XOR a 16-byte block with a tweak value.
 fn xor_block(block: &mut [u8], tweak: &[u8; 16]) {
     for (block_byte, tweak_byte) in block.iter_mut().zip(tweak.iter()) {
         *block_byte ^= *tweak_byte;
     }
 }
 
-/// Multiply a value in GF(2^128) by x (left shift with reduction).
+// Multiply a value in GF(2^128) by x (left shift with reduction).
 fn gf128_mul_x(tweak: &mut [u8; 16]) {
     let mut carry = 0_u8;
     for byte in tweak.iter_mut() {

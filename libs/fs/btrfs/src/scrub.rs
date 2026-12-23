@@ -111,7 +111,7 @@ pub fn get_fs_info(mount_point: &str) -> Result<Vec<u64>> {
     Ok(device_ids)
 }
 
-/// Build a zeroed `BtrfsScrubArgs` with the given device ID and flags.
+// Build a zeroed `BtrfsScrubArgs` with the given device ID and flags.
 #[must_use = "dropping it leaves the ioctl with zeroed arguments"]
 fn new_args(devid: u64, readonly: bool) -> BtrfsScrubArgs {
     BtrfsScrubArgs {

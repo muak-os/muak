@@ -18,10 +18,10 @@ use rustls::crypto::{CryptoProvider, ring};
 use crate::error::ClientError;
 use crate::error::Result;
 
-/// Deadline for establishing a TCP connection to a registry.
+// Deadline for establishing a TCP connection to a registry.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Shared transports per registry host, so connection pools and TLS sessions are reused across pulls.
+// Shared transports per registry host, so connection pools and TLS sessions are reused across pulls.
 static TRANSPORTS: OnceLock<Mutex<HashMap<String, Transport>>> = OnceLock::new();
 
 #[cfg(feature = "https")]

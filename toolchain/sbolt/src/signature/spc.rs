@@ -12,7 +12,7 @@ const PE_IMAGE_DATA_OBJID: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.3.6.1.4.1.311.2.1.15");
 const SHA256_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
 
-/// ASN.1 structure representing the digest information for `SpcIndirectDataContent`.
+// ASN.1 structure representing the digest information for `SpcIndirectDataContent`.
 #[derive(Clone, Debug, der::Sequence)]
 struct DigestInfo {
     digest_algorithm: AlgorithmIdentifierOwned,

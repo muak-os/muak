@@ -151,7 +151,7 @@ mod tests {
 
     use super::*;
 
-    /// Generates a test CA certificate and returns `(signer, cert, cert_der)`.
+    // Generates a test CA certificate and returns `(signer, cert, cert_der)`.
     fn make_test_ca() -> (Signer, Certificate, Vec<u8>) {
         let (signer, cert) =
             cert::generate_ca("Test CA", "Muak").expect("Failed to generate test CA");

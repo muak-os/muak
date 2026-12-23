@@ -17,7 +17,7 @@ pub enum Arch {
 }
 
 impl Arch {
-    /// All supported architectures.
+    // All supported architectures.
     const ALL: [Arch; 3] = [Self::Amd64, Self::Arm64, Self::Riscv64];
 
     /// Returns the OCI architecture identifier for this target.

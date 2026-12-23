@@ -8,19 +8,19 @@ use tar::{EntryType, Header};
 
 use crate::error::{KociError, Result};
 
-/// Name carried by every GNU long-name and long-link extension entry.
+// Name carried by every GNU long-name and long-link extension entry.
 const LONG_LINK_PATH: &str = "././@LongLink";
 
-/// Entry type byte of the GNU long-name extension.
+// Entry type byte of the GNU long-name extension.
 const LONG_NAME: u8 = b'L';
 
-/// Entry type byte of the GNU long-link extension.
+// Entry type byte of the GNU long-link extension.
 const LONG_LINK: u8 = b'K';
 
-/// Tar block size in bytes.
+// Tar block size in bytes.
 const BLOCK: usize = 512;
 
-/// Longest path stored inline in a GNU header name field.
+// Longest path stored inline in a GNU header name field.
 const NAME_FIELD: usize = 100;
 
 /// Sets `path` on `header`, returning extension bytes when it does not fit.

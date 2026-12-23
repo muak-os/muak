@@ -5,13 +5,13 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 
-/// File in the `SELinux` filesystem where the policy blob should be written to load it into the kernel.
+// File in the `SELinux` filesystem where the policy blob should be written to load it into the kernel.
 const SELINUXFS_LOAD: &str = "/sys/fs/selinux/load";
 
-/// File in the `SELinux` filesystem that indicates whether `SELinux` is enforcing or permissive.
+// File in the `SELinux` filesystem that indicates whether `SELinux` is enforcing or permissive.
 const SELINUXFS_ENFORCE: &str = "/sys/fs/selinux/enforce";
 
-/// Directory where `SELinux` policy files are expected to be found.
+// Directory where `SELinux` policy files are expected to be found.
 const POLICY_DIR: &str = "/newroot/etc/selinux";
 
 /// Loads the `SELinux` policy into the kernel and reports the resulting mode.

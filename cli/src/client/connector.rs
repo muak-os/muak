@@ -107,7 +107,7 @@ impl Service<Uri> for Tls {
     }
 }
 
-/// Server certificate verifier implementing TOFU semantics.
+// Server certificate verifier implementing TOFU semantics.
 #[derive(Debug)]
 struct TofuServerCertVerifier {
     state: TofuState,

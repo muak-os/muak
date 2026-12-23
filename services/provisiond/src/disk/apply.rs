@@ -16,7 +16,7 @@ use super::constants::SECTOR_SIZE;
 use super::format::wait_for_device;
 use super::gpt::{uuid_now, verify};
 
-/// Deterministic disk GUID used so provisioned disks share a stable identifier.
+// Deterministic disk GUID used so provisioned disks share a stable identifier.
 const DISK_GUID: [u8; 16] = [0xff; 16];
 
 /// One partition of an applied plan.

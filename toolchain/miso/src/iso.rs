@@ -12,30 +12,30 @@ use crate::error::{MisoError, Result};
 /// Logical block size for ISO 9660, mandated by ECMA-119.
 pub const SECTOR_SIZE: usize = 2048;
 
-/// Offset of the El Torito boot catalog LBA field in the Boot Record VD (byte offset into sector).
+// Offset of the El Torito boot catalog LBA field in the Boot Record VD (byte offset into sector).
 const BOOT_RECORD_CATALOG_OFFSET: usize = 71;
 
-/// LBA of the Primary Volume Descriptor (ECMA-119 §6.7.1).
+// LBA of the Primary Volume Descriptor (ECMA-119 §6.7.1).
 const LBA_PVD: u32 = 16;
-/// LBA of the Boot Record Volume Descriptor.
+// LBA of the Boot Record Volume Descriptor.
 const LBA_BOOT_RECORD: u32 = LBA_PVD + 1;
-/// LBA of the Volume Descriptor Set Terminator.
+// LBA of the Volume Descriptor Set Terminator.
 const LBA_VD_TERMINATOR: u32 = LBA_BOOT_RECORD + 1;
-/// LBA of the L-path table.
+// LBA of the L-path table.
 const LBA_PATH_TABLE_L: u32 = LBA_VD_TERMINATOR + 1;
-/// LBA of the M-path table.
+// LBA of the M-path table.
 const LBA_PATH_TABLE_M: u32 = LBA_PATH_TABLE_L + 1;
-/// LBA of the El Torito boot catalog.
+// LBA of the El Torito boot catalog.
 const LBA_BOOT_CATALOG: u32 = LBA_PATH_TABLE_M + 1;
-/// LBA of the root directory record.
+// LBA of the root directory record.
 const LBA_ROOT_DIR: u32 = LBA_BOOT_CATALOG + 1;
-/// LBA where file data begins.
+// LBA where file data begins.
 const LBA_FILE_DATA: u32 = LBA_ROOT_DIR + 1;
 
-/// Volume identifier written into the PVD (padded to 32 bytes by callers).
+// Volume identifier written into the PVD (padded to 32 bytes by callers).
 const SYSTEM_IDENTIFIER: &[u8; 32] = b"                                ";
 
-/// A zero-filled ISO 9660 sector used for padding.
+// A zero-filled ISO 9660 sector used for padding.
 const ZERO_SECTOR: [u8; SECTOR_SIZE] = [0; SECTOR_SIZE];
 
 /// Planned ISO 9660 geometry, computed without writing anything.
@@ -127,7 +127,7 @@ pub fn write<'data, W: Write>(
     Ok(())
 }
 
-/// Writes 16 sectors of system area (bytes 0–32767) with a hybrid MBR at byte 446.
+// Writes 16 sectors of system area (bytes 0–32767) with a hybrid MBR at byte 446.
 fn write_system_area<W: Write>(
     writer: &mut W,
     efi_offset_bytes: u64,
@@ -158,7 +158,7 @@ fn write_system_area<W: Write>(
     Ok(())
 }
 
-/// Returns the El Torito boot image sector count, rejecting oversized EFI images.
+// Returns the El Torito boot image sector count, rejecting oversized EFI images.
 fn el_torito_sector_count(esp_size: u64) -> Result<u16> {
     let esp_sectors = usize::try_from(esp_size).unwrap_or(0).div_ceil(SECTOR_SIZE);
     if esp_sectors > usize::from(u16::MAX) {
@@ -171,7 +171,7 @@ fn el_torito_sector_count(esp_size: u64) -> Result<u16> {
     Ok(u16::try_from(esp_sectors).unwrap_or(u16::MAX))
 }
 
-/// Builds the Primary Volume Descriptor sector (LBA 16, ECMA-119 §8.4).
+// Builds the Primary Volume Descriptor sector (LBA 16, ECMA-119 §8.4).
 fn build_pvd(total_sectors: u32, efi_image_size: u32) -> Result<[u8; SECTOR_SIZE]> {
     let mut pvd = [0_u8; SECTOR_SIZE];
 
@@ -215,7 +215,7 @@ fn build_pvd(total_sectors: u32, efi_image_size: u32) -> Result<[u8; SECTOR_SIZE
     Ok(pvd)
 }
 
-/// Builds the Boot Record Volume Descriptor sector (LBA 17, El Torito §2.1).
+// Builds the Boot Record Volume Descriptor sector (LBA 17, El Torito §2.1).
 const fn build_boot_record_vd() -> [u8; SECTOR_SIZE] {
     let mut vd = [0_u8; SECTOR_SIZE];
     write_byte(&mut vd, 0, 0);
@@ -232,7 +232,7 @@ const fn build_boot_record_vd() -> [u8; SECTOR_SIZE] {
     vd
 }
 
-/// Builds the Volume Descriptor Set Terminator sector (LBA 18, ECMA-119 §8.3).
+// Builds the Volume Descriptor Set Terminator sector (LBA 18, ECMA-119 §8.3).
 const fn build_vd_terminator() -> [u8; SECTOR_SIZE] {
     let mut vd = [0_u8; SECTOR_SIZE];
     write_byte(&mut vd, 0, 255);
@@ -242,7 +242,7 @@ const fn build_vd_terminator() -> [u8; SECTOR_SIZE] {
     vd
 }
 
-/// Builds the L-path table sector (little-endian, ECMA-119 §9.4).
+// Builds the L-path table sector (little-endian, ECMA-119 §9.4).
 const fn build_path_table_l() -> [u8; SECTOR_SIZE] {
     let mut pt = [0_u8; SECTOR_SIZE];
     write_byte(&mut pt, 0, 1);
@@ -255,7 +255,7 @@ const fn build_path_table_l() -> [u8; SECTOR_SIZE] {
     pt
 }
 
-/// Builds the M-path table sector (big-endian, ECMA-119 §9.4).
+// Builds the M-path table sector (big-endian, ECMA-119 §9.4).
 const fn build_path_table_m() -> [u8; SECTOR_SIZE] {
     let mut pt = [0_u8; SECTOR_SIZE];
     write_byte(&mut pt, 0, 1);
@@ -268,7 +268,7 @@ const fn build_path_table_m() -> [u8; SECTOR_SIZE] {
     pt
 }
 
-/// Builds the El Torito boot catalog sector (LBA 21, El Torito §2.2 & §2.3).
+// Builds the El Torito boot catalog sector (LBA 21, El Torito §2.2 & §2.3).
 fn build_boot_catalog(efi_image_lba: u32, efi_image_sectors: u16) -> Result<[u8; SECTOR_SIZE]> {
     let mut cat = [0_u8; SECTOR_SIZE];
 
@@ -319,7 +319,7 @@ fn build_boot_catalog(efi_image_lba: u32, efi_image_sectors: u16) -> Result<[u8;
     Ok(cat)
 }
 
-/// Builds a single directory record for use inside the root directory sector.
+// Builds a single directory record for use inside the root directory sector.
 fn directory_record(name_bytes: &[u8], lba: u32, size: u32, is_dir: bool) -> Result<Vec<u8>> {
     let name_len = name_bytes.len();
     if name_len > usize::from(u8::MAX) {
@@ -363,7 +363,7 @@ fn directory_record(name_bytes: &[u8], lba: u32, size: u32, is_dir: bool) -> Res
     Ok(rec)
 }
 
-/// Builds the root directory sector containing entries for the FAT image.
+// Builds the root directory sector containing entries for the FAT image.
 fn build_root_dir(efi_image_size: u32) -> Result<[u8; SECTOR_SIZE]> {
     let mut dir = [0_u8; SECTOR_SIZE];
     let dir_size = root_dir_size(efi_image_size)?;
@@ -386,7 +386,7 @@ fn build_root_dir(efi_image_size: u32) -> Result<[u8; SECTOR_SIZE]> {
     Ok(dir)
 }
 
-/// Returns the total size of the root directory sector in bytes.
+// Returns the total size of the root directory sector in bytes.
 fn root_dir_size(efi_image_size: u32) -> Result<u32> {
     // Dot + dotdot records are always 34 bytes in ISO 9660.
     let efi = directory_record(b"EFIBOOT.IMG;1", LBA_FILE_DATA, efi_image_size, false)?;
@@ -404,7 +404,7 @@ fn root_dir_size(efi_image_size: u32) -> Result<u32> {
     Ok(size)
 }
 
-/// Writes an ISO date/time field with all-zero (unspecified) values.
+// Writes an ISO date/time field with all-zero (unspecified) values.
 const fn zero_date() -> [u8; 17] {
     let mut date = [b'0'; 17];
     date[16] = 0;
@@ -435,7 +435,7 @@ fn checksum_word(chunk: &[u8]) -> Result<u16> {
     Ok(u16::from_le_bytes(pair))
 }
 
-/// Writes `value` in both little-endian and big-endian form (ISO 7.3.3).
+// Writes `value` in both little-endian and big-endian form (ISO 7.3.3).
 const fn both_endian_u32(buf: &mut [u8], offset: usize, value: u32) {
     let (_, tail) = buf.split_at_mut(offset);
     let (field, _) = tail.split_at_mut(8);
@@ -444,7 +444,7 @@ const fn both_endian_u32(buf: &mut [u8], offset: usize, value: u32) {
     big_endian.copy_from_slice(&value.to_be_bytes());
 }
 
-/// Writes `value` in both little-endian and big-endian form (ISO 7.2.3).
+// Writes `value` in both little-endian and big-endian form (ISO 7.2.3).
 const fn both_endian_u16(buf: &mut [u8], offset: usize, value: u16) {
     let (_, tail) = buf.split_at_mut(offset);
     let (field, _) = tail.split_at_mut(4);

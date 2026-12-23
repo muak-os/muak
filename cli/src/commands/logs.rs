@@ -21,9 +21,9 @@ pub(crate) fn parse_level(level: &str) -> Result<i32, String> {
     }
 }
 
-/// Converts a proto log level enum to its integer value.
-///
-/// The discriminants mirror the values defined in the `log.proto` enum.
+// Converts a proto log level enum to its integer value.
+//
+// The discriminants mirror the values defined in the `log.proto` enum.
 const fn level_value(level: Level) -> i32 {
     match level {
         Level::Error => 0,
@@ -49,7 +49,7 @@ pub(crate) async fn handle(
     }
 }
 
-/// Fetches a batch of recent logs.
+// Fetches a batch of recent logs.
 async fn handle_get(
     client: &mut LogServiceClient<Channel>,
     service: Option<String>,
@@ -73,7 +73,7 @@ async fn handle_get(
     Ok(())
 }
 
-/// Follows live log output (like `tail -f` / `dmesg -w`).
+// Follows live log output (like `tail -f` / `dmesg -w`).
 async fn handle_follow(
     client: &mut LogServiceClient<Channel>,
     service: Option<String>,
@@ -95,7 +95,7 @@ async fn handle_follow(
     Ok(())
 }
 
-/// Returns true if the entry's level is at or below the threshold.
+// Returns true if the entry's level is at or below the threshold.
 const fn should_display(entry: &LogEntry, max_level: Option<i32>) -> bool {
     match max_level {
         Some(threshold) => entry.level <= threshold,
@@ -103,7 +103,7 @@ const fn should_display(entry: &LogEntry, max_level: Option<i32>) -> bool {
     }
 }
 
-/// Formats and prints a single log entry with level-based coloring.
+// Formats and prints a single log entry with level-based coloring.
 fn print_entry(console: &Console, entry: &LogEntry) -> std::io::Result<()> {
     let line = format!("[{}] {}", entry.service, entry.message);
 

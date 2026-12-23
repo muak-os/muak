@@ -7,15 +7,15 @@ use alloc::vec::Vec;
 use crate::platform::{DevicetreeProperty, Platform, SmbiosAttribute};
 use crate::variable::{Guid, Id, Store};
 
-/// Vendor GUID of Systemd Boot Loader Interface.
+// Vendor GUID of Systemd Boot Loader Interface.
 const LOADER_VENDOR: Guid = Guid::from_bytes([
     0x82, 0xb0, 0x67, 0x4a, 0x4c, 0x0a, 0xcf, 0x41, 0xb6, 0xc7, 0x44, 0x0b, 0x29, 0xbb, 0x8c, 0x4f,
 ]);
 
-/// `LoaderFirmwareInfo` variable, holding `<vendor> <major>.<minor>`.
+// `LoaderFirmwareInfo` variable, holding `<vendor> <major>.<minor>`.
 const LOADER_FIRMWARE_INFO: Id = Id::new("LoaderFirmwareInfo", LOADER_VENDOR);
 
-/// `LoaderFirmwareType` variable, holding the firmware family and revision.
+// `LoaderFirmwareType` variable, holding the firmware family and revision.
 const LOADER_FIRMWARE_TYPE: Id = Id::new("LoaderFirmwareType", LOADER_VENDOR);
 
 /// Broad platform firmware family.

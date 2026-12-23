@@ -70,7 +70,7 @@ pub(crate) fn write(buf: &mut [u8], params: &Params) -> Result<()> {
     Ok(())
 }
 
-/// Write the zstd compression config after the superblock (`COMPR_CFGS` area).
+// Write the zstd compression config after the superblock (`COMPR_CFGS` area).
 fn write_compr_cfgs(buf: &mut [u8]) -> Result<()> {
     let cfg_offset = usize::try_from(SB_OFF.saturating_add(128)).unwrap_or_default();
     let cfg_size: u16 = 6;

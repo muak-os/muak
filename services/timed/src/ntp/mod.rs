@@ -12,25 +12,25 @@ use tokio::time::timeout;
 
 use crate::clock;
 
-/// NTP packet size in bytes (fixed 48-byte structure).
+// NTP packet size in bytes (fixed 48-byte structure).
 const PACKET_SIZE: usize = 48;
 
-/// NTP port per RFC 4330.
+// NTP port per RFC 4330.
 const PORT: u16 = 123;
 
-/// Timeout for a single NTP request/response exchange.
+// Timeout for a single NTP request/response exchange.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// NTP epoch offset: seconds between 1900-01-01 and 1970-01-01 (UNIX epoch).
+// NTP epoch offset: seconds between 1900-01-01 and 1970-01-01 (UNIX epoch).
 const EPOCH_OFFSET: u64 = 2_208_988_800;
 
-/// NTP version 4.
+// NTP version 4.
 const VERSION: u8 = 4;
 
-/// NTP client mode (3).
+// NTP client mode (3).
 const MODE_CLIENT: u8 = 3;
 
-/// Build a 48-byte SNTP client request packet.
+// Build a 48-byte SNTP client request packet.
 const fn build_request() -> [u8; PACKET_SIZE] {
     let mut packet = [0_u8; PACKET_SIZE];
 
@@ -40,7 +40,7 @@ const fn build_request() -> [u8; PACKET_SIZE] {
     packet
 }
 
-/// Parse the transmit timestamp from an NTP response packet into a UNIX `Timespec`.
+// Parse the transmit timestamp from an NTP response packet into a UNIX `Timespec`.
 fn parse_response(packet: &[u8; PACKET_SIZE]) -> Result<Timespec> {
     let secs = u32::from_be_bytes([
         packet[field::TX_TIMESTAMP_SECS],
