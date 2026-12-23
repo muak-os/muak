@@ -12,9 +12,9 @@ use sandbox::cgroup::v2::Tree;
 use sandbox::spawn::{self, Cmd};
 use sandbox::{cgroup, probe};
 
-use super::service::ServiceState;
+use super::service::State;
 
-/// Descriptor the child expects its prebound listener on.
+// Descriptor the child expects its prebound listener on.
 const LISTENER_FD: RawFd = 3;
 
 /// Output file descriptors produced by spawning a service.
@@ -26,7 +26,7 @@ pub(crate) struct SpawnResult {
 
 /// Abstraction over spawning a supervised child process.
 pub(crate) trait Spawn {
-    fn spawn(&mut self, state: &mut ServiceState) -> Result<SpawnResult>;
+    fn spawn(&mut self, state: &mut State) -> Result<SpawnResult>;
 }
 
 /// Spawns real OS processes under the policy of the service file.
@@ -42,7 +42,7 @@ impl Spawner {
 }
 
 impl Spawn for Spawner {
-    fn spawn(&mut self, state: &mut ServiceState) -> Result<SpawnResult> {
+    fn spawn(&mut self, state: &mut State) -> Result<SpawnResult> {
         let sandbox = state
             .service
             .sandbox
@@ -118,7 +118,7 @@ impl Spawn for Spawner {
 }
 
 // Stops a child whose start transition was rejected and discards its cgroup.
-fn refuse(tree: Tree<'_>, name: &str, state: &ServiceState, child: &spawn::Child) -> Error {
+fn refuse(tree: Tree<'_>, name: &str, state: &State, child: &spawn::Child) -> Error {
     if let Err(error) = child.kill() {
         kmsg::warn!(
             "Service {} could not be killed after a rejected start: {error}",
@@ -148,7 +148,7 @@ fn discard(tree: Tree<'_>, name: &str, error: Error) -> Error {
     error
 }
 
-/// Returns the program and the argument vector of `tokens`.
+// Returns the program and the argument vector of `tokens`.
 fn command_line(tokens: &[String]) -> Result<(CString, Vec<CString>)> {
     let program = tokens.first().context("command must not be empty")?;
     let program = cstring(program.as_bytes())?;
@@ -183,8 +183,8 @@ mod tests {
     use super::*;
     use crate::supervisor::service::Service;
 
-    fn make_state(document: &str) -> ServiceState {
-        ServiceState::new(toml::from_str::<Service>(document).expect("service document"))
+    fn make_state(document: &str) -> State {
+        State::new(toml::from_str::<Service>(document).expect("service document"))
     }
 
     fn spawner() -> Spawner {

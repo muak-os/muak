@@ -13,18 +13,18 @@ use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, so
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-use super::service::ServiceState;
+use super::service::State;
 
-/// Maximum size of a notification datagram.
+// Maximum size of a notification datagram.
 const MAX_DATAGRAM_SIZE: usize = 4096;
 
-/// Processed notification together with the kernel-verified pid that sent it.
+// Processed notification together with the kernel-verified pid that sent it.
 pub(super) struct Notification<'a> {
     pub(super) sender: i32,
     pub(super) kind: ServiceNotification<'a>,
 }
 
-/// Processed notification ready for the supervisor to act on.
+// Processed notification ready for the supervisor to act on.
 pub(super) enum ServiceNotification<'a> {
     Ready {
         service_name: &'a str,
@@ -49,13 +49,13 @@ impl ServiceNotification<'_> {
     }
 }
 
-/// Listens for notifications from supervised services over a UNIX datagram socket.
+// Listens for notifications from supervised services over a UNIX datagram socket.
 pub(super) struct Listener {
     socket: AsyncFd<UnixDatagram>,
 }
 
 impl Listener {
-    /// Creates a new listener bound to the notify socket in the given services directory.
+    // Creates a new listener bound to the notify socket in the given services directory.
     pub(super) fn new(services_dir: &Path) -> Result<Self> {
         let socket_path = services_dir.join("granola-notify.sock");
         drop(std::fs::remove_file(&socket_path));
@@ -76,14 +76,14 @@ impl Listener {
         Ok(Self { socket })
     }
 
-    /// Resolves once at least one notification datagram is pending on the socket.
+    // Resolves once at least one notification datagram is pending on the socket.
     pub(super) async fn wait_readable(&self) {
         if let Err(error) = self.socket.readable().await {
             kmsg::error!("Failed to wait for notify readiness: {error}");
         }
     }
 
-    /// Drains all pending datagrams, applying each one, and reports whether any was applied.
+    // Drains all pending datagrams, applying each one, and reports whether any was applied.
     pub(super) fn drain<F>(&self, mut apply: F) -> bool
     where
         F: FnMut(Notification<'_>),
@@ -101,8 +101,8 @@ impl Listener {
         received
     }
 
-    /// Drains all pending notifications into `services`, reporting whether any was received.
-    pub(super) fn drain_services(&self, services: &mut HashMap<String, ServiceState>) -> bool {
+    // Drains all pending notifications into `services`, reporting whether any was received.
+    pub(super) fn drain_services(&self, services: &mut HashMap<String, State>) -> bool {
         self.drain(|notification| apply(services, notification))
     }
 }
@@ -133,7 +133,7 @@ where
 }
 
 // Applies a single service notification to the corresponding service state.
-fn apply(services: &mut HashMap<String, ServiceState>, notification: Notification<'_>) {
+fn apply(services: &mut HashMap<String, State>, notification: Notification<'_>) {
     let Notification { sender, kind } = notification;
     let Some(state) = attributed(services, kind.service_name(), sender) else {
         return;
@@ -155,10 +155,10 @@ fn apply(services: &mut HashMap<String, ServiceState>, notification: Notificatio
 
 // Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
 fn attributed<'a>(
-    services: &'a mut HashMap<String, ServiceState>,
+    services: &'a mut HashMap<String, State>,
     service_name: &str,
     sender: i32,
-) -> Option<&'a mut ServiceState> {
+) -> Option<&'a mut State> {
     let Some(state) = services.get_mut(service_name) else {
         kmsg::warn!("Notification from unknown service: {service_name}");
         return None;
@@ -200,7 +200,7 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification<'_
     Some(Notification { sender, kind })
 }
 
-fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Health) {
+fn apply_status_update(state: &mut State, status_text: &str, health: Health) {
     if state
         .last_status
         .as_ref()
@@ -259,8 +259,8 @@ mod tests {
         (received, count, last_name)
     }
 
-    fn state(name: &str, pid: Option<i32>) -> ServiceState {
-        let mut state = ServiceState::new(Service {
+    fn state(name: &str, pid: Option<i32>) -> State {
+        let mut state = State::new(Service {
             name: name.to_owned(),
             command: String::new(),
             depends_on: Vec::new(),
@@ -270,7 +270,7 @@ mod tests {
         state
     }
 
-    fn services(names: &[&str], pid: Option<i32>) -> HashMap<String, ServiceState> {
+    fn services(names: &[&str], pid: Option<i32>) -> HashMap<String, State> {
         names
             .iter()
             .map(|name| ((*name).to_owned(), state(name, pid)))

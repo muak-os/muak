@@ -75,7 +75,7 @@ impl ArgvBuilder {
 }
 
 /// Runtime state for a single supervised service.
-pub(crate) struct ServiceState {
+pub(crate) struct State {
     pub(crate) service: Service,
     pub(crate) pid: Option<i32>,
     status: Status,
@@ -85,7 +85,7 @@ pub(crate) struct ServiceState {
     pub(crate) last_status: Option<(String, Health)>,
 }
 
-impl ServiceState {
+impl State {
     pub(crate) const fn new(service: Service) -> Self {
         Self {
             service,
@@ -184,17 +184,17 @@ mod tests {
 
     use super::*;
 
-    fn make_state() -> ServiceState {
+    fn make_state() -> State {
         let service = Service {
             name: "test-svc".to_owned(),
             command: String::new(),
             depends_on: vec![],
             sandbox: None,
         };
-        ServiceState::new(service)
+        State::new(service)
     }
 
-    fn state_with(status: &Status) -> ServiceState {
+    fn state_with(status: &Status) -> State {
         let mut state = make_state();
         match *status {
             Status::Pending => {}
