@@ -2,12 +2,12 @@
 
 #![warn(missing_docs)]
 
-pub mod build;
 mod carrier;
 mod kind;
 mod message;
 pub mod parse;
 pub mod reply;
+pub mod request;
 
 use netlink_packet_core::NetlinkMessage;
 use netlink_packet_route::RouteNetlinkMessage;
@@ -35,7 +35,7 @@ mod tests {
     use netmodel::Name;
 
     use super::*;
-    use crate::build::*;
+    use crate::request::*;
 
     const RTM_NEWLINK: u16 = 16;
     const RTM_DELLINK: u16 = 17;

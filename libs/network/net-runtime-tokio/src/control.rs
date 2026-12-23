@@ -73,7 +73,7 @@ pub(crate) async fn collect(handle: &Handle, message: Message) -> Result<Vec<Mes
 }
 
 pub(crate) async fn links(handle: &Handle) -> Result<Vec<netmodel::Link>> {
-    let replies = collect(handle, netlink_linux::build::get_links()).await?;
+    let replies = collect(handle, netlink_linux::request::get_links()).await?;
 
     Ok(replies
         .iter()

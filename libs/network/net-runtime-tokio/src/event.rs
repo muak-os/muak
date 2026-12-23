@@ -215,7 +215,7 @@ mod tests {
     fn deletion_removes_previous_state() {
         // ARRANGE
         let mut previous = HashMap::from([(LinkId::new(7), LinkState::Up)]);
-        let message = netlink_linux::build::delete_link(7);
+        let message = netlink_linux::request::delete_link(7);
 
         // ACT
         let result = classify(Outcome::Reply(message), &mut previous);

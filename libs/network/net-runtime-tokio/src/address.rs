@@ -12,7 +12,7 @@ impl net_runtime::Address for super::Tokio {
 
         let result = control::execute(
             &self.address,
-            netlink_linux::build::add_address(index, address.address, address.prefix_len),
+            netlink_linux::request::add_address(index, address.address, address.prefix_len),
         )
         .await;
         let result = control::tolerate(result, control::ALREADY_PRESENT);
@@ -23,7 +23,7 @@ impl net_runtime::Address for super::Tokio {
     async fn list(&self, link: &Name) -> net_runtime::error::Result<Vec<Address>> {
         let index = self.indices.resolve(link).await.map_err(TokioError::from)?;
         let replies =
-            control::collect(&self.address, netlink_linux::build::get_addresses()).await?;
+            control::collect(&self.address, netlink_linux::request::get_addresses()).await?;
 
         Ok(replies
             .iter()
@@ -36,7 +36,7 @@ impl net_runtime::Address for super::Tokio {
 
         let result = control::execute(
             &self.address,
-            netlink_linux::build::remove_address(index, address.address, address.prefix_len),
+            netlink_linux::request::remove_address(index, address.address, address.prefix_len),
         )
         .await;
         let result = control::forget_absent(&self.indices, link, result).await;
