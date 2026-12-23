@@ -86,7 +86,7 @@ pub(crate) fn queue_configure(supervisor: &mut Supervisor, index: usize, target:
     let Some(config) = supervisor.config.interfaces.get(index) else {
         return;
     };
-    if !has_config(config) || !supervisor.known.contains(&target) {
+    if !has_config(config) || !supervisor.topology.known.contains(&target) {
         return;
     }
     supervisor.queue.push_back(Action::Configure {
@@ -101,10 +101,11 @@ pub(crate) fn queue_reapply(supervisor: &mut Supervisor, index: usize, target: N
     let Some(config) = supervisor.config.interfaces.get(index) else {
         return;
     };
-    if !has_config(config) || !supervisor.known.contains(&target) {
+    if !has_config(config) || !supervisor.topology.known.contains(&target) {
         return;
     }
     let active = supervisor
+        .topology
         .snapshots
         .get(&target)
         .is_some_and(view::is_active);

@@ -75,12 +75,12 @@ pub(crate) fn flush(supervisor: &mut Supervisor) {
     };
     let v4 = desired::<Ipv4Addr>(supervisor, &owner);
     let v6 = desired::<Ipv6Addr>(supervisor, &owner);
-    if v4 == supervisor.resolver_v4 && v6 == supervisor.resolver_v6 {
+    if v4 == supervisor.resolver.v4 && v6 == supervisor.resolver.v6 {
         return;
     }
 
-    supervisor.resolver_v4 = v4;
-    supervisor.resolver_v6 = v6;
+    supervisor.resolver.v4 = v4;
+    supervisor.resolver.v6 = v6;
     supervisor.queue.push_back(Action::WriteResolver);
 }
 
@@ -90,6 +90,7 @@ fn desired<F: Family>(supervisor: &Supervisor, owner: &netmodel::Name) -> Vec<F>
     }
 
     let mut dns = supervisor
+        .topology
         .snapshots
         .get(owner)
         .and_then(F::view)

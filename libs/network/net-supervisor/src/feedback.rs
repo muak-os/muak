@@ -8,7 +8,10 @@ pub(crate) fn on_snapshot(
     name: &netmodel::Name,
     snapshot: &iface::Snapshot,
 ) {
-    supervisor.snapshots.insert(*name, snapshot.clone());
+    supervisor
+        .topology
+        .snapshots
+        .insert(*name, snapshot.clone());
     if owner::owner(supervisor).is_none_or(|owner| owner != name) {
         return;
     }
@@ -32,12 +35,12 @@ pub(crate) fn on_link_ready(
     mtu: u32,
     state: netmodel::LinkState,
 ) {
-    supervisor.known.insert(*name);
-    supervisor.owners.insert(*name, *name);
+    supervisor.topology.known.insert(*name);
+    supervisor.topology.owners.insert(*name, *name);
     if supervisor
         .state
         .l3_owner
-        .is_none_or(|owner| !supervisor.known.contains(&owner))
+        .is_none_or(|owner| !supervisor.topology.known.contains(&owner))
     {
         supervisor.state.l3_owner = Some(*name);
     }
@@ -52,9 +55,9 @@ pub(crate) fn on_enslaved(
     port: &netmodel::Name,
     master: &netmodel::Name,
 ) {
-    supervisor.known.insert(*master);
-    supervisor.owners.insert(*port, *master);
-    supervisor.enslaved.insert(*port, *master);
+    supervisor.topology.known.insert(*master);
+    supervisor.topology.owners.insert(*port, *master);
+    supervisor.topology.enslaved.insert(*port, *master);
     supervisor.state.l3_owner = Some(*master);
     provision::configure_master(supervisor, master);
     dns::flush(supervisor);
@@ -62,8 +65,8 @@ pub(crate) fn on_enslaved(
 
 /// Records a port that left its bridge.
 pub(crate) fn on_detached(supervisor: &mut Supervisor, port: &netmodel::Name) {
-    supervisor.enslaved.remove(port);
-    supervisor.owners.insert(*port, *port);
+    supervisor.topology.enslaved.remove(port);
+    supervisor.topology.owners.insert(*port, *port);
     dns::flush(supervisor);
 }
 
@@ -75,14 +78,19 @@ fn upsert_link(
     mtu: u32,
     state: netmodel::LinkState,
 ) {
-    if let Some(link) = supervisor.links.iter_mut().find(|link| &link.name == name) {
+    if let Some(link) = supervisor
+        .topology
+        .links
+        .iter_mut()
+        .find(|link| &link.name == name)
+    {
         link.admin = state.admin();
         link.carrier = state.carrier();
         link.mtu = mtu;
         return;
     }
 
-    supervisor.links.push(netmodel::Link {
+    supervisor.topology.links.push(netmodel::Link {
         name: *name,
         id,
         mac,
@@ -102,6 +110,7 @@ mod tests {
 
     fn recorded_mtu(supervisor: &Supervisor, name: &netmodel::Name) -> u32 {
         supervisor
+            .topology
             .links
             .iter()
             .find(|link| &link.name == name)

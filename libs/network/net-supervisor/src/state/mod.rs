@@ -1,7 +1,14 @@
 //! Internal network state with validated transitions.
 
+mod resolver;
+mod timers;
+mod topology;
+
 use netmodel::Name;
 
+pub(crate) use self::resolver::Resolver;
+pub(crate) use self::timers::Timers;
+pub(crate) use self::topology::Topology;
 use crate::State;
 
 /// Readiness plus the uplink and layer 3 owner.

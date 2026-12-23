@@ -28,7 +28,7 @@ pub(crate) fn observe_bonds(
             },
             None => None,
         };
-        if supervisor.bond_active.get(&link.name).copied() == Some(state.active) {
+        if supervisor.topology.bond_active.get(&link.name).copied() == Some(state.active) {
             continue;
         }
         journal.record(
@@ -38,7 +38,10 @@ pub(crate) fn observe_bonds(
                 active,
             },
         );
-        supervisor.bond_active.insert(link.name, state.active);
+        supervisor
+            .topology
+            .bond_active
+            .insert(link.name, state.active);
     }
 }
 
@@ -54,15 +57,21 @@ pub(crate) fn apply(supervisor: &mut Supervisor, event: &LinkEvent) {
 
 /// Forgets `name` and every port it owned.
 pub(crate) fn forget(supervisor: &mut Supervisor, name: &Name) {
-    supervisor.known.remove(name);
-    supervisor.physical.remove(name);
-    supervisor.links.retain(|link| &link.name != name);
-    supervisor.snapshots.remove(name);
-    supervisor.owners.remove(name);
-    supervisor.enslaved.remove(name);
-    supervisor.bond_active.remove(name);
-    supervisor.owners.retain(|_, owner| *owner != *name);
-    supervisor.enslaved.retain(|_, master| *master != *name);
+    supervisor.topology.known.remove(name);
+    supervisor.topology.physical.remove(name);
+    supervisor.topology.links.retain(|link| &link.name != name);
+    supervisor.topology.snapshots.remove(name);
+    supervisor.topology.owners.remove(name);
+    supervisor.topology.enslaved.remove(name);
+    supervisor.topology.bond_active.remove(name);
+    supervisor
+        .topology
+        .owners
+        .retain(|_, owner| *owner != *name);
+    supervisor
+        .topology
+        .enslaved
+        .retain(|_, master| *master != *name);
 }
 
 fn on_up(supervisor: &mut Supervisor, name: &Name) {
@@ -100,7 +109,7 @@ fn on_added(supervisor: &mut Supervisor, _name: &Name, _id: LinkId, _mac: mac::M
 }
 
 fn on_deleted(supervisor: &mut Supervisor, name: &Name) {
-    let registered = supervisor.known.contains(name);
+    let registered = supervisor.topology.known.contains(name);
     let affected =
         supervisor.state.uplink.as_ref() == Some(name) || owner::owner(supervisor) == Some(name);
     forget(supervisor, name);
@@ -124,7 +133,7 @@ fn refresh_owner(supervisor: &mut Supervisor) {
     let Some(owner) = owner::owner(supervisor).copied() else {
         return;
     };
-    if !supervisor.known.contains(&owner) {
+    if !supervisor.topology.known.contains(&owner) {
         return;
     }
     supervisor
