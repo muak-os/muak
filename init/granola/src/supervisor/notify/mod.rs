@@ -8,13 +8,12 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use granola_api::Health;
-use granola_api::service::Status;
 use rustix::cmsg_space;
 use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, sockopt};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
-use super::service::Instance;
+use super::service::ServiceState;
 
 /// Maximum size of a notification datagram.
 const MAX_DATAGRAM_SIZE: usize = 4096;
@@ -129,28 +128,32 @@ where
 }
 
 /// Applies a single service notification to the corresponding service state.
-pub(super) fn apply(services: &mut HashMap<String, Instance>, notification: Notification<'_>) {
+pub(super) fn apply(services: &mut HashMap<String, ServiceState>, notification: Notification<'_>) {
     let Notification { sender, kind } = notification;
     let Some(state) = attributed(services, kind.service_name(), sender) else {
         return;
     };
     match kind {
-        ServiceNotification::Ready { .. } => apply_ready(state),
+        ServiceNotification::Ready { .. } => {
+            state.mark_ready();
+        }
         ServiceNotification::StatusUpdate {
             status_text,
             health,
             ..
         } => apply_status_update(state, status_text, health),
-        ServiceNotification::Stopping { .. } => apply_stopping(state),
+        ServiceNotification::Stopping { .. } => {
+            state.mark_stopping();
+        }
     }
 }
 
 /// Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
 pub(super) fn attributed<'a>(
-    services: &'a mut HashMap<String, Instance>,
+    services: &'a mut HashMap<String, ServiceState>,
     service_name: &str,
     sender: i32,
-) -> Option<&'a mut Instance> {
+) -> Option<&'a mut ServiceState> {
     let Some(state) = services.get_mut(service_name) else {
         kmsg::warn!("Notification from unknown service: {service_name}");
         return None;
@@ -192,12 +195,7 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification<'_
     Some(Notification { sender, kind })
 }
 
-const fn apply_ready(state: &mut Instance) {
-    state.status = Status::Ready;
-    state.restart_count = 0;
-}
-
-fn apply_status_update(state: &mut Instance, status_text: &str, health: Health) {
+fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Health) {
     if state
         .last_status
         .as_ref()
@@ -212,16 +210,10 @@ fn apply_status_update(state: &mut Instance, status_text: &str, health: Health) 
     }
     state.last_status = Some((status_text.to_owned(), health));
     if health == Health::Healthy {
-        if state.status == Status::Degraded {
-            state.status = Status::Ready;
-        }
+        state.mark_healthy();
     } else {
-        state.status = Status::Degraded;
+        state.mark_degraded();
     }
-}
-
-const fn apply_stopping(state: &mut Instance) {
-    state.status = Status::Stopping;
 }
 
 #[cfg(test)]
