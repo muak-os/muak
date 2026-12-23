@@ -100,6 +100,11 @@ impl Listener {
 
         received
     }
+
+    /// Drains all pending notifications into `services`, reporting whether any was received.
+    pub(super) fn drain_services(&self, services: &mut HashMap<String, ServiceState>) -> bool {
+        self.drain(|notification| apply(services, notification))
+    }
 }
 
 fn drain_ready<F>(socket: &UnixDatagram, buf: &mut [u8], apply: &mut F) -> bool
@@ -127,8 +132,8 @@ where
     true
 }
 
-/// Applies a single service notification to the corresponding service state.
-pub(super) fn apply(services: &mut HashMap<String, ServiceState>, notification: Notification<'_>) {
+// Applies a single service notification to the corresponding service state.
+fn apply(services: &mut HashMap<String, ServiceState>, notification: Notification<'_>) {
     let Notification { sender, kind } = notification;
     let Some(state) = attributed(services, kind.service_name(), sender) else {
         return;
@@ -148,8 +153,8 @@ pub(super) fn apply(services: &mut HashMap<String, ServiceState>, notification: 
     }
 }
 
-/// Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
-pub(super) fn attributed<'a>(
+// Returns the state a notification may mutate, or `None` when its sender is not the tracked process.
+fn attributed<'a>(
     services: &'a mut HashMap<String, ServiceState>,
     service_name: &str,
     sender: i32,
@@ -220,8 +225,13 @@ fn apply_status_update(state: &mut ServiceState, status_text: &str, health: Heal
 mod tests {
     use core::time::Duration;
 
+    use granola_api::service::Status;
+
+    use super::super::service::Service;
     use super::datagram::parse as parse_notification;
     use super::*;
+
+    const TRACKED_PID: i32 = 4242;
 
     fn ignore(_notification: Notification<'_>) {}
 
@@ -247,6 +257,28 @@ mod tests {
         });
 
         (received, count, last_name)
+    }
+
+    fn state(name: &str, pid: Option<i32>) -> ServiceState {
+        let mut state = ServiceState::new(Service {
+            name: name.to_owned(),
+            command: String::new(),
+            depends_on: Vec::new(),
+            sandbox: None,
+        });
+        state.pid = pid;
+        state
+    }
+
+    fn services(names: &[&str], pid: Option<i32>) -> HashMap<String, ServiceState> {
+        names
+            .iter()
+            .map(|name| ((*name).to_owned(), state(name, pid)))
+            .collect()
+    }
+
+    fn notification(sender: i32, kind: ServiceNotification<'_>) -> Notification<'_> {
+        Notification { sender, kind }
     }
 
     #[tokio::test]
@@ -513,5 +545,275 @@ mod tests {
 
         // ASSERT
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn apply_notification_ready_sets_status_and_resets_count() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+        services.get_mut("svc").expect("svc exists").restart_count = 3;
+
+        // ACT
+        apply(
+            &mut services,
+            notification(
+                TRACKED_PID,
+                ServiceNotification::Ready {
+                    service_name: "svc",
+                },
+            ),
+        );
+
+        // ASSERT
+        let state = services.get("svc").expect("svc exists");
+        assert_eq!(state.status(), &Status::Ready);
+        assert_eq!(state.restart_count, 0);
+    }
+
+    #[test]
+    fn apply_notification_ready_unknown_service_does_not_panic() {
+        // ARRANGE
+        let mut services = HashMap::new();
+
+        // ACT
+        apply(
+            &mut services,
+            notification(
+                1,
+                ServiceNotification::Ready {
+                    service_name: "ghost",
+                },
+            ),
+        );
+
+        // ASSERT
+        assert!(
+            !services.contains_key("ghost"),
+            "an unknown service must not be created"
+        );
+    }
+
+    #[test]
+    fn stale_ready_notification_is_ignored() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+        services.get_mut("svc").expect("svc exists").restart_count = 3;
+        let stale = notification(
+            TRACKED_PID + 1_i32,
+            ServiceNotification::Ready {
+                service_name: "svc",
+            },
+        );
+        let live = notification(
+            TRACKED_PID,
+            ServiceNotification::Ready {
+                service_name: "svc",
+            },
+        );
+
+        // ACT
+        apply(&mut services, stale);
+        let after_stale = services
+            .get("svc")
+            .map(|state| (state.status().clone(), state.restart_count));
+        apply(&mut services, live);
+
+        // ASSERT
+        assert_eq!(after_stale, Some((Status::Pending, 3)));
+        let ready_state = services.get("svc").expect("svc exists");
+        assert_eq!(ready_state.status(), &Status::Ready);
+        assert_eq!(ready_state.restart_count, 0);
+    }
+
+    #[test]
+    fn apply_notification_status_update_sets_degraded() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+
+        // ACT
+        apply(
+            &mut services,
+            notification(
+                TRACKED_PID,
+                ServiceNotification::StatusUpdate {
+                    service_name: "svc",
+                    status_text: "Sync failed",
+                    health: Health::Degraded,
+                },
+            ),
+        );
+
+        // ASSERT
+        assert_eq!(
+            services.get("svc").expect("svc exists").status(),
+            &Status::Degraded
+        );
+    }
+
+    #[test]
+    fn apply_healthy_status_update_preserves_lifecycle_status() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+
+        // ACT
+        apply(
+            &mut services,
+            notification(
+                TRACKED_PID,
+                ServiceNotification::StatusUpdate {
+                    service_name: "svc",
+                    status_text: "Synchronized",
+                    health: Health::Healthy,
+                },
+            ),
+        );
+
+        // ASSERT
+        let state = services.get("svc").expect("svc exists");
+        assert_eq!(state.status(), &Status::Pending);
+        assert_eq!(
+            state.last_status,
+            Some(("Synchronized".to_owned(), Health::Healthy))
+        );
+    }
+
+    #[test]
+    fn apply_identical_status_update_deduplicates_last_status() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+        let status_update = notification(
+            TRACKED_PID,
+            ServiceNotification::StatusUpdate {
+                service_name: "svc",
+                status_text: "Synchronized",
+                health: Health::Healthy,
+            },
+        );
+        let repeated = notification(
+            TRACKED_PID,
+            ServiceNotification::StatusUpdate {
+                service_name: "svc",
+                status_text: "Synchronized",
+                health: Health::Healthy,
+            },
+        );
+
+        // ACT
+        apply(&mut services, status_update);
+        let first = services.get("svc").expect("svc exists").last_status.clone();
+        apply(&mut services, repeated);
+
+        // ASSERT
+        let state = services.get("svc").expect("svc exists");
+        assert_eq!(first, Some(("Synchronized".to_owned(), Health::Healthy)));
+        assert_eq!(state.last_status, first);
+    }
+
+    #[test]
+    fn apply_healthy_status_after_degraded_restores_ready() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+        apply(
+            &mut services,
+            notification(
+                TRACKED_PID,
+                ServiceNotification::StatusUpdate {
+                    service_name: "svc",
+                    status_text: "Sync failed",
+                    health: Health::Degraded,
+                },
+            ),
+        );
+
+        // ACT
+        apply(
+            &mut services,
+            notification(
+                TRACKED_PID,
+                ServiceNotification::StatusUpdate {
+                    service_name: "svc",
+                    status_text: "Synchronized",
+                    health: Health::Healthy,
+                },
+            ),
+        );
+
+        // ASSERT
+        assert_eq!(
+            services.get("svc").expect("svc exists").status(),
+            &Status::Ready
+        );
+    }
+
+    #[test]
+    fn apply_notification_stopping_sets_stopping() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+
+        // ACT
+        apply(
+            &mut services,
+            notification(
+                TRACKED_PID,
+                ServiceNotification::Stopping {
+                    service_name: "svc",
+                },
+            ),
+        );
+
+        // ASSERT
+        assert_eq!(
+            services.get("svc").expect("svc exists").status(),
+            &Status::Stopping
+        );
+    }
+
+    #[test]
+    fn attributed_accepts_the_tracked_pid() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+
+        // ACT
+        let state = attributed(&mut services, "svc", TRACKED_PID);
+
+        // ASSERT
+        assert_eq!(state.map(|state| state.service.name.as_str()), Some("svc"));
+    }
+
+    #[test]
+    fn attributed_rejects_a_foreign_pid() {
+        // ARRANGE
+        let mut services = services(&["svc"], Some(TRACKED_PID));
+
+        // ACT
+        let state = attributed(&mut services, "svc", TRACKED_PID + 1);
+
+        // ASSERT
+        assert!(state.is_none());
+    }
+
+    #[test]
+    fn attributed_rejects_an_untracked_service() {
+        // ARRANGE
+        let mut services = services(&["svc"], None);
+
+        // ACT
+        let state = attributed(&mut services, "svc", TRACKED_PID);
+
+        // ASSERT
+        assert!(state.is_none());
+    }
+
+    #[test]
+    fn attributed_rejects_an_unknown_service() {
+        // ARRANGE
+        let mut services = HashMap::new();
+
+        // ACT
+        let state = attributed(&mut services, "ghost", TRACKED_PID);
+
+        // ASSERT
+        assert!(state.is_none());
+        assert!(!services.contains_key("ghost"));
     }
 }
