@@ -65,7 +65,8 @@ version = "v1.0.0"
         let restored = system::parse_from_str(&serialized).unwrap();
 
         // ASSERT
-        assert_eq!(restored.api_version, API_VERSION);
+        assert!(serialized.contains(&format!("api_version = \"{API_VERSION}\"")));
+        assert_eq!(restored.api_version(), API_VERSION);
         assert_eq!(restored.host.port, 9090);
         assert_eq!(restored.host.name, "testhost");
         assert_eq!(restored.disk, disk::Selector::device("/dev/nvme0n1"));
@@ -336,5 +337,47 @@ ntp = "pool.ntp.org"
         // ASSERT
         let error = result.expect_err("missing api_version must be rejected");
         assert!(error.to_string().contains("api_version"), "{error}");
+    }
+
+    #[test]
+    fn plain_deserialize_accepts_supported_api_version() {
+        // ARRANGE
+        let document = with_version("[host]\nname = \"x\"\nport = 1\n");
+
+        // ACT
+        let config: Config =
+            toml::from_str(&document).expect("a supported api_version must deserialize");
+
+        // ASSERT
+        assert_eq!(config.api_version(), API_VERSION);
+    }
+
+    #[test]
+    fn plain_deserialize_rejects_unsupported_api_version() {
+        // ARRANGE
+        let document = "api_version = \"muak.dev/config/v999\"\n[host]\nname = \"x\"\nport = 1\n";
+
+        // ACT
+        let error = toml::from_str::<Config>(document)
+            .expect_err("an unsupported api_version must not deserialize");
+
+        // ASSERT
+        let message = error.to_string();
+        assert!(message.contains("api_version"), "{message}");
+        assert!(message.contains("muak.dev/config/v999"), "{message}");
+    }
+
+    #[test]
+    fn plain_deserialize_rejects_missing_api_version() {
+        // ARRANGE
+        let document = "[host]\nname = \"x\"\nport = 1\n";
+
+        // ACT
+        let error = toml::from_str::<Config>(document)
+            .expect_err("a missing api_version must not deserialize");
+
+        // ASSERT
+        let message = error.to_string();
+        assert!(message.contains("api_version"), "{message}");
     }
 }
