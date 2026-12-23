@@ -1,15 +1,8 @@
 //! Manifest tree inspection for raw-byte image copies.
 
-use oci::media::{DOCKER_MANIFEST_LIST_TYPE, OCI_IMAGE_INDEX_TYPE};
-use serde_json::Value;
+use oci::model::Manifest;
 
 use crate::error::{KociError, Result};
-
-/// Whether a manifest media type denotes an index over child manifests.
-#[must_use = "callers must branch on whether to recurse into children"]
-pub(crate) fn is_index(media_type: &str) -> bool {
-    media_type == OCI_IMAGE_INDEX_TYPE || media_type == DOCKER_MANIFEST_LIST_TYPE
-}
 
 /// Read the media type a manifest declares for itself.
 ///
@@ -18,11 +11,9 @@ pub(crate) fn is_index(media_type: &str) -> bool {
 /// Returns an error when the manifest is not valid JSON or declares no media
 /// type.
 pub(crate) fn media_type(manifest: &[u8]) -> Result<String> {
-    let value: Value = serde_json::from_slice(manifest)?;
-    value
-        .get("mediaType")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    let parsed = parse_manifest(manifest)?;
+    parsed
+        .media_type
         .ok_or_else(|| KociError::CopyError("manifest declares no mediaType".to_owned()))
 }
 
@@ -33,23 +24,12 @@ pub(crate) fn media_type(manifest: &[u8]) -> Result<String> {
 /// Returns an error when the index is not valid JSON or a child carries no
 /// digest.
 pub(crate) fn children(index: &[u8]) -> Result<Vec<String>> {
-    let value: Value = serde_json::from_slice(index)?;
-    let Some(children) = value.get("manifests").and_then(Value::as_array) else {
-        return Err(KociError::CopyError(
-            "index carries no manifests array".to_owned(),
-        ));
-    };
+    let parsed = parse_manifest(index)?;
+    let manifests = parsed
+        .manifests
+        .ok_or_else(|| KociError::CopyError("index carries no manifests array".to_owned()))?;
 
-    children
-        .iter()
-        .map(|child| {
-            child
-                .get("digest")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .ok_or_else(|| KociError::CopyError("index child carries no digest".to_owned()))
-        })
-        .collect()
+    Ok(manifests.into_iter().map(|child| child.digest).collect())
 }
 
 /// Digests and sizes of the config and layer blobs an image manifest references.
@@ -59,34 +39,34 @@ pub(crate) fn children(index: &[u8]) -> Result<Vec<String>> {
 /// Returns an error when the manifest is not valid JSON or a descriptor
 /// carries no digest.
 pub(crate) fn blobs(manifest: &[u8]) -> Result<Vec<(String, u64)>> {
-    let value: Value = serde_json::from_slice(manifest)?;
-    let config = value
-        .get("config")
+    let parsed = parse_manifest(manifest)?;
+    let config = parsed
+        .config
         .ok_or_else(|| KociError::CopyError("manifest carries no config section".to_owned()))?;
-    let layers = value
-        .get("layers")
-        .and_then(Value::as_array)
+    let layers = parsed
+        .layers
         .ok_or_else(|| KociError::CopyError("manifest carries no layers array".to_owned()))?;
 
-    let mut blobs = vec![descriptor_blob(config, "config")?];
-    let layer_blobs = layers
-        .iter()
-        .map(|layer| descriptor_blob(layer, "layers"))
-        .collect::<Result<Vec<_>>>()?;
-    blobs.extend(layer_blobs);
+    let mut blobs = Vec::with_capacity(layers.len().saturating_add(1));
+    blobs.push((config.digest, config.size.unwrap_or(0)));
+    blobs.extend(
+        layers
+            .into_iter()
+            .map(|layer| (layer.digest, layer.size.unwrap_or(0))),
+    );
 
     Ok(blobs)
 }
 
-fn descriptor_blob(descriptor: &Value, section: &str) -> Result<(String, u64)> {
-    let digest = descriptor
-        .get("digest")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| KociError::CopyError(format!("{section} descriptor carries no digest")))?;
-    let size = descriptor.get("size").and_then(Value::as_u64).unwrap_or(0);
-
-    Ok((digest, size))
+fn parse_manifest(json: &[u8]) -> Result<Manifest> {
+    serde_json::from_slice(json).map_err(|error| match error.classify() {
+        serde_json::error::Category::Data => {
+            KociError::CopyError(format!("manifest has an invalid shape: {error}"))
+        }
+        serde_json::error::Category::Io
+        | serde_json::error::Category::Syntax
+        | serde_json::error::Category::Eof => KociError::SerializationError(error),
+    })
 }
 
 #[cfg(test)]
@@ -111,25 +91,15 @@ mod tests {
     }"#;
 
     #[test]
-    fn is_index_recognizes_index_media_types() {
-        // ARRANGE
-        let index = "application/vnd.oci.image.index.v1+json";
-        let list = "application/vnd.docker.distribution.manifest.list.v2+json";
-        let manifest = "application/vnd.oci.image.manifest.v1+json";
-
-        // ACT / ASSERT
-        assert!(is_index(index));
-        assert!(is_index(list));
-        assert!(!is_index(manifest));
-    }
-
-    #[test]
     fn media_type_reads_the_declared_type() {
-        // ACT / ASSERT
-        assert_eq!(
-            media_type(INDEX.as_bytes()).expect("read media type"),
-            "application/vnd.oci.image.index.v1+json"
-        );
+        // ARRANGE
+        let expected = "application/vnd.oci.image.index.v1+json";
+
+        // ACT
+        let media_type = media_type(INDEX.as_bytes()).expect("read media type");
+
+        // ASSERT
+        assert_eq!(media_type, expected);
     }
 
     #[test]
@@ -137,30 +107,63 @@ mod tests {
         // ARRANGE
         let manifest = r#"{"schemaVersion": 2}"#;
 
-        // ACT / ASSERT
-        media_type(manifest.as_bytes()).expect_err("missing mediaType must fail");
+        // ACT
+        let error = media_type(manifest.as_bytes()).expect_err("missing mediaType must fail");
+
+        // ASSERT
+        assert!(matches!(error, KociError::CopyError(_)));
     }
 
     #[test]
     fn children_lists_child_digests_in_order() {
-        // ACT / ASSERT
-        assert_eq!(
-            children(INDEX.as_bytes()).expect("read children"),
-            vec!["sha256:aaa".to_owned(), "sha256:bbb".to_owned()]
-        );
+        // ARRANGE
+        let expected = vec!["sha256:aaa".to_owned(), "sha256:bbb".to_owned()];
+
+        // ACT
+        let children = children(INDEX.as_bytes()).expect("read children");
+
+        // ASSERT
+        assert_eq!(children, expected);
+    }
+
+    #[test]
+    fn children_accepts_an_explicit_empty_manifests_array() {
+        // ARRANGE
+        let index = br#"{"manifests": []}"#;
+
+        // ACT
+        let children = children(index).expect("read empty children");
+
+        // ASSERT
+        assert_eq!(children, Vec::<String>::new());
+    }
+
+    #[test]
+    fn children_rejects_missing_manifests_array() {
+        // ARRANGE
+        let index = br#"{"mediaType": "application/vnd.oci.image.index.v1+json"}"#;
+
+        // ACT
+        let error = children(index).expect_err("missing manifests must fail");
+
+        // ASSERT
+        assert!(matches!(error, KociError::CopyError(_)));
     }
 
     #[test]
     fn blobs_collects_config_and_layers_with_sizes() {
-        // ACT / ASSERT
-        assert_eq!(
-            blobs(MANIFEST.as_bytes()).expect("read blobs"),
-            vec![
-                ("sha256:ccc".to_owned(), 0),
-                ("sha256:ddd".to_owned(), 0),
-                ("sha256:eee".to_owned(), 0)
-            ]
-        );
+        // ARRANGE
+        let expected = vec![
+            ("sha256:ccc".to_owned(), 0),
+            ("sha256:ddd".to_owned(), 0),
+            ("sha256:eee".to_owned(), 0),
+        ];
+
+        // ACT
+        let blobs = blobs(MANIFEST.as_bytes()).expect("read blobs");
+
+        // ASSERT
+        assert_eq!(blobs, expected);
     }
 
     #[test]
@@ -168,7 +171,49 @@ mod tests {
         // ARRANGE
         let manifest = r#"{"config": {}, "layers": []}"#;
 
-        // ACT / ASSERT
-        blobs(manifest.as_bytes()).expect_err("missing descriptor digest must fail");
+        // ACT
+        let error = blobs(manifest.as_bytes()).expect_err("missing descriptor digest must fail");
+
+        // ASSERT
+        assert!(matches!(error, KociError::CopyError(_)));
+    }
+
+    #[test]
+    fn invalid_json_maps_to_serialization_error() {
+        // ARRANGE
+        let invalid = b"not json";
+
+        // ACT
+        let error = media_type(invalid).expect_err("invalid JSON must fail");
+
+        // ASSERT
+        assert!(matches!(error, KociError::SerializationError(_)));
+    }
+
+    #[test]
+    fn missing_layers_shape_maps_to_copy_error() {
+        // ARRANGE
+        let manifest = r#"{"config": {"digest": "sha256:ccc", "size": 1}}"#;
+
+        // ACT
+        let error = blobs(manifest.as_bytes()).expect_err("missing layers must fail");
+
+        // ASSERT
+        assert!(matches!(error, KociError::CopyError(_)));
+    }
+
+    #[test]
+    fn wrong_layers_shape_maps_to_copy_error_with_details() {
+        // ARRANGE
+        let manifest = r#"{"config": {"digest": "sha256:ccc"}, "layers": {}}"#;
+
+        // ACT
+        let error = blobs(manifest.as_bytes()).expect_err("wrong layers shape must fail");
+
+        // ASSERT
+        assert!(
+            matches!(error, KociError::CopyError(ref message) if message.contains("invalid type")),
+            "wrong layers shape must surface the serde error, got {error}"
+        );
     }
 }

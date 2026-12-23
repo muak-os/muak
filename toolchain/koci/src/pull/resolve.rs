@@ -29,7 +29,7 @@ pub(crate) async fn layers(
         platform_manifest(client, cache, content, arch, verification, strategy).await?;
     let manifest = oci::manifest::parse(&manifest_json)?;
 
-    Ok((manifest.layers, digest))
+    Ok((manifest.layers.unwrap_or_default(), digest))
 }
 
 /// Fetch the platform manifest JSON for the target architecture.
@@ -60,14 +60,14 @@ pub(crate) async fn platform_manifest(
     let manifest = oci::manifest::parse(&manifest_json)?;
     signature::check(&manifest_json, verification)?;
 
-    if manifest.manifests.is_empty() {
+    if manifest.manifests().is_empty() {
         ensure_platform(client, content, &manifest, arch, strategy).await?;
         let digest = format!("sha256:{}", sha256_hex(manifest_json.as_bytes()));
 
         return Ok((manifest_json, digest));
     }
 
-    let selected = oci::manifest::select_platform(&manifest.manifests, arch.as_str())?;
+    let selected = oci::manifest::select_platform(manifest.manifests(), arch.as_str())?;
     let platform_json = fetch_cached_manifest(client, cache, &selected.digest, strategy).await?;
     signature::check(&platform_json, verification)?;
 
@@ -205,6 +205,7 @@ mod tests {
         Platform {
             architecture: Some(architecture.to_owned()),
             os: Some(os.to_owned()),
+            ..Platform::default()
         }
     }
 

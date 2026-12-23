@@ -60,7 +60,7 @@ async fn measure_all(
     let parsed = oci::manifest::parse(&json)?;
 
     let mut measured: Vec<EntryInfo> = Vec::new();
-    for layer in &parsed.layers {
+    for layer in parsed.layers() {
         let entries = layer_entries(&client, &content, layer, strategy).await?;
         let files = entries
             .into_iter()
@@ -84,7 +84,7 @@ async fn layer_entries(
     layer: &Descriptor,
     strategy: Strategy,
 ) -> Result<Vec<Record>> {
-    let size = layer.size;
+    let size = layer.size.unwrap_or(0);
     let fetched = fetch::download_blob(content, client, &layer.digest, None, strategy).await?;
 
     let decoded = match fetched {

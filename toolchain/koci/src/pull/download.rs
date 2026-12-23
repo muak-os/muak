@@ -5,7 +5,7 @@ use std::io::Read;
 
 use flate2::read::MultiGzDecoder;
 use oci::digest::Verifier;
-use oci::media::{DOCKER_LAYER_GZIP_TYPE, DOCKER_LAYER_TYPE, OCI_LAYER_GZIP_TYPE, OCI_LAYER_TYPE};
+use oci::media::LayerCompression;
 use oci::reference::Image;
 use oci_client::auth::Access;
 use oci_client::blob::build_url;
@@ -90,17 +90,11 @@ impl Tracker for ByteProgress {
     }
 }
 
-/// How a layer blob is compressed, derived from its media type.
-enum Codec {
-    Gzip,
-    Plain,
-}
-
-fn codec(media_type: Option<&str>) -> Result<Codec> {
+fn codec(media_type: Option<&str>) -> Result<LayerCompression> {
     match media_type {
-        Some(OCI_LAYER_GZIP_TYPE | DOCKER_LAYER_GZIP_TYPE) => Ok(Codec::Gzip),
-        Some(OCI_LAYER_TYPE | DOCKER_LAYER_TYPE) | None => Ok(Codec::Plain),
-        Some(other) => Err(KociError::UnsupportedLayerMediaType(other.to_owned())),
+        Some(media_type) => oci::media::layer_compression(media_type)
+            .ok_or_else(|| KociError::UnsupportedLayerMediaType(media_type.to_owned())),
+        None => Ok(LayerCompression::Plain),
     }
 }
 
@@ -114,8 +108,8 @@ pub(crate) fn decompress<'bytes>(
     media_type: Option<&str>,
 ) -> Result<LayerReader<'bytes>> {
     match codec(media_type)? {
-        Codec::Gzip => Ok(LayerReader::Gzipped(MultiGzDecoder::new(source))),
-        Codec::Plain => Ok(LayerReader::Plain(source)),
+        LayerCompression::Gzip => Ok(LayerReader::Gzipped(MultiGzDecoder::new(source))),
+        LayerCompression::Plain => Ok(LayerReader::Plain(source)),
     }
 }
 

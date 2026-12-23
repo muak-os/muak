@@ -54,9 +54,9 @@ pub(crate) async fn download_all(
     };
     let total = layers.len();
     let workers = limit().min(total);
-    let total_bytes = layers
-        .iter()
-        .fold(0_u64, |sum, layer| sum.saturating_add(layer.size));
+    let total_bytes = layers.iter().fold(0_u64, |sum, layer| {
+        sum.saturating_add(layer.size.unwrap_or(0))
+    });
 
     for (layer_idx, layer) in layers.iter().enumerate() {
         reporter.report(Event::ItemQueued {
@@ -64,7 +64,7 @@ pub(crate) async fn download_all(
             index: layer_idx.saturating_add(1),
             total,
             digest: &layer.digest,
-            size: layer.size,
+            size: layer.size.unwrap_or(0),
         });
     }
     reporter.report(Event::PhaseStarted {
@@ -149,7 +149,7 @@ async fn download_batch(
     let mut results = Vec::with_capacity(assigned.len());
     for (layer_idx, layer) in assigned {
         let index = layer_idx.saturating_add(1);
-        let progress = ByteProgress::new(sender.clone(), index, layer.size);
+        let progress = ByteProgress::new(sender.clone(), index, layer.size.unwrap_or(0));
         let blob = download_blob(&content, &client, &layer.digest, Some(progress), strategy).await;
         results.push((layer_idx, blob));
     }
@@ -195,7 +195,7 @@ fn place_batch(
         reporter.report(Event::ItemDone {
             phase: Phase::Download,
             index: layer_idx.saturating_add(1),
-            size: layer.size,
+            size: layer.size.unwrap_or(0),
             digest: &layer.digest,
         });
         let slot = bytes.get_mut(layer_idx).ok_or_else(|| {

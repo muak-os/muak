@@ -1,11 +1,9 @@
 //! Turns a source layer into a deterministic eStargz blob or passes it through.
 
-use std::collections::HashMap;
-
 use flate2::read::MultiGzDecoder;
 use oci::digest::Verifier;
-use oci::media::{DOCKER_LAYER_GZIP_TYPE, DOCKER_LAYER_TYPE, OCI_LAYER_GZIP_TYPE, OCI_LAYER_TYPE};
-use oci::model::Descriptor;
+use oci::media::{LayerCompression, OCI_LAYER_GZIP_TYPE};
+use oci::model::{Annotations, Descriptor};
 
 use crate::error::{KociError, Result};
 use crate::stargz::toc::{self, DIGEST_ANNOTATION, UNCOMPRESSED_SIZE_ANNOTATION};
@@ -42,17 +40,18 @@ pub(crate) fn prepare(raw: Vec<u8>, source: &Descriptor) -> Result<Prepared> {
 }
 
 fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
-    let blob = match media_type {
-        Some(OCI_LAYER_GZIP_TYPE | DOCKER_LAYER_GZIP_TYPE) => {
-            stargz::ingest::from_tar(MultiGzDecoder::new(raw))?
-        }
-        Some(OCI_LAYER_TYPE | DOCKER_LAYER_TYPE) => stargz::ingest::from_tar(raw)?,
-        Some(other) => return Err(KociError::UnsupportedLayerMediaType(other.to_owned())),
+    let codec = match media_type {
+        Some(media_type) => oci::media::layer_compression(media_type)
+            .ok_or_else(|| KociError::UnsupportedLayerMediaType(media_type.to_owned()))?,
         None => {
             return Err(KociError::PushError(
                 "layer descriptor has no media type".to_owned(),
             ));
         }
+    };
+    let blob = match codec {
+        LayerCompression::Gzip => stargz::ingest::from_tar(MultiGzDecoder::new(raw))?,
+        LayerCompression::Plain => stargz::ingest::from_tar(raw)?,
     };
 
     let LayerBlob {
@@ -63,7 +62,7 @@ fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
         uncompressed_size,
         toc_digest,
     } = blob;
-    let mut annotations = HashMap::new();
+    let mut annotations = Annotations::new();
     annotations.insert(DIGEST_ANNOTATION.to_owned(), toc_digest);
     annotations.insert(
         UNCOMPRESSED_SIZE_ANNOTATION.to_owned(),
@@ -74,9 +73,9 @@ fn rewrap(raw: &[u8], media_type: Option<&str>) -> Result<Prepared> {
         descriptor: Descriptor {
             media_type: Some(OCI_LAYER_GZIP_TYPE.to_owned()),
             digest,
-            size,
-            platform: None,
+            size: Some(size),
             annotations: Some(annotations),
+            ..Descriptor::default()
         },
         diff_id: Some(uncompressed),
         bytes,
@@ -93,6 +92,7 @@ fn verify(digest: &str, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use flate2::read::MultiGzDecoder;
+    use oci::media::OCI_LAYER_TYPE;
     use tar::{Archive, Header};
 
     use super::*;

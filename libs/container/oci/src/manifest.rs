@@ -1,10 +1,18 @@
 //! Pure OCI manifest operations.
 
-use serde_json::Value;
+use serde::Deserialize;
 
 use crate::error::{OciError, Result};
 use crate::media::OCI_MANIFEST_TYPE;
 use crate::model::{Descriptor, Manifest, Platform};
+
+#[derive(Deserialize)]
+struct ConfigPlatform {
+    #[serde(default)]
+    architecture: Option<String>,
+    #[serde(default)]
+    os: Option<String>,
+}
 
 /// Parse manifest JSON into a [`Manifest`].
 ///
@@ -61,7 +69,12 @@ pub fn platform_matches(platform: &Platform, target_arch: &str) -> bool {
 ///
 /// Returns an error when the JSON does not describe an image config.
 pub fn config_platform(config_json: &str) -> Result<Platform> {
-    serde_json::from_str(config_json)
+    serde_json::from_str::<ConfigPlatform>(config_json)
+        .map(|config| Platform {
+            architecture: config.architecture,
+            os: config.os,
+            ..Platform::default()
+        })
         .map_err(|error| OciError::Parse(format!("Failed to parse image config: {error}")))
 }
 
@@ -71,33 +84,36 @@ pub fn config_platform(config_json: &str) -> Result<Platform> {
 ///
 /// Returns an error when the manifest is not a JSON object or the annotations entry is not a JSON object.
 pub fn with_annotation(manifest_json: &str, key: &str, value: &str) -> Result<(Vec<u8>, String)> {
-    let mut manifest_value: Value = serde_json::from_str(manifest_json)
-        .map_err(|error| OciError::Parse(format!("Failed to parse manifest JSON: {error}")))?;
-
-    manifest_value
-        .as_object_mut()
-        .ok_or_else(|| OciError::InvalidFormat("Manifest is not a JSON object".to_owned()))?
-        .entry("annotations")
-        .or_insert_with(|| Value::Object(serde_json::Map::new()))
-        .as_object_mut()
-        .ok_or_else(|| {
-            OciError::InvalidFormat("Manifest annotations is not a JSON object".to_owned())
-        })?
-        .insert(key.to_owned(), Value::String(value.to_owned()));
-
-    let content_type = manifest_value
-        .get("mediaType")
-        .and_then(Value::as_str)
+    let mut manifest = parse_for_annotation(manifest_json)?;
+    manifest
+        .annotations
+        .get_or_insert_with(Default::default)
+        .insert(key.to_owned(), value.to_owned());
+    let content_type = manifest
+        .media_type
+        .as_deref()
         .unwrap_or(OCI_MANIFEST_TYPE)
         .to_owned();
 
-    let body = serde_json::to_vec(&manifest_value)?;
+    let body = serde_json::to_vec(&manifest)?;
 
     Ok((body, content_type))
 }
 
+fn parse_for_annotation(manifest_json: &str) -> Result<Manifest> {
+    serde_json::from_str(manifest_json).map_err(|error| {
+        if matches!(error.classify(), serde_json::error::Category::Data) {
+            OciError::InvalidFormat(format!("Invalid manifest: {error}"))
+        } else {
+            OciError::Parse(format!("Failed to parse manifest JSON: {error}"))
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
     use crate::arch;
 
@@ -105,12 +121,14 @@ mod tests {
         Descriptor {
             media_type: None,
             digest: digest.to_owned(),
-            size: 0,
+            size: Some(0),
             platform: Some(Platform {
                 architecture: architecture.map(str::to_owned),
                 os: os.map(str::to_owned),
+                ..Platform::default()
             }),
             annotations: None,
+            ..Descriptor::default()
         }
     }
 
@@ -134,7 +152,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(from_bytes.config, from_text.config);
-        assert_eq!(from_bytes.layers.len(), from_text.layers.len());
+        assert_eq!(from_bytes.layers().len(), from_text.layers().len());
     }
 
     #[test]
@@ -171,18 +189,18 @@ mod tests {
         let manifest = parse(manifest_json).expect("parse manifest");
 
         // ASSERT
-        assert_eq!(manifest.layers.len(), 1);
+        assert_eq!(manifest.layers().len(), 1);
         assert_eq!(
             manifest
-                .layers
+                .layers()
                 .first()
                 .and_then(|layer| layer.media_type.as_deref()),
             Some("application/vnd.oci.image.layer.v1.tar")
         );
-        assert_eq!(manifest.manifests.len(), 1);
+        assert_eq!(manifest.manifests().len(), 1);
         assert_eq!(
             manifest
-                .manifests
+                .manifests()
                 .first()
                 .expect("manifest should include a platform descriptor")
                 .platform
@@ -199,9 +217,10 @@ mod tests {
             Descriptor {
                 media_type: None,
                 digest: "sha256:no-platform".to_owned(),
-                size: 0,
+                size: Some(0),
                 platform: None,
                 annotations: None,
+                ..Descriptor::default()
             },
             descriptor("sha256:match", Some("amd64"), Some("linux")),
         ];
@@ -301,6 +320,7 @@ mod tests {
         let platform = Platform {
             architecture: Some("arm64".to_owned()),
             os: Some("linux".to_owned()),
+            ..Platform::default()
         };
 
         // ACT / ASSERT
@@ -314,6 +334,7 @@ mod tests {
         let darwin = Platform {
             architecture: Some("amd64".to_owned()),
             os: Some("darwin".to_owned()),
+            ..Platform::default()
         };
         let unknown = Platform::default();
 
@@ -342,6 +363,20 @@ mod tests {
 
         // ASSERT
         assert!(matches!(result, Err(OciError::Parse(_))));
+    }
+
+    #[test]
+    fn config_platform_drops_unmodeled_config_fields() {
+        // ARRANGE
+        let config_json = r#"{"architecture":"amd64","os":"linux","config":{"Labels":{"a":"b"}},"rootfs":{"type":"layers","diff_ids":["sha256:abc"]},"history":[{"created_by":"x"}]}"#;
+
+        // ACT
+        let platform = config_platform(config_json).expect("parse config platform");
+
+        // ASSERT
+        assert_eq!(platform.architecture.as_deref(), Some("amd64"));
+        assert_eq!(platform.os.as_deref(), Some("linux"));
+        assert!(platform.extra.is_empty());
     }
 
     #[test]
@@ -412,5 +447,144 @@ mod tests {
 
         // ASSERT
         assert!(matches!(error, OciError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn with_annotation_rejects_null_annotations() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"annotations":null,"layers":[]}"#;
+
+        // ACT
+        let error = with_annotation(manifest_json, "dev.example.sizes", "{}")
+            .expect_err("annotate should fail");
+
+        // ASSERT
+        assert!(matches!(error, OciError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn with_annotation_rejects_non_string_annotation_value() {
+        // ARRANGE
+        let manifest_json =
+            r#"{"schemaVersion":2,"annotations":{"dev.example.sizes":1},"layers":[]}"#;
+
+        // ACT
+        let error = with_annotation(manifest_json, "dev.example.sizes", "{}")
+            .expect_err("annotate should fail");
+
+        // ASSERT
+        assert!(matches!(error, OciError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn with_annotation_rejects_missing_descriptor_digest() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"layers":[{"size":1}]}"#;
+
+        // ACT
+        let error = with_annotation(manifest_json, "dev.example.sizes", "{}")
+            .expect_err("annotate should fail");
+
+        // ASSERT
+        assert!(matches!(error, OciError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn with_annotation_keeps_malformed_json_as_parse_error() {
+        // ARRANGE / ACT
+        let error = with_annotation("not json", "dev.example.sizes", "{}")
+            .expect_err("annotate should fail");
+
+        // ASSERT
+        assert!(matches!(error, OciError::Parse(_)));
+    }
+
+    #[test]
+    fn with_annotation_preserves_empty_manifests_without_adding_layers() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"manifests":[]}"#;
+        let expected =
+            r#"{"annotations":{"dev.example.sizes":"{}"},"manifests":[],"schemaVersion":2}"#;
+
+        // ACT
+        let (body, _) =
+            with_annotation(manifest_json, "dev.example.sizes", "{}").expect("annotate manifest");
+
+        // ASSERT
+        assert_eq!(String::from_utf8(body).expect("utf8 body"), expected);
+    }
+
+    #[test]
+    fn with_annotation_preserves_absent_layers_and_schema_version() {
+        // ARRANGE
+        let manifest_json = r#"{"mediaType":"application/vnd.oci.artifact.manifest.v1+json"}"#;
+        let expected = r#"{"annotations":{"dev.example.sizes":"{}"},"mediaType":"application/vnd.oci.artifact.manifest.v1+json"}"#;
+
+        // ACT
+        let (body, content_type) =
+            with_annotation(manifest_json, "dev.example.sizes", "{}").expect("annotate manifest");
+
+        // ASSERT
+        assert_eq!(String::from_utf8(body).expect("utf8 body"), expected);
+        assert_eq!(
+            content_type,
+            "application/vnd.oci.artifact.manifest.v1+json"
+        );
+    }
+
+    #[test]
+    fn with_annotation_preserves_explicit_empty_layers() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"layers":[]}"#;
+        let expected =
+            r#"{"annotations":{"dev.example.sizes":"{}"},"layers":[],"schemaVersion":2}"#;
+
+        // ACT
+        let (body, _) =
+            with_annotation(manifest_json, "dev.example.sizes", "{}").expect("annotate manifest");
+
+        // ASSERT
+        assert_eq!(String::from_utf8(body).expect("utf8 body"), expected);
+    }
+
+    #[test]
+    fn with_annotation_preserves_missing_descriptor_size() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"config":{"digest":"sha256:cfg"},"layers":[{"digest":"sha256:layer"}]}"#;
+        let expected = r#"{"annotations":{"dev.example.sizes":"{}"},"config":{"digest":"sha256:cfg"},"layers":[{"digest":"sha256:layer"}],"schemaVersion":2}"#;
+
+        // ACT
+        let (body, _) =
+            with_annotation(manifest_json, "dev.example.sizes", "{}").expect("annotate manifest");
+
+        // ASSERT
+        assert_eq!(String::from_utf8(body).expect("utf8 body"), expected);
+    }
+
+    #[test]
+    fn parse_rejects_null_annotations() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"annotations":null}"#;
+
+        // ACT
+        let result = parse(manifest_json);
+
+        // ASSERT
+        assert!(matches!(result, Err(OciError::Parse(_))));
+    }
+
+    #[test]
+    fn with_annotation_serializes_typed_fields_and_preserves_extras() {
+        // ARRANGE
+        let manifest_json = r#"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:cfg","size":1},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":"sha256:layer","size":2,"urls":["https://example"],"annotations":{"keep":"yes"}}],"artifactType":"application/x","custom":true,"subject":{"digest":"sha256:subj","size":3}}"#;
+        let expected = r#"{"annotations":{"dev.example.sizes":"{}"},"artifactType":"application/x","config":{"digest":"sha256:cfg","mediaType":"application/vnd.oci.image.config.v1+json","size":1},"custom":true,"layers":[{"annotations":{"keep":"yes"},"digest":"sha256:layer","mediaType":"application/vnd.oci.image.layer.v1.tar","size":2,"urls":["https://example"]}],"mediaType":"application/vnd.oci.image.manifest.v1+json","schemaVersion":2,"subject":{"digest":"sha256:subj","size":3}}"#;
+
+        // ACT
+        let (body, content_type) =
+            with_annotation(manifest_json, "dev.example.sizes", "{}").expect("annotate manifest");
+
+        // ASSERT
+        assert_eq!(String::from_utf8(body).expect("utf8 body"), expected);
+        assert_eq!(content_type, "application/vnd.oci.image.manifest.v1+json");
     }
 }

@@ -1,12 +1,10 @@
 //! Repacks a published image's layers into eStargz, in place.
 
 use oci::digest::sha256_hex;
-use oci::media::{
-    DOCKER_MANIFEST_LIST_TYPE, DOCKER_MANIFEST_TYPE, OCI_IMAGE_INDEX_TYPE, OCI_MANIFEST_TYPE,
-};
+use oci::media::OCI_MANIFEST_TYPE;
+use oci::model::Manifest;
 use oci_client::client::Client;
 use oci_client::manifest;
-use serde_json::Value;
 
 use super::platform;
 use crate::error::{KociError, Result};
@@ -31,18 +29,18 @@ pub(crate) async fn run(
     });
     let tags = upload::effective_tags(client, tags)?;
     let reference = client.image().manifest_ref.clone();
-    let root_json = manifest::fetch(client, &reference).await?;
-    let root = oci::manifest::parse_bytes(&root_json)?;
-    let media = media_type(&root_json);
+    let root_bytes = manifest::fetch(client, &reference).await?;
+    let root = oci::manifest::parse_bytes(&root_bytes)?;
+    let media = oci::media::canonical_manifest_type(root.media_type.as_deref());
 
-    let (body, digest) = if root.manifests.is_empty() {
+    let (body, digest) = if root.manifests().is_empty() {
         reporter.report(Event::IndexFetched { platforms: 1 });
-        repack_manifest(client, &root_json, reporter).await?
+        repack_manifest(client, &root, reporter).await?
     } else {
         reporter.report(Event::IndexFetched {
-            platforms: root.manifests.len(),
+            platforms: root.manifests().len(),
         });
-        repack_index(client, &root_json, reporter).await?
+        repack_index(client, root, reporter).await?
     };
     for tag in &tags {
         manifest::put(client, tag, media, body.clone()).await?;
@@ -58,46 +56,36 @@ pub(crate) async fn run(
 
 async fn repack_index(
     client: &Client,
-    root_json: &[u8],
+    mut index: Manifest,
     reporter: &dyn Reporter,
 ) -> Result<(Vec<u8>, String)> {
-    let mut index: Value = serde_json::from_slice(root_json)?;
-    let lines = index
-        .get_mut("manifests")
-        .and_then(Value::as_array_mut)
+    let manifests = index
+        .manifests
+        .as_mut()
         .ok_or_else(|| KociError::PushError("index without manifests".to_owned()))?;
-
-    let total = lines.len();
+    let total = manifests.len();
     reporter.report(Event::PhaseStarted {
         phase: Phase::RepackPlatforms,
         label: "Repacking platforms",
         total: u64::try_from(total).unwrap_or(u64::MAX),
         unit: Unit::Items,
     });
-    for (position, line) in lines.iter_mut().enumerate() {
-        let source = line
-            .get("digest")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| KociError::PushError("index line without digest".to_owned()))?;
-        let _arch = line
-            .get("platform")
-            .and_then(|platform| platform.get("architecture"))
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
+    for (position, descriptor) in manifests.iter_mut().enumerate() {
+        let source = descriptor.digest.clone();
         reporter.report(Event::Progress {
             phase: Phase::RepackPlatforms,
             current: u64::try_from(position.saturating_add(1)).unwrap_or(u64::MAX),
             total: u64::try_from(total).unwrap_or(u64::MAX),
         });
-        let platform_json = manifest::fetch(client, &source).await?;
-        let (body, digest) = repack_manifest(client, &platform_json, reporter).await?;
-        let size = body.len();
+        let platform_bytes = manifest::fetch(client, &source).await?;
+        let platform = oci::manifest::parse_bytes(&platform_bytes)?;
+        let (body, digest) = repack_manifest(client, &platform, reporter).await?;
+        let size = upload::blob_size(body.len())?;
         manifest::put(client, &digest, OCI_MANIFEST_TYPE, body).await?;
 
-        line["digest"] = Value::String(digest);
-        line["size"] = Value::from(size);
-        line["mediaType"] = Value::String(OCI_MANIFEST_TYPE.to_owned());
+        descriptor.digest = digest;
+        descriptor.size = Some(size);
+        descriptor.media_type = Some(OCI_MANIFEST_TYPE.to_owned());
     }
 
     let bytes = serde_json::to_vec(&index)?;
@@ -108,10 +96,9 @@ async fn repack_index(
 
 async fn repack_manifest(
     client: &Client,
-    manifest_json: &[u8],
+    manifest: &Manifest,
     reporter: &dyn Reporter,
 ) -> Result<(Vec<u8>, String)> {
-    let manifest = oci::manifest::parse_bytes(manifest_json)?;
     let config = manifest
         .config
         .as_ref()
@@ -120,22 +107,9 @@ async fn repack_manifest(
     platform::repack(
         client,
         config,
-        &manifest.layers,
+        manifest.layers(),
         manifest.annotations.as_ref(),
         reporter,
     )
     .await
-}
-
-fn media_type(json: &[u8]) -> &'static str {
-    let Ok(value) = serde_json::from_slice::<Value>(json) else {
-        return OCI_MANIFEST_TYPE;
-    };
-
-    match value.get("mediaType").and_then(Value::as_str) {
-        Some(OCI_IMAGE_INDEX_TYPE) => OCI_IMAGE_INDEX_TYPE,
-        Some(DOCKER_MANIFEST_LIST_TYPE) => DOCKER_MANIFEST_LIST_TYPE,
-        Some(DOCKER_MANIFEST_TYPE) => DOCKER_MANIFEST_TYPE,
-        _ => OCI_MANIFEST_TYPE,
-    }
 }
