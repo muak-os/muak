@@ -35,6 +35,7 @@ members = [
 
     "libs/tui",
     "libs/sandbox",
+    "libs/byte-access",
 
     "libs/network/afpacket-linux",
     "libs/network/dhcp-client",
