@@ -18,6 +18,6 @@ message ServiceState {
   string status = 2;
   uint32 restarts = 3;
   optional int32 pid = 4;
-  string health = 5;
-  string last_message = 6;
+  optional string health = 5;
+  optional string last_message = 6;
 }

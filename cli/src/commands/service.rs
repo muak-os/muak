@@ -99,20 +99,18 @@ fn row(state: &ServiceState) -> [String; 6] {
     [
         state.name.clone(),
         state.status.clone(),
-        if state.health.is_empty() {
-            ABSENT.to_owned()
-        } else {
-            state.health.clone()
-        },
+        state
+            .health
+            .as_deref()
+            .map_or_else(|| ABSENT.to_owned(), str::to_owned),
         state
             .pid
             .map_or_else(|| ABSENT.to_owned(), |pid| pid.to_string()),
         state.restarts.to_string(),
-        if state.last_message.is_empty() {
-            ABSENT.to_owned()
-        } else {
-            state.last_message.clone()
-        },
+        state
+            .last_message
+            .as_deref()
+            .map_or_else(|| ABSENT.to_owned(), str::to_owned),
     ]
 }
 
@@ -126,14 +124,14 @@ mod tests {
             status: status.to_owned(),
             restarts,
             pid: Some(42_i32),
-            health: "healthy".to_owned(),
-            last_message: String::new(),
+            health: Some("healthy".to_owned()),
+            last_message: None,
         }
     }
 
     fn reported(name: &str, message: &str) -> ServiceState {
         ServiceState {
-            last_message: message.to_owned(),
+            last_message: Some(message.to_owned()),
             ..state(name, "ready", 0)
         }
     }
@@ -141,7 +139,7 @@ mod tests {
     fn unreported(name: &str) -> ServiceState {
         ServiceState {
             pid: None,
-            health: String::new(),
+            health: None,
             ..state(name, "pending", 0)
         }
     }
@@ -166,8 +164,8 @@ mod tests {
             unreported("beta"),
             ServiceState {
                 pid: Some(7_i32),
-                health: "degraded".to_owned(),
-                last_message: "syncing".to_owned(),
+                health: Some("degraded".to_owned()),
+                last_message: Some("syncing".to_owned()),
                 ..state("gamma", "starting", 1)
             },
         ];
@@ -232,6 +230,28 @@ mod tests {
 
         // ASSERT
         assert_eq!(rows[0][5], "ready to serve");
+    }
+
+    #[test]
+    fn rows_keep_a_present_empty_value_distinct_from_an_absent_field() {
+        // ARRANGE
+        let states = [
+            ServiceState {
+                health: Some(String::new()),
+                last_message: Some(String::new()),
+                ..state("alpha", "ready", 0)
+            },
+            unreported("beta"),
+        ];
+
+        // ACT
+        let rows = rows(&states);
+
+        // ASSERT
+        assert_eq!(rows[0][2], "");
+        assert_eq!(rows[0][5], "");
+        assert_eq!(rows[1][2], "-");
+        assert_eq!(rows[1][5], "-");
     }
 
     #[test]

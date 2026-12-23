@@ -36,10 +36,8 @@ fn to_proto(state: State) -> ProtoState {
         status: state.status.to_string(),
         restarts: state.restarts,
         pid: state.pid,
-        health: state
-            .health
-            .map_or_else(String::new, |health| health.as_str().to_owned()),
-        last_message: state.last_message.unwrap_or_default(),
+        health: state.health.map(|health| health.as_str().to_owned()),
+        last_message: state.last_message,
     }
 }
 
@@ -100,18 +98,66 @@ mod tests {
         assert_eq!(states.get(1).map(|state| state.restarts), Some(0));
         assert_eq!(states.first().and_then(|state| state.pid), Some(42_i32));
         assert_eq!(
-            states.first().map(|state| state.health.as_str()),
+            states.first().and_then(|state| state.health.as_deref()),
             Some("healthy")
         );
         assert_eq!(
-            states.first().map(|state| state.last_message.as_str()),
+            states
+                .first()
+                .and_then(|state| state.last_message.as_deref()),
             Some("ready to serve")
         );
         assert_eq!(states.get(1).and_then(|state| state.pid), None);
-        assert_eq!(states.get(1).map(|state| state.health.as_str()), Some(""));
         assert_eq!(
-            states.get(1).map(|state| state.last_message.as_str()),
-            Some("")
+            states.get(1).and_then(|state| state.health.as_deref()),
+            None
+        );
+        assert_eq!(
+            states
+                .get(1)
+                .and_then(|state| state.last_message.as_deref()),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn list_service_states_preserves_a_present_empty_last_message() {
+        // ARRANGE
+        let (_tx, rx) = watch::channel(vec![
+            State {
+                name: "alpha".to_owned(),
+                status: Status::Ready,
+                restarts: 0,
+                pid: None,
+                health: Some(Health::Healthy),
+                last_message: Some(String::new()),
+            },
+            State {
+                name: "beta".to_owned(),
+                status: Status::Ready,
+                restarts: 0,
+                pid: None,
+                health: Some(Health::Healthy),
+                last_message: None,
+            },
+        ]);
+        let adapter = Adapter { rx };
+
+        // ACT
+        let response = adapter
+            .list_service_states(Request::new(ListServiceStatesRequest {}))
+            .await
+            .expect("list_service_states failed");
+
+        // ASSERT
+        let states = response.into_inner().states;
+        assert_eq!(
+            states.first().map(|state| state.last_message.as_deref()),
+            Some(Some(""))
+        );
+        assert_eq!(
+            states.get(1).map(|state| state.last_message.as_deref()),
+            Some(None)
         );
     }
 

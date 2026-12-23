@@ -220,8 +220,8 @@ mod tests {
             status: status.to_owned(),
             restarts: 0,
             pid: None,
-            health: String::new(),
-            last_message: String::new(),
+            health: None,
+            last_message: None,
         }
     }
 
