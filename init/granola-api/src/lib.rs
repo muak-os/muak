@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 pub mod log;
+pub mod notify;
 pub mod service;
 
 use core::str::FromStr;
