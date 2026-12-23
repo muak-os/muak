@@ -1,5 +1,6 @@
 //! VM actor state and command processing.
 
+use core::num::NonZeroI32;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -42,7 +43,7 @@ pub(super) struct VmActor {
 struct VmEntry {
     config: VmConfig,
     state: VmState,
-    pid: Option<u32>,
+    pid: Option<NonZeroI32>,
     tap_device: Option<TapDevice>,
     created_at: i64,
     started_at: Option<i64>,
@@ -57,9 +58,7 @@ impl VmEntry {
             name: self.config.name.clone(),
             state: self.state.into(),
             config: Some(self.config.clone()),
-            pid: self
-                .pid
-                .map_or(0_i32, |pid| i32::try_from(pid).unwrap_or(0_i32)),
+            pid: self.pid.map_or(0, NonZeroI32::get),
             created_at: self.created_at,
             started_at: self.started_at.unwrap_or(0),
             tap_device: self

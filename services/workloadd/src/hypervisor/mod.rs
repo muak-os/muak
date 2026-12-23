@@ -2,12 +2,14 @@ pub(crate) mod cloud_hypervisor;
 pub(crate) mod firecracker;
 pub(crate) mod qemu;
 
+use core::num::NonZeroI32;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use cloud_hypervisor::Driver as CloudHypervisorDriver;
 use firecracker::Driver as FirecrackerDriver;
 use qemu::Driver as QemuDriver;
+use rustix::process::{Pid, Signal, kill_process};
 
 use crate::proto::vm::Hypervisor as HypervisorType;
 
@@ -34,7 +36,7 @@ pub(crate) struct DiskConfig {
 
 #[derive(Debug)]
 pub(crate) struct VmProcess {
-    pub pid: u32,
+    pub pid: NonZeroI32,
 }
 
 pub(crate) enum Backend {
@@ -52,13 +54,31 @@ impl Backend {
         }
     }
 
-    pub(crate) fn stop(&self, pid: u32, force: bool) -> Result<()> {
+    pub(crate) fn stop(&self, pid: NonZeroI32, force: bool) -> Result<()> {
         match *self {
             Backend::Firecracker(_) => FirecrackerDriver::stop(pid, force),
             Backend::CloudHypervisor(_) => CloudHypervisorDriver::stop(pid, force),
             Backend::Qemu(_) => QemuDriver::stop(pid, force),
         }
     }
+}
+
+pub(crate) fn child_pid(id: Option<u32>) -> Result<NonZeroI32> {
+    let raw = id.ok_or_else(|| anyhow::anyhow!("Failed to get child PID"))?;
+    let pid = i32::try_from(raw)
+        .ok()
+        .and_then(NonZeroI32::new)
+        .with_context(|| format!("Invalid child PID: {raw}"))?;
+
+    Ok(pid)
+}
+
+pub(crate) fn terminate(pid: NonZeroI32, force: bool) -> Result<()> {
+    let signal = if force { Signal::KILL } else { Signal::TERM };
+    let raw = Pid::from_raw(pid.get()).ok_or_else(|| anyhow::anyhow!("Invalid PID: {pid}"))?;
+    kill_process(raw, signal)?;
+
+    Ok(())
 }
 
 pub(crate) fn create(hypervisor_type: HypervisorType) -> Backend {
