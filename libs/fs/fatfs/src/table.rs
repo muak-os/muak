@@ -3,56 +3,76 @@
 use core::io::Write;
 
 use crate::cluster::Map;
-use crate::error::Result;
+use crate::error::{FatError, Result};
 use crate::sector::{self, BYTES, Sink};
-use crate::types::{FAT_ENTRY_SIZE, FAT32_EOC, FatLayout, ROOT_CLUSTER, SECTOR_SIZE};
+use crate::types::{
+    FAT_ENTRY_SIZE, FAT32_EOC, FatLayout, ROOT_CLUSTER, SECTOR_SIZE, image_overflow,
+};
+use crate::units::ClusterId;
 
 /// Streams one FAT copy, including the reserved entries and the zero tail.
 pub(crate) fn emit<W: Write>(writer: &mut W, map: &Map<'_>, layout: &FatLayout) -> Result<()> {
-    let total_entries = layout.data_cluster_count.wrapping_add(2);
-    let fat_bytes = layout.fat_sectors.wrapping_mul(SECTOR_SIZE);
+    let total_entries = layout
+        .data_cluster_count
+        .checked_add(2)
+        .ok_or(FatError::ClusterOverflow)?;
+    let fat_bytes = layout
+        .fat_sectors
+        .checked_mul(SECTOR_SIZE)
+        .ok_or_else(image_overflow)?;
     let mut sink = Sink::new(writer);
     sink.push(&0x0FFF_FFF8_u32.to_le_bytes())?;
     sink.push(&FAT32_EOC.to_le_bytes())?;
-    let mut next = 2_u64;
+    let mut next = ROOT_CLUSTER;
     for i in 0..map.dir_len() {
-        let start = u64::from(map.dir_start(i).unwrap_or(0));
-        let count = u64::from(map.dir_count(i).unwrap_or(0));
+        let start = map.dir_start(i).ok_or(FatError::ClusterIndexOutOfRange)?;
+        let count = u64::from(map.dir_count(i).ok_or(FatError::ClusterCountOverflow)?);
         emit_chain(&mut sink, &mut next, start, count)?;
     }
     for i in 0..map.file_len() {
-        let start = u64::from(map.file_start(i).unwrap_or(ROOT_CLUSTER));
-        let count = map.file_count(i).unwrap_or(0);
+        let start = map.file_start(i).ok_or(FatError::ClusterIndexOutOfRange)?;
+        let count = map.file_count(i).ok_or(FatError::ClusterOverflow)?;
         emit_chain(&mut sink, &mut next, start, count)?;
     }
-    push_zeroes(&mut sink, total_entries.saturating_sub(next))?;
+    let tail_entries = total_entries
+        .checked_sub(u64::from(next.get()))
+        .ok_or(FatError::ClusterOverflow)?;
+    push_zeroes(&mut sink, tail_entries)?;
     let written = sink.finish()?;
-    debug_assert!(written <= fat_bytes, "the FAT copy must fit its sectors");
-    sector::write_zeros(writer, fat_bytes.saturating_sub(written))?;
+    let tail_bytes = fat_bytes.checked_sub(written).ok_or_else(image_overflow)?;
+    sector::write_zeros(writer, tail_bytes)?;
 
     Ok(())
 }
 
 fn emit_chain<W: Write>(
     sink: &mut Sink<'_, W>,
-    next: &mut u64,
-    start: u64,
+    next: &mut ClusterId,
+    start: ClusterId,
     count: u64,
 ) -> Result<()> {
-    debug_assert!(
-        start >= *next,
-        "FAT chains must be ascending and non-overlapping"
-    );
-    push_zeroes(sink, start.saturating_sub(*next))?;
+    let last = start
+        .checked_add(count.saturating_sub(1))
+        .ok_or(FatError::ClusterOverflow)?;
+    let after = start.checked_add(count).ok_or(FatError::ClusterOverflow)?;
+    let gap = start
+        .get()
+        .checked_sub(next.get())
+        .ok_or(FatError::ClusterOverflow)?;
+    push_zeroes(sink, u64::from(gap))?;
     for j in 0..count {
-        let value = if j.wrapping_add(1) < count {
-            u32::try_from(start.wrapping_add(j).wrapping_add(1)).unwrap_or(FAT32_EOC)
-        } else {
+        let cluster = start.checked_add(j).ok_or(FatError::ClusterOverflow)?;
+        let value = if cluster == last {
             FAT32_EOC
+        } else {
+            cluster
+                .checked_next()
+                .ok_or(FatError::ClusterOverflow)?
+                .get()
         };
         sink.push(&value.to_le_bytes())?;
     }
-    *next = start.saturating_add(count);
+    *next = after;
 
     Ok(())
 }
@@ -60,12 +80,14 @@ fn emit_chain<W: Write>(
 fn push_zeroes<W: Write>(sink: &mut Sink<'_, W>, entries: u64) -> Result<()> {
     let sector = u64::try_from(BYTES).unwrap_or(u64::MAX);
     let zeros = [0_u8; BYTES];
-    let mut rem = entries.wrapping_mul(FAT_ENTRY_SIZE);
+    let mut rem = entries
+        .checked_mul(FAT_ENTRY_SIZE)
+        .ok_or(FatError::ClusterOverflow)?;
     while rem > 0 {
         let chunk = rem.min(sector);
         let n = usize::try_from(chunk).unwrap_or(BYTES);
         sink.push(zeros.get(..n).unwrap_or(&[]))?;
-        rem = rem.saturating_sub(chunk);
+        rem = rem.checked_sub(chunk).ok_or(FatError::ClusterOverflow)?;
     }
 
     Ok(())
@@ -79,6 +101,7 @@ mod tests {
 
     use super::*;
     use crate::arena::ClusterRegions;
+    use crate::units::SectorCount;
 
     fn sample_map<'w>(
         dir_starts: &'w mut [u64],
@@ -112,10 +135,10 @@ mod tests {
             &mut file_counts,
         );
         let layout = FatLayout {
-            total_sectors: 520,
-            reserved_sectors: 8,
-            fat_sectors: 1,
-            spc: 1,
+            total_sectors: SectorCount::new(520),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(1),
+            spc: SectorCount::new(1),
             data_cluster_count: 8,
         };
         let mut out = Vec::new();
@@ -138,9 +161,9 @@ mod tests {
         ];
         assert_eq!(out.len(), 512, "one FAT sector");
         for (index, &entry) in entries.iter().enumerate() {
-            let offset = index.saturating_mul(4);
+            let offset = index * 4;
             assert_eq!(
-                out.get(offset..offset.saturating_add(4)),
+                out.get(offset..offset + 4),
                 Some(&entry.to_le_bytes()[..]),
                 "entry {index}"
             );
@@ -164,10 +187,10 @@ mod tests {
             &mut file_counts,
         );
         let layout = FatLayout {
-            total_sectors: 32,
-            reserved_sectors: 8,
-            fat_sectors: 1,
-            spc: 1,
+            total_sectors: SectorCount::new(32),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(1),
+            spc: SectorCount::new(1),
             data_cluster_count: 8,
         };
         let mut out = Vec::new();
@@ -179,9 +202,9 @@ mod tests {
         let entries = [0x0FFF_FFF8_u32, FAT32_EOC, FAT32_EOC, 0, 0, 6, 7, FAT32_EOC];
         assert_eq!(out.len(), 512, "one FAT sector");
         for (index, &entry) in entries.iter().enumerate() {
-            let offset = index.saturating_mul(4);
+            let offset = index * 4;
             assert_eq!(
-                out.get(offset..offset.saturating_add(4)),
+                out.get(offset..offset + 4),
                 Some(&entry.to_le_bytes()[..]),
                 "entry {index}"
             );
@@ -205,10 +228,10 @@ mod tests {
             &mut file_counts,
         );
         let layout = FatLayout {
-            total_sectors: 32,
-            reserved_sectors: 8,
-            fat_sectors: 1,
-            spc: 1,
+            total_sectors: SectorCount::new(32),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(1),
+            spc: SectorCount::new(1),
             data_cluster_count: 8,
         };
         let mut out = Vec::new();
@@ -220,9 +243,9 @@ mod tests {
         let entries = [0x0FFF_FFF8_u32, FAT32_EOC, FAT32_EOC, 0, 0, 0, FAT32_EOC, 0];
         assert_eq!(out.len(), 512, "one FAT sector");
         for (index, &entry) in entries.iter().enumerate() {
-            let offset = index.saturating_mul(4);
+            let offset = index * 4;
             assert_eq!(
-                out.get(offset..offset.saturating_add(4)),
+                out.get(offset..offset + 4),
                 Some(&entry.to_le_bytes()[..]),
                 "entry {index}"
             );
@@ -231,6 +254,64 @@ mod tests {
             out.get(32..)
                 .is_some_and(|tail| tail.iter().all(|&byte| byte == 0)),
             "the bytes after the entries must be zero"
+        );
+    }
+
+    #[test]
+    fn emit_rejects_cluster_ids_above_the_fat32_range() {
+        // ARRANGE
+        let (mut dir_starts, mut dir_counts) = ([0x0FFF_FFF7_u64], [1_u64]);
+        let (mut file_starts, mut file_counts) = ([0_u64; 0], [0_u64; 0]);
+        let map = sample_map(
+            &mut dir_starts,
+            &mut dir_counts,
+            &mut file_starts,
+            &mut file_counts,
+        );
+        let layout = FatLayout {
+            total_sectors: SectorCount::new(32),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(1),
+            spc: SectorCount::new(1),
+            data_cluster_count: 8,
+        };
+        let mut out = Vec::new();
+
+        // ACT
+        let result = emit(&mut out, &map, &layout);
+
+        // ASSERT
+        assert!(matches!(result, Err(FatError::ClusterIndexOutOfRange)));
+    }
+
+    #[test]
+    fn emit_rejects_chain_links_past_the_fat32_range() {
+        // ARRANGE
+        let (mut dir_starts, mut dir_counts) = ([0x0FFF_FFF6_u64], [2_u64]);
+        let (mut file_starts, mut file_counts) = ([0_u64; 0], [0_u64; 0]);
+        let map = sample_map(
+            &mut dir_starts,
+            &mut dir_counts,
+            &mut file_starts,
+            &mut file_counts,
+        );
+        let layout = FatLayout {
+            total_sectors: SectorCount::new(32),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(1),
+            spc: SectorCount::new(1),
+            data_cluster_count: 0x0FFF_FFF6,
+        };
+        let mut out = Vec::new();
+
+        // ACT
+        let result = emit(&mut out, &map, &layout);
+
+        // ASSERT
+        assert!(matches!(result, Err(FatError::ClusterOverflow)));
+        assert!(
+            out.is_empty(),
+            "an invalid chain must be rejected before streaming its zero gap"
         );
     }
 }

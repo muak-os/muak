@@ -4,13 +4,14 @@ use core::iter::FusedIterator;
 use core::ops::RangeInclusive;
 
 use super::super::partition::Partition;
+use super::super::units::{Lba, SectorCount};
 use super::{ENTRIES_BYTES, ENTRIES_COUNT, Table};
 
 /// Iterator over the free LBA regions of a table.
 pub struct Regions<'a> {
     entries: &'a [u8; ENTRIES_BYTES],
-    cursor: u64,
-    last_usable: u64,
+    cursor: Lba,
+    last_usable: Lba,
     done: bool,
 }
 
@@ -18,8 +19,8 @@ impl<'a> Regions<'a> {
     pub(crate) const fn new(table: &'a Table<'_>) -> Self {
         Self {
             entries: table.entries(),
-            cursor: table.first_usable_lba(),
-            last_usable: table.last_usable_lba(),
+            cursor: Lba::new(table.first_usable_lba()),
+            last_usable: Lba::new(table.last_usable_lba()),
             done: false,
         }
     }
@@ -27,15 +28,15 @@ impl<'a> Regions<'a> {
     fn next_used(&self) -> Option<Partition> {
         (0..ENTRIES_COUNT)
             .filter_map(|index| {
-                let number = u32::try_from(index).ok()?.saturating_add(1);
+                let number = u32::try_from(index).ok()?.checked_add(1)?;
                 Partition::decode(number, self.entries)
             })
-            .filter(|partition| partition.ending_lba >= self.cursor)
+            .filter(|partition| partition.ending_lba >= self.cursor.get())
             .min_by_key(|partition| partition.starting_lba)
     }
 
-    const fn advance(&mut self, next_cursor: u64) {
-        if next_cursor > self.cursor {
+    const fn advance(&mut self, next_cursor: Lba) {
+        if next_cursor.get() > self.cursor.get() {
             self.cursor = next_cursor;
         } else {
             self.done = true;
@@ -49,14 +50,22 @@ impl<'a> Regions<'a> {
         }
         let Some(used) = self.next_used() else {
             self.done = true;
-            return Some(self.cursor..=self.last_usable);
+            return Some(self.cursor.get()..=self.last_usable.get());
         };
-        let next_cursor = used.ending_lba.saturating_add(1);
-        let region = (used.starting_lba > self.cursor)
-            .then(|| self.cursor..=used.starting_lba.saturating_sub(1).min(self.last_usable));
-        self.advance(next_cursor);
+        let used_start = Lba::new(used.starting_lba);
+        let used_end = Lba::new(used.ending_lba);
+        let next_cursor = used_end.checked_add(SectorCount::new(1));
+        let region = (used_start > self.cursor).then(|| {
+            used_start
+                .checked_sub(SectorCount::new(1))
+                .map(|end| self.cursor.get()..=end.get().min(self.last_usable.get()))
+        });
+        match next_cursor {
+            Some(next_cursor) => self.advance(next_cursor),
+            None => self.done = true,
+        }
 
-        region
+        region.flatten()
     }
 }
 

@@ -1,8 +1,9 @@
 //! FAT32 boot sector and `FSInfo` encoding.
 
+use crate::error::Result;
 use crate::types::{
     BACKUP_BOOT_SECTOR, FAT_COUNT, FSINFO_SECTOR, FatLayout, FsInfo, ROOT_CLUSTER, SECTOR_SIZE,
-    VOLUME_ID, VolumeLabel,
+    VOLUME_ID, VolumeLabel, image_overflow,
 };
 
 // Bytes in one sector.
@@ -37,8 +38,15 @@ const CODE: [u8; 129] = [
 ];
 
 /// Encodes the boot sector of a FAT32 volume.
-pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> [u8; SECTOR_BYTES] {
+pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> Result<[u8; SECTOR_BYTES]> {
     let mut boot = [0_u8; SECTOR_BYTES];
+    let spc = u8::try_from(layout.spc.get()).map_err(|_conversion_error| image_overflow())?;
+    let reserved = u16::try_from(layout.reserved_sectors.get())
+        .map_err(|_conversion_error| image_overflow())?;
+    let total_sectors =
+        u32::try_from(layout.total_sectors.get()).map_err(|_conversion_error| image_overflow())?;
+    let fat_sectors =
+        u32::try_from(layout.fat_sectors.get()).map_err(|_conversion_error| image_overflow())?;
     put(&mut boot, 0, &[0xEB, 0x58, 0x90]);
     put(&mut boot, 3, b"MSWIN4.1");
     put(
@@ -46,31 +54,15 @@ pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> [u8; SECTOR_BYTE
         11,
         &u16::try_from(SECTOR_SIZE).unwrap_or(0).to_le_bytes(),
     );
-    put(&mut boot, 13, &[u8::try_from(layout.spc).unwrap_or(1)]);
-    put(
-        &mut boot,
-        14,
-        &u16::try_from(layout.reserved_sectors)
-            .unwrap_or(0)
-            .to_le_bytes(),
-    );
+    put(&mut boot, 13, &[spc]);
+    put(&mut boot, 14, &reserved.to_le_bytes());
     put(&mut boot, 16, &[u8::try_from(FAT_COUNT).unwrap_or(0)]);
     put(&mut boot, 21, &[MEDIA]);
     put(&mut boot, 24, &SECTORS_PER_TRACK.to_le_bytes());
     put(&mut boot, 26, &HEADS.to_le_bytes());
-    put(
-        &mut boot,
-        32,
-        &u32::try_from(layout.total_sectors)
-            .unwrap_or(0)
-            .to_le_bytes(),
-    );
-    put(
-        &mut boot,
-        36,
-        &u32::try_from(layout.fat_sectors).unwrap_or(0).to_le_bytes(),
-    );
-    put(&mut boot, 44, &ROOT_CLUSTER.to_le_bytes());
+    put(&mut boot, 32, &total_sectors.to_le_bytes());
+    put(&mut boot, 36, &fat_sectors.to_le_bytes());
+    put(&mut boot, 44, &ROOT_CLUSTER.get().to_le_bytes());
     put(&mut boot, 48, &FSINFO_SECTOR.to_le_bytes());
     put(&mut boot, 50, &BACKUP_BOOT_SECTOR.to_le_bytes());
     put(&mut boot, 64, &[DRIVE_NUMBER]);
@@ -81,7 +73,7 @@ pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> [u8; SECTOR_BYTE
     put(&mut boot, 90, &CODE);
     put(&mut boot, 510, &[0x55, 0xAA]);
 
-    boot
+    Ok(boot)
 }
 
 /// Encodes the `FSInfo` sector of a FAT32 volume.
@@ -97,7 +89,9 @@ pub(crate) fn fsinfo(info: FsInfo) -> [u8; SECTOR_BYTES] {
 }
 
 fn put(buf: &mut [u8], offset: usize, src: &[u8]) {
-    let end = offset.saturating_add(src.len());
+    let Some(end) = offset.checked_add(src.len()) else {
+        return;
+    };
     if let Some(slot) = buf.get_mut(offset..end) {
         slot.copy_from_slice(src);
     }
@@ -107,25 +101,30 @@ fn put(buf: &mut [u8], offset: usize, src: &[u8]) {
 mod tests {
     use super::*;
     use crate::types::FAT_ENTRY_SIZE;
+    use crate::units::SectorCount;
 
     fn sample_layout() -> FatLayout {
         FatLayout {
-            total_sectors: 139_528,
-            reserved_sectors: 8,
-            fat_sectors: 546,
-            spc: 2,
+            total_sectors: SectorCount::new(139_528),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(546),
+            spc: SectorCount::new(2),
             data_cluster_count: 69_214,
         }
     }
 
     fn read_u16(buf: &[u8], offset: usize) -> u16 {
-        buf.get(offset..offset.saturating_add(2))
+        offset
+            .checked_add(2)
+            .and_then(|end| buf.get(offset..end))
             .and_then(|bytes| bytes.try_into().ok())
             .map_or(0, u16::from_le_bytes)
     }
 
     fn read_u32(buf: &[u8], offset: usize) -> u32 {
-        buf.get(offset..offset.saturating_add(4))
+        offset
+            .checked_add(4)
+            .and_then(|end| buf.get(offset..end))
             .and_then(|bytes| bytes.try_into().ok())
             .map_or(0, u32::from_le_bytes)
     }
@@ -137,7 +136,7 @@ mod tests {
         let label = VolumeLabel::DEFAULT;
 
         // ACT
-        let boot = sector(&layout, label);
+        let boot = sector(&layout, label).expect("boot sector must encode");
 
         // ASSERT
         assert_eq!(boot.get(0..3), Some(&[0xEB, 0x58, 0x90][..]), "jump");
@@ -151,7 +150,7 @@ mod tests {
         assert_eq!(read_u16(&boot, 22), 0, "FAT size 16 (FAT32)");
         assert_eq!(read_u32(&boot, 32), 139_528, "total sectors");
         assert_eq!(read_u32(&boot, 36), 546, "FAT size 32");
-        assert_eq!(read_u32(&boot, 44), ROOT_CLUSTER, "root cluster");
+        assert_eq!(read_u32(&boot, 44), ROOT_CLUSTER.get(), "root cluster");
         assert_eq!(read_u16(&boot, 48), FSINFO_SECTOR, "FSInfo sector");
         assert_eq!(read_u16(&boot, 50), BACKUP_BOOT_SECTOR, "backup sector");
         assert_eq!(boot.get(64), Some(&DRIVE_NUMBER), "drive number");
@@ -176,19 +175,27 @@ mod tests {
         let layout = sample_layout();
 
         // ACT
-        let boot = sector(&layout, VolumeLabel::DEFAULT);
+        let boot = sector(&layout, VolumeLabel::DEFAULT).expect("boot sector must encode");
 
         // ASSERT
         let reserved = u64::from(read_u16(&boot, 14));
-        let fats = u64::from(read_u32(&boot, 36)).saturating_mul(2);
+        let fats = u64::from(read_u32(&boot, 36))
+            .checked_mul(2)
+            .expect("two FAT sectors must fit");
         let clusters = u64::from(read_u32(&boot, 32))
-            .saturating_sub(reserved)
-            .saturating_sub(fats)
+            .checked_sub(reserved)
+            .and_then(|sectors| sectors.checked_sub(fats))
+            .expect("reserved and FAT sectors must fit")
             .div_euclid(2);
         assert_eq!(clusters, layout.data_cluster_count, "data clusters");
         assert!(
-            u64::from(read_u32(&boot, 36)).saturating_mul(SECTOR_SIZE)
-                >= layout.data_cluster_count.saturating_mul(FAT_ENTRY_SIZE),
+            u64::from(read_u32(&boot, 36))
+                .checked_mul(SECTOR_SIZE)
+                .expect("FAT bytes must fit")
+                >= layout
+                    .data_cluster_count
+                    .checked_mul(FAT_ENTRY_SIZE)
+                    .expect("FAT entry bytes must fit"),
             "the FAT must hold one entry per data cluster"
         );
     }
@@ -222,11 +229,13 @@ mod tests {
         let layout = sample_layout();
 
         // ACT
-        let needed = u64::from(BACKUP_BOOT_SECTOR).saturating_add(1);
+        let needed = u64::from(BACKUP_BOOT_SECTOR)
+            .checked_add(1)
+            .expect("backup boot sector must fit");
 
         // ASSERT
         assert!(
-            layout.reserved_sectors >= needed,
+            layout.reserved_sectors.get() >= needed,
             "the reserved region must hold the backup boot sector"
         );
     }

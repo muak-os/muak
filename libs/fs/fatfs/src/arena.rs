@@ -10,6 +10,9 @@ pub struct Scratch<'a> {
 
 impl<'a> Scratch<'a> {
     /// Returns an upper bound on the words [`crate::builder::precompute`] needs for `files`.
+    ///
+    /// A bound that would overflow saturates to `usize::MAX` so `split` rejects
+    /// any caller-provided scratch as too small.
     #[must_use = "the returned size determines the arena length"]
     pub fn words_for(files: &[FileMeta<'_>]) -> usize {
         let dirs = dir_bound(files);
@@ -46,6 +49,13 @@ impl<'a> Scratch<'a> {
             return Err(FatError::ScratchTooSmall { needed, provided });
         }
 
+        let alias_starts_len = dirs
+            .checked_add(1)
+            .ok_or(FatError::ScratchTooSmall { needed, provided })?;
+        let alias_names_len = dirs
+            .checked_add(files.len())
+            .and_then(|count| count.checked_mul(2))
+            .ok_or(FatError::ScratchTooSmall { needed, provided })?;
         let (dir_file, rest) = self.words.split_at_mut(dirs);
         let (parent, rest) = rest.split_at_mut(dirs);
         let (file_start, rest) = rest.split_at_mut(dirs);
@@ -55,27 +65,30 @@ impl<'a> Scratch<'a> {
         let (cursor, rest) = rest.split_at_mut(dirs);
         let (sub_owner, rest) = rest.split_at_mut(dirs);
         let (file_owner, rest) = rest.split_at_mut(files.len());
-        let (alias_starts, rest) = rest.split_at_mut(dirs.saturating_add(1));
-        let (alias_names, rest) =
-            rest.split_at_mut(dirs.saturating_add(files.len()).saturating_mul(2));
-        let (alias_sorted, rest) =
-            rest.split_at_mut(dirs.saturating_add(files.len()).saturating_mul(2));
+        let (alias_starts, rest) = rest.split_at_mut(alias_starts_len);
+        let (alias_names, rest) = rest.split_at_mut(alias_names_len);
+        let (alias_sorted, rest) = rest.split_at_mut(alias_names_len);
         let (dir_starts, rest) = rest.split_at_mut(dirs);
         let (dir_counts, rest) = rest.split_at_mut(dirs);
         let (file_starts, rest) = rest.split_at_mut(files.len());
         let (file_counts, _) = rest.split_at_mut(files.len());
 
+        let total = [
+            dirs.checked_mul(8),
+            Some(files.len()),
+            Some(alias_starts.len()),
+            Some(alias_names.len()),
+            Some(alias_sorted.len()),
+            Some(dir_starts.len()),
+            Some(dir_counts.len()),
+            Some(file_starts.len()),
+            Some(file_counts.len()),
+        ]
+        .into_iter()
+        .try_fold(0_usize, |total, item| total.checked_add(item?));
         debug_assert_eq!(
-            dirs.saturating_mul(8)
-                .saturating_add(files.len())
-                .saturating_add(alias_starts.len())
-                .saturating_add(alias_names.len())
-                .saturating_add(alias_sorted.len())
-                .saturating_add(dir_starts.len())
-                .saturating_add(dir_counts.len())
-                .saturating_add(file_starts.len())
-                .saturating_add(file_counts.len()),
-            needed,
+            total,
+            Some(needed),
             "the split must cover the whole arena exactly"
         );
 
@@ -136,6 +149,7 @@ pub(crate) struct Views<'a> {
 
 fn dir_bound(files: &[FileMeta<'_>]) -> usize {
     files.iter().fold(1_usize, |bound, file| {
+        // Saturating to `usize::MAX` keeps the scratch bound larger than any slice.
         bound.saturating_add(file.path.matches('/').count())
     })
 }
@@ -153,7 +167,7 @@ mod tests {
         // ARRANGE
         let files = &[FileMeta::new("a/b/c", 1)];
         let needed = Scratch::words_for(files);
-        let provided = needed.saturating_sub(1);
+        let provided = needed.checked_sub(1).expect("at least one word is needed");
         let mut words = vec![0_u64; provided];
 
         // ACT

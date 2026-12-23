@@ -4,6 +4,7 @@ use crate::arena::ClusterRegions;
 use crate::cluster::Map;
 use crate::error::{FatError, Result};
 use crate::types::{FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
+use crate::units::ClusterId;
 
 /// Assigns a contiguous cluster range to every directory, then to every file.
 ///
@@ -15,24 +16,28 @@ use crate::types::{FatLayout, FileMeta, ROOT_CLUSTER, SECTOR_SIZE};
 pub(crate) fn assign<'s>(
     files: &[FileMeta<'_>],
     layout: &FatLayout,
-    dir_sizes: impl Iterator<Item = u64>,
+    dir_sizes: impl Iterator<Item = Result<u64>>,
     regions: ClusterRegions<'s>,
     dirs: usize,
 ) -> Result<Map<'s>> {
-    let cluster_bytes = layout.spc.wrapping_mul(SECTOR_SIZE);
-    let mut next_cluster = u64::from(ROOT_CLUSTER);
+    let cluster_bytes = layout
+        .spc
+        .checked_mul(SECTOR_SIZE)
+        .filter(|&bytes| bytes != 0)
+        .ok_or(FatError::NoGeometry)?;
+    let mut next_cluster = ROOT_CLUSTER;
     let mut assigned = 0_usize;
     let dir_slots = regions
         .dir_starts
         .iter_mut()
         .zip(regions.dir_counts.iter_mut());
     for (size, (start, count)) in dir_sizes.take(dirs).zip(dir_slots) {
-        let clusters = size.div_ceil(cluster_bytes);
-        *start = u64::from(cluster_start(next_cluster)?);
+        let clusters = size?.div_ceil(cluster_bytes);
+        *start = u64::from(next_cluster.get());
         *count =
             u64::from(u32::try_from(clusters).map_err(|_conv| FatError::ClusterCountOverflow)?);
         next_cluster = advance(next_cluster, clusters)?;
-        assigned = assigned.saturating_add(1);
+        assigned = assigned.checked_add(1).ok_or(FatError::ClusterOverflow)?;
     }
     check_directory_slots(assigned, dirs);
 
@@ -48,12 +53,16 @@ pub(crate) fn assign<'s>(
             });
         }
         let clusters = file.size.div_ceil(cluster_bytes);
-        *start = u64::from(cluster_start(next_cluster)?);
+        *start = u64::from(next_cluster.get());
         *count = clusters;
         next_cluster = advance(next_cluster, clusters)?;
     }
 
-    let used = next_cluster.wrapping_sub(u64::from(ROOT_CLUSTER));
+    let used = next_cluster
+        .get()
+        .checked_sub(ROOT_CLUSTER.get())
+        .ok_or(FatError::ClusterOverflow)?;
+    let used = u64::from(used);
     if used > layout.data_cluster_count {
         return Err(FatError::NeedClusters {
             needed: used,
@@ -68,11 +77,7 @@ fn check_directory_slots(assigned: usize, dirs: usize) {
     assert_eq!(assigned, dirs, "every directory needs a cluster range");
 }
 
-fn cluster_start(next_cluster: u64) -> Result<u32> {
-    u32::try_from(next_cluster).map_err(|_conv| FatError::ClusterIndexOutOfRange)
-}
-
-fn advance(next_cluster: u64, count: u64) -> Result<u64> {
+fn advance(next_cluster: ClusterId, count: u64) -> Result<ClusterId> {
     next_cluster
         .checked_add(count)
         .ok_or(FatError::ClusterOverflow)
@@ -81,13 +86,14 @@ fn advance(next_cluster: u64, count: u64) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::SectorCount;
 
     fn layout(data_cluster_count: u64) -> FatLayout {
         FatLayout {
-            total_sectors: 139_528,
-            reserved_sectors: 8,
-            fat_sectors: 546,
-            spc: 2,
+            total_sectors: SectorCount::new(139_528),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(546),
+            spc: SectorCount::new(2),
             data_cluster_count,
         }
     }
@@ -115,23 +121,35 @@ mod tests {
         let map = assign(
             files,
             &layout(1024),
-            [3072_u64, 1024].into_iter(),
+            [Ok(3072_u64), Ok(1024)].into_iter(),
             regions(&mut store, 2, 2),
             2,
         )
         .expect("map");
 
         // ASSERT
-        assert_eq!(map.dir_start(0), Some(2), "root first");
-        assert_eq!(map.dir_start(1), Some(5), "then the child directory");
+        assert_eq!(map.dir_start(0).map(ClusterId::get), Some(2), "root first");
+        assert_eq!(
+            map.dir_start(1).map(ClusterId::get),
+            Some(5),
+            "then the child directory"
+        );
         assert_eq!(map.dir_count(0), Some(3), "three clusters");
         assert_eq!(map.dir_count(1), Some(1), "one cluster");
-        assert_eq!(map.file_start(0), Some(6), "files follow the directories");
-        assert_eq!(map.file_start(1), Some(7), "files follow each other");
+        assert_eq!(
+            map.file_start(0).map(ClusterId::get),
+            Some(6),
+            "files follow the directories"
+        );
+        assert_eq!(
+            map.file_start(1).map(ClusterId::get),
+            Some(7),
+            "files follow each other"
+        );
         assert_eq!(map.file_count(0), Some(1), "one cluster");
         assert_eq!(map.file_count(1), Some(1), "one cluster");
         assert_eq!(
-            map.used_clusters(),
+            map.used_clusters().expect("used clusters must compute"),
             6,
             "four directory and two file clusters"
         );
@@ -147,7 +165,7 @@ mod tests {
         let map = assign(
             files,
             &layout(1024),
-            [64_u64].into_iter(),
+            [Ok(64_u64)].into_iter(),
             regions(&mut store, 1, 2),
             1,
         )
@@ -166,10 +184,10 @@ mod tests {
         let mut exact_store = [0_u64; 4];
         let mut short_store = [0_u64; 4];
         let exact = FatLayout {
-            total_sectors: 32,
-            reserved_sectors: 8,
-            fat_sectors: 1,
-            spc: 1,
+            total_sectors: SectorCount::new(32),
+            reserved_sectors: SectorCount::new(8),
+            fat_sectors: SectorCount::new(1),
+            spc: SectorCount::new(1),
             data_cluster_count: 2,
         };
 
@@ -177,7 +195,7 @@ mod tests {
         let accepted = assign(
             files,
             &exact,
-            [512_u64].into_iter(),
+            [Ok(512_u64)].into_iter(),
             regions(&mut exact_store, 1, 1),
             1,
         );
@@ -187,7 +205,7 @@ mod tests {
                 data_cluster_count: 1,
                 ..exact
             },
-            [512_u64].into_iter(),
+            [Ok(512_u64)].into_iter(),
             regions(&mut short_store, 1, 1),
             1,
         );
@@ -216,7 +234,7 @@ mod tests {
         let result = assign(
             files,
             &layout(2),
-            [1024_u64].into_iter(),
+            [Ok(1024_u64)].into_iter(),
             regions(&mut store, 1, 1),
             1,
         );
@@ -238,7 +256,8 @@ mod tests {
     fn files_above_four_gibibytes_are_rejected() {
         // ARRANGE
         let entry_max = u64::from(u32::MAX);
-        let files = &[FileMeta::new("big.bin", entry_max.saturating_add(1))];
+        let oversize = entry_max.checked_add(1).expect("one over u32 must fit");
+        let files = &[FileMeta::new("big.bin", oversize)];
         let mut store = [0_u64; 2];
 
         // ACT
@@ -255,7 +274,7 @@ mod tests {
             matches!(
                 result,
                 Err(FatError::FileTooLarge { size, max })
-                    if size == entry_max.saturating_add(1) && max == entry_max
+                    if size == oversize && max == entry_max
             ),
             "FAT32 sizes are 32 bits wide"
         );

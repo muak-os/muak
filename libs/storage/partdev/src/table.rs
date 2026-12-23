@@ -31,7 +31,9 @@ pub fn read<'a>(file: &File, entries: &'a mut [u8; ENTRIES_BYTES]) -> Result<Tab
         if gpt::table::last_usable_lba_for(sector_count, sector_size).is_err() {
             continue;
         }
-        let offset = gpt::table::backup_offset(sector_count, sector_size);
+        let Ok(offset) = gpt::table::backup_offset(sector_count, sector_size) else {
+            continue;
+        };
         let mut positioned = io::Positioned::at(file, offset);
         match gpt::io::read_backup(&mut positioned, sector_count, sector_size, &mut *entries) {
             Ok(table) => return Ok(table),
@@ -68,7 +70,8 @@ const fn rank(error: &GptError) -> u8 {
         | GptError::PartitionSlotEmpty(_)
         | GptError::NameTooLong { .. }
         | GptError::NameContainsNul
-        | GptError::Placement(_) => 2,
+        | GptError::Placement(_)
+        | GptError::Mbr(_) => 2,
     }
 }
 
@@ -85,10 +88,11 @@ pub fn commit(file: &File, table: &Table<'_>, device_size: u64) -> Result<()> {
     }
 
     gpt::io::write_primary(table, sector_count, &mut io::Positioned::at(file, 0))?;
+    let backup_offset = table.backup_data_offset(sector_count)?;
     gpt::io::write_backup(
         table,
         sector_count,
-        &mut io::Positioned::at(file, table.backup_data_offset(sector_count)),
+        &mut io::Positioned::at(file, backup_offset),
     )?;
     io::sync(file)?;
 

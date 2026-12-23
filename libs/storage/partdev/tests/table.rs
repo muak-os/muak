@@ -41,7 +41,9 @@ mod tests {
         let fixture = Fixture::new(2048);
         let mut entries = [0_u8; ENTRIES_BYTES];
         let gpt = gpt_table(&mut entries, fixture.sectors(), &["EFI"]);
-        let backup_data_offset = gpt.backup_data_offset(fixture.sectors());
+        let backup_data_offset = gpt
+            .backup_data_offset(fixture.sectors())
+            .expect("backup offset must compute");
         table::commit(fixture.file(), &gpt, fixture.byte_len()).expect("commit");
 
         // ACT
@@ -75,7 +77,9 @@ mod tests {
         let sectors = byte_len.checked_div(SECTOR_4K).unwrap_or(0);
         let mut entries = [0_u8; ENTRIES_BYTES];
         let gpt = Table::create(&mut entries, sectors, SECTOR_4K, [0xCD; 16]).expect("table");
-        let backup_data_offset = gpt.backup_data_offset(sectors);
+        let backup_data_offset = gpt
+            .backup_data_offset(sectors)
+            .expect("backup offset must compute");
         let backup_header_offset =
             backup_data_offset.saturating_add(u64::try_from(ENTRIES_BYTES).unwrap_or(0));
 
@@ -246,6 +250,7 @@ mod tests {
         fixture.write_gpt(&["EFI"]);
         corrupt(fixture.file(), 512);
         let backup_header = backup_offset(fixture.sectors(), 512)
+            .expect("backup offset must compute")
             .saturating_add(u64::try_from(ENTRIES_BYTES).unwrap_or(0));
         corrupt(fixture.file(), backup_header.saturating_add(40));
         let mut entries = [0_u8; ENTRIES_BYTES];

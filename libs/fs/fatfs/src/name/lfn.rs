@@ -28,6 +28,7 @@ pub(crate) fn fragment_count(name: &str) -> u64 {
 pub(crate) fn checksum(alias: &[u8; NAME_LEN]) -> u8 {
     let mut sum = 0_u8;
     for &byte in alias {
+        // FAT defines the LFN checksum modulo 256 with a rotate before each add.
         sum = sum.rotate_right(1).wrapping_add(byte);
     }
 
@@ -40,6 +41,7 @@ pub(crate) fn fragments(name: &str, checksum: u8) -> impl Iterator<Item = [u8; E
 
     (0..total).rev().map(move |index| {
         let mut chars = [0_u16; FRAGMENT_CHARS];
+        // Indices stay inside the 13-unit fragment, so these shifts cannot wrap.
         let start = index.saturating_mul(FRAGMENT_CHARS);
         for (slot, code) in chars
             .iter_mut()
@@ -71,15 +73,20 @@ fn fragment(ordinal: u8, checksum: u8, chars: &[u16]) -> [u8; ENTRY_BYTES] {
     }
     for (index, &code) in chars.iter().enumerate() {
         let offset = char_offset(index);
-        if let Some(slot) = entry.get_mut(offset..offset.saturating_add(2)) {
-            slot.copy_from_slice(&code.to_le_bytes());
-        }
+        let Some(slot) = offset
+            .checked_add(2)
+            .and_then(|end| entry.get_mut(offset..end))
+        else {
+            continue;
+        };
+        slot.copy_from_slice(&code.to_le_bytes());
     }
 
     entry
 }
 
 const fn char_offset(index: usize) -> usize {
+    // Callers pass indices below FRAGMENT_CHARS, keeping offsets inside the entry.
     if index < 5 {
         1_usize.saturating_add(index.saturating_mul(2))
     } else if index < 11 {
@@ -116,8 +123,9 @@ mod tests {
         [1_usize, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30]
             .into_iter()
             .map(|offset| {
-                entry
-                    .get(offset..offset.saturating_add(2))
+                offset
+                    .checked_add(2)
+                    .and_then(|end| entry.get(offset..end))
                     .and_then(|bytes| bytes.try_into().ok())
                     .map_or(0, u16::from_le_bytes)
             })

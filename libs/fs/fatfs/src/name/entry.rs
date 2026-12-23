@@ -36,7 +36,14 @@ pub(crate) fn bytes_len(name: &str, alias: &[u8; short::NAME_LEN]) -> u64 {
         return LEN;
     }
 
-    LEN.saturating_mul(lfn::fragment_count(name).saturating_add(1))
+    let Some(fragments) = lfn::fragment_count(name).checked_add(1) else {
+        return LEN;
+    };
+
+    match LEN.checked_mul(fragments) {
+        Some(bytes) => bytes,
+        None => LEN,
+    }
 }
 
 /// Encodes the `.` and `..` entries of a directory.
@@ -71,7 +78,7 @@ fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> [u8
     put_u16(
         &mut encoded,
         20,
-        u16::try_from(cluster.wrapping_shr(16)).unwrap_or(0),
+        u16::try_from(cluster >> 16_u32).unwrap_or(0),
     );
     put_u16(&mut encoded, 22, FIXED_TIME);
     put_u16(&mut encoded, 24, FIXED_DATE);
@@ -86,13 +93,19 @@ fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> [u8
 }
 
 fn put_u16(buf: &mut [u8; BYTES], offset: usize, value: u16) {
-    if let Some(slot) = buf.get_mut(offset..offset.saturating_add(2)) {
+    let Some(end) = offset.checked_add(2) else {
+        return;
+    };
+    if let Some(slot) = buf.get_mut(offset..end) {
         slot.copy_from_slice(&value.to_le_bytes());
     }
 }
 
 fn put_u32(buf: &mut [u8; BYTES], offset: usize, value: u32) {
-    if let Some(slot) = buf.get_mut(offset..offset.saturating_add(4)) {
+    let Some(end) = offset.checked_add(4) else {
+        return;
+    };
+    if let Some(slot) = buf.get_mut(offset..end) {
         slot.copy_from_slice(&value.to_le_bytes());
     }
 }
@@ -126,13 +139,17 @@ mod tests {
     }
 
     fn read_u16(buf: &[u8], offset: usize) -> u16 {
-        buf.get(offset..offset.saturating_add(2))
+        offset
+            .checked_add(2)
+            .and_then(|end| buf.get(offset..end))
             .and_then(|bytes| bytes.try_into().ok())
             .map_or(0, u16::from_le_bytes)
     }
 
     fn read_u32(buf: &[u8], offset: usize) -> u32 {
-        buf.get(offset..offset.saturating_add(4))
+        offset
+            .checked_add(4)
+            .and_then(|end| buf.get(offset..end))
             .and_then(|bytes| bytes.try_into().ok())
             .map_or(0, u32::from_le_bytes)
     }
@@ -224,7 +241,8 @@ mod tests {
             let short = alias(name);
 
             let encoded: Vec<[u8; BYTES]> = entries(name, &short, ATTR_ARCHIVE, 2, 0).collect();
-            let len = u64::try_from(encoded.len().saturating_mul(BYTES)).unwrap_or(u64::MAX);
+            let byte_count = encoded.len().checked_mul(BYTES).expect("entry bytes fit");
+            let len = u64::try_from(byte_count).unwrap_or(u64::MAX);
             assert_eq!(len, bytes_len(name, &short), "length of {name}");
             assert_eq!(encoded.len() > 1, wants_lfn, "LFN of {name}");
         }

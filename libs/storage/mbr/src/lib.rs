@@ -10,6 +10,7 @@
 extern crate alloc;
 
 pub mod error;
+pub mod units;
 
 #[cfg(feature = "alloc")]
 use alloc::io::Read;
@@ -19,6 +20,7 @@ use core::ops::Range;
 #[cfg(feature = "alloc")]
 use crate::error::MbrError;
 use crate::error::Result;
+use crate::units::{Lba, SectorCount};
 
 /// The byte offset of the first MBR partition entry.
 pub const PARTITION_ENTRY_OFFSET: usize = 446;
@@ -46,24 +48,31 @@ pub struct PartitionEntry {
     /// MBR partition type byte.
     pub partition_type: u8,
     /// Starting LBA of the partition.
-    pub starting_lba: u32,
+    pub starting_lba: Lba,
     /// Size of the partition in LBAs.
-    pub size_lba: u32,
+    pub size_lba: SectorCount,
 }
 
 impl PartitionEntry {
     /// Serializes this entry into a 16-byte MBR partition entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
+    /// count does not fit its 32-bit on-disk field.
     #[must_use = "callers need the bytes to write the entry"]
-    pub fn to_bytes(self) -> [u8; ENTRY_SIZE] {
+    pub fn to_bytes(self) -> Result<[u8; ENTRY_SIZE]> {
         let mut entry = [0_u8; ENTRY_SIZE];
+        let starting_lba = self.starting_lba.to_u32()?;
+        let size_lba = self.size_lba.to_u32()?;
         put(&mut entry, 0..1, &[u8::from(self.bootable)]);
         put(&mut entry, 1..4, &[0x00, 0x02, 0x00]);
         put(&mut entry, 4..5, &[self.partition_type]);
         put(&mut entry, 5..8, &[0xFF, 0xFF, 0xFF]);
-        put(&mut entry, 8..12, &self.starting_lba.to_le_bytes());
-        put(&mut entry, 12..16, &self.size_lba.to_le_bytes());
+        put(&mut entry, 8..12, &starting_lba.to_le_bytes());
+        put(&mut entry, 12..16, &size_lba.to_le_bytes());
 
-        entry
+        Ok(entry)
     }
 
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
@@ -77,47 +86,61 @@ impl PartitionEntry {
         Some(Self {
             bootable: *bytes.first()? != 0,
             partition_type,
-            starting_lba: le_u32(bytes, 8..12)?,
-            size_lba: le_u32(bytes, 12..16)?,
+            starting_lba: le_u32(bytes, 8..12)?.into(),
+            size_lba: le_u32(bytes, 12..16)?.into(),
         })
     }
 }
 
 /// Returns a complete 512-byte MBR sector embedding `entry` at the partition slot and the boot signature at the end.
+///
+/// # Errors
+///
+/// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
+/// count does not fit its 32-bit on-disk field.
 #[must_use = "callers need the sector bytes to write the MBR"]
-pub fn bytes(entry: &PartitionEntry) -> [u8; BYTES] {
+pub fn bytes(entry: &PartitionEntry) -> Result<[u8; BYTES]> {
     let mut mbr = [0_u8; BYTES];
     put(
         &mut mbr,
-        PARTITION_ENTRY_OFFSET..PARTITION_ENTRY_OFFSET.saturating_add(ENTRY_SIZE),
-        &entry.to_bytes(),
+        PARTITION_ENTRY_OFFSET..PARTITION_ENTRY_OFFSET + ENTRY_SIZE,
+        &entry.to_bytes()?,
     );
-    put(&mut mbr, BYTES.saturating_sub(2)..BYTES, &BOOT_SIGNATURE);
+    put(&mut mbr, BYTES - 2..BYTES, &BOOT_SIGNATURE);
 
-    mbr
+    Ok(mbr)
 }
 
 /// Writes a complete MBR sector with the given partition entries sequentially.
 ///
 /// # Errors
 ///
-/// Returns an error when writing the data fails.
+/// Returns [`crate::error::MbrError::FieldOutOfRange`] when an LBA or sector
+/// count does not fit its 32-bit on-disk field, or when writing the data fails.
 pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIES]) -> Result<()> {
     let mut sector = [0_u8; BYTES];
     for (index, entry) in entries.iter().copied().enumerate() {
-        if let Some(entry) = entry {
-            let offset = PARTITION_ENTRY_OFFSET.saturating_add(index.saturating_mul(ENTRY_SIZE));
-            put(
-                &mut sector,
-                offset..offset.saturating_add(ENTRY_SIZE),
-                &entry.to_bytes(),
-            );
-        }
+        let Some(entry) = entry else {
+            continue;
+        };
+        let Some(range) = entry_range(index) else {
+            continue;
+        };
+        put(&mut sector, range, &entry.to_bytes()?);
     }
-    put(&mut sector, BYTES.saturating_sub(2)..BYTES, &BOOT_SIGNATURE);
+    put(&mut sector, BYTES - 2..BYTES, &BOOT_SIGNATURE);
     writer.write_all(&sector)?;
 
     Ok(())
+}
+
+fn entry_range(index: usize) -> Option<Range<usize>> {
+    let start = index
+        .checked_mul(ENTRY_SIZE)
+        .and_then(|offset| PARTITION_ENTRY_OFFSET.checked_add(offset))?;
+    let end = start.checked_add(ENTRY_SIZE)?;
+
+    Some(start..end)
 }
 
 /// Reads and parses the four partition entries of an MBR sector.
@@ -129,13 +152,13 @@ pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIE
 pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; ENTRIES]> {
     let mut sector = [0_u8; BYTES];
     reader.read_exact(&mut sector)?;
-    let signature = sector.get(BYTES.saturating_sub(2)..BYTES);
+    let signature = sector.get(BYTES - 2..BYTES);
     if signature != Some(BOOT_SIGNATURE.as_slice()) {
         return Err(MbrError::BootSignature);
     }
 
     let (_boot, tail) = sector.split_at(PARTITION_ENTRY_OFFSET);
-    let (entries_region, _signature_region) = tail.split_at(ENTRIES.saturating_mul(ENTRY_SIZE));
+    let (entries_region, _signature_region) = tail.split_at(ENTRIES * ENTRY_SIZE);
 
     let mut entries = [None; ENTRIES];
     for (slot, chunk) in entries
@@ -169,13 +192,14 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::error::MbrError;
 
     fn efi_entry() -> PartitionEntry {
         PartitionEntry {
             bootable: true,
             partition_type: EFI_SYSTEM_TYPE,
-            starting_lba: 2048,
-            size_lba: 4096,
+            starting_lba: Lba::new(2048),
+            size_lba: SectorCount::new(4096),
         }
     }
 
@@ -183,8 +207,8 @@ mod tests {
         PartitionEntry {
             bootable: false,
             partition_type: 0x83,
-            starting_lba: 1,
-            size_lba: 1,
+            starting_lba: Lba::new(1),
+            size_lba: SectorCount::new(1),
         }
     }
 
@@ -194,12 +218,12 @@ mod tests {
         let entry = PartitionEntry {
             bootable: false,
             partition_type: 0x83,
-            starting_lba: 1,
-            size_lba: 7,
+            starting_lba: Lba::new(1),
+            size_lba: SectorCount::new(7),
         };
 
         // ACT
-        let bytes = entry.to_bytes();
+        let bytes = entry.to_bytes().expect("entry must encode");
 
         // ASSERT
         assert_eq!(bytes.first(), Some(&0));
@@ -214,7 +238,7 @@ mod tests {
         let entry = efi_entry();
 
         // ACT
-        let encoded = entry.to_bytes();
+        let encoded = entry.to_bytes().expect("entry must encode");
 
         // ASSERT
         assert_eq!(encoded.len(), ENTRY_SIZE);
@@ -222,11 +246,89 @@ mod tests {
         assert_eq!(encoded.get(4), Some(&EFI_SYSTEM_TYPE));
         assert_eq!(
             encoded.get(8..12),
-            Some(entry.starting_lba.to_le_bytes().as_slice())
+            Some(
+                entry
+                    .starting_lba
+                    .to_u32()
+                    .expect("fits")
+                    .to_le_bytes()
+                    .as_slice()
+            )
         );
         assert_eq!(
             encoded.get(12..16),
-            Some(entry.size_lba.to_le_bytes().as_slice())
+            Some(
+                entry
+                    .size_lba
+                    .to_u32()
+                    .expect("fits")
+                    .to_le_bytes()
+                    .as_slice()
+            )
+        );
+    }
+
+    #[test]
+    fn to_bytes_rejects_values_beyond_32_bits() {
+        // ARRANGE
+        let too_big = u64::from(u32::MAX) + 1;
+        let entry = PartitionEntry {
+            bootable: false,
+            partition_type: 0x83,
+            starting_lba: Lba::new(too_big),
+            size_lba: SectorCount::new(1),
+        };
+
+        // ACT
+        let result = entry.to_bytes();
+
+        // ASSERT
+        assert!(matches!(result, Err(MbrError::FieldOutOfRange(value)) if value == too_big));
+    }
+
+    #[test]
+    fn bytes_rejects_an_overflowing_entry() {
+        // ARRANGE
+        let too_big = u64::from(u32::MAX) + 1;
+        let entry = PartitionEntry {
+            bootable: false,
+            partition_type: 0x83,
+            starting_lba: Lba::new(1),
+            size_lba: SectorCount::new(too_big),
+        };
+
+        // ACT
+        let result = bytes(&entry);
+
+        // ASSERT
+        assert!(matches!(result, Err(MbrError::FieldOutOfRange(value)) if value == too_big));
+    }
+
+    #[test]
+    fn write_rejects_an_overflowing_entry_before_emitting_bytes() {
+        // ARRANGE
+        let too_big = u64::from(u32::MAX) + 1;
+        let entries = [
+            Some(PartitionEntry {
+                bootable: false,
+                partition_type: 0x83,
+                starting_lba: Lba::new(too_big),
+                size_lba: SectorCount::new(1),
+            }),
+            None,
+            None,
+            None,
+        ];
+        let mut sector = Vec::new();
+
+        // ACT
+        let result = write(&mut sector, &entries);
+
+        // ASSERT
+        assert!(matches!(result, Err(MbrError::FieldOutOfRange(value)) if value == too_big));
+        assert!(
+            sector.is_empty(),
+            "an invalid entry must not write a sector"
         );
     }
 
@@ -237,12 +339,13 @@ mod tests {
         let entry = PartitionEntry {
             bootable: true,
             partition_type: 0xEF,
-            starting_lba: 2048,
-            size_lba: 4096,
+            starting_lba: Lba::new(2048),
+            size_lba: SectorCount::new(4096),
         };
 
         // ACT
-        let decoded = PartitionEntry::decode(&entry.to_bytes()).expect("entry must decode");
+        let decoded = PartitionEntry::decode(&entry.to_bytes().expect("entry must encode"))
+            .expect("entry must decode");
 
         // ASSERT
         assert_eq!(decoded, entry);
@@ -279,7 +382,7 @@ mod tests {
         let entry = linux_entry();
 
         // ACT
-        let mbr = bytes(&entry);
+        let mbr = bytes(&entry).expect("entry must encode");
 
         // ASSERT
         assert_eq!(mbr.len(), BYTES);
@@ -333,7 +436,7 @@ mod tests {
     fn read_rejects_missing_signature() {
         // ARRANGE
         let mut sector = [0_u8; BYTES];
-        if let Some(byte) = sector.get_mut(PARTITION_ENTRY_OFFSET.saturating_add(4)) {
+        if let Some(byte) = sector.get_mut(PARTITION_ENTRY_OFFSET + 4) {
             *byte = 0x83;
         }
 
@@ -349,10 +452,10 @@ mod tests {
     fn read_returns_none_for_empty_slots() {
         // ARRANGE
         let mut sector = [0_u8; BYTES];
-        if let Some(byte) = sector.get_mut(PARTITION_ENTRY_OFFSET.saturating_add(4)) {
+        if let Some(byte) = sector.get_mut(PARTITION_ENTRY_OFFSET + 4) {
             *byte = 0x83;
         }
-        if let Some(sig) = sector.get_mut(BYTES.saturating_sub(2)..) {
+        if let Some(sig) = sector.get_mut(BYTES - 2..) {
             sig.copy_from_slice(&BOOT_SIGNATURE);
         }
 

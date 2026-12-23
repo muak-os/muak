@@ -57,7 +57,9 @@ impl Normalized {
 
     /// Returns the numeric-tail form of the normalized name.
     pub(crate) fn tailed(&self, tail: u32) -> [u8; NAME_LEN] {
-        let base_max = BASE_MAX.saturating_sub(digits(tail).saturating_add(1));
+        let suffix = digits(tail).saturating_add(1);
+        // A tail wider than the base clamps the kept root to zero characters.
+        let base_max = BASE_MAX.saturating_sub(suffix);
         let used = self.root().len().min(base_max);
         let mut alias = self.field(used);
         if let Some(slot) = alias.get_mut(used) {
@@ -99,14 +101,28 @@ pub(crate) fn identity(name: &str) -> Option<[u8; NAME_LEN]> {
 }
 
 fn write_tail(alias: &mut [u8; NAME_LEN], used: usize, tail: u32) {
-    let first_digit = used.saturating_add(1);
-    let mut slot = first_digit.saturating_add(digits(tail));
+    let Some(first_digit) = used.checked_add(1) else {
+        return;
+    };
+    let Some(mut slot) = first_digit.checked_add(digits(tail)) else {
+        return;
+    };
     let mut rest = tail;
     while slot > first_digit {
-        slot = slot.saturating_sub(1);
-        if let Some(byte) = alias.get_mut(slot) {
-            *byte = b'0'.wrapping_add(u8::try_from(rest.rem_euclid(10)).unwrap_or(0));
-        }
+        let Some(next) = slot.checked_sub(1) else {
+            return;
+        };
+        slot = next;
+        let Some(byte) = alias.get_mut(slot) else {
+            return;
+        };
+        let Some(digit) = u8::try_from(rest.rem_euclid(10))
+            .ok()
+            .and_then(|digit| b'0'.checked_add(digit))
+        else {
+            return;
+        };
+        *byte = digit;
         rest = rest.div_euclid(10);
     }
 }
@@ -128,6 +144,7 @@ fn uppercase(name: &str, buf: &mut [u8; UPPER_CAP]) -> Option<usize> {
         let mut scratch = [0_u8; 4];
         for &byte in upper.encode_utf8(&mut scratch).as_bytes() {
             *buf.get_mut(len)? = byte;
+            // `get_mut` guarantees `len < UPPER_CAP`, so increment cannot overflow.
             len = len.saturating_add(1);
         }
     }
@@ -163,8 +180,9 @@ mod tests {
     use crate::name::alias::Allocator;
 
     fn assigned(names: &[&str]) -> Vec<String> {
-        let mut words = vec![0_u64; names.len().saturating_mul(2)];
-        let mut sorted = vec![0_u64; names.len().saturating_mul(2)];
+        let capacity = names.len().checked_mul(2).expect("alias capacity fits");
+        let mut words = vec![0_u64; capacity];
+        let mut sorted = vec![0_u64; capacity];
         let mut allocator = Allocator::new(&mut words, &mut sorted);
 
         names

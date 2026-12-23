@@ -3,12 +3,13 @@
 use core::io::Write;
 
 use crate::cluster::Map;
-use crate::error::Result;
+use crate::error::{FatError, Result};
 use crate::name::alias::Aliases;
 use crate::name::entry;
 use crate::sector::Sink;
 use crate::tree::{DirIndex, Kind};
 use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VolumeLabel};
+use crate::units::ClusterId;
 
 // Index of the root directory in a `DirIndex`.
 const ROOT_INDEX: usize = 0;
@@ -29,7 +30,7 @@ pub(crate) fn emit<'a, W: Write>(
     if dir_index == ROOT_INDEX {
         sink.push(&entry::volume_label(label.as_bytes()))?;
     } else {
-        sink.push(&entry::dot_entries(own, parent))?;
+        sink.push(&entry::dot_entries(own.get(), parent.get()))?;
     }
     let shorts = aliases.for_dir(dir_index);
     for ((name, kind), alias) in tree.entries(files, dir_index).zip(shorts) {
@@ -39,13 +40,19 @@ pub(crate) fn emit<'a, W: Write>(
                 map.dir_start(index).unwrap_or(ROOT_CLUSTER),
                 0,
             ),
-            Kind::File(index) => (
-                ATTR_ARCHIVE,
-                map.file_start(index).unwrap_or(ROOT_CLUSTER),
-                u32::try_from(files.get(index).map_or(0, |file| file.size)).unwrap_or(u32::MAX),
-            ),
+            Kind::File(index) => {
+                let size = files.get(index).map_or(0, |file| file.size);
+                (
+                    ATTR_ARCHIVE,
+                    map.file_start(index).unwrap_or(ROOT_CLUSTER),
+                    u32::try_from(size).map_err(|_conversion_error| FatError::FileTooLarge {
+                        size,
+                        max: u64::from(u32::MAX),
+                    })?,
+                )
+            }
         };
-        for encoded in entry::entries(name, &alias, attr, cluster, size) {
+        for encoded in entry::entries(name, &alias, attr, cluster.get(), size) {
             sink.push(&encoded)?;
         }
     }
@@ -59,26 +66,33 @@ pub(crate) fn size_of<'a>(
     files: &'a [FileMeta<'a>],
     aliases: &Aliases<'_>,
     dir_index: usize,
-) -> u64 {
+) -> Result<u64> {
     let shorts = aliases.for_dir(dir_index);
-    let entries = tree
-        .entries(files, dir_index)
-        .zip(shorts)
-        .map(|((name, _), alias)| entry::bytes_len(name, &alias))
-        .sum::<u64>();
+    let entries = tree.entries(files, dir_index).zip(shorts).try_fold(
+        0_u64,
+        |total, ((name, _), alias)| {
+            total
+                .checked_add(entry::bytes_len(name, &alias))
+                .ok_or_else(crate::types::image_overflow)
+        },
+    )?;
     let header = if dir_index == ROOT_INDEX {
         entry::LEN
     } else {
-        entry::LEN.saturating_mul(2)
+        entry::LEN
+            .checked_mul(2)
+            .ok_or_else(crate::types::image_overflow)?
     };
 
-    header.saturating_add(entries)
+    header
+        .checked_add(entries)
+        .ok_or_else(crate::types::image_overflow)
 }
 
-fn parent_cluster(tree: &DirIndex<'_>, map: &Map<'_>, dir_index: usize) -> u32 {
+fn parent_cluster(tree: &DirIndex<'_>, map: &Map<'_>, dir_index: usize) -> ClusterId {
     let parent = tree.parent_of(dir_index);
     if parent == ROOT_INDEX {
-        return 0;
+        return ClusterId::new(0);
     }
 
     map.dir_start(parent).unwrap_or(ROOT_CLUSTER)
@@ -112,7 +126,9 @@ mod tests {
         )
         .expect("aliases must be assigned");
         let sizes = (0..tree.len())
-            .map(|dir_index| size_of(&tree, files, &aliases, dir_index))
+            .map(|dir_index| {
+                size_of(&tree, files, &aliases, dir_index).expect("directory size must compute")
+            })
             .collect();
 
         (tree, aliases, sizes)

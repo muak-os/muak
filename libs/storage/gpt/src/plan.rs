@@ -6,16 +6,21 @@ use super::table::geometry::{
     entries_sector_count, first_usable_lba_for, primary_gpt_region_size, validate_sector_size,
 };
 use super::table::{ENTRIES_BYTES, Table};
+use super::units::{Lba, SectorCount};
 
 /// The standard 512-byte sector size used across disk images.
 pub const SECTOR_SIZE: u64 = 512;
 
 /// The standard 1 MiB partition alignment in bytes.
-pub const ALIGN_1_MIB_BYTES: u64 = ALIGN_1_MIB_SECTORS.saturating_mul(SECTOR_SIZE);
+pub const ALIGN_1_MIB_BYTES: u64 = ALIGN_1_MIB_SECTORS * SECTOR_SIZE;
 
 /// Returns the size in bytes of the primary GPT region for the given sector size.
+///
+/// # Errors
+///
+/// Returns an error when the region size overflows.
 #[must_use = "callers need the size to place the first partition"]
-pub fn primary_gpt_size(sector_size: u64) -> u64 {
+pub fn primary_gpt_size(sector_size: u64) -> Result<u64> {
     primary_gpt_region_size(sector_size)
 }
 
@@ -78,7 +83,9 @@ fn closed_form(
     let Some(required) = required_sector_count(base_sectors, sector_size, request) else {
         return Ok(None);
     };
-    let gap = required.saturating_sub(base_sectors);
+    let Some(gap) = required.checked_sub(base_sectors) else {
+        return Ok(Some(base_sectors));
+    };
     if gap == 0 {
         return Ok(Some(base_sectors));
     }
@@ -100,8 +107,9 @@ fn required_sector_count(
     request: &PlacementRequest<'_>,
 ) -> Option<u64> {
     validate_sector_size(sector_size).ok()?;
+    let base = SectorCount::new(base_sectors);
     let first_usable = first_usable_lba_for(sector_size);
-    if base_sectors < first_usable {
+    if base.get() < first_usable.get() {
         return None;
     }
     let start = start_lba(request.start, first_usable, request.alignment_lba)?;
@@ -110,30 +118,28 @@ fn required_sector_count(
     }
     let end = match request.size {
         Size::FillToLastUsable => start,
-        Size::Bytes(bytes) => end_lba(start, bytes.div_ceil(sector_size))?,
-        Size::Lbas(lbas) => end_lba(start, lbas)?,
+        Size::Bytes(bytes) => end_lba(start, SectorCount::new(bytes.div_ceil(sector_size)))?,
+        Size::Lbas(lbas) => end_lba(start, SectorCount::new(lbas))?,
     };
 
-    end.checked_add(entries_sector_count(sector_size))?
-        .checked_add(2)
+    let entries = entries_sector_count(sector_size);
+    end.get().checked_add(entries)?.checked_add(2)
 }
 
-const fn start_lba(anchor: Start, first_usable: u64, alignment: u64) -> Option<u64> {
+fn start_lba(anchor: Start, first_usable: Lba, alignment: u64) -> Option<Lba> {
     let lba = match anchor {
         Start::FirstUsable | Start::AfterLastUsed => first_usable,
-        Start::AtOrAfter(lba) => lba,
+        Start::AtOrAfter(lba) => Lba::new(lba),
         Start::AfterPartition(_) => return None,
     };
 
-    lba.checked_next_multiple_of(alignment)
+    lba.get().checked_next_multiple_of(alignment).map(Lba::new)
 }
 
-const fn end_lba(start: u64, lbas: u64) -> Option<u64> {
-    if lbas == 0 {
-        return None;
-    }
+fn end_lba(start: Lba, lbas: SectorCount) -> Option<Lba> {
+    let offset = lbas.checked_sub(SectorCount::new(1))?;
 
-    start.checked_add(lbas.saturating_sub(1))
+    start.checked_add(offset)
 }
 
 fn place_at(
@@ -154,15 +160,16 @@ fn grow_in_steps(
     disk_guid: [u8; 16],
     request: &PlacementRequest<'_>,
 ) -> Result<u64> {
-    let mut sector_count = base_sectors;
+    let mut sector_count = SectorCount::new(base_sectors);
+    let step = SectorCount::new(step_sectors);
     let mut entries = [0_u8; ENTRIES_BYTES];
     loop {
-        let mut table = Table::create(&mut entries, sector_count, sector_size, disk_guid)?;
+        let mut table = Table::create(&mut entries, sector_count.get(), sector_size, disk_guid)?;
         match request.place(&mut table, sector_size) {
-            Ok(_) => return Ok(sector_count),
+            Ok(_) => return Ok(sector_count.get()),
             Err(GptError::Placement(_)) => {
                 sector_count = sector_count
-                    .checked_add(step_sectors)
+                    .checked_add(step)
                     .ok_or_else(growth_overflow_error)?;
             }
             Err(err) => return Err(err),
@@ -197,8 +204,8 @@ mod tests {
         .expect("table must be created");
 
         // ACT
-        let from_table = table.primary_gpt_size();
-        let from_plan = primary_gpt_size(SECTOR_SIZE);
+        let from_table = table.primary_gpt_size().expect("size must compute");
+        let from_plan = primary_gpt_size(SECTOR_SIZE).expect("size must compute");
 
         // ASSERT
         assert_eq!(from_table, from_plan);
@@ -206,12 +213,12 @@ mod tests {
     }
 
     #[test]
-    fn primary_gpt_size_returns_zero_for_zero_sector_size() {
+    fn primary_gpt_size_rejects_zero_sector_size() {
         // ARRANGE / ACT
         let size = primary_gpt_size(0);
 
         // ASSERT
-        assert_eq!(size, 0);
+        assert!(matches!(size, Err(GptError::SectorSizeTooSmall(0))));
     }
 
     #[test]

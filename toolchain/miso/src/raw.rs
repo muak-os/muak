@@ -50,6 +50,7 @@ pub struct Blob<'a> {
 /// Planned raw disk geometry, computed without writing anything.
 pub struct Plan {
     disk_sectors: u64,
+    disk_size: u64,
     esp_size: u64,
     partition_start_lba: u64,
     extents: Vec<Extent>,
@@ -59,7 +60,7 @@ impl Plan {
     /// Total raw disk image size in bytes, before any transport codec.
     #[must_use = "callers need the size to lay out the image"]
     pub const fn size(&self) -> u64 {
-        self.disk_sectors.saturating_mul(SECTOR_SIZE)
+        self.disk_size
     }
 }
 
@@ -72,7 +73,7 @@ impl Plan {
 pub fn plan(layout: &Layout<'_>, extents: &[Extent]) -> Result<Plan> {
     let mut extents = extents.to_vec();
     extents.sort_by_key(|extent| extent.offset);
-    let partition_start = partition_start(&extents);
+    let partition_start = partition_start(&extents)?;
     validate_blobs(&extents, partition_start)?;
     let partition_start_lba = partition_start.div_ceil(SECTOR_SIZE);
     let request = efi_request(partition_start_lba, layout.total_size);
@@ -83,9 +84,11 @@ pub fn plan(layout: &Layout<'_>, extents: &[Extent]) -> Result<Plan> {
         IMAGE_DISK_GUID,
         &request,
     )?;
+    let disk_size = disk_sectors.checked_mul(SECTOR_SIZE).ok_or_else(overflow)?;
 
     Ok(Plan {
         disk_sectors,
+        disk_size,
         esp_size: layout.total_size,
         partition_start_lba,
         extents,
@@ -133,36 +136,54 @@ pub fn write<'data, W: Write>(
         .partition
         .starting_lba
         .checked_mul(SECTOR_SIZE)
-        .ok_or(MisoError::Gpt("raw image arithmetic overflowed".to_owned()))?;
+        .ok_or_else(overflow)?;
 
     gpt::io::write_primary(&table, plan.disk_sectors, out)?;
-    let mut pos = table.primary_gpt_size();
+    let mut pos = table.primary_gpt_size()?;
 
     for blob in blobs.iter_mut() {
-        write_zeros(out, blob.extent.offset.saturating_sub(pos))?;
+        let gap = blob.extent.offset.checked_sub(pos).ok_or_else(overflow)?;
+        write_zeros(out, gap)?;
         let written = std::io::copy(&mut blob.reader, out)?;
-        pos = blob.extent.offset.saturating_add(written);
+        pos = blob
+            .extent
+            .offset
+            .checked_add(written)
+            .ok_or_else(overflow)?;
     }
 
-    write_zeros(out, partition_offset.saturating_sub(pos))?;
+    let gap = partition_offset.checked_sub(pos).ok_or_else(overflow)?;
+    write_zeros(out, gap)?;
     image::build(layout, esp, out, ESP_VOLUME_LABEL).map_err(MisoError::Esp)?;
-    pos = partition_offset.saturating_add(plan.esp_size);
-    let backup_offset = table.backup_data_offset(plan.disk_sectors);
-    write_zeros(out, backup_offset.saturating_sub(pos))?;
+    pos = partition_offset
+        .checked_add(plan.esp_size)
+        .ok_or_else(overflow)?;
+    let backup_offset = table.backup_data_offset(plan.disk_sectors)?;
+    let gap = backup_offset.checked_sub(pos).ok_or_else(overflow)?;
+    write_zeros(out, gap)?;
     gpt::io::write_backup(&table, plan.disk_sectors, out)?;
 
     Ok(())
 }
 
-fn partition_start(extents: &[Extent]) -> u64 {
-    let end = extents
-        .iter()
-        .map(|extent| extent.offset.saturating_add(extent.size))
-        .max()
-        .unwrap_or(0);
+fn overflow() -> MisoError {
+    MisoError::Gpt("raw image arithmetic overflowed".to_owned())
+}
 
-    end.next_multiple_of(ALIGN_1_MIB_BYTES)
-        .max(ALIGN_1_MIB_BYTES)
+fn partition_start(extents: &[Extent]) -> Result<u64> {
+    let mut end = 0_u64;
+    for extent in extents {
+        let extent_end = extent
+            .offset
+            .checked_add(extent.size)
+            .ok_or_else(overflow)?;
+        end = end.max(extent_end);
+    }
+    let aligned = end
+        .checked_next_multiple_of(ALIGN_1_MIB_BYTES)
+        .ok_or_else(overflow)?;
+
+    Ok(aligned.max(ALIGN_1_MIB_BYTES))
 }
 
 const fn efi_request(start_lba: u64, esp_size: u64) -> PlacementRequest<'static> {
@@ -173,7 +194,7 @@ const fn efi_request(start_lba: u64, esp_size: u64) -> PlacementRequest<'static>
 
 // Requires `sorted` ordered by offset so the overlap check is a single pass.
 fn validate_blobs(sorted: &[Extent], partition_start: u64) -> Result<()> {
-    let gpt_end = gpt_plan::primary_gpt_size(SECTOR_SIZE);
+    let gpt_end = gpt_plan::primary_gpt_size(SECTOR_SIZE)?;
     let mut prev_end = 0_u64;
 
     for extent in sorted {
@@ -183,7 +204,11 @@ fn validate_blobs(sorted: &[Extent], partition_start: u64) -> Result<()> {
                 extent.offset
             )));
         }
-        if extent.offset.saturating_add(extent.size) > partition_start {
+        let end = extent
+            .offset
+            .checked_add(extent.size)
+            .ok_or_else(overflow)?;
+        if end > partition_start {
             return Err(MisoError::Gpt(format!(
                 "blob at offset {} extends past the partition table start {partition_start}",
                 extent.offset
@@ -195,7 +220,7 @@ fn validate_blobs(sorted: &[Extent], partition_start: u64) -> Result<()> {
                 extent.offset
             )));
         }
-        prev_end = extent.offset.saturating_add(extent.size);
+        prev_end = end;
     }
 
     Ok(())
@@ -208,7 +233,8 @@ fn write_zeros<W: Write>(writer: &mut W, count: u64) -> Result<()> {
         let chunk = usize::try_from(remaining.min(4096)).unwrap_or(4096);
         let data = BUF.get(..chunk).unwrap_or(BUF);
         writer.write_all(data)?;
-        remaining = remaining.saturating_sub(u64::try_from(chunk).unwrap_or(0));
+        let step = u64::try_from(chunk).map_err(|_conv| overflow())?;
+        remaining = remaining.checked_sub(step).ok_or_else(overflow)?;
     }
 
     Ok(())
@@ -229,7 +255,7 @@ mod tests {
     #[test]
     fn partition_start_defaults_to_one_mib() {
         // ARRANGE / ACT
-        let start = partition_start(&[]);
+        let start = partition_start(&[]).expect("partition start must compute");
 
         // ASSERT
         assert_eq!(start, ALIGN_1_MIB_BYTES);
@@ -250,7 +276,7 @@ mod tests {
         ];
 
         // ACT
-        let start = partition_start(&extents);
+        let start = partition_start(&extents).expect("partition start must compute");
 
         // ASSERT
         let last_end = 2 * ALIGN_1_MIB_BYTES + 4096 + 512;

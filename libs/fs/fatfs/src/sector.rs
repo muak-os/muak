@@ -53,10 +53,14 @@ impl<'w, W: Write> Sink<'w, W> {
     }
 
     fn fill<'b>(&mut self, bytes: &'b [u8]) -> &'b [u8] {
-        let room = BYTES.saturating_sub(self.len);
+        let Some(room) = BYTES.checked_sub(self.len) else {
+            return bytes;
+        };
         let take = bytes.len().min(room);
         let (chunk, tail) = bytes.split_at(take);
-        let end = self.len.saturating_add(take);
+        let Some(end) = self.len.checked_add(take) else {
+            return bytes;
+        };
         if let Some(slot) = self.sector.get_mut(self.len..end) {
             slot.copy_from_slice(chunk);
         }
@@ -71,9 +75,12 @@ impl<'w, W: Write> Sink<'w, W> {
         }
         self.writer
             .write_all(self.sector.get(..self.len).unwrap_or(&[]))?;
+        let written =
+            u64::try_from(self.len).map_err(|_conversion_error| crate::types::image_overflow())?;
         self.written = self
             .written
-            .wrapping_add(u64::try_from(self.len).unwrap_or(u64::MAX));
+            .checked_add(written)
+            .ok_or_else(crate::types::image_overflow)?;
         self.len = 0;
 
         Ok(())
@@ -89,7 +96,9 @@ pub(crate) fn write_zeros<W: Write>(writer: &mut W, count: u64) -> Result<()> {
         let chunk = rem.min(buf_len);
         let n = usize::try_from(chunk).unwrap_or(ZERO_BUF.len());
         writer.write_all(ZERO_BUF.get(..n).unwrap_or(&[]))?;
-        rem = rem.saturating_sub(chunk);
+        rem = rem
+            .checked_sub(chunk)
+            .ok_or_else(crate::types::image_overflow)?;
     }
 
     Ok(())
@@ -118,7 +127,8 @@ mod tests {
         let written = sink.finish().expect("finish must succeed");
 
         // ASSERT
-        let expected = u64::try_from(pushes.saturating_mul(chunk.len())).unwrap_or(0);
+        let expected =
+            u64::try_from(pushes.checked_mul(chunk.len()).expect("size must fit")).unwrap_or(0);
         assert_eq!(written, expected, "reported total");
         assert_eq!(
             u64::try_from(out.len()).unwrap_or(0),

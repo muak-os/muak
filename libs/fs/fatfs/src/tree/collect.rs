@@ -80,6 +80,7 @@ fn locate(files: &[FileMeta<'_>], dir_file: &[u64], len: usize, path: &str) -> O
     let mut low = 0_usize;
     let mut high = len;
     while low < high {
+        // `low` and `high` stay inside the sorted slice bounds.
         let mid = low.saturating_add(high.saturating_sub(low).saturating_div(2));
         let other = resolve(files, at(dir_file, mid));
         match (path.len(), path).cmp(&(other.len(), other)) {
@@ -111,7 +112,10 @@ fn dedupe(files: &[FileMeta<'_>], dir_file: &mut [u64], appended: usize) -> usiz
         let duplicate = unique != 0 && compare(files, candidate, previous) == Ordering::Equal;
         if !duplicate {
             set_word(dir_file, unique, candidate);
-            unique = unique.saturating_add(1);
+            match unique.checked_add(1) {
+                Some(next) => unique = next,
+                None => break,
+            }
         }
     }
 
@@ -156,13 +160,16 @@ pub(super) fn unpack_prefix(word: u64) -> usize {
 
 fn push_word(words: &mut [u64], len: &mut usize, value: u64) {
     set_word(words, *len, value);
-    *len = len.saturating_add(1);
+    if let Some(next) = len.checked_add(1) {
+        *len = next;
+    }
 }
 
 fn prefix_sum(lengths: &[u64], starts: &mut [u64], len: usize) {
     let mut running = 0_u64;
     for index in 0..len {
         set_word(starts, index, running);
+        // Counts come from the arena's slice lengths, so the sum stays bounded.
         running = running.saturating_add(at(lengths, index));
     }
 }
@@ -170,10 +177,17 @@ fn prefix_sum(lengths: &[u64], starts: &mut [u64], len: usize) {
 fn place(owners: &mut [u64], starts: &[u64], cursor: &mut [u64], dir: usize, value: u64) {
     let start = at(starts, dir);
     let offset = at(cursor, dir);
-    let index = usize::try_from(start.saturating_add(offset)).unwrap_or(usize::MAX);
+    let Some(index) = start
+        .checked_add(offset)
+        .and_then(|index| usize::try_from(index).ok())
+    else {
+        return;
+    };
     set_word(owners, index, value);
-    if let Some(slot) = cursor.get_mut(dir) {
-        *slot = offset.saturating_add(1);
+    if let Some(slot) = cursor.get_mut(dir)
+        && let Some(next) = offset.checked_add(1)
+    {
+        *slot = next;
     }
 }
 
@@ -184,8 +198,10 @@ fn zero(words: &mut [u64], len: usize) {
 }
 
 fn bump(counts: &mut [u64], index: usize) {
-    if let Some(slot) = counts.get_mut(index) {
-        *slot = slot.saturating_add(1);
+    if let Some(slot) = counts.get_mut(index)
+        && let Some(next) = slot.checked_add(1)
+    {
+        *slot = next;
     }
 }
 

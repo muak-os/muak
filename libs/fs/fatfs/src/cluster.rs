@@ -1,6 +1,8 @@
 //! Cluster ranges assigned by the builder.
 
 use crate::arena::ClusterRegions;
+use crate::error::{FatError, Result};
+use crate::units::ClusterId;
 
 /// Cluster ranges assigned to every directory, then to every file.
 #[derive(Clone, Copy, Debug)]
@@ -40,8 +42,8 @@ impl<'a> Map<'a> {
     }
 
     /// First cluster of a directory.
-    pub(crate) fn dir_start(&self, dir_index: usize) -> Option<u32> {
-        as_u32(self.dir_starts.get(dir_index).copied())
+    pub(crate) fn dir_start(&self, dir_index: usize) -> Option<ClusterId> {
+        as_cluster(self.dir_starts.get(dir_index).copied())
     }
 
     /// Clusters allocated to a directory.
@@ -50,8 +52,8 @@ impl<'a> Map<'a> {
     }
 
     /// First cluster of a file.
-    pub(crate) fn file_start(&self, file_index: usize) -> Option<u32> {
-        as_u32(self.file_starts.get(file_index).copied())
+    pub(crate) fn file_start(&self, file_index: usize) -> Option<ClusterId> {
+        as_cluster(self.file_starts.get(file_index).copied())
     }
 
     /// Clusters allocated to a file.
@@ -60,16 +62,28 @@ impl<'a> Map<'a> {
     }
 
     /// Total clusters allocated to directories and files.
-    pub(crate) fn used_clusters(&self) -> u64 {
-        let dirs = self.dir_counts.iter().sum::<u64>();
-        let files = self.file_counts.iter().sum::<u64>();
+    pub(crate) fn used_clusters(&self) -> Result<u64> {
+        let dirs = sum_counts(self.dir_counts)?;
+        let files = sum_counts(self.file_counts)?;
 
-        dirs.saturating_add(files)
+        dirs.checked_add(files).ok_or(FatError::ClusterOverflow)
     }
+}
+
+fn sum_counts(counts: &[u64]) -> Result<u64> {
+    counts.iter().try_fold(0_u64, |total, &count| {
+        total.checked_add(count).ok_or(FatError::ClusterOverflow)
+    })
 }
 
 fn as_u32(word: Option<u64>) -> Option<u32> {
     let word = word?;
 
     u32::try_from(word).ok()
+}
+
+fn as_cluster(word: Option<u64>) -> Option<ClusterId> {
+    let word = word?;
+
+    ClusterId::try_from(word).ok()
 }

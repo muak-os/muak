@@ -53,8 +53,7 @@ impl Partition {
         put(slot, ENT_ATTRIBUTES, &self.attributes.to_le_bytes());
 
         for (index, unit) in self.name.as_units().iter().enumerate() {
-            let start = ENT_NAME_START.saturating_add(index.saturating_mul(2));
-            put(slot, start..start.saturating_add(2), &unit.to_le_bytes());
+            put_name_unit(slot, index, *unit);
         }
     }
 
@@ -76,6 +75,19 @@ pub(crate) fn slot_range(number: u32) -> Option<Range<usize>> {
     Some(start..start.checked_add(size)?)
 }
 
+fn put_name_unit(slot: &mut [u8], index: usize, unit: u16) {
+    let Some(start) = index
+        .checked_mul(2)
+        .and_then(|offset| ENT_NAME_START.checked_add(offset))
+    else {
+        return;
+    };
+    let Some(end) = start.checked_add(2) else {
+        return;
+    };
+    put(slot, start..end, &unit.to_le_bytes());
+}
+
 fn decode_slot(slot: &[u8]) -> Option<Partition> {
     let type_guid: [u8; 16] = slice(slot, ENT_TYPE_GUID)?.try_into().ok()?;
     if type_guid == [0; 16] {
@@ -94,7 +106,7 @@ fn decode_slot(slot: &[u8]) -> Option<Partition> {
 }
 
 fn decode_name(slot: &[u8]) -> Option<Name> {
-    let raw = slot.get(ENT_NAME_START..ENT_NAME_START.saturating_add(ENT_NAME_MAX_BYTES))?;
+    let raw = slice(slot, ENT_NAME_START..ENT_NAME_START + ENT_NAME_MAX_BYTES)?;
     let mut units = [0_u16; UNITS];
     for (dst, chunk) in units.iter_mut().zip(raw.as_chunks::<2>().0) {
         *dst = u16::from_le_bytes(*chunk);

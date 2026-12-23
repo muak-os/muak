@@ -1,52 +1,75 @@
 //! Disk geometry arithmetic shared across the GPT codecs.
 
 use super::super::error::{GptError, Result};
-use super::{ENTRIES_COUNT, ENTRY_SIZE};
+use super::super::units::{Lba, SectorCount};
+use super::ENTRIES_BYTES;
 
 /// Shared implementation for [`super::last_usable_lba_for`].
-pub(crate) fn last_usable_lba_for(sector_count: u64, sector_size: u64) -> Result<u64> {
+pub(crate) fn last_usable_lba_for(sector_count: SectorCount, sector_size: u64) -> Result<Lba> {
     validate_sector_size(sector_size)?;
 
+    let entries = SectorCount::new(entries_sector_count(sector_size));
     sector_count
-        .checked_sub(entries_sector_count(sector_size))
-        .and_then(|count| count.checked_sub(2))
+        .checked_sub(entries)
+        .and_then(|count| count.checked_sub(SectorCount::new(2)))
+        .map(|count| Lba::new(count.get()))
         .ok_or(GptError::DiskTooSmall {
-            sectors: sector_count,
+            sectors: sector_count.get(),
         })
 }
 
 /// Returns the lowest first usable LBA for a disk with this sector size.
 ///
 /// Callers must pass a sector size validated by [`validate_sector_size`].
-pub(crate) fn first_usable_lba_for(sector_size: u64) -> u64 {
-    2_u64.saturating_add(entries_sector_count(sector_size))
+pub(crate) fn first_usable_lba_for(sector_size: u64) -> Lba {
+    let entries = entries_sector_count(sector_size);
+    debug_assert!(entries <= 0x4000, "the GPT entries array is bounded");
+    match Lba::new(2).checked_add(SectorCount::new(entries)) {
+        Some(lba) => lba,
+        None => Lba::new(u64::MAX),
+    }
 }
 
 /// Returns the number of sectors occupied by the GPT partition entry array.
 pub(crate) fn entries_sector_count(sector_size: u64) -> u64 {
     let divisor = sector_size.max(1);
+    let entries = u64::try_from(ENTRIES_BYTES).unwrap_or(0);
 
-    u64::from(ENTRY_SIZE)
-        .saturating_mul(u64::try_from(ENTRIES_COUNT).unwrap_or(0))
-        .div_ceil(divisor)
+    entries.div_ceil(divisor)
 }
 
 /// Returns the size in bytes of the GPT partition entry array region.
-pub(crate) fn entries_region_bytes(sector_size: u64) -> u64 {
-    entries_sector_count(sector_size).saturating_mul(sector_size)
+pub(crate) fn entries_region_bytes(sector_size: u64) -> Result<u64> {
+    validate_sector_size(sector_size)?;
+    let sectors = SectorCount::new(entries_sector_count(sector_size));
+
+    sectors
+        .checked_mul(sector_size)
+        .ok_or(GptError::DiskSizeOverflow)
 }
 
 /// Returns the size in bytes of the primary GPT region for the given sector size.
-pub(crate) fn primary_gpt_region_size(sector_size: u64) -> u64 {
-    first_usable_lba_for(sector_size).saturating_mul(sector_size)
+pub(crate) fn primary_gpt_region_size(sector_size: u64) -> Result<u64> {
+    validate_sector_size(sector_size)?;
+    first_usable_lba_for(sector_size)
+        .checked_byte_offset(sector_size)
+        .ok_or(GptError::DiskSizeOverflow)
 }
 
 /// Returns the byte offset of the backup partition entries array.
-pub(crate) fn backup_offset(sector_count: u64, sector_size: u64) -> u64 {
-    sector_count
-        .saturating_sub(1)
-        .saturating_sub(entries_sector_count(sector_size))
-        .saturating_mul(sector_size)
+pub(crate) fn backup_offset(sector_count: SectorCount, sector_size: u64) -> Result<u64> {
+    validate_sector_size(sector_size)?;
+    let entries = SectorCount::new(entries_sector_count(sector_size));
+    let backup_start = sector_count
+        .checked_sub(SectorCount::new(1))
+        .and_then(|last| last.checked_sub(entries))
+        .ok_or(GptError::DiskTooSmall {
+            sectors: sector_count.get(),
+        })?;
+
+    backup_start
+        .checked_mul(sector_size)
+        .ok_or(GptError::DiskSizeOverflow)
 }
 
 /// Returns an error when `sector_size` cannot hold the 512-byte GPT structures.
@@ -70,12 +93,12 @@ mod tests {
         let sector_size = 512;
 
         // ACT
-        let last_usable =
-            last_usable_lba_for(sector_count, sector_size).expect("geometry must hold a GPT");
+        let last_usable = last_usable_lba_for(SectorCount::new(sector_count), sector_size)
+            .expect("geometry must hold a GPT");
 
         // ASSERT
         assert_eq!(entries_sector_count(sector_size), 32);
-        assert_eq!(last_usable, 2014);
+        assert_eq!(last_usable.get(), 2014);
     }
 
     #[test]
@@ -85,12 +108,12 @@ mod tests {
         let sector_size = 4096;
 
         // ACT
-        let last_usable =
-            last_usable_lba_for(sector_count, sector_size).expect("geometry must hold a GPT");
+        let last_usable = last_usable_lba_for(SectorCount::new(sector_count), sector_size)
+            .expect("geometry must hold a GPT");
 
         // ASSERT
         assert_eq!(entries_sector_count(sector_size), 4);
-        assert_eq!(last_usable, 2048 - 6);
+        assert_eq!(last_usable.get(), 2048 - 6);
     }
 
     #[test]
@@ -99,8 +122,8 @@ mod tests {
         let sector_count = 2048;
 
         // ACT
-        let zero = last_usable_lba_for(sector_count, 0);
-        let small = last_usable_lba_for(sector_count, 256);
+        let zero = last_usable_lba_for(SectorCount::new(sector_count), 0);
+        let small = last_usable_lba_for(SectorCount::new(sector_count), 256);
 
         // ASSERT
         assert!(matches!(zero, Err(GptError::SectorSizeTooSmall(0))));
@@ -113,7 +136,7 @@ mod tests {
         let sector_count = 10;
 
         // ACT
-        let result = last_usable_lba_for(sector_count, 512);
+        let result = last_usable_lba_for(SectorCount::new(sector_count), 512);
 
         // ASSERT
         assert!(matches!(
@@ -132,11 +155,11 @@ mod tests {
             .expect("table must be created");
 
         // ACT
-        let last_usable =
-            last_usable_lba_for(sector_count, sector_size).expect("geometry must hold a GPT");
+        let last_usable = last_usable_lba_for(SectorCount::new(sector_count), sector_size)
+            .expect("geometry must hold a GPT");
 
         // ASSERT
-        assert_eq!(last_usable, table.last_usable_lba());
+        assert_eq!(last_usable.get(), table.last_usable_lba());
     }
 
     #[test]
@@ -149,7 +172,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(entries_sector_count(sector_size), 32);
-        assert_eq!(first_usable, 34);
+        assert_eq!(first_usable.get(), 34);
     }
 
     #[test]
@@ -162,7 +185,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(entries_sector_count(sector_size), 4);
-        assert_eq!(first_usable, 6);
+        assert_eq!(first_usable.get(), 6);
     }
 
     #[test]
@@ -171,9 +194,48 @@ mod tests {
         let sector_size = 512;
 
         // ACT
-        let size = primary_gpt_region_size(sector_size);
+        let size = primary_gpt_region_size(sector_size).expect("region size must fit");
 
         // ASSERT
         assert_eq!(size, 34 * 512);
+    }
+
+    #[test]
+    fn primary_gpt_region_size_rejects_byte_overflow() {
+        // ARRANGE
+        let sector_size = u64::MAX;
+
+        // ACT
+        let result = primary_gpt_region_size(sector_size);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::DiskSizeOverflow)));
+    }
+
+    #[test]
+    fn backup_offset_rejects_disk_too_small_for_entries() {
+        // ARRANGE
+        let sector_count = SectorCount::new(32);
+
+        // ACT
+        let result = backup_offset(sector_count, 512);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(GptError::DiskTooSmall { sectors: 32 })
+        ));
+    }
+
+    #[test]
+    fn backup_offset_rejects_byte_overflow() {
+        // ARRANGE
+        let sector_count = SectorCount::new(u64::MAX);
+
+        // ACT
+        let result = backup_offset(sector_count, 4096);
+
+        // ASSERT
+        assert!(matches!(result, Err(GptError::DiskSizeOverflow)));
     }
 }
