@@ -1,7 +1,5 @@
 //! Classification of received route netlink message payloads.
 
-use std::io;
-
 use netlink_packet_core::{NetlinkMessage, NetlinkPayload};
 
 use crate::Message;
@@ -12,7 +10,7 @@ pub enum Outcome {
     /// Kernel acknowledgment with no error code.
     Ack,
     /// Kernel rejection carrying the reported operating system error.
-    Reject(io::Error),
+    Reject(std::io::Error),
     /// Event buffer overrun that may have dropped notifications.
     Overrun,
     /// Route netlink reply or notification payload.
@@ -105,7 +103,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             outcome,
-            Outcome::Reject(error) if error.kind() == io::ErrorKind::AlreadyExists
+            Outcome::Reject(error) if error.kind() == std::io::ErrorKind::AlreadyExists
         ));
     }
 
