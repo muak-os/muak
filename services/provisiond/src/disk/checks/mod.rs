@@ -7,8 +7,8 @@ use std::path::Path;
 
 use ::disk::role::Role;
 use blockdev::kernel::Kernel;
+use blockdev::model::Disk;
 use blockdev::mounts::Mount;
-use blockdev::types::Disk;
 
 use crate::check::Check;
 
@@ -74,7 +74,7 @@ fn device_path(disk_name: &str) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use blockdev::types::Disk;
+    use blockdev::model::Disk;
     use tempfile::NamedTempFile;
 
     use super::*;

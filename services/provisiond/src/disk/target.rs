@@ -1,7 +1,7 @@
 //! Resolution of the configured disk target to kernel device paths.
 
 use anyhow::{Context as _, Result};
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use config::system::disk::Target;
 
 use super::{list_disks, select};

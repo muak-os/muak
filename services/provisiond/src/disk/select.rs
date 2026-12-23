@@ -1,7 +1,7 @@
 //! Selection of a physical disk from a config selector.
 
 use anyhow::{Result, bail};
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use config::system::disk::{Matchers, Target};
 
 use super::pattern;

@@ -1,6 +1,6 @@
 //! Partition safety checks shared by the install and wipe paths.
 
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 
 use crate::check::Check;
 use crate::disk::roles;
@@ -82,7 +82,7 @@ mod tests {
     use std::path::PathBuf;
 
     use ::disk::role::Role;
-    use blockdev::types::Partition;
+    use blockdev::model::Partition;
     use tempfile::NamedTempFile;
 
     use super::super::for_disk;

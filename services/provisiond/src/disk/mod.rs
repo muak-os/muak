@@ -20,7 +20,7 @@ use std::path::Path;
 use ::disk::document::Document;
 use anyhow::{Context as _, Result};
 use blockdev::inventory;
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 
 /// Lists the disks reported by the kernel without blocking the async runtime.
 pub(crate) async fn list_disks() -> Result<Vec<Disk>> {

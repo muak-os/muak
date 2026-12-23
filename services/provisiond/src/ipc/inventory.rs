@@ -1,15 +1,12 @@
 //! Conversion of the disk inventory into its protobuf representation.
 
-use blockdev::types;
+use blockdev::model;
 
 use super::proto::provision::{DiskInfo, PartitionInfo};
 use crate::disk::roles;
 
 /// Converts a discovered disk into its protobuf representation.
-///
-/// Optional attributes become empty strings because the protobuf wire schema
-/// carries plain strings; the CLI treats an empty string as absent.
-pub(crate) fn to_disk_info(disk: &types::Disk) -> DiskInfo {
+pub(crate) fn to_disk_info(disk: &model::Disk) -> DiskInfo {
     DiskInfo {
         is_system: roles::is_system(disk),
         cdrom: false,
@@ -30,10 +27,7 @@ pub(crate) fn to_disk_info(disk: &types::Disk) -> DiskInfo {
 }
 
 /// Converts a discovered partition into its protobuf representation.
-///
-/// Optional attributes become empty strings because the protobuf wire schema
-/// carries plain strings; the CLI treats an empty string as absent.
-pub(crate) fn to_partition_info(partition: &types::Partition) -> PartitionInfo {
+pub(crate) fn to_partition_info(partition: &model::Partition) -> PartitionInfo {
     PartitionInfo {
         in_use: roles::in_use(partition),
         number: partition.number(),
@@ -58,7 +52,7 @@ mod tests {
     #[test]
     fn to_disk_info_maps_the_inventory_fields() {
         // ARRANGE
-        let disk = types::Disk::new(
+        let disk = model::Disk::new(
             "sda".to_owned(),
             PathBuf::from("/dev/sda"),
             4096,
@@ -71,7 +65,7 @@ mod tests {
         .with_rotational(true)
         .with_read_only(true)
         .with_partitions(vec![
-            types::Partition::new(1, 2048, 1024, "sda1".to_owned(), PathBuf::from("/dev/sda1"))
+            model::Partition::new(1, 2048, 1024, "sda1".to_owned(), PathBuf::from("/dev/sda1"))
                 .with_fstype(Some("ext4".to_owned()))
                 .with_gpt_name(Some(Role::State.gpt_name().to_owned()))
                 .with_mount_point(Some("/mnt".to_owned())),
@@ -99,13 +93,13 @@ mod tests {
     #[test]
     fn absent_optional_facts_map_to_empty_strings_at_the_proto_boundary() {
         // ARRANGE
-        let disk = types::Disk::new(
+        let disk = model::Disk::new(
             "sda".to_owned(),
             PathBuf::from("/dev/sda"),
             4096,
             "Model".to_owned(),
         )
-        .with_partitions(vec![types::Partition::new(
+        .with_partitions(vec![model::Partition::new(
             1,
             2048,
             1024,

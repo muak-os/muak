@@ -1,15 +1,15 @@
 //! Muak role membership derived from the block device inventory.
 
 use ::disk::role::Role;
-use blockdev::types;
+use blockdev::model;
 
 /// Returns true when `disk` carries the Muak STATE partition.
-pub(crate) fn is_system(disk: &types::Disk) -> bool {
+pub(crate) fn is_system(disk: &model::Disk) -> bool {
     has(disk, Role::State)
 }
 
 /// Returns true when a partition is mounted or carries a Muak role name.
-pub(crate) fn in_use(partition: &types::Partition) -> bool {
+pub(crate) fn in_use(partition: &model::Partition) -> bool {
     partition.mount_point().is_some()
         || matches!(
             partition.gpt_name().and_then(Role::from_gpt_name),
@@ -17,7 +17,7 @@ pub(crate) fn in_use(partition: &types::Partition) -> bool {
         )
 }
 
-fn has(disk: &types::Disk, role: Role) -> bool {
+fn has(disk: &model::Disk, role: Role) -> bool {
     disk.partitions()
         .iter()
         .any(|partition| partition.gpt_name().and_then(Role::from_gpt_name) == Some(role))
@@ -27,7 +27,7 @@ fn has(disk: &types::Disk, role: Role) -> bool {
 mod tests {
     use std::path::PathBuf;
 
-    use blockdev::types::{Disk, Partition};
+    use blockdev::model::{Disk, Partition};
 
     use super::*;
 

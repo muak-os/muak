@@ -12,7 +12,7 @@ mod volumes;
 
 use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use config::system;
 use config::system::disk::Target;
 use keys::PkiResult;

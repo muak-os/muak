@@ -14,8 +14,8 @@ use std::path::PathBuf;
 
 use crate::error::Result;
 use crate::kernel::Kernel;
+use crate::model::Disk;
 use crate::mounts::{Mount, Swap};
-use crate::types::Disk;
 
 /// Filesystem roots consulted when reading the block device inventory.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use super::{Roots, attrs, holders, probe};
+use crate::model::Partition;
 use crate::mounts::{self, Mount};
-use crate::types::Partition;
 
 const LUKS: &str = "crypto_LUKS";
 

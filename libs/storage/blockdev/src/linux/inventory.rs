@@ -5,8 +5,8 @@ use std::path::Path;
 
 use super::{Roots, attrs, partitions};
 use crate::error::{BlockdevError, Result};
+use crate::model::Disk;
 use crate::mounts::{self, Mount};
-use crate::types::Disk;
 
 /// Lists the physical disks reported below injectable roots.
 ///

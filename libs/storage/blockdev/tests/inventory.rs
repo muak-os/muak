@@ -10,7 +10,7 @@ mod tests {
     use blockdev::error::BlockdevError;
     use blockdev::kernel::Kernel as _;
     use blockdev::linux::Linux;
-    use blockdev::types::Disk;
+    use blockdev::model::Disk;
 
     use crate::common::Fixture;
 

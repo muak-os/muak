@@ -1,6 +1,6 @@
 //! Whole-disk checks that do not need the partition list.
 
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use partdev::manage;
 
 use crate::check::Check;

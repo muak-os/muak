@@ -3,7 +3,7 @@
 use anyhow::{Result, bail};
 use blockdev::device;
 use blockdev::kernel::Kernel;
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 
 use super::checks::partitions;
 use super::{checks, foreign, roles};
@@ -55,7 +55,7 @@ pub(crate) fn validate_in<K: Kernel>(
             partitions: disk
                 .partitions()
                 .iter()
-                .map(blockdev::types::Partition::number)
+                .map(blockdev::model::Partition::number)
                 .collect(),
         },
         disk: disk.clone(),
@@ -98,8 +98,8 @@ mod tests {
 
     use ::disk::role::Role;
     use blockdev::error::{BlockdevError, Result as BlockdevResult};
+    use blockdev::model::Partition;
     use blockdev::mounts::{Mount, Swap};
-    use blockdev::types::Partition;
 
     use super::*;
 

@@ -1,6 +1,6 @@
 //! gRPC service implementation for provisioning operations.
 
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use tokio::task;
 use tonic::{Request, Response, Status};
 

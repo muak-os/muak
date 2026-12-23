@@ -5,7 +5,7 @@ use std::path::Path;
 use ::disk::role::Role;
 use anyhow::{Context as _, Result};
 use blockdev::kernel::Kernel;
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 
 use crate::check::Check;
 
@@ -113,8 +113,8 @@ mod tests {
     use std::path::PathBuf;
 
     use blockdev::error::{BlockdevError, Result as BlockdevResult};
+    use blockdev::model::Partition;
     use blockdev::mounts::{Mount, Swap};
-    use blockdev::types::Partition;
 
     use super::*;
 

@@ -8,8 +8,8 @@ compile_error!("the `linux` blockdev feature requires a Linux target");
 pub mod error;
 pub mod io;
 pub mod kernel;
+pub mod model;
 pub mod mounts;
-pub mod types;
 
 #[cfg(all(feature = "linux", target_os = "linux"))]
 pub mod device;

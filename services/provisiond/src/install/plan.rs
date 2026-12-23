@@ -2,7 +2,7 @@
 
 use ::disk::plan::{Plan as LayoutPlan, Size};
 use anyhow::{Context as _, Result};
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use config::system;
 use config::system::disk::Target;
 

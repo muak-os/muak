@@ -1,8 +1,8 @@
 //! Kernel view of the block devices attached to the system.
 
 use crate::error::Result;
+use crate::model::Disk;
 use crate::mounts::{Mount, Swap};
-use crate::types::Disk;
 
 /// Kernel view of the block devices attached to the system.
 pub trait Kernel {
