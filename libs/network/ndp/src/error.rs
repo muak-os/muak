@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Errors returned by `ICMPv6` codec operations.
@@ -28,17 +29,15 @@ pub enum NdpError {
     Overflow,
 }
 
-impl From<byte_access::error::ByteAccessError> for NdpError {
-    fn from(error: byte_access::error::ByteAccessError) -> Self {
+impl From<ByteAccessError> for NdpError {
+    fn from(error: ByteAccessError) -> Self {
         match error {
-            byte_access::error::ByteAccessError::Truncated {
+            ByteAccessError::Truncated {
                 available,
                 required,
             } => Self::Truncated(available, required),
-            byte_access::error::ByteAccessError::TooSmall { required, .. } => {
-                Self::TooSmall(required)
-            }
-            byte_access::error::ByteAccessError::Overflow => Self::Overflow,
+            ByteAccessError::TooSmall { required, .. } => Self::TooSmall(required),
+            ByteAccessError::Overflow => Self::Overflow,
         }
     }
 }
@@ -48,16 +47,18 @@ pub type Result<T> = core::result::Result<T, NdpError>;
 
 #[cfg(test)]
 mod tests {
+    use byte_access::error::ByteAccessError;
+
     use super::NdpError;
 
     #[test]
     fn maps_byte_access_errors_to_matching_variants() {
         // ARRANGE
-        let truncated = byte_access::error::ByteAccessError::Truncated {
+        let truncated = ByteAccessError::Truncated {
             available: 4,
             required: 8,
         };
-        let too_small = byte_access::error::ByteAccessError::TooSmall {
+        let too_small = ByteAccessError::TooSmall {
             capacity: 4,
             required: 8,
         };
@@ -66,7 +67,7 @@ mod tests {
         let mapped = (
             NdpError::from(truncated),
             NdpError::from(too_small),
-            NdpError::from(byte_access::error::ByteAccessError::Overflow),
+            NdpError::from(ByteAccessError::Overflow),
         );
 
         // ASSERT

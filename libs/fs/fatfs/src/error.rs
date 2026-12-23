@@ -1,5 +1,6 @@
 //! Error types for FAT filesystem operations.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Error type for FAT filesystem operations.
@@ -15,7 +16,7 @@ pub enum FatError {
 
     /// A checked byte-slice write failed.
     #[error("byte write failed: {0}")]
-    ByteAccess(#[from] byte_access::error::ByteAccessError),
+    ByteAccess(#[from] ByteAccessError),
 
     /// The image exceeds the FAT32 size ceiling.
     #[error("image too large for FAT32: {size} bytes > {max}")]
@@ -115,7 +116,7 @@ mod tests {
                 "I/O error: unexpected end of file",
             ),
             (
-                FatError::ByteAccess(byte_access::error::ByteAccessError::TooSmall {
+                FatError::ByteAccess(ByteAccessError::TooSmall {
                     capacity: 8,
                     required: 10,
                 }),

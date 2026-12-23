@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use byte_access::error::ByteAccessError;
+
 use super::{BOOTREQUEST, FLAG_BROADCAST, MAGIC_COOKIE, field};
 use crate::error::{self, DhcpProtoError, Result};
 
@@ -72,7 +74,7 @@ fn write_fields(
     mac: [u8; 6],
     ciaddr: Ipv4Addr,
     flags: u16,
-) -> core::result::Result<(), byte_access::error::ByteAccessError> {
+) -> core::result::Result<(), ByteAccessError> {
     byte_access::write::byte(out, field::OP, BOOTREQUEST)?;
     byte_access::write::byte(out, field::HTYPE, HTYPE_ETHERNET)?;
     byte_access::write::byte(out, field::HLEN, HLEN_ETHERNET)?;

@@ -2,6 +2,8 @@
 
 use core::net::Ipv6Addr;
 
+use byte_access::Writer;
+
 use super::write_link_layer;
 use crate::error::{NdpError, Result};
 use crate::message::AdvertisementHeader;
@@ -61,7 +63,7 @@ pub fn advertisement<'a>(
         flag_bits |= OTHER_FLAG;
     }
 
-    let mut writer = byte_access::Writer::new(message);
+    let mut writer = Writer::new(message);
     writer.write_bytes(&[ROUTER_ADVERTISEMENT, 0, 0, 0])?;
     writer.write_u8(advertisement.header.hop_limit)?;
     writer.write_u8(flag_bits)?;
@@ -111,17 +113,14 @@ const fn advertisement_len(advertisement: &Advertisement<'_>) -> usize {
     len
 }
 
-fn write_mtu(writer: &mut byte_access::Writer<'_>, mtu: u32) -> Result<()> {
+fn write_mtu(writer: &mut Writer<'_>, mtu: u32) -> Result<()> {
     writer.write_bytes(&[types::MTU, 1, 0, 0])?;
     writer.write_u32_be(mtu)?;
 
     Ok(())
 }
 
-fn write_prefix_information(
-    writer: &mut byte_access::Writer<'_>,
-    prefix: &PrefixInformation,
-) -> Result<()> {
+fn write_prefix_information(writer: &mut Writer<'_>, prefix: &PrefixInformation) -> Result<()> {
     let mut flag_bits = 0;
     if prefix.on_link {
         flag_bits |= ON_LINK_FLAG;
@@ -145,7 +144,7 @@ fn write_prefix_information(
 }
 
 fn write_recursive_dns_servers(
-    writer: &mut byte_access::Writer<'_>,
+    writer: &mut Writer<'_>,
     lifetime: u32,
     servers: &[Ipv6Addr],
 ) -> Result<()> {

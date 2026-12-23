@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use byte_access::Writer;
+
 use crate::checksum;
 use crate::error::{IpError, Result};
 
@@ -46,7 +48,7 @@ pub fn build(
     let total_len =
         u16::try_from(total_len).map_err(|_error| IpError::LengthOverflow(total_len))?;
 
-    let mut writer = byte_access::Writer::new(head);
+    let mut writer = Writer::new(head);
     writer.write_u8(IPV4_VERSION_IHL)?;
     writer.write_u8(0)?;
     writer.write_u16_be(total_len)?;

@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Errors returned by MBR operations.
@@ -19,7 +20,7 @@ pub enum MbrError {
 
     /// Wraps checked byte-slice encoding failures.
     #[error("byte access error: {0}")]
-    ByteAccess(#[from] byte_access::error::ByteAccessError),
+    ByteAccess(#[from] ByteAccessError),
 
     /// Wraps underlying I/O failures.
     #[error("I/O error: {0}")]

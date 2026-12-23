@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use byte_access::Reader;
+
 use super::option;
 use crate::{DnsServers, ParsedOptions};
 
@@ -17,7 +19,7 @@ pub fn parse(options_bytes: &[u8]) -> ParsedOptions<'_> {
         lease_time: None,
     };
 
-    let mut reader = byte_access::Reader::new(options_bytes);
+    let mut reader = Reader::new(options_bytes);
     while let Ok(code) = reader.read_u8() {
         if code == option::END {
             break;

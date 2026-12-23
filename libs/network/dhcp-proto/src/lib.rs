@@ -16,6 +16,8 @@ pub mod xid;
 
 use core::net::Ipv4Addr;
 
+use byte_access::Reader;
+
 /// Magic cookie that starts the DHCP options section.
 pub const MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];
 /// `BOOTREQUEST` value of the DHCP `op` field.
@@ -48,8 +50,8 @@ pub struct ParsedOptions<'a> {
 /// Iterator over the DNS server addresses declared by a DHCP options section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DnsServers<'a> {
-    options: byte_access::Reader<'a>,
-    pending: byte_access::Reader<'a>,
+    options: Reader<'a>,
+    pending: Reader<'a>,
 }
 
 impl<'a> DnsServers<'a> {
@@ -57,8 +59,8 @@ impl<'a> DnsServers<'a> {
     #[must_use = "the wrapped iterator is the only result"]
     pub(crate) const fn new(options: &'a [u8]) -> Self {
         Self {
-            options: byte_access::Reader::new(options),
-            pending: byte_access::Reader::new(&[]),
+            options: Reader::new(options),
+            pending: Reader::new(&[]),
         }
     }
 
@@ -86,7 +88,7 @@ impl Iterator for DnsServers<'_> {
         }
         let data = core::iter::from_fn(|| self.split_next())
             .find_map(|(code, data)| is_dns_option(code, data).then_some(data))?;
-        self.pending = byte_access::Reader::new(data);
+        self.pending = Reader::new(data);
 
         self.take_pending()
     }
@@ -94,7 +96,7 @@ impl Iterator for DnsServers<'_> {
 
 impl core::iter::FusedIterator for DnsServers<'_> {}
 
-fn take_code(reader: &mut byte_access::Reader<'_>) -> Option<u8> {
+fn take_code(reader: &mut Reader<'_>) -> Option<u8> {
     let code = reader.read_u8().ok()?;
     if code == option::END {
         return None;

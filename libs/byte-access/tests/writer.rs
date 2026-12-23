@@ -2,6 +2,8 @@
 
 #[cfg(test)]
 mod tests {
+    use byte_access::Writer;
+    use byte_access::error::ByteAccessError;
 
     #[test]
     fn new_writer_reports_its_initial_state() {
@@ -9,7 +11,7 @@ mod tests {
         let mut buffer = [0_u8; 4];
 
         // ACT
-        let writer = byte_access::Writer::new(&mut buffer);
+        let writer = Writer::new(&mut buffer);
 
         // ASSERT
         assert_eq!(writer.position(), 0);
@@ -21,7 +23,7 @@ mod tests {
     fn writes_every_scalar_in_order() {
         // ARRANGE
         let mut buffer = [0_u8; 145];
-        let mut writer = byte_access::Writer::new(&mut buffer);
+        let mut writer = Writer::new(&mut buffer);
 
         // ACT
         writer.write_u8(0xAB).unwrap();
@@ -104,7 +106,7 @@ mod tests {
     fn write_bytes_fill_skip_and_written_track_the_prefix() {
         // ARRANGE
         let mut buffer = [0xAA; 8];
-        let mut writer = byte_access::Writer::new(&mut buffer);
+        let mut writer = Writer::new(&mut buffer);
         writer.write_u8(0x01).unwrap();
 
         // ACT
@@ -133,7 +135,7 @@ mod tests {
         let mut buffer = [0xAA; 4];
 
         // ACT
-        let writer = byte_access::Writer::new(&mut buffer);
+        let writer = Writer::new(&mut buffer);
         let finished = writer.finish();
 
         // ASSERT
@@ -144,7 +146,7 @@ mod tests {
     fn failed_writes_leave_position_and_buffer_unchanged() {
         // ARRANGE
         let mut buffer = [0xAA; 4];
-        let mut writer = byte_access::Writer::new(&mut buffer);
+        let mut writer = Writer::new(&mut buffer);
         writer.write_u8(0x01).unwrap();
 
         // ACT
@@ -163,23 +165,23 @@ mod tests {
         assert_eq!(
             failed,
             (
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
             )
         );
         assert_eq!(position, 1);
@@ -192,7 +194,7 @@ mod tests {
     fn zero_length_operations_succeed_at_the_end() {
         // ARRANGE
         let mut buffer = [0xAA; 2];
-        let mut writer = byte_access::Writer::new(&mut buffer);
+        let mut writer = Writer::new(&mut buffer);
         writer.write_u16_le(0x1234).unwrap();
 
         // ACT

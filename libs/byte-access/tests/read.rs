@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests {
+    use byte_access::error::ByteAccessError;
 
     #[test]
     fn byte_reads_at_an_unaligned_offset() {
@@ -164,11 +165,11 @@ mod tests {
             (
                 Ok(&[][..]),
                 Ok([]),
-                Err(byte_access::error::ByteAccessError::Truncated {
+                Err(ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(byte_access::error::ByteAccessError::Truncated {
+                Err(ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
@@ -205,19 +206,19 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(byte_access::error::ByteAccessError::Truncated {
+                Err(ByteAccessError::Truncated {
                     available: 3,
                     required: 4,
                 }),
-                Err(byte_access::error::ByteAccessError::Truncated {
+                Err(ByteAccessError::Truncated {
                     available: 3,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::Truncated {
+                Err(ByteAccessError::Truncated {
                     available: 3,
                     required: 4,
                 }),
-                Err(byte_access::error::ByteAccessError::Truncated {
+                Err(ByteAccessError::Truncated {
                     available: 3,
                     required: 4,
                 }),
@@ -242,10 +243,10 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(byte_access::error::ByteAccessError::Overflow),
-                Err(byte_access::error::ByteAccessError::Overflow),
-                Err(byte_access::error::ByteAccessError::Overflow),
-                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
             )
         );
     }

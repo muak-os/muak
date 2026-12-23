@@ -3,6 +3,7 @@
 use core::ops::Range;
 use core::str;
 
+use byte_access::error::ByteAccessError;
 use sha2::{Digest as _, Sha256};
 
 use crate::error::{Luks2Error as Error, Result};
@@ -163,11 +164,11 @@ impl Header {
     }
 }
 
-fn slice_error(_error: byte_access::error::ByteAccessError) -> Error {
+fn slice_error(_error: ByteAccessError) -> Error {
     Error::InvalidField("header slice out of bounds".into())
 }
 
-fn write_error(_error: byte_access::error::ByteAccessError) -> Error {
+fn write_error(_error: ByteAccessError) -> Error {
     Error::InvalidField("header write out of bounds".into())
 }
 

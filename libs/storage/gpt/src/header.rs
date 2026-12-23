@@ -1,5 +1,6 @@
 //! GPT header wire format: parsing and encoding with CRC validation.
 
+use byte_access::error::ByteAccessError;
 use mbr::units::{Lba, SectorCount};
 
 use super::error::{GptError, Result};
@@ -172,7 +173,7 @@ impl Gpt {
     }
 }
 
-const fn truncated(_error: byte_access::error::ByteAccessError) -> GptError {
+const fn truncated(_error: ByteAccessError) -> GptError {
     GptError::HeaderTruncated
 }
 
@@ -331,15 +332,15 @@ mod tests {
     fn truncated_maps_byte_access_errors_to_header_truncated() {
         // ARRANGE
         let errors = [
-            byte_access::error::ByteAccessError::Truncated {
+            ByteAccessError::Truncated {
                 available: 0,
                 required: 8,
             },
-            byte_access::error::ByteAccessError::TooSmall {
+            ByteAccessError::TooSmall {
                 capacity: 0,
                 required: 8,
             },
-            byte_access::error::ByteAccessError::Overflow,
+            ByteAccessError::Overflow,
         ];
 
         // ACT

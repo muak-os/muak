@@ -2,6 +2,8 @@
 
 use core::net::Ipv4Addr;
 
+use byte_access::Writer;
+
 use super::Addr;
 use crate::checksum;
 use crate::error::{IpError, Result};
@@ -77,7 +79,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
     let udp_len =
         u16::try_from(segment.len()).map_err(|_error| IpError::LengthOverflow(segment.len()))?;
 
-    let mut writer = byte_access::Writer::new(segment);
+    let mut writer = Writer::new(segment);
     writer.write_u16_be(src.port)?;
     writer.write_u16_be(dst.port)?;
     writer.write_u16_be(udp_len)?;

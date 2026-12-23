@@ -1,5 +1,6 @@
 //! Error type and shared result alias.
 
+use byte_access::error::ByteAccessError;
 use thiserror::Error;
 
 /// Errors returned by the `DHCPv4` message codec.
@@ -43,31 +44,31 @@ pub enum DhcpProtoError {
 pub type Result<T> = core::result::Result<T, DhcpProtoError>;
 
 /// Maps a byte-access write failure into a `DHCPv4` codec error using `fallback_capacity` when no capacity is reported.
-pub(crate) const fn from_write(
-    error: byte_access::error::ByteAccessError,
-    fallback_capacity: usize,
-) -> DhcpProtoError {
+pub(crate) const fn from_write(error: ByteAccessError, fallback_capacity: usize) -> DhcpProtoError {
     match error {
-        byte_access::error::ByteAccessError::TooSmall { capacity, required } => {
+        ByteAccessError::TooSmall { capacity, required } => {
             DhcpProtoError::MessageTooLong { required, capacity }
         }
         // Writes cannot truncate; treat overflow as a message no buffer can hold.
-        byte_access::error::ByteAccessError::Overflow
-        | byte_access::error::ByteAccessError::Truncated { .. } => DhcpProtoError::MessageTooLong {
-            required: usize::MAX,
-            capacity: fallback_capacity,
-        },
+        ByteAccessError::Overflow | ByteAccessError::Truncated { .. } => {
+            DhcpProtoError::MessageTooLong {
+                required: usize::MAX,
+                capacity: fallback_capacity,
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use byte_access::error::ByteAccessError;
+
     use super::{DhcpProtoError, from_write};
 
     #[test]
     fn from_write_maps_too_small() {
         // ARRANGE
-        let error = byte_access::error::ByteAccessError::TooSmall {
+        let error = ByteAccessError::TooSmall {
             capacity: 8,
             required: 16,
         };
@@ -89,7 +90,7 @@ mod tests {
         let capacity = 32;
 
         // ACT
-        let mapped = from_write(byte_access::error::ByteAccessError::Overflow, capacity);
+        let mapped = from_write(ByteAccessError::Overflow, capacity);
 
         // ASSERT
         let DhcpProtoError::MessageTooLong {
@@ -110,7 +111,7 @@ mod tests {
 
         // ACT
         let mapped = from_write(
-            byte_access::error::ByteAccessError::Truncated {
+            ByteAccessError::Truncated {
                 available: 1,
                 required: 2,
             },

@@ -2,6 +2,7 @@
 
 use core::mem::size_of;
 
+use byte_access::error::ByteAccessError;
 use zeroize::Zeroize as _;
 
 use super::abi::{
@@ -79,19 +80,16 @@ fn hex_encode(data: &[u8]) -> String {
     base16ct::lower::encode_string(data)
 }
 
-fn write_error(error: byte_access::error::ByteAccessError) -> Error {
+fn write_error(error: ByteAccessError) -> Error {
     match error {
-        byte_access::error::ByteAccessError::Overflow => {
-            Error::InvalidField("buffer write overflow".into())
-        }
-        byte_access::error::ByteAccessError::Truncated { .. }
-        | byte_access::error::ByteAccessError::TooSmall { .. } => {
+        ByteAccessError::Overflow => Error::InvalidField("buffer write overflow".into()),
+        ByteAccessError::Truncated { .. } | ByteAccessError::TooSmall { .. } => {
             Error::InvalidField("buffer write out of bounds".into())
         }
     }
 }
 
-fn byte_write_error(_error: byte_access::error::ByteAccessError) -> Error {
+fn byte_write_error(_error: ByteAccessError) -> Error {
     Error::InvalidField("buffer byte write out of bounds".into())
 }
 

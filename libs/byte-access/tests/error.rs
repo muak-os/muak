@@ -2,18 +2,20 @@
 
 #[cfg(test)]
 mod tests {
+    use byte_access::error::ByteAccessError;
+
     #[test]
     fn error_messages_describe_the_failure() {
         // ARRANGE
-        let truncated = byte_access::error::ByteAccessError::Truncated {
+        let truncated = ByteAccessError::Truncated {
             available: 2,
             required: 5,
         };
-        let too_small = byte_access::error::ByteAccessError::TooSmall {
+        let too_small = ByteAccessError::TooSmall {
             capacity: 2,
             required: 5,
         };
-        let overflow = byte_access::error::ByteAccessError::Overflow;
+        let overflow = ByteAccessError::Overflow;
 
         // ACT
         let messages = (

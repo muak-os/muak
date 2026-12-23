@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests {
+    use byte_access::error::ByteAccessError;
 
     #[test]
     fn byte_writes_at_an_unaligned_offset() {
@@ -205,11 +206,11 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 2,
                     required: 3,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 2,
                     required: 3,
                 }),
@@ -235,19 +236,19 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(byte_access::error::ByteAccessError::TooSmall {
+                Err(ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
@@ -273,10 +274,10 @@ mod tests {
         assert_eq!(
             results,
             (
-                Err(byte_access::error::ByteAccessError::Overflow),
-                Err(byte_access::error::ByteAccessError::Overflow),
-                Err(byte_access::error::ByteAccessError::Overflow),
-                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
+                Err(ByteAccessError::Overflow),
             )
         );
         assert_eq!(data, [0xAA; 4]);
