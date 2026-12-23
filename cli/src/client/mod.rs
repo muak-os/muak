@@ -219,7 +219,7 @@ pub(crate) mod service_service {
 
 use anyhow::{Context as _, Result, bail};
 use config::user::ServerContext;
-use connector::{PinnedTls, TofuState, TofuTls};
+use connector::{Tls, TofuState};
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
 /// Connects using a server context with mTLS.
@@ -268,7 +268,7 @@ pub(crate) async fn connect_tls_insecure(
     let request_timeout = core::time::Duration::from_secs(timeout_secs);
 
     let state = TofuState::default();
-    let connector = TofuTls::new(server, state.clone())?;
+    let connector = Tls::new(server, state.clone(), None)?;
 
     // Use http:// scheme to bypass tonic's TLS check - our connector handles TLS internally
     let endpoint = Endpoint::from_shared(format!("http://{server}"))
@@ -299,7 +299,7 @@ pub(crate) async fn connect_tls_pinned(
     let connect_timeout = core::time::Duration::from_secs(5);
     let request_timeout = core::time::Duration::from_secs(timeout_secs);
 
-    let connector = PinnedTls::new(server, expected_fingerprint)?;
+    let connector = Tls::new(server, TofuState::default(), Some(expected_fingerprint))?;
 
     let endpoint = Endpoint::from_shared(format!("http://{server}"))
         .context("Invalid server address")?

@@ -34,23 +34,28 @@ impl TofuState {
     }
 }
 
-/// TLS connector that captures the server certificate fingerprint on first use.
+/// TLS connector that captures the server certificate fingerprint on first use
+/// and optionally pins it to an expected value.
 #[derive(Clone)]
-pub(super) struct TofuTls {
-    tls_connector: tokio_rustls::TlsConnector,
+pub(super) struct Tls {
+    connector: tokio_rustls::TlsConnector,
     server_name: ServerName<'static>,
     server_addr: SocketAddr,
 }
 
-impl TofuTls {
-    pub(super) fn new(server: &str, state: TofuState) -> Result<Self> {
+impl Tls {
+    pub(super) fn new(
+        server: &str,
+        state: TofuState,
+        pinned_fingerprint: Option<&str>,
+    ) -> Result<Self> {
         let server_addr: SocketAddr = server
             .parse()
             .with_context(|| format!("Invalid server address: {server}"))?;
 
         let verifier = TofuServerCertVerifier {
             state,
-            pinned_fingerprint: None,
+            pinned_fingerprint: pinned_fingerprint.map(str::to_owned),
         };
 
         let mut tls_config = rustls::ClientConfig::builder_with_provider(crypto_provider())
@@ -62,19 +67,19 @@ impl TofuTls {
 
         tls_config.alpn_protocols = vec![b"h2".to_vec()];
 
-        let tls_connector = tokio_rustls::TlsConnector::from(Arc::new(tls_config));
+        let connector = tokio_rustls::TlsConnector::from(Arc::new(tls_config));
 
         let server_name = ServerName::IpAddress(IpAddr::from(server_addr.ip()));
 
         Ok(Self {
-            tls_connector,
+            connector,
             server_name,
             server_addr,
         })
     }
 }
 
-impl Service<Uri> for TofuTls {
+impl Service<Uri> for Tls {
     type Response = TokioIo<TlsStream<TcpStream>>;
     type Error = IoError;
     type Future =
@@ -85,82 +90,14 @@ impl Service<Uri> for TofuTls {
     }
 
     fn call(&mut self, _uri: Uri) -> Self::Future {
-        let tls_connector = self.tls_connector.clone();
+        let connector = self.connector.clone();
         let server_name = self.server_name.clone();
         let server_addr = self.server_addr;
 
         Box::pin(async move {
             let tcp_stream = TcpStream::connect(server_addr).await?;
 
-            let tls_stream = tls_connector
-                .connect(server_name, tcp_stream)
-                .await
-                .map_err(IoError::other)?;
-
-            Ok(TokioIo::new(tls_stream))
-        })
-    }
-}
-
-/// TLS connector that only accepts a server with a specific certificate fingerprint.
-#[derive(Clone)]
-pub(super) struct PinnedTls {
-    tls_connector: tokio_rustls::TlsConnector,
-    server_name: ServerName<'static>,
-    server_addr: SocketAddr,
-}
-
-impl PinnedTls {
-    pub(super) fn new(server: &str, fingerprint: &str) -> Result<Self> {
-        let server_addr: SocketAddr = server
-            .parse()
-            .with_context(|| format!("Invalid server address: {server}"))?;
-
-        let verifier = TofuServerCertVerifier {
-            state: TofuState::default(),
-            pinned_fingerprint: Some(fingerprint.to_owned()),
-        };
-
-        let mut tls_config = rustls::ClientConfig::builder_with_provider(crypto_provider())
-            .with_safe_default_protocol_versions()
-            .context("Failed to select TLS protocol versions")?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(verifier))
-            .with_no_client_auth();
-
-        tls_config.alpn_protocols = vec![b"h2".to_vec()];
-
-        let tls_connector = tokio_rustls::TlsConnector::from(Arc::new(tls_config));
-
-        let server_name = ServerName::IpAddress(IpAddr::from(server_addr.ip()));
-
-        Ok(Self {
-            tls_connector,
-            server_name,
-            server_addr,
-        })
-    }
-}
-
-impl Service<Uri> for PinnedTls {
-    type Response = TokioIo<TlsStream<TcpStream>>;
-    type Error = IoError;
-    type Future =
-        Pin<Box<dyn core::future::Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-    fn poll_ready(&mut self, _cx: &mut TaskContext<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _uri: Uri) -> Self::Future {
-        let tls_connector = self.tls_connector.clone();
-        let server_name = self.server_name.clone();
-        let server_addr = self.server_addr;
-
-        Box::pin(async move {
-            let tcp_stream = TcpStream::connect(server_addr).await?;
-
-            let tls_stream = tls_connector
+            let tls_stream = connector
                 .connect(server_name, tcp_stream)
                 .await
                 .map_err(IoError::other)?;
