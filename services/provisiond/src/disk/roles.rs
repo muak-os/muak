@@ -1,54 +1,57 @@
 //! Muak role membership derived from the block device inventory.
 
 use ::disk::role::Role;
-use blockdev::types;
+use blockdev::model;
 
 /// Returns true when `disk` carries the Muak STATE partition.
-pub(crate) fn is_system(disk: &types::Disk) -> bool {
+pub(crate) fn is_system(disk: &model::Disk) -> bool {
     has(disk, Role::State)
 }
 
 /// Returns true when a partition is mounted or carries a Muak role name.
-pub(crate) fn in_use(partition: &types::Partition) -> bool {
-    !partition.mount_point.is_empty()
+pub(crate) fn in_use(partition: &model::Partition) -> bool {
+    partition.mount_point().is_some()
         || matches!(
-            Role::from_gpt_name(&partition.gpt_name),
+            partition.gpt_name().and_then(Role::from_gpt_name),
             Some(Role::State | Role::Ephemeral)
         )
 }
 
-fn has(disk: &types::Disk, role: Role) -> bool {
-    disk.partitions
+fn has(disk: &model::Disk, role: Role) -> bool {
+    disk.partitions()
         .iter()
-        .any(|partition| Role::from_gpt_name(&partition.gpt_name) == Some(role))
+        .any(|partition| partition.gpt_name().and_then(Role::from_gpt_name) == Some(role))
 }
 
 #[cfg(test)]
 mod tests {
-    use blockdev::types::{Disk, Partition};
+    use std::path::PathBuf;
+
+    use blockdev::model::{Disk, Partition};
 
     use super::*;
 
     fn disk(partitions: Vec<Partition>) -> Disk {
-        Disk {
-            partitions,
-            ..Disk::default()
-        }
+        Disk::new(
+            "sda".to_owned(),
+            PathBuf::from("/dev/sda"),
+            0,
+            "sda".to_owned(),
+        )
+        .with_partitions(partitions)
     }
 
-    fn partition(gpt_name: &str, mount_point: &str) -> Partition {
-        Partition {
-            gpt_name: gpt_name.to_owned(),
-            mount_point: mount_point.to_owned(),
-            ..Partition::default()
-        }
+    fn partition(gpt_name: Option<&str>, mount_point: Option<&str>) -> Partition {
+        Partition::new(1, 0, 0, "sda1".to_owned(), PathBuf::from("/dev/sda1"))
+            .with_gpt_name(gpt_name.map(str::to_owned))
+            .with_mount_point(mount_point.map(str::to_owned))
     }
 
     #[test]
     fn system_membership_follows_the_gpt_names() {
         // ARRANGE
-        let system = disk(vec![partition(Role::State.gpt_name(), "")]);
-        let ephemeral = disk(vec![partition(Role::Ephemeral.gpt_name(), "")]);
+        let system = disk(vec![partition(Some(Role::State.gpt_name()), None)]);
+        let ephemeral = disk(vec![partition(Some(Role::Ephemeral.gpt_name()), None)]);
 
         // ACT
         let results = (is_system(&system), is_system(&ephemeral));
@@ -61,15 +64,15 @@ mod tests {
     fn only_whole_gpt_names_count_as_muak_partitions() {
         // ARRANGE
         let renamed = disk(vec![
-            partition("STATE_OLD", ""),
-            partition("EPHEMERAL_OLD", ""),
+            partition(Some("STATE_OLD"), None),
+            partition(Some("EPHEMERAL_OLD"), None),
         ]);
 
         // ACT
         let results = (
             is_system(&renamed),
-            in_use(&renamed.partitions[0]),
-            in_use(&renamed.partitions[1]),
+            in_use(&renamed.partitions()[0]),
+            in_use(&renamed.partitions()[1]),
         );
 
         // ASSERT
@@ -79,11 +82,11 @@ mod tests {
     #[test]
     fn a_partition_is_in_use_when_mounted_or_named_for_a_muak_role() {
         // ARRANGE
-        let mounted = partition("", "/mnt");
-        let state = partition(Role::State.gpt_name(), "");
-        let ephemeral = partition(Role::Ephemeral.gpt_name(), "");
-        let esp = partition(Role::Esp.gpt_name(), "");
-        let bare = partition("", "");
+        let mounted = partition(None, Some("/mnt"));
+        let state = partition(Some(Role::State.gpt_name()), None);
+        let ephemeral = partition(Some(Role::Ephemeral.gpt_name()), None);
+        let esp = partition(Some(Role::Esp.gpt_name()), None);
+        let bare = partition(None, None);
 
         // ACT
         let checked = [

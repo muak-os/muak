@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use super::{Roots, attrs, holders, probe};
+use crate::model::Partition;
 use crate::mounts::{self, Mount};
-use crate::types::Partition;
 
 const LUKS: &str = "crypto_LUKS";
 
@@ -27,7 +27,7 @@ pub(crate) fn discover(
         }
     }
 
-    partitions.sort_by_key(|partition| partition.number);
+    partitions.sort_by_key(Partition::number);
 
     partitions
 }
@@ -60,32 +60,33 @@ fn read(roots: &Roots, disk_name: &str, name: &str, mounts_table: &[Mount]) -> O
     let size_bytes = attrs::read_size_bytes(&sysfs_path.join("size"))?;
 
     let device_path = roots.dev.join(name);
-    let path = device_path.to_string_lossy().into_owned();
+    let device_text = device_path.to_string_lossy();
     let fstype = fstype(roots, disk_name, name, &device_path);
-    let mount_point = mounts::of(mounts_table, &path).map_or_default(str::to_owned);
+    let mount_point = mounts::of(mounts_table, &device_text).map(str::to_owned);
+    let gpt_name = gpt_name(&sysfs_path);
 
-    Some(Partition {
-        number,
-        start_sector,
-        size_bytes,
-        name: name.to_owned(),
-        path,
-        fstype,
-        gpt_name: gpt_name(&sysfs_path),
-        mount_point,
-    })
+    Some(
+        Partition::new(
+            number,
+            start_sector,
+            size_bytes,
+            name.to_owned(),
+            device_path,
+        )
+        .with_fstype(fstype)
+        .with_gpt_name(gpt_name)
+        .with_mount_point(mount_point),
+    )
 }
 
-fn fstype(roots: &Roots, disk_name: &str, name: &str, device_path: &Path) -> String {
-    let Some(detected) = probe::filesystem(device_path) else {
-        return String::new();
-    };
+fn fstype(roots: &Roots, disk_name: &str, name: &str, device_path: &Path) -> Option<String> {
+    let detected = probe::filesystem(device_path)?;
 
     if detected != LUKS {
-        return detected.to_owned();
+        return Some(detected.to_owned());
     }
 
-    mapped_fstype(roots, disk_name, name).unwrap_or_else(|| detected.to_owned())
+    mapped_fstype(roots, disk_name, name).or_else(|| Some(detected.to_owned()))
 }
 
 fn mapped_fstype(roots: &Roots, disk_name: &str, name: &str) -> Option<String> {
@@ -98,10 +99,8 @@ fn mapped_fstype(roots: &Roots, disk_name: &str, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn gpt_name(sysfs_path: &Path) -> String {
-    let Ok(content) = fs::read_to_string(sysfs_path.join("uevent")) else {
-        return String::new();
-    };
+fn gpt_name(sysfs_path: &Path) -> Option<String> {
+    let content = fs::read_to_string(sysfs_path.join("uevent")).ok()?;
 
     attrs::partname(&content)
 }

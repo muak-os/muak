@@ -3,7 +3,7 @@
 use crate::error::Result;
 use crate::handle;
 use crate::kernel::Kernel as _;
-use crate::types::Disk;
+use crate::model::Disk;
 
 /// Lists the physical disks reported by the running kernel.
 ///

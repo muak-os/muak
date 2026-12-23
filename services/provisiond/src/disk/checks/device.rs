@@ -1,19 +1,19 @@
 //! Whole-disk checks that do not need the partition list.
 
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use partdev::manage;
 
 use crate::check::Check;
 use crate::disk::constants::{GB, MB, MIN_DISK_SIZE};
 
 pub(crate) fn disk_size(disk: &Disk) -> Check {
-    if disk.size_bytes < MIN_DISK_SIZE {
+    if disk.size_bytes() < MIN_DISK_SIZE {
         return Check::fail(
             "disk_size",
             format!(
                 "Disk '{}' is too small ({} MB). Minimum required: {} MB",
-                disk.path,
-                disk.size_bytes.checked_div(MB).unwrap_or(0),
+                disk.path().display(),
+                disk.size_bytes().checked_div(MB).unwrap_or(0),
                 MIN_DISK_SIZE.checked_div(MB).unwrap_or(0)
             ),
         );
@@ -21,27 +21,35 @@ pub(crate) fn disk_size(disk: &Disk) -> Check {
 
     kmsg::info!(
         "Disk size: {} GB ({} MB)",
-        disk.size_bytes.checked_div(GB).unwrap_or(0),
-        disk.size_bytes.checked_div(MB).unwrap_or(0)
+        disk.size_bytes().checked_div(GB).unwrap_or(0),
+        disk.size_bytes().checked_div(MB).unwrap_or(0)
     );
 
     Check::pass(
         "disk_size",
-        format!("'{}' meets the minimum size", disk.path),
+        format!("'{}' meets the minimum size", disk.path().display()),
     )
 }
 
 pub(crate) fn empty(disk: &Disk, force: bool) -> Check {
-    match manage::is_non_empty(&disk.path) {
+    let path = disk.path().to_string_lossy();
+
+    match manage::is_non_empty(&path) {
         Ok(true) if !force => Check::fail(
             "empty_disk",
             format!(
                 "Disk '{}' is not empty and will be overwritten. Use --force to continue.",
-                disk.path
+                disk.path().display()
             ),
         ),
-        Ok(true) => Check::pass("empty_disk", format!("'{}' will be overwritten", disk.path)),
-        Ok(false) => Check::pass("empty_disk", format!("'{}' is empty", disk.path)),
+        Ok(true) => Check::pass(
+            "empty_disk",
+            format!("'{}' will be overwritten", disk.path().display()),
+        ),
+        Ok(false) => Check::pass(
+            "empty_disk",
+            format!("'{}' is empty", disk.path().display()),
+        ),
         Err(e) => Check::fail("empty_disk", format!("{e:#}")),
     }
 }
@@ -49,18 +57,19 @@ pub(crate) fn empty(disk: &Disk, force: bool) -> Check {
 #[cfg(test)]
 mod tests {
     use std::io::Write as _;
+    use std::path::PathBuf;
 
     use tempfile::NamedTempFile;
 
     use super::*;
 
     fn disk(path: &str, size_bytes: u64) -> Disk {
-        Disk {
-            name: path.rsplit('/').next().unwrap_or_default().to_owned(),
-            path: path.to_owned(),
+        Disk::new(
+            path.rsplit('/').next().unwrap_or_default().to_owned(),
+            PathBuf::from(path),
             size_bytes,
-            ..Disk::default()
-        }
+            "Model".to_owned(),
+        )
     }
 
     fn non_empty_file() -> NamedTempFile {

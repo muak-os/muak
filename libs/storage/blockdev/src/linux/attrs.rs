@@ -4,11 +4,12 @@ use std::fs;
 use std::path::Path;
 
 /// Returns the value of the first `PARTNAME=` line of a `uevent` file.
-pub(crate) fn partname(content: &str) -> String {
+pub(crate) fn partname(content: &str) -> Option<String> {
     content
         .lines()
         .find_map(|line| line.trim().strip_prefix("PARTNAME="))
-        .map_or_else(String::new, str::to_owned)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// Reads a trimmed integer value from a sysfs attribute file.
@@ -21,16 +22,18 @@ pub(crate) fn read_size_bytes(path: &Path) -> Option<u64> {
     read_u64(path)?.checked_mul(gpt::plan::SECTOR_SIZE)
 }
 
-/// Reads a trimmed string value from a sysfs attribute file.
+/// Reads a trimmed non-empty string value from a sysfs attribute file.
 pub(crate) fn read_string(path: &Path) -> Option<String> {
     let content = fs::read_to_string(path).ok()?;
+    let value = content.trim();
 
-    Some(content.trim().to_owned())
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 /// Reads the file name of a symlink target, keeping the link unresolved.
 pub(crate) fn read_link_name(path: &Path) -> Option<String> {
     let target = fs::read_link(path).ok()?;
+    let name = target.file_name()?.to_string_lossy();
 
-    Some(target.file_name()?.to_string_lossy().into_owned())
+    (!name.is_empty()).then(|| name.into_owned())
 }

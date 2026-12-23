@@ -3,7 +3,7 @@
 use anyhow::{Result, bail};
 use blockdev::device;
 use blockdev::kernel::Kernel;
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 
 use super::checks::partitions;
 use super::{checks, foreign, roles};
@@ -50,12 +50,12 @@ pub(crate) fn validate_in<K: Kernel>(
 
     Ok(Verdict {
         target: Target {
-            path: disk.path.clone(),
+            path: disk.path().to_string_lossy().into_owned(),
             is_system: roles::is_system(disk),
             partitions: disk
-                .partitions
+                .partitions()
                 .iter()
-                .map(|partition| partition.number)
+                .map(blockdev::model::Partition::number)
                 .collect(),
         },
         disk: disk.clone(),
@@ -64,9 +64,10 @@ pub(crate) fn validate_in<K: Kernel>(
 }
 
 fn checks<K: Kernel>(disk: &Disk, running: Option<&str>, allow: bool, kernel: &K) -> Vec<Check> {
+    let path = disk.path().to_string_lossy();
     let mut checks = vec![
         partitions::read_only(disk),
-        checks::system_disk_in_use(&disk.path, running, allow),
+        checks::system_disk_in_use(&path, running, allow),
         partitions::mounted(disk, allow),
         partitions::muak(disk, allow),
     ];
@@ -76,13 +77,13 @@ fn checks<K: Kernel>(disk: &Disk, running: Option<&str>, allow: bool, kernel: &K
 }
 
 fn find<'a>(disks: &'a [Disk], name: &str) -> Result<&'a Disk> {
-    if let Some(disk) = disks.iter().find(|disk| disk.name == name) {
+    if let Some(disk) = disks.iter().find(|disk| disk.name() == name) {
         return Ok(disk);
     }
 
     if disks
         .iter()
-        .any(|disk| device::belongs_to(name, &disk.name))
+        .any(|disk| device::belongs_to(name, disk.name()))
     {
         bail!("'{name}' is a partition, wipe the whole disk instead");
     }
@@ -93,11 +94,12 @@ fn find<'a>(disks: &'a [Disk], name: &str) -> Result<&'a Disk> {
 #[cfg(test)]
 mod tests {
     use std::os::fd::AsFd;
+    use std::path::{Path, PathBuf};
 
     use ::disk::role::Role;
     use blockdev::error::{BlockdevError, Result as BlockdevResult};
+    use blockdev::model::Partition;
     use blockdev::mounts::{Mount, Swap};
-    use blockdev::types::Partition;
 
     use super::*;
 
@@ -134,22 +136,24 @@ mod tests {
     }
 
     fn disk(name: &str) -> Disk {
-        Disk {
-            name: name.to_owned(),
-            path: format!("/dev/{name}"),
-            ..Disk::default()
-        }
+        Disk::new(
+            name.to_owned(),
+            PathBuf::from(format!("/dev/{name}")),
+            0,
+            name.to_owned(),
+        )
     }
 
-    fn partition(number: u32, mount_point: &str, gpt_name: &str) -> Partition {
-        Partition {
+    fn partition(number: u32, mount_point: Option<&str>, gpt_name: Option<&str>) -> Partition {
+        Partition::new(
             number,
-            name: format!("sda{number}"),
-            path: format!("/dev/sda{number}"),
-            gpt_name: gpt_name.to_owned(),
-            mount_point: mount_point.to_owned(),
-            ..Partition::default()
-        }
+            0,
+            0,
+            format!("sda{number}"),
+            PathBuf::from(format!("/dev/sda{number}")),
+        )
+        .with_gpt_name(gpt_name.map(str::to_owned))
+        .with_mount_point(mount_point.map(str::to_owned))
     }
 
     fn validate(disks: &[Disk], id: &str, allow: bool) -> Result<Verdict> {
@@ -167,7 +171,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(by_name.target.path, "/dev/sda");
-        assert_eq!(by_path.disk.name, "sda");
+        assert_eq!(by_path.disk.name(), "sda");
     }
 
     #[test]
@@ -179,7 +183,7 @@ mod tests {
         let verdict = validate(&disks, "sda", false).expect("target");
 
         // ASSERT
-        assert_eq!(verdict.disk.path, "/dev/sda");
+        assert_eq!(verdict.disk.path(), Path::new("/dev/sda"));
         let names: Vec<&str> = verdict.checks.iter().map(|check| check.name).collect();
         assert_eq!(
             names,
@@ -236,10 +240,8 @@ mod tests {
     #[test]
     fn validate_allows_system_disks_when_explicitly_allowed() {
         // ARRANGE
-        let mut system = disk("sda");
-        system
-            .partitions
-            .push(partition(1, "", Role::State.gpt_name()));
+        let system =
+            disk("sda").with_partitions(vec![partition(1, None, Some(Role::State.gpt_name()))]);
 
         // ACT
         let verdict = validate(&[system], "sda", true).expect("allowed");

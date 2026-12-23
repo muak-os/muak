@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 use config::system;
 use tokio::sync::mpsc;
 use wizard::domain::profile::Profile;

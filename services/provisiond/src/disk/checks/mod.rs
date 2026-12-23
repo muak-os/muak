@@ -7,8 +7,8 @@ use std::path::Path;
 
 use ::disk::role::Role;
 use blockdev::kernel::Kernel;
+use blockdev::model::Disk;
 use blockdev::mounts::Mount;
-use blockdev::types::Disk;
 
 use crate::check::Check;
 
@@ -72,19 +72,21 @@ fn device_path(disk_name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use blockdev::types::Disk;
+    use std::path::PathBuf;
+
+    use blockdev::model::Disk;
     use tempfile::NamedTempFile;
 
     use super::*;
     use crate::disk::constants::MIN_DISK_SIZE;
 
     fn disk(path: &str) -> Disk {
-        Disk {
-            name: path.rsplit('/').next().unwrap_or_default().to_owned(),
-            path: path.to_owned(),
-            size_bytes: MIN_DISK_SIZE,
-            ..Disk::default()
-        }
+        Disk::new(
+            path.rsplit('/').next().unwrap_or_default().to_owned(),
+            PathBuf::from(path),
+            MIN_DISK_SIZE,
+            "Model".to_owned(),
+        )
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! Detection of foreign device-mapper holders and active swap on a wipe target.
 
+use std::path::Path;
+
 use ::disk::role::Role;
 use anyhow::{Context as _, Result};
 use blockdev::kernel::Kernel;
-use blockdev::types::Disk;
+use blockdev::model::Disk;
 
 use crate::check::Check;
 
@@ -16,15 +18,22 @@ fn holders<K: Kernel>(disk: &Disk, kernel: &K) -> Check {
     match holder_names(disk, kernel) {
         Ok(names) if names.is_empty() => Check::pass(
             "foreign_holders",
-            format!("'{}' has no foreign holders", disk.path),
+            format!("'{}' has no foreign holders", disk.path().display()),
         ),
         Ok(names) => Check::fail(
             "foreign_holders",
-            format!("Disk '{}' is held by: {}", disk.path, names.join(", ")),
+            format!(
+                "Disk '{}' is held by: {}",
+                disk.path().display(),
+                names.join(", ")
+            ),
         ),
         Err(e) => Check::fail(
             "foreign_holders",
-            format!("Cannot inspect the holders of '{}': {e:#}", disk.path),
+            format!(
+                "Cannot inspect the holders of '{}': {e:#}",
+                disk.path().display()
+            ),
         ),
     }
 }
@@ -33,23 +42,32 @@ fn swap<K: Kernel>(disk: &Disk, kernel: &K) -> Check {
     match swap_device(disk, kernel) {
         Ok(Some(device)) => Check::fail(
             "active_swap",
-            format!("Disk '{}' has active swap on '{device}'", disk.path),
+            format!(
+                "Disk '{}' has active swap on '{device}'",
+                disk.path().display()
+            ),
         ),
-        Ok(None) => Check::pass("active_swap", format!("'{}' has no active swap", disk.path)),
+        Ok(None) => Check::pass(
+            "active_swap",
+            format!("'{}' has no active swap", disk.path().display()),
+        ),
         Err(e) => Check::fail(
             "active_swap",
-            format!("Cannot inspect the swap table for '{}': {e:#}", disk.path),
+            format!(
+                "Cannot inspect the swap table for '{}': {e:#}",
+                disk.path().display()
+            ),
         ),
     }
 }
 
 fn holder_names<K: Kernel>(disk: &Disk, kernel: &K) -> Result<Vec<String>> {
     let mut names = kernel
-        .holders(&disk.name)
-        .with_context(|| format!("failed to read the holders of '{}'", disk.name))?;
+        .holders(disk.name())
+        .with_context(|| format!("failed to read the holders of '{}'", disk.name()))?;
 
-    for partition in &disk.partitions {
-        let path = format!("{}/{}", disk.name, partition.name);
+    for partition in disk.partitions() {
+        let path = format!("{}/{}", disk.name(), partition.name());
         names.extend(
             kernel
                 .holders(&path)
@@ -80,20 +98,23 @@ fn swap_device<K: Kernel>(disk: &Disk, kernel: &K) -> Result<Option<String>> {
 }
 
 fn belongs_to<K: Kernel>(device: &str, disk: &Disk, kernel: &K) -> bool {
-    if device == disk.path || disk.partitions.iter().any(|part| part.path == device) {
+    let path = Path::new(device);
+
+    if path == disk.path() || disk.partitions().iter().any(|part| part.path() == path) {
         return true;
     }
 
-    kernel.parent_disk(device).as_deref() == Some(disk.name.as_str())
+    kernel.parent_disk(device).as_deref() == Some(disk.name())
 }
 
 #[cfg(test)]
 mod tests {
     use std::os::fd::AsFd;
+    use std::path::PathBuf;
 
     use blockdev::error::{BlockdevError, Result as BlockdevResult};
+    use blockdev::model::Partition;
     use blockdev::mounts::{Mount, Swap};
-    use blockdev::types::Partition;
 
     use super::*;
 
@@ -149,20 +170,22 @@ mod tests {
     }
 
     fn disk(name: &str) -> Disk {
-        Disk {
-            name: name.to_owned(),
-            path: format!("/dev/{name}"),
-            ..Disk::default()
-        }
+        Disk::new(
+            name.to_owned(),
+            PathBuf::from(format!("/dev/{name}")),
+            0,
+            name.to_owned(),
+        )
     }
 
     fn partition(number: u32) -> Partition {
-        Partition {
+        Partition::new(
             number,
-            name: format!("sda{number}"),
-            path: format!("/dev/sda{number}"),
-            ..Partition::default()
-        }
+            0,
+            0,
+            format!("sda{number}"),
+            PathBuf::from(format!("/dev/sda{number}")),
+        )
     }
 
     fn holders(entries: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
@@ -214,8 +237,7 @@ mod tests {
             holders: holders(&[("sda/sda1", &["luks-1234"])]),
             ..Fake::default()
         };
-        let mut disk = disk("sda");
-        disk.partitions.push(partition(1));
+        let disk = disk("sda").with_partitions(vec![partition(1)]);
 
         // ACT
         let checks = checks(&disk, &fake);
@@ -233,8 +255,7 @@ mod tests {
             holders: holders(&[("sdb/sdb1", &["dm-0"])]),
             ..Fake::default()
         };
-        let mut disk = disk("sda");
-        disk.partitions.push(partition(1));
+        let disk = disk("sda").with_partitions(vec![partition(1)]);
 
         // ACT
         let checks = checks(&disk, &fake);
@@ -253,9 +274,7 @@ mod tests {
             ]),
             ..Fake::default()
         };
-        let mut disk = disk("sda");
-        disk.partitions.push(partition(1));
-        disk.partitions.push(partition(2));
+        let disk = disk("sda").with_partitions(vec![partition(1), partition(2)]);
 
         // ACT
         let checks = checks(&disk, &fake);
@@ -292,8 +311,7 @@ mod tests {
             swaps: vec![swap_entry("/dev/sda1")],
             ..Fake::default()
         };
-        let mut disk = disk("sda");
-        disk.partitions.push(partition(1));
+        let disk = disk("sda").with_partitions(vec![partition(1)]);
 
         // ACT
         let checks = checks(&disk, &fake);
@@ -341,8 +359,7 @@ mod tests {
     fn a_clean_disk_passes_every_check() {
         // ARRANGE
         let fake = Fake::default();
-        let mut disk = disk("sda");
-        disk.partitions.push(partition(1));
+        let disk = disk("sda").with_partitions(vec![partition(1)]);
 
         // ACT
         let checks = checks(&disk, &fake);

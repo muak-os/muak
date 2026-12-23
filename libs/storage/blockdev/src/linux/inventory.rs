@@ -5,8 +5,8 @@ use std::path::Path;
 
 use super::{Roots, attrs, partitions};
 use crate::error::{BlockdevError, Result};
+use crate::model::Disk;
 use crate::mounts::{self, Mount};
-use crate::types::Disk;
 
 /// Lists the physical disks reported below injectable roots.
 ///
@@ -30,7 +30,7 @@ pub(crate) fn list_in(roots: &Roots) -> Result<Vec<Disk>> {
         }
     }
 
-    disks.sort_by(|left, right| left.name.cmp(&right.name));
+    disks.sort_by(|left, right| left.name().cmp(right.name()));
 
     Ok(disks)
 }
@@ -40,7 +40,7 @@ fn try_read(roots: &Roots, name: &str, mounts_table: &[Mount]) -> Option<Disk> {
         return None;
     }
 
-    read(roots, name, mounts_table).filter(|disk| disk.size_bytes > 0)
+    read(roots, name, mounts_table).filter(|disk| disk.size_bytes() > 0)
 }
 
 fn read(roots: &Roots, name: &str, mounts_table: &[Mount]) -> Option<Disk> {
@@ -56,34 +56,29 @@ fn read(roots: &Roots, name: &str, mounts_table: &[Mount]) -> Option<Disk> {
     let wwid = read_fact(&sysfs_path, "wwid", "device/wwid");
     let rotational = attrs::read_u64(&sysfs_path.join("queue/rotational")).unwrap_or(0) != 0;
     let bus_path = bus_path(roots, &sysfs_path);
-    let subsystem = attrs::read_link_name(&sysfs_path.join("device/subsystem")).unwrap_or_default();
+    let subsystem = attrs::read_link_name(&sysfs_path.join("device/subsystem"));
+    let partitions = partitions::discover(roots, &sysfs_path, name, mounts_table);
 
-    Some(Disk {
-        name: name.to_owned(),
-        path: roots.dev.join(name).to_string_lossy().into_owned(),
-        size_bytes,
-        model,
-        serial,
-        wwid,
-        bus_path,
-        subsystem,
-        rotational,
-        removable,
-        read_only,
-        partitions: partitions::discover(roots, &sysfs_path, name, mounts_table),
-    })
+    Some(
+        Disk::new(name.to_owned(), roots.dev.join(name), size_bytes, model)
+            .with_serial(serial)
+            .with_wwid(wwid)
+            .with_bus_path(bus_path)
+            .with_subsystem(subsystem)
+            .with_rotational(rotational)
+            .with_removable(removable)
+            .with_read_only(read_only)
+            .with_partitions(partitions),
+    )
 }
 
-fn read_fact(sysfs_path: &Path, primary: &str, fallback: &str) -> String {
+fn read_fact(sysfs_path: &Path, primary: &str, fallback: &str) -> Option<String> {
     attrs::read_string(&sysfs_path.join(primary))
         .or_else(|| attrs::read_string(&sysfs_path.join(fallback)))
-        .unwrap_or_default()
 }
 
-fn bus_path(roots: &Roots, sysfs_path: &Path) -> String {
-    let Ok(target) = fs::canonicalize(sysfs_path.join("device")) else {
-        return String::new();
-    };
+fn bus_path(roots: &Roots, sysfs_path: &Path) -> Option<String> {
+    let target = fs::canonicalize(sysfs_path.join("device")).ok()?;
     let root = fs::canonicalize(&roots.block).unwrap_or_else(|_error| roots.block.clone());
 
     let target = target.to_string_lossy();
@@ -99,7 +94,7 @@ fn bus_path(roots: &Roots, sysfs_path: &Path) -> String {
         .or_else(|| relative.strip_prefix("devices/"))
         .unwrap_or(relative);
 
-    format!("/{}", relative.trim_start_matches('/'))
+    Some(format!("/{}", relative.trim_start_matches('/')))
 }
 
 fn is_physical_disk(name: &str) -> bool {
