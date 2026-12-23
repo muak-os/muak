@@ -405,8 +405,6 @@ pub(super) fn build_dev_extent(
 mod tests {
     use alloc::vec;
 
-    use byte_access::read;
-
     use super::*;
 
     fn test_uuid() -> [u8; BTRFS_UUID_SIZE] {
@@ -414,14 +412,6 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xDE, 0xAD,
             0xBE, 0xEF,
         ]
-    }
-
-    fn le64(data: &[u8], at: usize) -> u64 {
-        read::u64_le(data, at).unwrap()
-    }
-
-    fn le16(data: &[u8], at: usize) -> u16 {
-        read::u16_le(data, at).unwrap()
     }
 
     #[test]
@@ -517,8 +507,8 @@ mod tests {
         // ASSERT
         let data = buf.get(..len).unwrap();
         assert_eq!(data.len(), 12);
-        assert_eq!(le64(data, 0), 0);
-        assert_eq!(le16(data, 8), 2);
+        assert_eq!(byte_access::read::u64_le(data, 0).unwrap(), 0);
+        assert_eq!(byte_access::read::u16_le(data, 8).unwrap(), 2);
         assert_eq!(data.get(10..12), Some(b"..".as_slice()));
     }
 
@@ -559,12 +549,12 @@ mod tests {
         // ASSERT
         let data = buf.get(..len).unwrap();
         assert_eq!(data.len(), 37);
-        assert_eq!(le64(data, 0), 5);
+        assert_eq!(byte_access::read::u64_le(data, 0).unwrap(), 5);
         assert_eq!(data.get(8), Some(&132));
-        assert_eq!(le64(data, 9), u64::MAX);
-        assert_eq!(le64(data, 17), 7);
-        assert_eq!(le16(data, 25), 0);
-        assert_eq!(le16(data, 27), 7);
+        assert_eq!(byte_access::read::u64_le(data, 9).unwrap(), u64::MAX);
+        assert_eq!(byte_access::read::u64_le(data, 17).unwrap(), 7);
+        assert_eq!(byte_access::read::u16_le(data, 25).unwrap(), 0);
+        assert_eq!(byte_access::read::u16_le(data, 27).unwrap(), 7);
         assert_eq!(data.get(29), Some(&2));
         assert_eq!(data.get(30..37), Some(b"default".as_slice()));
     }
@@ -594,10 +584,16 @@ mod tests {
         // ASSERT
         let data = buf.get(..len).unwrap();
         assert_eq!(data.len(), 48);
-        assert_eq!(le64(data, 0), BTRFS_CHUNK_TREE_OBJECTID);
-        assert_eq!(le64(data, 8), BTRFS_FIRST_CHUNK_TREE_OBJECTID);
-        assert_eq!(le64(data, 16), 0x10_0000);
-        assert_eq!(le64(data, 24), 0x40_0000);
+        assert_eq!(
+            byte_access::read::u64_le(data, 0).unwrap(),
+            BTRFS_CHUNK_TREE_OBJECTID
+        );
+        assert_eq!(
+            byte_access::read::u64_le(data, 8).unwrap(),
+            BTRFS_FIRST_CHUNK_TREE_OBJECTID
+        );
+        assert_eq!(byte_access::read::u64_le(data, 16).unwrap(), 0x10_0000);
+        assert_eq!(byte_access::read::u64_le(data, 24).unwrap(), 0x40_0000);
         assert_eq!(data.get(32..48), Some(chunk_uuid.as_slice()));
     }
 

@@ -211,8 +211,6 @@ impl Default for Builder {
 mod tests {
     use alloc::vec::Vec;
 
-    use byte_access::read;
-
     use super::*;
 
     const fn dev_uuid() -> [u8; BTRFS_UUID_SIZE] {
@@ -228,18 +226,6 @@ mod tests {
         buf.get(..len).unwrap().to_vec()
     }
 
-    fn le64(data: &[u8], at: usize) -> u64 {
-        read::u64_le(data, at).unwrap()
-    }
-
-    fn le32(data: &[u8], at: usize) -> u32 {
-        read::u32_le(data, at).unwrap()
-    }
-
-    fn le16(data: &[u8], at: usize) -> u16 {
-        read::u16_le(data, at).unwrap()
-    }
-
     #[test]
     fn single_chunk_encodes_header_and_one_stripe() {
         // ARRANGE
@@ -250,17 +236,35 @@ mod tests {
 
         // ASSERT
         assert_eq!(bytes.len(), 80);
-        assert_eq!(le64(&bytes, 0), 0x0080_0000);
-        assert_eq!(le64(&bytes, 8), BTRFS_EXTENT_TREE_OBJECTID);
-        assert_eq!(le64(&bytes, 16), BTRFS_STRIPE_LEN);
-        assert_eq!(le64(&bytes, 24), BTRFS_BLOCK_GROUP_DATA);
-        assert_eq!(le32(&bytes, 32), BTRFS_DEFAULT_SECTORSIZE);
-        assert_eq!(le32(&bytes, 36), BTRFS_DEFAULT_SECTORSIZE);
-        assert_eq!(le32(&bytes, 40), BTRFS_DEFAULT_SECTORSIZE);
-        assert_eq!(le16(&bytes, 44), 1);
-        assert_eq!(le16(&bytes, 46), 0);
-        assert_eq!(le64(&bytes, 48), 1);
-        assert_eq!(le64(&bytes, 56), 0x2000_0000);
+        assert_eq!(byte_access::read::u64_le(&bytes, 0).unwrap(), 0x0080_0000);
+        assert_eq!(
+            byte_access::read::u64_le(&bytes, 8).unwrap(),
+            BTRFS_EXTENT_TREE_OBJECTID
+        );
+        assert_eq!(
+            byte_access::read::u64_le(&bytes, 16).unwrap(),
+            BTRFS_STRIPE_LEN
+        );
+        assert_eq!(
+            byte_access::read::u64_le(&bytes, 24).unwrap(),
+            BTRFS_BLOCK_GROUP_DATA
+        );
+        assert_eq!(
+            byte_access::read::u32_le(&bytes, 32).unwrap(),
+            BTRFS_DEFAULT_SECTORSIZE
+        );
+        assert_eq!(
+            byte_access::read::u32_le(&bytes, 36).unwrap(),
+            BTRFS_DEFAULT_SECTORSIZE
+        );
+        assert_eq!(
+            byte_access::read::u32_le(&bytes, 40).unwrap(),
+            BTRFS_DEFAULT_SECTORSIZE
+        );
+        assert_eq!(byte_access::read::u16_le(&bytes, 44).unwrap(), 1);
+        assert_eq!(byte_access::read::u16_le(&bytes, 46).unwrap(), 0);
+        assert_eq!(byte_access::read::u64_le(&bytes, 48).unwrap(), 1);
+        assert_eq!(byte_access::read::u64_le(&bytes, 56).unwrap(), 0x2000_0000);
         assert_eq!(bytes.get(64..80), Some(dev_uuid().as_slice()));
     }
 
@@ -280,14 +284,14 @@ mod tests {
         // ASSERT
         assert_eq!(bytes.len(), 112);
         assert_eq!(
-            le64(&bytes, 24),
+            byte_access::read::u64_le(&bytes, 24).unwrap(),
             BTRFS_BLOCK_GROUP_SYSTEM | BTRFS_BLOCK_GROUP_DUP
         );
-        assert_eq!(le16(&bytes, 44), 2);
-        assert_eq!(le64(&bytes, 48), 1);
-        assert_eq!(le64(&bytes, 56), 0x1000_0000);
-        assert_eq!(le64(&bytes, 80), 1);
-        assert_eq!(le64(&bytes, 88), 0x1400_0000);
+        assert_eq!(byte_access::read::u16_le(&bytes, 44).unwrap(), 2);
+        assert_eq!(byte_access::read::u64_le(&bytes, 48).unwrap(), 1);
+        assert_eq!(byte_access::read::u64_le(&bytes, 56).unwrap(), 0x1000_0000);
+        assert_eq!(byte_access::read::u64_le(&bytes, 80).unwrap(), 1);
+        assert_eq!(byte_access::read::u64_le(&bytes, 88).unwrap(), 0x1400_0000);
     }
 
     #[test]
@@ -301,8 +305,8 @@ mod tests {
         let bytes = build(&builder);
 
         // ASSERT
-        assert_eq!(le64(&bytes, 48), 3);
-        assert_eq!(le64(&bytes, 80), 4);
+        assert_eq!(byte_access::read::u64_le(&bytes, 48).unwrap(), 3);
+        assert_eq!(byte_access::read::u64_le(&bytes, 80).unwrap(), 4);
     }
 
     #[test]
@@ -315,8 +319,8 @@ mod tests {
 
         // ASSERT
         assert_eq!(bytes.len(), 48);
-        assert_eq!(le64(&bytes, 0), 0);
-        assert_eq!(le16(&bytes, 44), 0);
+        assert_eq!(byte_access::read::u64_le(&bytes, 0).unwrap(), 0);
+        assert_eq!(byte_access::read::u16_le(&bytes, 44).unwrap(), 0);
     }
 
     #[test]

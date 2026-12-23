@@ -96,47 +96,47 @@ impl<'a> Volume<'a> {
 
     /// Bytes per logical sector from the BPB.
     pub(crate) fn bytes_per_sector(&self) -> usize {
-        usize::from(word(self.bytes, 11))
+        usize::from(byte_access::read::u16_le(self.bytes, 11).unwrap_or(0))
     }
 
     /// Sectors per cluster from the BPB.
     pub(crate) fn sectors_per_cluster(&self) -> usize {
-        usize::from(byte(self.bytes, 13))
+        usize::from(byte_access::read::byte(self.bytes, 13).unwrap_or(0))
     }
 
     /// Reserved sector count from the BPB.
     pub(crate) fn reserved_sectors(&self) -> usize {
-        usize::from(word(self.bytes, 14))
+        usize::from(byte_access::read::u16_le(self.bytes, 14).unwrap_or(0))
     }
 
     /// Number of FAT copies from the BPB.
     pub(crate) fn fat_count(&self) -> usize {
-        usize::from(byte(self.bytes, 16))
+        usize::from(byte_access::read::byte(self.bytes, 16).unwrap_or(0))
     }
 
     /// Sectors per FAT from the BPB.
     pub(crate) fn fat_sectors(&self) -> usize {
-        usize::try_from(dword(self.bytes, 36)).unwrap_or(0)
+        usize::try_from(byte_access::read::u32_le(self.bytes, 36).unwrap_or(0)).unwrap_or(0)
     }
 
     /// Total sectors from the BPB.
     pub(crate) fn total_sectors(&self) -> u32 {
-        dword(self.bytes, 32)
+        byte_access::read::u32_le(self.bytes, 32).unwrap_or(0)
     }
 
     /// Root directory cluster from the BPB.
     pub(crate) fn root_cluster(&self) -> u32 {
-        dword(self.bytes, 44)
+        byte_access::read::u32_le(self.bytes, 44).unwrap_or(0)
     }
 
     /// `FSInfo` sector from the BPB.
     pub(crate) fn fsinfo_sector(&self) -> usize {
-        usize::from(word(self.bytes, 48))
+        usize::from(byte_access::read::u16_le(self.bytes, 48).unwrap_or(0))
     }
 
     /// Backup boot sector from the BPB.
     pub(crate) fn backup_boot_sector(&self) -> usize {
-        usize::from(word(self.bytes, 50))
+        usize::from(byte_access::read::u16_le(self.bytes, 50).unwrap_or(0))
     }
 
     /// Volume label from the BPB.
@@ -177,7 +177,7 @@ impl<'a> Volume<'a> {
             .saturating_mul(self.bytes_per_sector())
             .saturating_add(488);
 
-        dword(self.bytes, offset)
+        byte_access::read::u32_le(self.bytes, offset).unwrap_or(0)
     }
 
     /// One sector of the image.
@@ -209,7 +209,9 @@ impl<'a> Volume<'a> {
 
         (0..=self.cluster_count().saturating_add(1))
             .map(|index| {
-                dword(self.bytes, start.saturating_add(index.saturating_mul(4))) & 0x0FFF_FFFF
+                byte_access::read::u32_le(self.bytes, start.saturating_add(index.saturating_mul(4)))
+                    .unwrap_or(0)
+                    & 0x0FFF_FFFF
             })
             .collect()
     }
@@ -239,7 +241,7 @@ impl<'a> Volume<'a> {
     pub(crate) fn label_entries(&self) -> Vec<[u8; 11]> {
         raw_dir(self, self.root_cluster())
             .into_iter()
-            .filter(|entry| byte(entry, 11) == ATTR_VOLUME_ID)
+            .filter(|entry| byte_access::read::byte(entry, 11).unwrap_or(0) == ATTR_VOLUME_ID)
             .map(|entry| array(&entry))
             .collect()
     }
@@ -529,9 +531,9 @@ fn parse_dir(volume: &Volume<'_>, start: u32, prefix: &str) -> Vec<Entry> {
     let mut out = Vec::new();
     for raw in raw_dir(volume, start)
         .into_iter()
-        .take_while(|raw| byte(raw, 0) != 0)
+        .take_while(|raw| byte_access::read::byte(raw, 0).unwrap_or(0) != 0)
     {
-        if byte(&raw, 11) == ATTR_LFN {
+        if byte_access::read::byte(&raw, 11).unwrap_or(0) == ATTR_LFN {
             pending.push(raw);
             continue;
         }
@@ -556,7 +558,7 @@ fn parse_entry(
     } else {
         short_alias(&short_name)
     };
-    let attr = byte(raw, 11);
+    let attr = byte_access::read::byte(raw, 11).unwrap_or(0);
     let is_visible = long_name != "." && long_name != ".." && attr != ATTR_VOLUME_ID;
     let path = format!("{prefix}{long_name}");
     let entry = Entry {
@@ -564,9 +566,14 @@ fn parse_entry(
         long_name,
         short_name,
         attr,
-        cluster: (u32::from(word(raw, 20)).wrapping_shl(16)) | u32::from(word(raw, 26)),
-        size: dword(raw, 28),
-        dates: [word(raw, 16), word(raw, 18), word(raw, 24)],
+        cluster: (u32::from(byte_access::read::u16_le(raw, 20).unwrap_or(0)).wrapping_shl(16))
+            | u32::from(byte_access::read::u16_le(raw, 26).unwrap_or(0)),
+        size: byte_access::read::u32_le(raw, 28).unwrap_or(0),
+        dates: [
+            byte_access::read::u16_le(raw, 16).unwrap_or(0),
+            byte_access::read::u16_le(raw, 18).unwrap_or(0),
+            byte_access::read::u16_le(raw, 24).unwrap_or(0),
+        ],
         lfn_ok,
     };
 
@@ -600,10 +607,15 @@ fn lfn_is_valid(entries: &[[u8; ENTRY_SIZE]], short_name: &[u8; 11]) -> bool {
         return true;
     }
     let checksum = lfn_checksum(short_name);
-    let ordinals: Vec<u8> = entries.iter().map(|entry| byte(entry, 0)).collect();
+    let ordinals: Vec<u8> = entries
+        .iter()
+        .map(|entry| byte_access::read::byte(entry, 0).unwrap_or(0))
+        .collect();
     let total = ordinals.first().map_or(0, |ordinal| ordinal & 0x3F);
     let flags_ok = ordinals.first().is_some_and(|ordinal| ordinal & 0x40 != 0);
-    let checksums_ok = entries.iter().all(|entry| byte(entry, 13) == checksum);
+    let checksums_ok = entries
+        .iter()
+        .all(|entry| byte_access::read::byte(entry, 13).unwrap_or(0) == checksum);
     let order_ok = ordinals.iter().enumerate().all(|(index, ordinal)| {
         ordinal & 0x3F == total.saturating_sub(u8::try_from(index).unwrap_or(u8::MAX))
     });
@@ -635,23 +647,9 @@ fn decode_lfn(entries: &[[u8; ENTRY_SIZE]]) -> String {
 fn fragment_codes(entry: &[u8; ENTRY_SIZE]) -> impl Iterator<Item = u16> + '_ {
     const OFFSETS: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
 
-    OFFSETS.into_iter().map(move |offset| word(entry, offset))
-}
-
-fn byte(buf: &[u8], offset: usize) -> u8 {
-    buf.get(offset).copied().unwrap_or(0)
-}
-
-fn word(buf: &[u8], offset: usize) -> u16 {
-    buf.get(offset..offset.saturating_add(2))
-        .and_then(|bytes| bytes.try_into().ok())
-        .map_or(0, u16::from_le_bytes)
-}
-
-fn dword(buf: &[u8], offset: usize) -> u32 {
-    buf.get(offset..offset.saturating_add(4))
-        .and_then(|bytes| bytes.try_into().ok())
-        .map_or(0, u32::from_le_bytes)
+    OFFSETS
+        .into_iter()
+        .map(move |offset| byte_access::read::u16_le(entry, offset).unwrap_or(0))
 }
 
 fn array<const N: usize>(src: &[u8]) -> [u8; N] {

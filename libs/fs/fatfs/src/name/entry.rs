@@ -117,22 +117,6 @@ mod tests {
             .expect("alias must be assigned")
     }
 
-    fn read_u16(buf: &[u8], offset: usize) -> u16 {
-        offset
-            .checked_add(2)
-            .and_then(|end| buf.get(offset..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .map_or(0, u16::from_le_bytes)
-    }
-
-    fn read_u32(buf: &[u8], offset: usize) -> u32 {
-        offset
-            .checked_add(4)
-            .and_then(|end| buf.get(offset..end))
-            .and_then(|bytes| bytes.try_into().ok())
-            .map_or(0, u32::from_le_bytes)
-    }
-
     #[test]
     fn short_entries_carry_a_valid_timestamp() {
         // ARRANGE
@@ -140,11 +124,14 @@ mod tests {
 
         // ACT
         let dates = [
-            read_u16(&encoded, 16),
-            read_u16(&encoded, 18),
-            read_u16(&encoded, 24),
+            byte_access::read::u16_le(&encoded, 16).unwrap(),
+            byte_access::read::u16_le(&encoded, 18).unwrap(),
+            byte_access::read::u16_le(&encoded, 24).unwrap(),
         ];
-        let times = [read_u16(&encoded, 14), read_u16(&encoded, 22)];
+        let times = [
+            byte_access::read::u16_le(&encoded, 14).unwrap(),
+            byte_access::read::u16_le(&encoded, 22).unwrap(),
+        ];
 
         // ASSERT
         assert_eq!(dates, [FIXED_DATE; 3], "creation, access and write dates");
@@ -164,9 +151,21 @@ mod tests {
         let encoded = entry(&alias("a.bin"), ATTR_ARCHIVE, cluster, 7).expect("entry must encode");
 
         // ASSERT
-        assert_eq!(read_u16(&encoded, 20), 0x0001, "first cluster high word");
-        assert_eq!(read_u16(&encoded, 26), 0x2345, "first cluster low word");
-        assert_eq!(read_u32(&encoded, 28), 7, "file size");
+        assert_eq!(
+            byte_access::read::u16_le(&encoded, 20).unwrap(),
+            0x0001,
+            "first cluster high word"
+        );
+        assert_eq!(
+            byte_access::read::u16_le(&encoded, 26).unwrap(),
+            0x2345,
+            "first cluster low word"
+        );
+        assert_eq!(
+            byte_access::read::u32_le(&encoded, 28).unwrap(),
+            7,
+            "file size"
+        );
     }
 
     #[test]
@@ -182,8 +181,16 @@ mod tests {
         assert_eq!(dotdot.get(..3), Some(&b".. "[..]), "`..` name");
         assert_eq!(dot.get(11), Some(&ATTR_DIRECTORY), "`.` attribute");
         assert_eq!(dotdot.get(11), Some(&ATTR_DIRECTORY), "`..` attribute");
-        assert_eq!(read_u16(dot, 26), 9, "`.` points at itself");
-        assert_eq!(read_u16(dotdot, 26), 2, "`..` points at the parent");
+        assert_eq!(
+            byte_access::read::u16_le(dot, 26).unwrap(),
+            9,
+            "`.` points at itself"
+        );
+        assert_eq!(
+            byte_access::read::u16_le(dotdot, 26).unwrap(),
+            2,
+            "`..` points at the parent"
+        );
     }
 
     #[test]
@@ -201,8 +208,16 @@ mod tests {
             "label bytes"
         );
         assert_eq!(encoded.get(11), Some(&ATTR_VOLUME_ID), "attribute");
-        assert_eq!(read_u32(&encoded, 28), 0, "no size");
-        assert_eq!(read_u16(&encoded, 26), 0, "no cluster");
+        assert_eq!(
+            byte_access::read::u32_le(&encoded, 28).unwrap(),
+            0,
+            "no size"
+        );
+        assert_eq!(
+            byte_access::read::u16_le(&encoded, 26).unwrap(),
+            0,
+            "no cluster"
+        );
     }
 
     #[test]

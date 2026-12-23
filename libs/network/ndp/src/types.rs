@@ -154,17 +154,17 @@ fn split(data: &[u8]) -> core::option::Option<(u8, &[u8], &[u8])> {
 
 fn parse_option(kind: u8, option: &[u8]) -> core::option::Option<Option<'_>> {
     match kind {
-        SOURCE_LINK_LAYER => Some(Option::SourceLinkLayer(link_layer(option)?)),
-        TARGET_LINK_LAYER => Some(Option::TargetLinkLayer(link_layer(option)?)),
+        SOURCE_LINK_LAYER => Some(Option::SourceLinkLayer(
+            read::array::<LINK_LAYER_LEN>(option, OPTION_HEADER_LEN).ok()?,
+        )),
+        TARGET_LINK_LAYER => Some(Option::TargetLinkLayer(
+            read::array::<LINK_LAYER_LEN>(option, OPTION_HEADER_LEN).ok()?,
+        )),
         PREFIX_INFORMATION => Some(Option::PrefixInformation(prefix_information(option)?)),
         MTU => Some(Option::Mtu(read::u32_be(option, MTU_VALUE_OFFSET).ok()?)),
         RECURSIVE_DNS_SERVERS => Some(Option::RecursiveDnsServers(recursive_dns_servers(option)?)),
         _other => None,
     }
-}
-
-fn link_layer(option: &[u8]) -> core::option::Option<[u8; LINK_LAYER_LEN]> {
-    read::array::<LINK_LAYER_LEN>(option, OPTION_HEADER_LEN).ok()
 }
 
 fn prefix_information(option: &[u8]) -> core::option::Option<PrefixInformation> {

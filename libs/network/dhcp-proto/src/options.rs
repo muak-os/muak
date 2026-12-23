@@ -39,26 +39,22 @@ pub fn parse(options_bytes: &[u8]) -> ParsedOptions<'_> {
                 parsed.message_type = read::byte(data, 0).ok();
             }
             option::SUBNET_MASK if length == 4 => {
-                parsed.subnet_mask = ipv4(data);
+                parsed.subnet_mask = read::array::<4>(data, 0).ok().map(Ipv4Addr::from);
             }
             option::ROUTER if length >= 4 => {
-                parsed.router = ipv4(data);
+                parsed.router = read::array::<4>(data, 0).ok().map(Ipv4Addr::from);
             }
             option::LEASE_TIME if length == 4 => {
                 parsed.lease_time = read::u32_be(data, 0).ok();
             }
             option::SERVER_ID if length == 4 => {
-                parsed.server_id = ipv4(data);
+                parsed.server_id = read::array::<4>(data, 0).ok().map(Ipv4Addr::from);
             }
             _ => {}
         }
     }
 
     parsed
-}
-
-fn ipv4(data: &[u8]) -> Option<Ipv4Addr> {
-    read::array::<4>(data, 0).ok().map(Ipv4Addr::from)
 }
 
 #[cfg(test)]
