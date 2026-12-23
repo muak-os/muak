@@ -33,7 +33,7 @@ pub struct DiskUsage {
     pub usage_percent: u16,
 }
 
-/// Parsed search header from a tree-search response.
+// Parsed search header from a tree-search response.
 struct ParsedSearchHeader {
     type_: u32,
     len: usize,
@@ -188,7 +188,7 @@ pub fn get_usage(vm_id: &str, data_dir: &str) -> Result<DiskUsage> {
     })
 }
 
-/// Obtain the subvolume ID for an open directory fd via `BTRFS_IOC_INO_LOOKUP`.
+// Obtain the subvolume ID for an open directory fd via `BTRFS_IOC_INO_LOOKUP`.
 fn get_subvolume_id(file: &OwnedFd, path: &Path) -> Result<u64> {
     let mut args = InoLookupArgs {
         treeid: 0,

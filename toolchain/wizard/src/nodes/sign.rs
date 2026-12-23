@@ -23,12 +23,12 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// The unsigned UKI stream from the Uki node.
+// The unsigned UKI stream from the Uki node.
 fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     vec![Dependency::new(NodeKind::Uki, uki::OUTPUT, INPUT)]
 }
 
-/// The signed UKI.
+// The signed UKI.
 fn produces(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     match ctx.signing {
         Some(_) => vec![(OUTPUT, Artifact::Uki)],
@@ -36,7 +36,7 @@ fn produces(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     }
 }
 
-/// The signed output size of the unsigned input.
+// The signed output size of the unsigned input.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let input = graph.node(id)?.input(INPUT)?;
     let unsigned = graph.stream(input)?.size;
@@ -51,7 +51,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Streams the unsigned UKI through sbolt into the final output.
+// Streams the unsigned UKI through sbolt into the final output.
 fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let mut input = ports.input(INPUT)?;
     let mut output = ports.output(OUTPUT)?;

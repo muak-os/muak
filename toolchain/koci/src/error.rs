@@ -77,7 +77,7 @@ impl KociError {
     }
 }
 
-/// Whether an IO failure of this kind may succeed on a later attempt.
+// Whether an IO failure of this kind may succeed on a later attempt.
 const fn is_retryable_io(kind: std::io::ErrorKind) -> bool {
     matches!(
         kind,

@@ -3,17 +3,17 @@
 use super::short::NAME_LEN;
 use crate::types::ATTR_LFN;
 
-/// Largest number of UTF-16 units an LFN may carry.
+// Largest number of UTF-16 units an LFN may carry.
 const CHAR_LIMIT: usize = 13 * 40;
-/// UTF-16 units carried by one LFN fragment.
+// UTF-16 units carried by one LFN fragment.
 const FRAGMENT_CHARS: usize = 13;
 const _: () = assert!(
     CHAR_LIMIT.is_multiple_of(FRAGMENT_CHARS),
     "the LFN char limit must split evenly into fragments"
 );
-/// Bytes in one directory entry.
+// Bytes in one directory entry.
 const ENTRY_BYTES: usize = 32;
-/// Ordinal flag marking the fragment adjacent to the 8.3 entry.
+// Ordinal flag marking the fragment adjacent to the 8.3 entry.
 const LAST_FRAGMENT: u8 = 0x40;
 
 /// Returns the number of LFN entries `name` needs.

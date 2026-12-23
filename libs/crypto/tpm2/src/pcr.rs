@@ -46,7 +46,7 @@ pub(crate) const fn pcr11_selection_bytes() -> &'static [u8; 10] {
     &PCR11_SELECTION
 }
 
-/// Hashes a section name with a null terminator using SHA256.
+// Hashes a section name with a null terminator using SHA256.
 fn hash_name(name: &str) -> [u8; SHA256_DIGEST_SIZE] {
     let mut context = Sha256::new();
     context.update(name.as_bytes());
@@ -58,7 +58,7 @@ fn hash_name(name: &str) -> [u8; SHA256_DIGEST_SIZE] {
     out
 }
 
-/// PCR extend: `SHA256(old_value || measurement)`.
+// PCR extend: `SHA256(old_value || measurement)`.
 fn extend(current: &Digest, measurement: &[u8]) -> Digest {
     let mut context = Sha256::new();
     context.update(current);

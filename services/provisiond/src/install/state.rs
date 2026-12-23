@@ -16,7 +16,7 @@ use super::pki::Server;
 use crate::disk;
 use crate::journal::{self, ChangeKind, Entry};
 
-/// Mount point for the STATE partition during provisioning.
+// Mount point for the STATE partition during provisioning.
 const MOUNT_POINT: &str = "/run/mnt/state";
 
 /// Mounts the STATE partition and writes all initial configuration and secrets to it.

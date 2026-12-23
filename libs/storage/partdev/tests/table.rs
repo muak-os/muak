@@ -16,7 +16,7 @@ mod tests {
 
     use super::common::{Fixture, gpt_table, read_at};
 
-    /// Sector size of the 4Kn image used by the sector-size tests.
+    // Sector size of the 4Kn image used by the sector-size tests.
     const SECTOR_4K: u64 = 4096;
 
     #[test]

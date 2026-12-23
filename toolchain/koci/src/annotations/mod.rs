@@ -9,7 +9,7 @@ use p384::ecdsa::SigningKey;
 use crate::error::{KociError, Result};
 use crate::{registry, runtime, signature};
 
-/// One manifest rewrite.
+// One manifest rewrite.
 #[derive(Clone, Copy)]
 enum Mutation<'a> {
     /// Sign the canonical manifest payload with `key`.
@@ -20,7 +20,7 @@ enum Mutation<'a> {
 }
 
 impl Mutation<'_> {
-    /// Transform one manifest, returning its new body and content type.
+    // Transform one manifest, returning its new body and content type.
     fn transform(self, _client: &Client, manifest_json: &str) -> Result<(Vec<u8>, String)> {
         match self {
             Mutation::Sign { key, annotation } => signature::inject(manifest_json, key, annotation),

@@ -21,7 +21,7 @@ use super::content::{Content, Ingest};
 use crate::error::{KociError, Result};
 use crate::progress::{ByteSample, Phase};
 
-/// HTTP status code for a staging prefix that overshoots the blob.
+// HTTP status code for a staging prefix that overshoots the blob.
 const RANGE_NOT_SATISFIABLE: u16 = 416;
 
 /// Where a layer blob's bytes come from.
@@ -180,7 +180,7 @@ pub(crate) async fn fetch_into_store(
     ingest.commit(verifier)
 }
 
-/// Stream the blob body into `ingest`, resuming staged bytes via Range.
+// Stream the blob body into `ingest`, resuming staged bytes via Range.
 async fn stream_blob(
     ingest: &mut Ingest,
     http: &Transport,

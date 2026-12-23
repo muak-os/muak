@@ -250,11 +250,11 @@ fn validate_kernel_parameters_append(parameters: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Sorts extension names and rejects duplicates.
-///
-/// # Errors
-///
-/// Returns an error when two names normalize to the same identity.
+// Sorts extension names and rejects duplicates.
+//
+// # Errors
+//
+// Returns an error when two names normalize to the same identity.
 fn canonical_extensions(names: &[String]) -> Result<Vec<String>> {
     let mut names = names.to_vec();
     names.sort_unstable();

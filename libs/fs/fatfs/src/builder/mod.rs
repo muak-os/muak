@@ -21,7 +21,7 @@ use crate::types::{
 };
 use crate::{dir, layout};
 
-/// Bytes reserved for directory clusters and FAT overhead when sizing a volume.
+// Bytes reserved for directory clusters and FAT overhead when sizing a volume.
 const DIRECTORY_OVERHEAD: u64 = 1 << 20;
 /// Free space kept available on volumes sized by [`image_size_for`].
 pub const FREE_SLACK: u64 = 4 << 20;

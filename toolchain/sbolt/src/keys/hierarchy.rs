@@ -101,7 +101,7 @@ impl Bundle {
         })
     }
 
-    /// Generate a random owner GUID.
+    // Generate a random owner GUID.
     fn generate_owner_guid() -> Result<uefi::Guid> {
         let mut bytes = [0_u8; 16];
         getrandom::fill(&mut bytes)?;

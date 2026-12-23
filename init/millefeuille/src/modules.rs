@@ -34,7 +34,7 @@ pub(crate) fn load(root: &Path) -> Result<usize> {
     Ok(total_loaded)
 }
 
-/// Returns the full module directory path.
+// Returns the full module directory path.
 fn module_dir(root: &Path, krel: &str) -> std::path::PathBuf {
     root.join("lib/modules").join(krel)
 }

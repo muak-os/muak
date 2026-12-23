@@ -22,7 +22,7 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// The raw CPIO tail first, then the compressed installer base.
+// The raw CPIO tail first, then the compressed installer base.
 fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     vec![
         Dependency::new(NodeKind::InitramfsTail, tail::OUTPUT, FIRST),
@@ -30,12 +30,12 @@ fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     ]
 }
 
-/// The concatenated initramfs image.
+// The concatenated initramfs image.
 fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     vec![(OUTPUT, Artifact::Initramfs)]
 }
 
-/// Concat size = first input + second input.
+// Concat size = first input + second input.
 fn preflight(graph: &mut Graph, id: Id, _ctx: &Inputs<'_, '_>) -> Result<()> {
     let input_size = |port: PortId| -> Result<u64> {
         let sid = graph.node(id)?.input(port)?;
@@ -50,7 +50,7 @@ fn preflight(graph: &mut Graph, id: Id, _ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Emits the first input stream followed by the second into one output.
+// Emits the first input stream followed by the second into one output.
 fn run(
     _kind: NodeKind,
     ports: &mut NodePorts<'_, '_>,

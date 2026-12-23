@@ -312,8 +312,8 @@ pub(crate) async fn connect_tls_pinned(
         .with_context(|| format!("Failed to connect to {server} (TLS pinned)"))
 }
 
-/// Checks if an error (or any of its causes) indicates a TLS handshake failure
-/// rather than a network-level issue (connection refused, timeout, etc.).
+// Checks if an error (or any of its causes) indicates a TLS handshake failure
+// rather than a network-level issue (connection refused, timeout, etc.).
 fn is_tls_error(err: &(dyn core::error::Error + 'static)) -> bool {
     let mut current: Option<&(dyn core::error::Error + 'static)> = Some(err);
     while let Some(e) = current {

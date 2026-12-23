@@ -73,7 +73,7 @@ pub(crate) async fn upload(
     Ok(resp.path)
 }
 
-/// Reads the file in chunks and streams them over the channel.
+// Reads the file in chunks and streams them over the channel.
 async fn stream_chunks(mut file: File, tx: mpsc::Sender<UploadFileRequest>) {
     let mut buffer = vec![0; CHUNK_SIZE];
     loop {

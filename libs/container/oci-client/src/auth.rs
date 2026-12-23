@@ -25,7 +25,7 @@ pub enum Access {
 }
 
 impl Access {
-    /// Scope actions covered by this access level.
+    // Scope actions covered by this access level.
     const fn actions(self) -> &'static str {
         match self {
             Self::Pull => "pull",
@@ -262,18 +262,18 @@ mod tests {
 
     const BASIC_CHALLENGE: &str = "WWW-Authenticate: Basic realm=\"registry\"";
 
-    /// Bearer challenge template; `{addr}` is filled in by [`TestServer::spawn`].
+    // Bearer challenge template; `{addr}` is filled in by [`TestServer::spawn`].
     const BEARER_CHALLENGE_TEMPLATE: &str =
         r#"WWW-Authenticate: Bearer realm="http://{addr}/token",service="repo""#;
 
-    /// Serve canned raw HTTP responses, one per incoming connection.
+    // Serve canned raw HTTP responses, one per incoming connection.
     struct TestServer {
         reference: String,
         handle: Option<thread::JoinHandle<()>>,
     }
 
     impl TestServer {
-        /// Start the server; `{addr}` inside any response becomes its address.
+        // Start the server; `{addr}` inside any response becomes its address.
         fn spawn(responses: &[&str]) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
             let address = listener.local_addr().expect("read test server address");

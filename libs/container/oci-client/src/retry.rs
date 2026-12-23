@@ -7,16 +7,16 @@ use hyper::http::StatusCode;
 
 use crate::error::ClientError;
 
-/// Attempts per request by default, counting the first try.
+// Attempts per request by default, counting the first try.
 const DEFAULT_ATTEMPTS: u32 = 5;
 
-/// Delay before the first retry.
+// Delay before the first retry.
 const BASE_DELAY: Duration = Duration::from_millis(250);
 
-/// Upper bound for a single backoff step, before jitter.
+// Upper bound for a single backoff step, before jitter.
 const MAX_DELAY: Duration = Duration::from_secs(4);
 
-/// Pseudo-jitter mask: up to about 33 ms added to every backoff step.
+// Pseudo-jitter mask: up to about 33 ms added to every backoff step.
 const JITTER_MASK: u32 = 0x1FF_FFFF;
 
 /// Budget and curve for retrying transient registry failures.

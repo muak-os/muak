@@ -170,7 +170,7 @@ impl Service<Uri> for PinnedTls {
     }
 }
 
-/// Server certificate verifier implementing TOFU semantics.
+// Server certificate verifier implementing TOFU semantics.
 #[derive(Debug)]
 struct TofuServerCertVerifier {
     state: TofuState,

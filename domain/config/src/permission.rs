@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-/// Known permission categories that support wildcards.
+// Known permission categories that support wildcards.
 const CATEGORIES: &[&str] = &["vm", "system", "auth", "process", "security"];
 
 /// Fine-grained permissions for RBAC.

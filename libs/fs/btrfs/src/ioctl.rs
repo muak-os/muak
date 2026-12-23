@@ -61,7 +61,7 @@ pub const BTRFS_SEARCH_ARGS_BUFSIZE: usize = 4096 - size_of::<SearchKey>();
 /// Ioctl for starting a scrub operation.
 pub const BTRFS_IOC_SCRUB: Opcode = opcode::read_write::<BtrfsScrubArgs>(BTRFS_MAGIC, 27);
 
-/// Padding element count (109).
+// Padding element count (109).
 const SCRUB_ARGS_UNUSED: usize = 109;
 
 /// Ioctl for querying filesystem info.

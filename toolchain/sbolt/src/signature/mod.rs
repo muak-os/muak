@@ -135,7 +135,7 @@ pub fn sign<R: Read, W: Write>(
     build_and_write(hash_ctx, signer, certificate, writer, written)
 }
 
-/// Stream section data from reader, feeding into hash context and writer.
+// Stream section data from reader, feeding into hash context and writer.
 fn stream_sections<W: Write>(
     reader: &mut dyn Read,
     writer: &mut W,
@@ -166,7 +166,7 @@ fn stream_sections<W: Write>(
     Ok(total_written)
 }
 
-/// Build the Authenticode signature and write the `WIN_CERTIFICATE` with padding.
+// Build the Authenticode signature and write the `WIN_CERTIFICATE` with padding.
 fn build_and_write<W: Write>(
     hash_ctx: Sha256,
     signer: &rsa2048::Signer,

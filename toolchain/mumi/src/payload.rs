@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::error::{MumiError, Result};
 use crate::image::{self, Entry};
 
-/// Format identifier for payload images, owned by mumi.
+// Format identifier for payload images, owned by mumi.
 const FORMAT: &str = ".erofs";
 
 /// Metadata describing a planned payload. All fields are public.
@@ -154,7 +154,7 @@ pub fn plan(payloads: &mut [Payload], config: &image::BuildConfig) -> Result<Vec
     Ok(planned)
 }
 
-/// The root, every intermediate parent directory, and the payload files in deterministic order.
+// The root, every intermediate parent directory, and the payload files in deterministic order.
 fn entries_and_readers<'a>(
     files: &[FileEntry],
     buffers: &'a [Vec<u8>],
@@ -199,7 +199,7 @@ fn entries_and_readers<'a>(
     (entries, readers)
 }
 
-/// The immediate parent of an absolute path, rooted at `/`.
+// The immediate parent of an absolute path, rooted at `/`.
 fn parent_dir(path: &str) -> String {
     let parent = Path::new(path)
         .parent()
@@ -238,7 +238,7 @@ mod tests {
         )
     }
 
-    /// One independent reader per caller-owned buffer.
+    // One independent reader per caller-owned buffer.
     fn buffer_readers(buffers: &[Vec<u8>]) -> Vec<SliceReader<'_>> {
         buffers
             .iter()

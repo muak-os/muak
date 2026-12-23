@@ -19,7 +19,7 @@ pub(crate) struct Sandbox {
     cgroup: Option<Cgroup>,
 }
 
-/// Kind of confinement a service asks for.
+// Kind of confinement a service asks for.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Profile {
@@ -28,7 +28,7 @@ enum Profile {
     None,
 }
 
-/// Capabilities a service keeps, named as a word or as a list of names.
+// Capabilities a service keeps, named as a word or as a list of names.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 enum Capabilities {
@@ -36,7 +36,7 @@ enum Capabilities {
     List(Vec<String>),
 }
 
-/// Whole set a service asks for in one word.
+// Whole set a service asks for in one word.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum CapWord {
@@ -44,7 +44,7 @@ enum CapWord {
     None,
 }
 
-/// Resource limits a service asks for, each absent value inherited.
+// Resource limits a service asks for, each absent value inherited.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Limits {
@@ -68,7 +68,7 @@ struct Cgroup {
     cpu_period: Option<u64>,
 }
 
-/// One limit value, a number, or the word `unlimited`.
+// One limit value, a number, or the word `unlimited`.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(untagged)]
 enum Amount {
@@ -76,7 +76,7 @@ enum Amount {
     Word(LimitWord),
 }
 
-/// Limit value that removes the limit.
+// Limit value that removes the limit.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum LimitWord {

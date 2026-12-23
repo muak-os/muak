@@ -19,7 +19,7 @@ use crate::domain::resolution::{Resolution, ResolvedBuild};
 use crate::error::{Result, WizardError};
 use crate::request::Request;
 
-/// Resolution policy identifier, part of the resolution identity.
+// Resolution policy identifier, part of the resolution identity.
 const RESOLUTION_POLICY: &str = "muak/default";
 
 /// Resolves a request and profile into a complete resolution.

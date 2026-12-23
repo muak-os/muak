@@ -35,12 +35,12 @@ mod tests {
     const MODULE_DEP: &[u8] = b"kernel/fs/erofs/erofs.ko.zst: kernel/fs/erofs/*.ko.zst\n";
     const MODULE_KO: &[u8] = b"\x28\xb5\x2f\xfdkernel-module-bytes";
 
-    /// `SELinux` file context rules for the kernel modules layer, matching the
-    /// `fs.cil` `filecon` entries for `/lib/modules`.
+    // `SELinux` file context rules for the kernel modules layer, matching the
+    // `fs.cil` `filecon` entries for `/lib/modules`.
     const MODULE_FILE_CONTEXTS: &[u8] = b"/lib/modules    system_u:object_r:modules_t:s0\n\
                                           /lib/modules/.* system_u:object_r:modules_t:s0\n";
 
-    /// Release line the fixture catalogs publish.
+    // Release line the fixture catalogs publish.
     const RELEASE: &str = "v1.2.3";
 
     struct TestImages {
@@ -60,7 +60,7 @@ mod tests {
         images: TestImages,
     }
 
-    /// Records every pipeline progress event as its debug form.
+    // Records every pipeline progress event as its debug form.
     #[derive(Default)]
     struct Recorded(Mutex<Vec<String>>);
 
@@ -73,7 +73,7 @@ mod tests {
         }
     }
 
-    /// One registry, one wizard config, and one cache per test process.
+    // One registry, one wizard config, and one cache per test process.
     struct BaseUki {
         bytes: Vec<u8>,
         sections: Vec<uki::measure::MeasuredSection>,
@@ -91,8 +91,8 @@ mod tests {
         })
     }
 
-    /// Serial pre-pull of every fixture image at harness init, so every test
-    /// runs against a warm koci blob cache regardless of test parallelism.
+    // Serial pre-pull of every fixture image at harness init, so every test
+    // runs against a warm koci blob cache regardless of test parallelism.
     fn warm_cache(harness: &Harness) {
         std::thread::scope(|scope| {
             let handle = scope.spawn(|| warm_up(harness));
@@ -100,7 +100,7 @@ mod tests {
         });
     }
 
-    /// Drains every fixture image into the cache.
+    // Drains every fixture image into the cache.
     fn warm_up(harness: &Harness) {
         warm_image(harness, "installer", "latest");
         warm_image(harness, "stub", "latest");
@@ -111,7 +111,7 @@ mod tests {
         warm_image(harness, "sbc/unsorted", "latest");
     }
 
-    /// Drains one fixture image into the cache.
+    // Drains one fixture image into the cache.
     fn warm_image(harness: &Harness, repo: &str, tag: &str) {
         let reference = format!("{}/{repo}:{tag}", harness.registry.address());
         koci::pull::files(
@@ -297,25 +297,25 @@ digest = "{unsorted}"
         ]
     }
 
-    /// Installer entries: the complete initramfs only (the stub lives in its own image).
+    // Installer entries: the complete initramfs only (the stub lives in its own image).
     fn installer_entries(initramfs: &[u8]) -> Vec<(&'static str, &[u8])> {
         vec![("initramfs.img", initramfs)]
     }
 
-    /// Stub image entries: the UEFI stub that the wizard pulls separately.
+    // Stub image entries: the UEFI stub that the wizard pulls separately.
     fn stub_entries(stub: &[u8]) -> Vec<(&'static str, &[u8])> {
         vec![("stub.efi", stub)]
     }
 
-    /// Kernel package entries: cmdline before vmlinuz (the UKI consumption order),
-    /// plus the kernel modules the wizard layers into the initramfs.
+    // Kernel package entries: cmdline before vmlinuz (the UKI consumption order),
+    // plus the kernel modules the wizard layers into the initramfs.
     fn kernel_entries(kernel: &[u8]) -> Vec<(&'static str, &[u8])> {
         let mut entries = vec![("cmdline", CMDLINE), ("vmlinuz", kernel)];
         entries.extend(module_entries());
         entries
     }
 
-    /// Kernel module files under `lib/modules/`.
+    // Kernel module files under `lib/modules/`.
     fn module_entries() -> [(&'static str, &'static [u8]); 2] {
         [
             ("lib/modules/7.2.0-muak/modules.dep", MODULE_DEP),
@@ -323,7 +323,7 @@ digest = "{unsorted}"
         ]
     }
 
-    /// Adds the fixture module files to a mumi payload, exactly like the layers node.
+    // Adds the fixture module files to a mumi payload, exactly like the layers node.
     fn add_module_entries(payload: &mut mumi::payload::Payload) {
         for (path, bytes) in module_entries() {
             payload
@@ -339,7 +339,7 @@ digest = "{unsorted}"
         }
     }
 
-    /// The exact `modules.erofs` size the layers node promises for the fixtures.
+    // The exact `modules.erofs` size the layers node promises for the fixtures.
     fn module_payload_size() -> u64 {
         let mut payload = mumi::payload::Payload::new("modules");
         add_module_entries(&mut payload);
@@ -451,7 +451,7 @@ digest = "{unsorted}"
             .is_some_and(|signature| signature == b"PE\0\0")
     }
 
-    /// True when the report carries at least one fully-populated section.
+    // True when the report carries at least one fully-populated section.
     fn sections_are_well_formed(sections: &[uki::measure::MeasuredSection]) -> bool {
         !sections.is_empty()
             && sections
@@ -459,7 +459,7 @@ digest = "{unsorted}"
                 .all(|section| !section.name.is_empty() && section.hash != [0_u8; 32])
     }
 
-    /// Reads a named PE section's content from a UKI image on disk semantics.
+    // Reads a named PE section's content from a UKI image on disk semantics.
     fn measured_section_content(uki: &[u8], name: &str) -> Vec<u8> {
         use object::LittleEndian as LE;
         use object::read::pe::PeFile64;
@@ -479,7 +479,7 @@ digest = "{unsorted}"
             .to_vec()
     }
 
-    /// Reads every member of a tar archive as `(path, content)` pairs.
+    // Reads every member of a tar archive as `(path, content)` pairs.
     fn read_tar_members(tar_bytes: &[u8]) -> Vec<(std::path::PathBuf, Vec<u8>)> {
         let mut archive = tar::Archive::new(tar_bytes);
         let mut members = Vec::new();
@@ -493,7 +493,7 @@ digest = "{unsorted}"
         members
     }
 
-    /// True when `needle` appears inside `haystack` (subslice search).
+    // True when `needle` appears inside `haystack` (subslice search).
     fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         haystack
             .windows(needle.len())
@@ -695,7 +695,7 @@ extensions = []
         assert!(rendered.contains("Sized"), "events: {rendered}");
     }
 
-    /// Extracts the `vmlinuz` bytes from the fixture kernel layer archive.
+    // Extracts the `vmlinuz` bytes from the fixture kernel layer archive.
     fn kernel_bytes(image: &FixtureImage) -> Vec<u8> {
         let mut decoder =
             flate2::read::MultiGzDecoder::new(image.layers.first().expect("layer").1.as_slice());

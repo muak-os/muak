@@ -27,7 +27,7 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// One stream per initramfs payload layer, in canonical source order.
+// One stream per initramfs payload layer, in canonical source order.
 struct MetadataFile<'data> {
     name: &'static str,
     bytes: Cow<'data, [u8]>,
@@ -46,12 +46,12 @@ fn dependencies(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     dependencies
 }
 
-/// The CPIO tail is an internal initramfs member, never a requested artifact.
+// The CPIO tail is an internal initramfs member, never a requested artifact.
 const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
-/// Exact CPIO tail size from the named layer input streams plus the metadata entries.
+// Exact CPIO tail size from the named layer input streams plus the metadata entries.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let metadata_files = metadata_files(ctx)?;
     let mut entries =
@@ -91,7 +91,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Streams one CPIO entry per layer input stream plus the metadata entries in canonical order.
+// Streams one CPIO entry per layer input stream plus the metadata entries in canonical order.
 fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let mut inputs = ports.inputs_from(INPUTS_FIRST, None)?;
 

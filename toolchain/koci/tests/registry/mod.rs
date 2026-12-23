@@ -22,7 +22,7 @@ pub(crate) struct RecordedRequest {
     pub(crate) body: Vec<u8>,
 }
 
-/// Tracks how many requests the server handles at the same time.
+// Tracks how many requests the server handles at the same time.
 #[derive(Default)]
 struct Gauge {
     active: AtomicUsize,
@@ -35,12 +35,12 @@ impl Gauge {
         self.raise_peak(in_flight);
     }
 
-    /// Record that one fewer request is in flight.
+    // Record that one fewer request is in flight.
     fn exit(&self) {
         self.active.fetch_sub(1, Ordering::SeqCst);
     }
 
-    /// Raise the recorded peak when `in_flight` exceeds it.
+    // Raise the recorded peak when `in_flight` exceeds it.
     fn raise_peak(&self, in_flight: usize) {
         let mut recorded = self.peak.load(Ordering::SeqCst);
         while in_flight > recorded {
@@ -686,7 +686,7 @@ fn head_from(response: HttpResponse) -> HttpResponse {
     }
 }
 
-/// Response for unrouted request.
+// Response for unrouted request.
 fn default_response(request: &RecordedRequest) -> HttpResponse {
     if let Some(response) = fixture_config_response(request) {
         return response;
@@ -699,7 +699,7 @@ fn default_response(request: &RecordedRequest) -> HttpResponse {
     }
 }
 
-/// Serves the standard fixture image config blob for single-arch manifests.
+// Serves the standard fixture image config blob for single-arch manifests.
 fn fixture_config_response(request: &RecordedRequest) -> Option<HttpResponse> {
     if request.method != "GET" && request.method != "HEAD" {
         return None;
@@ -714,7 +714,7 @@ fn fixture_config_response(request: &RecordedRequest) -> Option<HttpResponse> {
     })
 }
 
-/// Digest embedded in a manifest path, when the path addresses it by digest.
+// Digest embedded in a manifest path, when the path addresses it by digest.
 fn path_manifest_digest(path: &str) -> Option<String> {
     if !path.contains("/manifests/") {
         return None;
@@ -723,7 +723,7 @@ fn path_manifest_digest(path: &str) -> Option<String> {
     last.starts_with("sha256:").then(|| last.to_owned())
 }
 
-/// Lowercase hex encoding of the SHA-256 of `bytes`.
+// Lowercase hex encoding of the SHA-256 of `bytes`.
 fn hex(bytes: &[u8]) -> String {
     oci::digest::sha256_hex(bytes)
 }

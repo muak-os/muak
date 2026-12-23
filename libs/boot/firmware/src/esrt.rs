@@ -36,7 +36,7 @@ pub enum ComponentKind {
 }
 
 impl ComponentKind {
-    /// Maps the raw ESRT `fw_type` value.
+    // Maps the raw ESRT `fw_type` value.
     const fn from_raw(value: u32) -> Self {
         match value {
             1 => Self::System,
@@ -69,7 +69,7 @@ pub enum AttemptStatus {
 }
 
 impl AttemptStatus {
-    /// Maps the raw ESRT `last_attempt_status` value.
+    // Maps the raw ESRT `last_attempt_status` value.
     const fn from_raw(value: u32) -> Self {
         match value {
             0 => Self::Success,
@@ -104,7 +104,7 @@ pub struct Component {
 }
 
 impl Component {
-    /// Maps a raw backend entry into a component.
+    // Maps a raw backend entry into a component.
     fn from_raw(raw: RawEntry) -> Self {
         Self {
             class: raw.class,

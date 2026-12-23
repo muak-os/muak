@@ -12,10 +12,10 @@ use std::path::Path;
 
 use anyhow::Result;
 
-/// Mounted rootfs path used before `switch_root`.
+// Mounted rootfs path used before `switch_root`.
 const NEWROOT: &str = "/newroot";
 
-/// Entry point that handles fatal errors.
+// Entry point that handles fatal errors.
 fn main() {
     if let Err(e) = run() {
         kmsg::error!("FATAL ERROR: {:#}", e);
@@ -23,7 +23,7 @@ fn main() {
     }
 }
 
-/// Run the initialization sequence.
+// Run the initialization sequence.
 fn run() -> Result<()> {
     mount::pseudo()?;
 

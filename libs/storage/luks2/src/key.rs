@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{Luks2Error, Result};
 
-/// Length in bytes of a generated LUKS key.
+// Length in bytes of a generated LUKS key.
 const GENERATE_LEN: usize = 64;
 
 /// Length in bytes of a LUKS2 volume key.

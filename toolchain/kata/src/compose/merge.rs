@@ -43,7 +43,7 @@ impl NamedEntries for ExtensionDocument {
     }
 }
 
-/// Assemble the base documents and record each entry's origin.
+// Assemble the base documents and record each entry's origin.
 trait SetRelease {
     fn set_release(&mut self, release: String);
 }

@@ -31,7 +31,7 @@ impl FileContexts {
             .map_err(|e| MumiError::Erofs(e.to_string()))
     }
 
-    /// Borrows the underlying EROFS file contexts.
+    // Borrows the underlying EROFS file contexts.
     const fn as_erofs(&self) -> &erofs::filecontexts::FileContexts {
         &self.rules
     }
@@ -162,7 +162,7 @@ impl Image {
     }
 }
 
-/// Builds the mkfs configuration shared by planning and writing.
+// Builds the mkfs configuration shared by planning and writing.
 fn mkfs_config(file_contexts: Option<&FileContexts>, compression: Compression) -> MkfsConfig<'_> {
     MkfsConfig {
         source_date_epoch: 0,
@@ -174,7 +174,7 @@ fn mkfs_config(file_contexts: Option<&FileContexts>, compression: Compression) -
     }
 }
 
-/// Reconstructs the source entry metadata from a planned inode.
+// Reconstructs the source entry metadata from a planned inode.
 fn inode_entry(inode: &erofs::layout::Inode) -> TreeEntry {
     TreeEntry {
         rel_path: inode.rel_path.clone(),

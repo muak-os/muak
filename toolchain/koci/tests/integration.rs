@@ -37,7 +37,7 @@ mod tests {
         HttpResponse, MockRegistry, RecordedRequest, get, head, patch, post, put,
     };
 
-    /// Serializes tests that reconfigure the process-wide cache directory.
+    // Serializes tests that reconfigure the process-wide cache directory.
     static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
     #[derive(Debug, PartialEq)]
@@ -46,7 +46,7 @@ mod tests {
         contents: Vec<u8>,
     }
 
-    /// Progress observer counting per-layer scan and extraction passes.
+    // Progress observer counting per-layer scan and extraction passes.
     struct PassCounter {
         scanning: AtomicUsize,
         extracting: AtomicUsize,

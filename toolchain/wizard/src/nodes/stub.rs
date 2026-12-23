@@ -23,17 +23,17 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// Source node meaning no dependencies.
+// Source node meaning no dependencies.
 const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
-/// The stub is an internal input of the UKI, never a requested artifact.
+// The stub is an internal input of the UKI, never a requested artifact.
 const fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     Vec::new()
 }
 
-/// Exact stub size, measured from the image's eStargz TOC.
+// Exact stub size, measured from the image's eStargz TOC.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let build = ctx.build;
 
@@ -52,7 +52,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Pulls the stub once and writes its PE binary to the output stream.
+// Pulls the stub once and writes its PE binary to the output stream.
 fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let build = ctx.build;
     let mut output = ports.output(STUB)?;

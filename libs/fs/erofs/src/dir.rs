@@ -92,7 +92,7 @@ pub fn serialize_entries(entries: &[Entry]) -> Vec<u8> {
     buf
 }
 
-/// Determine how many entries fit in the current block starting from `start`.
+// Determine how many entries fit in the current block starting from `start`.
 fn block_end(entries: &[Entry], start: usize, bs: usize) -> usize {
     let mut used = 0_usize;
     let mut end = start;

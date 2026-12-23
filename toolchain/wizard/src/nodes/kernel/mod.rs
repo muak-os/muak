@@ -29,28 +29,28 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// The root of the module directory inside the kernel image.
+// The root of the module directory inside the kernel image.
 const MODULE_PATH: &str = "lib/modules";
 
-/// `SELinux` file context rules for the kernel modules layer, matching the
-/// `fs.cil` `filecon` entries for `/lib/modules`.
+// `SELinux` file context rules for the kernel modules layer, matching the
+// `fs.cil` `filecon` entries for `/lib/modules`.
 const MODULE_FILE_CONTEXTS: &[u8] = b"/lib/modules    system_u:object_r:modules_t:s0\n\
      /lib/modules/.* system_u:object_r:modules_t:s0\n";
 
-/// One layer payload carrying the kernel module files.
+// One layer payload carrying the kernel module files.
 const MODULE_LAYER_NAME: &str = "modules";
 
-/// Source node meaning no dependencies.
+// Source node meaning no dependencies.
 const fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     Vec::new()
 }
 
-/// The kernel image and the cmdline file.
+// The kernel image and the cmdline file.
 fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     vec![(KERNEL, Artifact::Kernel), (CMDLINE, Artifact::Cmdline)]
 }
 
-/// Exact kernel and cmdline sizes, measured from the image's eStargz TOC.
+// Exact kernel and cmdline sizes, measured from the image's eStargz TOC.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let source = ctx.build.kernel().source();
 
@@ -81,7 +81,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Pulls the kernel package once and routes known files to their output streams.
+// Pulls the kernel package once and routes known files to their output streams.
 fn run(kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let source = ctx.build.kernel().source();
     let mut outputs: Vec<(PortId, OutputStream<'_>)> = ports.output_pairs_from(PortId(0), None)?;
@@ -119,22 +119,22 @@ pub(crate) fn module_layer(ctx: &Inputs<'_, '_>) -> Result<Layer> {
     })
 }
 
-/// Only the kernel module files, never directory entries.
+// Only the kernel module files, never directory entries.
 fn module_entry(entry: &FileEntry<'_>) -> bool {
     entry.kind == Kind::File && entry.path.starts_with(MODULE_PATH)
 }
 
-/// Parses the kernel modules `SELinux` file contexts.
-///
-/// # Errors
-///
-/// Returns an error when the embedded rules cannot be parsed.
+// Parses the kernel modules `SELinux` file contexts.
+//
+// # Errors
+//
+// Returns an error when the embedded rules cannot be parsed.
 fn module_file_contexts() -> Result<mumi::image::FileContexts> {
     mumi::image::FileContexts::parse(MODULE_FILE_CONTEXTS)
         .map_err(|e| WizardError::BuildError(format!("parse module file contexts: {e}")))
 }
 
-/// Routes one kernel entry, requiring `cmdline` before `vmlinuz`.
+// Routes one kernel entry, requiring `cmdline` before `vmlinuz`.
 fn route_entry(
     entry: &mut FileEntry<'_>,
     outputs: &mut [(PortId, OutputStream<'_>)],
@@ -156,7 +156,7 @@ fn route_entry(
     }
 }
 
-/// Appends the profile parameters, keeping the output's preflight size exact.
+// Appends the profile parameters, keeping the output's preflight size exact.
 fn copy_cmdline(
     entry: &mut FileEntry<'_>,
     outputs: &mut [(PortId, OutputStream<'_>)],
@@ -185,7 +185,7 @@ fn copy_cmdline(
     )
 }
 
-/// Copies one routed entry into its output stream, if that stream is live.
+// Copies one routed entry into its output stream, if that stream is live.
 fn copy_optional(
     reader: &mut dyn Read,
     outputs: &mut [(PortId, OutputStream<'_>)],
@@ -201,7 +201,7 @@ fn copy_optional(
     Ok(())
 }
 
-/// The tar path routed to `port`, when the port carries a file.
+// The tar path routed to `port`, when the port carries a file.
 const fn file_path(port: PortId) -> Option<&'static str> {
     match port {
         KERNEL => Some("vmlinuz"),

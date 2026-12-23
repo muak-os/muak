@@ -145,7 +145,7 @@ fn write_extra_section_headers(buf: &mut [u8], optional_header_offset: usize, nu
         .for_each(|index| write_extra_section_header(buf, section_headers_offset, index));
 }
 
-/// Writes the PE signature, COFF header, optional header, and section headers into the provided buffer.
+// Writes the PE signature, COFF header, optional header, and section headers into the provided buffer.
 fn write_pe_headers(buf: &mut [u8], coff_offset: usize, num_sections: u16) {
     let mut off = coff_offset;
     write_bytes(buf, off, b"PE\0\0");

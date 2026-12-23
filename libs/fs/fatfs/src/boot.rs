@@ -5,25 +5,25 @@ use crate::types::{
     VOLUME_ID, VolumeLabel,
 };
 
-/// Bytes in one sector.
+// Bytes in one sector.
 const SECTOR_BYTES: usize = 512;
-/// Bytes per track reported in the BPB.
+// Bytes per track reported in the BPB.
 const SECTORS_PER_TRACK: u16 = 32;
-/// Heads reported in the BPB.
+// Heads reported in the BPB.
 const HEADS: u16 = 64;
-/// Hard disk media descriptor.
+// Hard disk media descriptor.
 const MEDIA: u8 = 0xF8;
-/// BIOS drive number reported in the BPB.
+// BIOS drive number reported in the BPB.
 const DRIVE_NUMBER: u8 = 0x80;
-/// Extended boot signature announcing the FAT32 fields.
+// Extended boot signature announcing the FAT32 fields.
 const EXTENDED_SIGNATURE: u8 = 0x29;
-/// `FSInfo` lead signature.
+// `FSInfo` lead signature.
 const FSINFO_LEAD: u32 = 0x4161_5252;
-/// `FSInfo` structure signature.
+// `FSInfo` structure signature.
 const FSINFO_STRUCT: u32 = 0x6141_7272;
-/// `FSInfo` trail signature, including the boot sector signature.
+// `FSInfo` trail signature, including the boot sector signature.
 const FSINFO_TRAIL: u32 = 0xAA55_0000;
-/// Boot code printed when the volume is booted by a BIOS.
+// Boot code printed when the volume is booted by a BIOS.
 const CODE: [u8; 129] = [
     0x0E, 0x1F, 0xBE, 0x77, 0x7C, 0xAC, 0x22, 0xC0, 0x74, 0x0B, 0x56, 0xB4, 0x0E, 0xBB, 0x07, 0x00,
     0xCD, 0x10, 0x5E, 0xEB, 0xF0, 0x32, 0xE4, 0xCD, 0x16, 0xCD, 0x19, 0xEB, 0xFE, 0x54, 0x68, 0x69,

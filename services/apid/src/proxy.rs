@@ -15,10 +15,10 @@ use tokio::sync::Mutex;
 
 use crate::constants;
 
-/// Boxed body type used by pooled connections.
+// Boxed body type used by pooled connections.
 type BoxedBody = BoxBody<Bytes, Box<dyn core::error::Error + Send + Sync>>;
 
-/// Per-socket cached HTTP/2 connection handle.
+// Per-socket cached HTTP/2 connection handle.
 type CachedSender = Mutex<Option<SendRequest<BoxedBody>>>;
 
 /// Maintains persistent HTTP/2 connections to backend UNIX sockets.
@@ -51,8 +51,8 @@ impl BackendPool {
         Self { senders }
     }
 
-    /// Acquires a ready `SendRequest` handle, reusing a cached connection or
-    /// establishing a new one.
+    // Acquires a ready `SendRequest` handle, reusing a cached connection or
+    // establishing a new one.
     async fn acquire(&self, socket_path: &str) -> Result<SendRequest<BoxedBody>> {
         let entry = self
             .senders
@@ -72,7 +72,7 @@ impl BackendPool {
         Ok(sender)
     }
 
-    /// Clears the cached connection for a socket so the next request reconnects.
+    // Clears the cached connection for a socket so the next request reconnects.
     async fn invalidate(&self, socket_path: &str) {
         if let Some(entry) = self.senders.get(socket_path) {
             let mut guard = entry.lock().await;
@@ -81,7 +81,7 @@ impl BackendPool {
     }
 }
 
-/// Opens a UNIX stream and performs the HTTP/2 client handshake.
+// Opens a UNIX stream and performs the HTTP/2 client handshake.
 async fn connect(socket_path: &str) -> Result<SendRequest<BoxedBody>> {
     let stream = UnixStream::connect(socket_path).await.context(format!(
         "Failed to connect to backend socket at {socket_path}"

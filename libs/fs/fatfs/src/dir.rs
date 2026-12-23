@@ -10,7 +10,7 @@ use crate::sector::Sink;
 use crate::tree::{DirIndex, Kind};
 use crate::types::{ATTR_ARCHIVE, ATTR_DIRECTORY, FileMeta, ROOT_CLUSTER, VolumeLabel};
 
-/// Index of the root directory in a `DirIndex`.
+// Index of the root directory in a `DirIndex`.
 const ROOT_INDEX: usize = 0;
 
 /// Streams the entry bytes of one directory and returns the byte count.

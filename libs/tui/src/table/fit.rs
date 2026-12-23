@@ -2,7 +2,7 @@
 
 use crate::table::Cell;
 
-/// Narrowest column that still shows head, ellipsis and tail.
+// Narrowest column that still shows head, ellipsis and tail.
 const MIN_WIDTH: usize = 3;
 
 /// Returns column widths that fit `cols` display columns, eliding the widest

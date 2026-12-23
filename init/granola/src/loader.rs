@@ -30,7 +30,7 @@ pub(crate) fn scan_services(dir: &Path, caps: probe::Capabilities) -> Result<Vec
     Ok(files)
 }
 
-/// Reads a single service file, logging (and skipping) unreadable, malformed or unsandboxed files.
+// Reads a single service file, logging (and skipping) unreadable, malformed or unsandboxed files.
 fn read_service_file(path: &Path, caps: probe::Capabilities) -> Option<Service> {
     let content = std::fs::read_to_string(path)
         .inspect_err(|error| {
@@ -50,7 +50,7 @@ fn read_service_file(path: &Path, caps: probe::Capabilities) -> Option<Service> 
     Some(svc)
 }
 
-/// Checks that `service` carries a sandbox table this machine can honour.
+// Checks that `service` carries a sandbox table this machine can honour.
 fn validate(service: &Service, caps: probe::Capabilities) -> Result<()> {
     let sandbox = service
         .sandbox
@@ -79,7 +79,7 @@ pub(crate) fn substitute_vars(text: &str, env: &HashMap<String, String>) -> Stri
     result
 }
 
-/// Consumes a variable name from `chars` and appends its value to `result`.
+// Consumes a variable name from `chars` and appends its value to `result`.
 fn append_variable(
     chars: &mut Peekable<core::str::Chars<'_>>,
     env: &HashMap<String, String>,
@@ -101,7 +101,7 @@ fn append_variable(
     result.push_str(&name);
 }
 
-/// Detects cycles in the dependency graph via DFS. Returns an error naming the cycle.
+// Detects cycles in the dependency graph via DFS. Returns an error naming the cycle.
 fn detect_cycles(index: &HashMap<String, &Service>) -> Result<()> {
     let mut visited: HashSet<&str> = HashSet::new();
     let mut stack: Vec<&str> = Vec::new();

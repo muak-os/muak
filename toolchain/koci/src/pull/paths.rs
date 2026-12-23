@@ -5,10 +5,10 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::error::{KociError, Result};
 
-/// File name suffix marking a whiteout entry.
+// File name suffix marking a whiteout entry.
 const WHITEOUT_PREFIX: &str = ".wh.";
 
-/// File name marking an opaque directory whiteout.
+// File name marking an opaque directory whiteout.
 const OPAQUE_MARKER: &str = ".wh..wh..opq";
 
 /// Normalize a tar entry path into `buf`, rejecting parent traversal.

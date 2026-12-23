@@ -65,7 +65,7 @@ pub fn sign(
     Ok((cert, fingerprint))
 }
 
-/// Verifies the self-signature on a CSR.
+// Verifies the self-signature on a CSR.
 fn verify_signature(csr: &CertReq) -> Result<()> {
     let info_der = csr.info.to_der().map_err(PkiError::from)?;
 

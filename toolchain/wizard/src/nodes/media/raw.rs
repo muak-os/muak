@@ -22,12 +22,12 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// The raw disk image output stream, transport-encoded per the request codec.
+// The raw disk image output stream, transport-encoded per the request codec.
 fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     vec![(OUTPUT, Artifact::Raw)]
 }
 
-/// Exact uncompressed raw image size from the UKI, ESP, and blob extents.
+// Exact uncompressed raw image size from the UKI, ESP, and blob extents.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let assets = ctx.build.overlay_assets().unwrap_or(&[]);
     let layout = media::layout(ctx, media::uki_size(graph, id)?, assets)?;
@@ -42,9 +42,9 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     )
 }
 
-/// Builds the raw disk image from the UKI stream, overlay ESP files, and any
-/// raw boot blobs written at their fixed offsets, transport-encoded with the
-/// request codec.
+// Builds the raw disk image from the UKI stream, overlay ESP files, and any
+// raw boot blobs written at their fixed offsets, transport-encoded with the
+// request codec.
 fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let (mut uki, mut overlays) = media::inputs(ports)?;
     let assets = ctx.build.overlay_assets().unwrap_or(&[]);

@@ -5,7 +5,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::common::server::{HttpResponse, Routes, get};
 
-/// Architecture reported by the single-arch fixture config.
+// Architecture reported by the single-arch fixture config.
 const FIXTURE_ARCH: &str = "amd64";
 
 /// An OCI image whose layers are eStargz blobs.
@@ -28,7 +28,7 @@ pub(crate) fn build_layers_image(layers: &[&[(&str, &[u8])]]) -> FixtureImage {
     build_manifest_layers(&slices, "application/vnd.oci.image.layer.v1.tar+gzip")
 }
 
-/// Builds a single-platform image whose layer is the given blob and type.
+// Builds a single-platform image whose layer is the given blob and type.
 fn build_layer_image(entries: &[(&str, &[u8])], media_type: &str) -> FixtureImage {
     let packed = stargz_layer(entries);
     build_manifest_image(&packed, media_type)
@@ -48,12 +48,12 @@ pub(crate) fn config_digest() -> String {
     sha256_digest(&config_blob())
 }
 
-/// Wraps one layer into a manifest without any annotations.
+// Wraps one layer into a manifest without any annotations.
 fn build_manifest_image(layer: &[u8], media_type: &str) -> FixtureImage {
     build_manifest_layers(&[layer], media_type)
 }
 
-/// Wraps `layers` into a manifest without any annotations.
+// Wraps `layers` into a manifest without any annotations.
 fn build_manifest_layers(layers: &[&[u8]], media_type: &str) -> FixtureImage {
     let mut descriptors = Vec::with_capacity(layers.len());
     let mut blobs = Vec::with_capacity(layers.len());
@@ -85,7 +85,7 @@ fn build_manifest_layers(layers: &[&[u8]], media_type: &str) -> FixtureImage {
     }
 }
 
-/// Encodes entries into one eStargz layer blob through the koci writer.
+// Encodes entries into one eStargz layer blob through the koci writer.
 fn stargz_layer(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let packed: Vec<koci::stargz::Entry> = entries
         .iter()

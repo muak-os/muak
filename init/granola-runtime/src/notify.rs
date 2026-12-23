@@ -25,7 +25,7 @@ impl Notifier {
         Self::new_with_socket(service_name, DEFAULT_SOCKET)
     }
 
-    /// Creates a new notify client with custom socket path.
+    // Creates a new notify client with custom socket path.
     fn new_with_socket(service_name: &str, socket_path: &str) -> Result<Self, io::Error> {
         let socket = UnixDatagram::unbound()?;
         Ok(Self {

@@ -90,7 +90,7 @@ where
     Ok(())
 }
 
-/// Iterate one layer's archive, skipping entries blocked by whiteouts.
+// Iterate one layer's archive, skipping entries blocked by whiteouts.
 fn extract<F>(
     reader: &mut download::LayerReader<'_>,
     layer_idx: usize,
@@ -119,7 +119,7 @@ where
     Ok(())
 }
 
-/// Whether an entry is deleted by a whiteout recorded in a later layer.
+// Whether an entry is deleted by a whiteout recorded in a later layer.
 fn blocked_by_whiteout(
     info: &scan::EntryInfo<'_>,
     layer_idx: usize,

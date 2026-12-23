@@ -44,7 +44,7 @@ async fn main() -> Result<()> {
     supervisor.run().await
 }
 
-/// Logs gRPC server failures without taking the supervisor down.
+// Logs gRPC server failures without taking the supervisor down.
 async fn grpc_server_task(reader: LogReader, status_rx: watch::Receiver<Snapshot>) {
     if let Err(e) = granola_api_grpc::serve(Path::new(GRPC_SOCKET_PATH), reader, status_rx).await {
         kmsg::error!("gRPC server error: {e}");

@@ -43,7 +43,7 @@ pub(super) async fn handle(client: &mut VmServiceClient<Channel>, console: &Cons
     Ok(())
 }
 
-/// Appends a row describing a single VM to the table.
+// Appends a row describing a single VM to the table.
 fn vm_rows(table: Table, vm: &VmInfo) -> Table {
     let created = format_timestamp(vm.created_at);
 

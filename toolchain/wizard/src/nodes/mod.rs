@@ -22,7 +22,7 @@ use crate::pipeline::graph::Graph;
 use crate::pipeline::node::{Id, PortId};
 use crate::pipeline::runtime::NodePorts;
 
-/// Generates the `NodeKind` enum, its `ALL` table, and the descriptor dispatch from the single node registry.
+// Generates the `NodeKind` enum, its `ALL` table, and the descriptor dispatch from the single node registry.
 macro_rules! node_registry {
     ( $( $kind:ident => $descriptor:path ),+ $(,)? ) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

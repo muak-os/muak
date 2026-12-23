@@ -48,7 +48,7 @@ pub fn sign(
     Ok(payload)
 }
 
-/// Build the descriptor that gets signed per UEFI spec 8.2.2.
+// Build the descriptor that gets signed per UEFI spec 8.2.2.
 fn build_descriptor(
     var_name: &str,
     vendor_guid: &Guid,
@@ -70,7 +70,7 @@ fn build_descriptor(
     desc
 }
 
-/// Build `WIN_CERTIFICATE_UEFI_GUID` structure.
+// Build `WIN_CERTIFICATE_UEFI_GUID` structure.
 fn build_win_certificate(pkcs7_der: &[u8]) -> Result<Vec<u8>> {
     let total_size = WIN_CERT_UEFI_GUID_HEADER_SIZE
         .checked_add(pkcs7_der.len())

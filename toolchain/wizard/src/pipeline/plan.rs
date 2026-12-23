@@ -10,7 +10,7 @@ use crate::pipeline::dependency::Dependency;
 use crate::pipeline::graph::Graph;
 use crate::pipeline::node::{Id, PortId, StreamId};
 
-/// Depth-first instantiation of the dependency graph, with memoization.
+// Depth-first instantiation of the dependency graph, with memoization.
 struct Planner<'a, 'data, 'sign> {
     ctx: &'a Inputs<'data, 'sign>,
     graph: Graph,
@@ -30,7 +30,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
         }
     }
 
-    /// Instantiates a node after its producers, so creation is producer-first.
+    // Instantiates a node after its producers, so creation is producer-first.
     fn ensure(&mut self, kind: NodeKind) -> Result<Id> {
         match self.states.get(&kind).copied() {
             Some(VisitState::Done) => {
@@ -56,7 +56,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
         Ok(id)
     }
 
-    /// Binds every node's declared dependencies, in node creation order.
+    // Binds every node's declared dependencies, in node creation order.
     fn bind_all(&mut self) -> Result<()> {
         for (consumer, dependency) in self.pending_bindings() {
             let producer = self.instance(dependency.producer)?;
@@ -66,7 +66,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
         Ok(())
     }
 
-    /// Stamps a producer output as the terminal stream of a requested artifact.
+    // Stamps a producer output as the terminal stream of a requested artifact.
     fn request(&mut self, kind: NodeKind, port: PortId, artifact: Artifact) -> Result<()> {
         let producer = self.instance(kind)?;
         let stream = self.output_stream(kind, port, producer)?;
@@ -75,7 +75,7 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
         Ok(())
     }
 
-    /// Every `(node, declared dependency)` pair in node creation order.
+    // Every `(node, declared dependency)` pair in node creation order.
     fn pending_bindings(&self) -> Vec<(Id, Dependency)> {
         let mut bindings = Vec::new();
         for node in self.graph.nodes() {
@@ -96,15 +96,15 @@ impl<'a, 'data, 'sign> Planner<'a, 'data, 'sign> {
             .ok_or_else(|| WizardError::BuildError(format!("missing instance for {kind:?}")))
     }
 
-    /// Binds one declared dependency: the producer's output stream (created
-    /// on demand, shared with every consumer) to the consumer's input port.
+    // Binds one declared dependency: the producer's output stream (created
+    // on demand, shared with every consumer) to the consumer's input port.
     fn bind(&mut self, producer: Id, consumer: Id, dependency: &Dependency) -> Result<()> {
         let stream = self.output_stream(dependency.producer, dependency.producer_port, producer)?;
         self.graph
             .bind_input(consumer, dependency.consumer_port, stream)
     }
 
-    /// The shared stream for a producer output port, created once.
+    // The shared stream for a producer output port, created once.
     fn output_stream(&mut self, kind: NodeKind, port: PortId, producer: Id) -> Result<StreamId> {
         if let Some(stream) = self.outputs.get(&(kind, port)) {
             return Ok(*stream);

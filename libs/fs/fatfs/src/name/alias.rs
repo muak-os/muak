@@ -5,9 +5,9 @@ use crate::name::short;
 use crate::tree::DirIndex;
 use crate::types::FileMeta;
 
-/// Number of `u64` words one 8.3 alias occupies.
+// Number of `u64` words one 8.3 alias occupies.
 const WORDS: usize = 2;
-/// Highest numeric tail the allocator tries before giving up.
+// Highest numeric tail the allocator tries before giving up.
 const MAX_TAIL: u32 = 999_999;
 
 /// Read-only view of every directory's aliases in the arena.

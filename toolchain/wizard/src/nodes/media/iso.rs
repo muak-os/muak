@@ -22,12 +22,12 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// The bootable ISO image.
+// The bootable ISO image.
 fn produces(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     vec![(OUTPUT, Artifact::Iso)]
 }
 
-/// Exact ISO size from the UKI stream and the overlay ESP layout.
+// Exact ISO size from the UKI stream and the overlay ESP layout.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let assets = ctx.build.overlay_assets().unwrap_or(&[]);
     let layout = media::layout(ctx, media::uki_size(graph, id)?, assets)?;
@@ -37,7 +37,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     media::set_output(graph, id, planned.size(), "boot.iso")
 }
 
-/// Builds the ISO from the UKI stream and overlay ESP file streams.
+// Builds the ISO from the UKI stream and overlay ESP file streams.
 fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let (mut uki, mut overlays) = media::inputs(ports)?;
     let assets = ctx.build.overlay_assets().unwrap_or(&[]);

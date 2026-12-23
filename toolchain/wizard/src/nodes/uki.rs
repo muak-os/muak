@@ -30,13 +30,13 @@ pub(crate) const DESCRIPTOR: NodeDescriptor = NodeDescriptor {
     run,
 };
 
-/// Lower bound on the UKI size in bytes; below this the ESP image cannot be formatted as FAT32.
+// Lower bound on the UKI size in bytes; below this the ESP image cannot be formatted as FAT32.
 const MIN_BYTES: u64 = 32 << 20;
 
-/// Upper bound on the UKI size in bytes; above this the payload exceeds the FAT32 ceiling.
+// Upper bound on the UKI size in bytes; above this the payload exceeds the FAT32 ceiling.
 const MAX_BYTES: u64 = 512 << 20;
 
-/// Stub and initramfs from the installer and kernel and cmdline from their sources.
+// Stub and initramfs from the installer and kernel and cmdline from their sources.
 fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     vec![
         Dependency::new(NodeKind::StubPull, stub::STUB, STUB),
@@ -46,7 +46,7 @@ fn dependencies(_kind: NodeKind, _ctx: &Inputs<'_, '_>) -> Vec<Dependency> {
     ]
 }
 
-/// The unsigned UKI.
+// The unsigned UKI.
 fn produces(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     if ctx.signing.is_some() {
         Vec::new()
@@ -55,7 +55,7 @@ fn produces(_kind: NodeKind, ctx: &Inputs<'_, '_>) -> Vec<(PortId, Artifact)> {
     }
 }
 
-/// Probes the bounded stub header prefix and plans the UKI layout to get the size.
+// Probes the bounded stub header prefix and plans the UKI layout to get the size.
 fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     let build = ctx.build;
     let kind = graph.node(id)?.kind;
@@ -109,7 +109,7 @@ fn preflight(graph: &mut Graph, id: Id, ctx: &Inputs<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-/// Builds the unsigned UKI from the live input streams.
+// Builds the unsigned UKI from the live input streams.
 fn run(_kind: NodeKind, ports: &mut NodePorts<'_, '_>, ctx: &Inputs<'_, '_>) -> Result<NodeReport> {
     let mut stub = ports.input(STUB)?;
     let mut cmdline = ports.input(CMDLINE)?;

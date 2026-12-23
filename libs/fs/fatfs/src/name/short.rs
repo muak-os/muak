@@ -3,13 +3,13 @@
 /// Length in bytes of the 8.3 name field of a directory entry.
 pub(crate) const NAME_LEN: usize = 11;
 
-/// Capacity of the uppercase scratch buffer.
+// Capacity of the uppercase scratch buffer.
 const UPPER_CAP: usize = 512;
-/// Longest base name kept in the 8.3 field.
+// Longest base name kept in the 8.3 field.
 const BASE_MAX: usize = 8;
-/// Longest extension kept in the 8.3 field.
+// Longest extension kept in the 8.3 field.
 const EXT_MAX: usize = 3;
-/// Characters kept verbatim in an 8.3 name.
+// Characters kept verbatim in an 8.3 name.
 const VALID: &[u8] = b"_^$~!#%&-@'(){}";
 
 /// Uppercased and split view of a name, reusable across alias candidates.

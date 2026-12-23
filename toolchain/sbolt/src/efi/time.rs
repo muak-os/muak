@@ -61,7 +61,7 @@ pub fn now() -> Result<Time> {
     })?)
 }
 
-/// Convert days since Unix epoch to year, month, day.
+// Convert days since Unix epoch to year, month, day.
 fn days_to_ymd(days: u64) -> Result<(u16, u8, u8)> {
     let shifted_days = days
         .checked_add(CIVIL_FROM_UNIX_EPOCH_OFFSET)
