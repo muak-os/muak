@@ -14,12 +14,16 @@ pub(crate) fn resolve(supervisor: &Supervisor) -> Option<Name> {
         return Some(declared);
     }
 
-    let mut carriers = supervisor.links.iter().filter(|link| link.has_carrier());
+    let mut carriers = supervisor
+        .topology
+        .links
+        .iter()
+        .filter(|link| link.has_carrier());
     if let (Some(link), None) = (carriers.next(), carriers.next()) {
         return Some(link.name);
     }
 
-    let mut links = supervisor.links.iter();
+    let mut links = supervisor.topology.links.iter();
     match (links.next(), links.next()) {
         (Some(link), None) => Some(link.name),
         _ => None,
@@ -31,12 +35,14 @@ pub(crate) fn has_carrier(supervisor: &Supervisor, name: &Name) -> bool {
     if topology::bond(supervisor, name).is_some() {
         let ports = topology::bond_ports(supervisor, name);
         return supervisor
+            .topology
             .links
             .iter()
             .any(|link| ports.contains(&link.name) && link.has_carrier());
     }
 
     supervisor
+        .topology
         .links
         .iter()
         .any(|link| &link.name == name && link.has_carrier())

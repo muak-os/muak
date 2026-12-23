@@ -34,11 +34,11 @@ pub(crate) fn on_links(
         return;
     }
 
-    let discovered = supervisor.links.is_empty() && !physical.is_empty();
-    supervisor.links.clone_from(&physical);
-    supervisor.physical = physical.iter().map(|link| link.name).collect();
+    let discovered = supervisor.topology.links.is_empty() && !physical.is_empty();
+    supervisor.topology.links.clone_from(&physical);
+    supervisor.topology.physical = physical.iter().map(|link| link.name).collect();
     for link in &physical {
-        supervisor.known.insert(link.name);
+        supervisor.topology.known.insert(link.name);
     }
 
     if discovered {
@@ -84,7 +84,7 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
         return;
     }
 
-    for link in &mut supervisor.links {
+    for link in &mut supervisor.topology.links {
         if let Some(fresh) = links.iter().find(|fresh| fresh.id == link.id) {
             link.admin = fresh.admin;
             link.carrier = fresh.carrier;
@@ -124,6 +124,7 @@ fn refresh(
 ) {
     let present: HashSet<Name> = physical.iter().map(|link| link.name).collect();
     let vanished: Vec<Name> = supervisor
+        .topology
         .physical
         .iter()
         .filter(|name| !present.contains(*name))
@@ -135,16 +136,21 @@ fn refresh(
 
     for link in physical {
         let name = link.name;
-        if let Some(existing) = supervisor.links.iter_mut().find(|entry| entry.name == name) {
+        if let Some(existing) = supervisor
+            .topology
+            .links
+            .iter_mut()
+            .find(|entry| entry.name == name)
+        {
             *existing = link;
             continue;
         }
-        supervisor.links.push(link);
-        if supervisor.physical.contains(&name) {
+        supervisor.topology.links.push(link);
+        if supervisor.topology.physical.contains(&name) {
             continue;
         }
-        supervisor.physical.insert(name);
-        supervisor.known.insert(name);
+        supervisor.topology.physical.insert(name);
+        supervisor.topology.known.insert(name);
     }
 
     let resolved = uplink::resolve(supervisor);

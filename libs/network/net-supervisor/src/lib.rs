@@ -23,7 +23,6 @@ mod view;
 
 use alloc::collections::VecDeque;
 use core::net::{Ipv4Addr, Ipv6Addr};
-use std::collections::{HashMap, HashSet};
 
 /// Readiness of the whole network subsystem.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -261,19 +260,10 @@ pub enum Step<'a> {
 pub struct Supervisor {
     pub(crate) config: netmodel::Config,
     pub(crate) state: state::Snapshot,
-    pub(crate) links: Vec<netmodel::Link>,
-    pub(crate) known: HashSet<netmodel::Name>,
-    pub(crate) physical: HashSet<netmodel::Name>,
-    pub(crate) snapshots: HashMap<netmodel::Name, iface::Snapshot>,
-    pub(crate) owners: HashMap<netmodel::Name, netmodel::Name>,
-    pub(crate) enslaved: HashMap<netmodel::Name, netmodel::Name>,
-    pub(crate) bond_active: HashMap<netmodel::Name, Option<netmodel::LinkId>>,
+    pub(crate) topology: state::Topology,
+    pub(crate) timers: state::Timers,
+    pub(crate) resolver: state::Resolver,
     pub(crate) queue: VecDeque<actions::Action>,
-    pub(crate) resolver_v4: Vec<Ipv4Addr>,
-    pub(crate) resolver_v6: Vec<Ipv6Addr>,
     pub(crate) processed_events: u64,
-    pub(crate) reconcile_at: Option<std::time::Instant>,
-    pub(crate) retry_at: Option<std::time::Instant>,
-    pub(crate) retry_attempts: u32,
     pub(crate) published: supervisor::StatusKey,
 }

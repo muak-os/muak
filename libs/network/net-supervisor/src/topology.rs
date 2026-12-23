@@ -10,7 +10,7 @@ pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
     let Some(port) = bridge_port(supervisor, index) else {
         return false;
     };
-    if !supervisor.known.contains(&port) && !link_queued(supervisor, &port) {
+    if !supervisor.topology.known.contains(&port) && !link_queued(supervisor, &port) {
         return false;
     }
     let Some(config) = supervisor.config.interfaces.get(index) else {
@@ -22,16 +22,16 @@ pub(crate) fn queue_bridge(supervisor: &mut Supervisor, index: usize) -> bool {
     let name = config.name;
     let spec = LinkSpec::from(bridge);
 
-    let up = supervisor
-        .links
-        .iter()
-        .any(|link| link.name == name && link.is_admin_up());
-    if (!supervisor.known.contains(&name) || !up) && !link_queued(supervisor, &name) {
+    if (!supervisor.topology.known.contains(&name) || !is_up(supervisor, &name))
+        && !link_queued(supervisor, &name)
+    {
         supervisor
             .queue
             .push_back(Action::EnsureLink { name, spec });
     }
-    if supervisor.enslaved.get(&port) != Some(&name) && !enslave_queued(supervisor, &port, &name) {
+    if supervisor.topology.enslaved.get(&port) != Some(&name)
+        && !enslave_queued(supervisor, &port, &name)
+    {
         supervisor
             .queue
             .push_back(Action::Enslave { port, master: name });
@@ -54,17 +54,16 @@ pub(crate) fn queue_bond(supervisor: &mut Supervisor, index: usize) {
         return;
     };
 
-    let up = supervisor
-        .links
-        .iter()
-        .any(|link| link.name == name && link.is_admin_up());
-    if (!supervisor.known.contains(&name) || !up) && !link_queued(supervisor, &name) {
+    if (!supervisor.topology.known.contains(&name) || !is_up(supervisor, &name))
+        && !link_queued(supervisor, &name)
+    {
         supervisor
             .queue
             .push_back(Action::EnsureLink { name, spec });
     }
     for port in &ports {
-        if supervisor.enslaved.get(port) != Some(&name) && !enslave_queued(supervisor, port, &name)
+        if supervisor.topology.enslaved.get(port) != Some(&name)
+            && !enslave_queued(supervisor, port, &name)
         {
             supervisor.queue.push_back(Action::Enslave {
                 port: *port,
@@ -84,11 +83,7 @@ pub(crate) fn queue_vlan(supervisor: &mut Supervisor, index: usize) {
         return;
     }
 
-    let up = supervisor
-        .links
-        .iter()
-        .any(|link| link.name == name && link.is_admin_up());
-    if supervisor.known.contains(&name) && up {
+    if supervisor.topology.known.contains(&name) && is_up(supervisor, &name) {
         return;
     }
     if !link_queued(supervisor, &name) {
@@ -175,7 +170,7 @@ fn bond_spec(supervisor: &Supervisor, index: usize) -> Option<(Name, LinkSpec, V
     let name = supervisor.resolve_name(config.name)?;
     let ports = bond_ports(supervisor, &name)
         .into_iter()
-        .filter(|port| supervisor.known.contains(port) || link_queued(supervisor, port))
+        .filter(|port| supervisor.topology.known.contains(port) || link_queued(supervisor, port))
         .collect();
 
     Some((name, LinkSpec::from(bond), ports))
@@ -212,20 +207,29 @@ fn vlan_spec(supervisor: &Supervisor, index: usize) -> Option<(Name, Name, netmo
     Some((name, parent, vlan.id))
 }
 
+fn is_up(supervisor: &Supervisor, name: &Name) -> bool {
+    supervisor
+        .topology
+        .links
+        .iter()
+        .any(|link| link.name == *name && link.is_admin_up())
+}
+
 fn parent_ready(supervisor: &Supervisor, parent: &Name) -> bool {
-    supervisor.known.contains(parent) || link_queued(supervisor, parent)
+    supervisor.topology.known.contains(parent) || link_queued(supervisor, parent)
 }
 
 fn release_stale(supervisor: &mut Supervisor, master: &Name, desired: &[Name]) {
     let stale: Vec<Name> = supervisor
+        .topology
         .enslaved
         .iter()
         .filter(|&(port, owner)| owner == master && !desired.contains(port))
         .map(|(port, _)| *port)
         .collect();
     for port in stale {
-        supervisor.enslaved.remove(&port);
-        supervisor.owners.insert(port, port);
+        supervisor.topology.enslaved.remove(&port);
+        supervisor.topology.owners.insert(port, port);
         supervisor.queue.push_back(Action::Detach { port });
     }
 }

@@ -48,7 +48,7 @@ pub(crate) fn handle(
             feedback::on_link_ready(supervisor, &name, id, mac, mtu, state);
         }
         Input::Enslaved { port, master } => {
-            if supervisor.enslaved.get(&port) != Some(&master) {
+            if supervisor.topology.enslaved.get(&port) != Some(&master) {
                 journal.record(
                     net_observe::Level::Info,
                     net_observe::Event::Enslaved { port, master },
@@ -57,7 +57,7 @@ pub(crate) fn handle(
             feedback::on_enslaved(supervisor, &port, &master);
         }
         Input::Detached { port } => {
-            if supervisor.enslaved.contains_key(&port) {
+            if supervisor.topology.enslaved.contains_key(&port) {
                 journal.record(
                     net_observe::Level::Info,
                     net_observe::Event::Detached { port },
@@ -76,6 +76,7 @@ fn link_state_changed(
     state: netmodel::LinkState,
 ) -> bool {
     !supervisor
+        .topology
         .links
         .iter()
         .find(|link| &link.name == name)
@@ -94,7 +95,7 @@ fn initialize(supervisor: &mut Supervisor, now: Instant) {
     let previous = supervisor.state.state;
     shutdown(supervisor);
     supervisor.state.transitions.clear();
-    supervisor.reconcile_at = now.checked_add(reconcile::INTERVAL);
+    supervisor.timers.reconcile_at = now.checked_add(reconcile::INTERVAL);
     supervisor.state.transition(State::Initializing);
     if let Some(transition) = supervisor.state.transitions.last_mut() {
         *transition = (previous, State::Initializing);
@@ -104,23 +105,16 @@ fn initialize(supervisor: &mut Supervisor, now: Instant) {
 
 fn shutdown(supervisor: &mut Supervisor) {
     supervisor.queue.clear();
-    let names: Vec<netmodel::Name> = supervisor.known.drain().collect();
+    let names: Vec<netmodel::Name> = supervisor.topology.known.drain().collect();
     for name in names {
         supervisor
             .queue
             .push_back(Action::ShutdownInterface { name });
     }
     supervisor.state.reset();
-    supervisor.links.clear();
-    supervisor.physical.clear();
-    supervisor.snapshots.clear();
-    supervisor.owners.clear();
-    supervisor.enslaved.clear();
-    supervisor.bond_active.clear();
-    supervisor.resolver_v4.clear();
-    supervisor.resolver_v6.clear();
-    supervisor.reconcile_at = None;
-    retry::clear(supervisor);
+    supervisor.topology.reset();
+    supervisor.resolver.reset();
+    supervisor.timers.reset();
 }
 
 fn on_effect_failed(supervisor: &mut Supervisor, now: Instant, kind: EffectKind) {
@@ -141,21 +135,21 @@ fn on_effect_failed(supervisor: &mut Supervisor, now: Instant, kind: EffectKind)
 
 fn on_timer(supervisor: &mut Supervisor, now: Instant) {
     if !supervisor.state.is_operational()
-        && let Some(deadline) = supervisor.retry_at
+        && let Some(deadline) = supervisor.timers.retry_at
         && now >= deadline
     {
-        supervisor.retry_at = None;
+        supervisor.timers.retry_at = None;
         supervisor.queue.push_back(Action::Discover);
     }
 
-    let Some(deadline) = supervisor.reconcile_at else {
+    let Some(deadline) = supervisor.timers.reconcile_at else {
         return;
     };
     if now < deadline {
         return;
     }
 
-    supervisor.reconcile_at = now.checked_add(reconcile::INTERVAL);
+    supervisor.timers.reconcile_at = now.checked_add(reconcile::INTERVAL);
     if supervisor.state.is_operational() {
         reconcile::run(supervisor);
     }

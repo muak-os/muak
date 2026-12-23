@@ -1,11 +1,10 @@
 //! Supervisor construction, stepping, rendering, and status queries.
 
 use alloc::collections::VecDeque;
-use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use crate::actions::Action;
-use crate::state::Snapshot;
+use crate::state::{Resolver, Snapshot, Timers, Topology};
 use crate::{Command, Effect, Input, State, Status, Step, Supervisor, dispatch, observe, owner};
 
 /// Fields that trigger a status publication when any of them changes.
@@ -23,20 +22,11 @@ impl Supervisor {
         Self {
             config,
             state: Snapshot::default(),
-            links: Vec::new(),
-            known: HashSet::new(),
-            physical: HashSet::new(),
-            snapshots: HashMap::new(),
-            owners: HashMap::new(),
-            enslaved: HashMap::new(),
-            bond_active: HashMap::new(),
+            topology: Topology::default(),
+            timers: Timers::default(),
+            resolver: Resolver::default(),
             queue: VecDeque::new(),
-            resolver_v4: Vec::new(),
-            resolver_v6: Vec::new(),
             processed_events: 0,
-            reconcile_at: None,
-            retry_at: None,
-            retry_attempts: 0,
             published: (State::Uninitialized, None, None, None),
         }
     }
@@ -81,7 +71,7 @@ impl Supervisor {
             return Some(now);
         }
 
-        match (self.reconcile_at, self.retry_at) {
+        match (self.timers.reconcile_at, self.timers.retry_at) {
             (Some(reconcile), Some(retry)) => Some(reconcile.min(retry)),
             (Some(reconcile), None) => Some(reconcile),
             (None, Some(retry)) => Some(retry),
@@ -95,7 +85,7 @@ impl Supervisor {
         let owner = owner::owner(self).copied();
         let owner_link = owner
             .as_ref()
-            .and_then(|owner| self.snapshots.get(owner))
+            .and_then(|owner| self.topology.snapshots.get(owner))
             .map(|snapshot| snapshot.link);
 
         Status {
@@ -126,7 +116,7 @@ impl Supervisor {
         let owner = owner::owner(self).copied();
         let owner_link = owner
             .as_ref()
-            .and_then(|owner| self.snapshots.get(owner))
+            .and_then(|owner| self.topology.snapshots.get(owner))
             .map(|snapshot| snapshot.link);
 
         (self.state.state, self.state.uplink, owner, owner_link)
@@ -167,8 +157,8 @@ impl Supervisor {
             Action::ShutdownInterface { name } => Effect::ShutdownInterface { name },
             Action::Publish => Effect::Publish,
             Action::WriteResolver => Effect::WriteResolver {
-                v4: &self.resolver_v4,
-                v6: &self.resolver_v6,
+                v4: &self.resolver.v4,
+                v6: &self.resolver.v6,
             },
         };
 
