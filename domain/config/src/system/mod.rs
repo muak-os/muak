@@ -90,12 +90,7 @@ impl Config {
                 "host.port must be greater than 0".to_owned(),
             ));
         }
-        if !matches!(self.host.clock.as_str(), "" | "auto" | "hypervisor" | "ntp") {
-            return Err(ConfigError::ValidationError(
-                "host.clock must be one of \"auto\", \"hypervisor\" or \"ntp\"".to_owned(),
-            ));
-        }
-        if self.host.ntp.is_empty() && self.host.clock != "hypervisor" {
+        if self.host.ntp.is_empty() && self.host.clock.needs_ntp() {
             return Err(ConfigError::ValidationError(
                 "host.ntp must be specified".to_owned(),
             ));
@@ -434,15 +429,21 @@ mod tests {
         config.host.port = 8080;
         config.host.ntp = String::new();
 
-        // ACT & ASSERT
-        assert!(config.validate().is_err());
+        // ACT
+        let result = config.validate();
+
+        // ASSERT
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Config validation failed: host.ntp must be specified"
+        );
     }
 
     #[test]
     fn validation_accepts_hypervisor_clock_without_ntp() {
         // ARRANGE
         let mut config = Config::default();
-        config.host.clock = "hypervisor".to_owned();
+        config.host.clock = host::Clock::Hypervisor;
         config.host.ntp = String::new();
 
         // ACT
@@ -453,16 +454,6 @@ mod tests {
             result.is_ok(),
             "hypervisor clock must not require host.ntp: {result:?}"
         );
-    }
-
-    #[test]
-    fn validation_failure_unknown_clock() {
-        // ARRANGE
-        let mut config = Config::default();
-        config.host.clock = "ptp".to_owned();
-
-        // ACT & ASSERT
-        assert!(config.validate().is_err());
     }
 
     #[test]

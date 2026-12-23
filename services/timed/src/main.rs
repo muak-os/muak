@@ -19,7 +19,6 @@ use core::time::Duration;
 
 use anyhow::{Context as _, bail};
 use granola_runtime::notify::Health;
-use source::Source;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::timeout;
 
@@ -39,19 +38,19 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     let host = config::system::host().context("Failed to load host configuration")?;
 
-    let source = Source::from_config(&host.clock).context("Invalid host.clock configuration")?;
+    let clock = host.clock;
     let server = &host.ntp;
-    if source.needs_ntp() && server.is_empty() {
+    if clock.needs_ntp() && server.is_empty() {
         bail!("host.ntp is not configured");
     }
-    println!("Clock source: {source}");
+    println!("Clock source: {clock}");
 
     notifier.status("Initializing", Health::Healthy)?;
 
     let mut synced_once = false;
     let mut retry = INITIAL_RETRY_START;
 
-    match source::sync(source, server).await {
+    match source::sync(clock, server).await {
         Ok((used, offset)) => {
             println!(
                 "Initial time sync succeeded via {used} (offset: {:.3}s)",
@@ -88,7 +87,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
             break;
         }
 
-        match source::sync(source, server).await {
+        match source::sync(clock, server).await {
             Ok((used, offset)) => {
                 println!(
                     "Time sync succeeded via {used} (offset: {:.3}s)",

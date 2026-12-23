@@ -3,7 +3,7 @@ mod tests {
     use std::path::Path;
 
     use config::error::ConfigError;
-    use config::system::{self, API_VERSION, Config, disk};
+    use config::system::{self, API_VERSION, Config, disk, host};
 
     fn with_version(body: &str) -> String {
         format!("api_version = \"{API_VERSION}\"\n{body}")
@@ -95,6 +95,59 @@ ntp = "pool.ntp.org"
         // ASSERT
         assert_eq!(config.host.name, "myhost");
         assert_eq!(config.host.port, 1234);
+    }
+
+    #[test]
+    fn parse_from_str_clock_values() {
+        // ARRANGE
+        let cases = [
+            ("auto", host::Clock::Auto),
+            ("hypervisor", host::Clock::Hypervisor),
+            ("ntp", host::Clock::Ntp),
+        ];
+
+        for (value, expected) in cases {
+            let toml_str = with_version(&format!(
+                "[host]\nname = \"myhost\"\nport = 1234\nclock = {value:?}\nntp = \"pool.ntp.org\"\n"
+            ));
+
+            // ACT
+            let config = system::parse_from_str(&toml_str).unwrap();
+
+            // ASSERT
+            assert_eq!(config.host.clock, expected, "value {value:?}");
+        }
+    }
+
+    #[test]
+    fn parse_from_str_missing_clock_defaults_to_auto() {
+        // ARRANGE
+        let toml_str =
+            with_version("[host]\nname = \"myhost\"\nport = 1234\nntp = \"pool.ntp.org\"\n");
+
+        // ACT
+        let config = system::parse_from_str(&toml_str).unwrap();
+
+        // ASSERT
+        assert_eq!(config.host.clock, host::Clock::Auto);
+    }
+
+    #[test]
+    fn parse_from_str_rejects_invalid_clock() {
+        // ARRANGE
+        let values = ["", "ptp", "Auto"];
+
+        for value in values {
+            let toml_str = with_version(&format!(
+                "[host]\nname = \"myhost\"\nport = 1234\nclock = {value:?}\nntp = \"pool.ntp.org\"\n"
+            ));
+
+            // ACT
+            let result = system::parse_from_str(&toml_str);
+
+            // ASSERT
+            assert!(result.is_err(), "clock {value:?} should be rejected");
+        }
     }
 
     #[test]
@@ -280,6 +333,7 @@ ntp = "pool.ntp.org"
         // ARRANGE
         let mut config = Config::default();
         config.host.extensions = vec!["ext1".to_owned()];
+        config.host.clock = host::Clock::Ntp;
         config.host.ntp = "pool.ntp.org".to_owned();
         config.host.secureboot = true;
 
@@ -289,6 +343,7 @@ ntp = "pool.ntp.org"
 
         // ASSERT
         assert_eq!(restored.host.extensions, vec!["ext1"]);
+        assert_eq!(restored.host.clock, host::Clock::Ntp);
         assert_eq!(restored.host.ntp, "pool.ntp.org");
         assert!(restored.host.secureboot);
     }
