@@ -2,8 +2,6 @@
 
 use core::net::Ipv6Addr;
 
-use byte_access::read;
-
 use crate::error::{NdpError, Result};
 use crate::message::{
     AdvertisementHeader, NeighborAdvertisement, NeighborFlags, NeighborSolicitation,
@@ -55,14 +53,14 @@ pub fn router_solicitation(message: &[u8]) -> Result<Options<'_>> {
 /// when the message is not a Router Advertisement.
 pub fn router_advertisement(message: &[u8]) -> Result<RouterAdvertisement<'_>> {
     check(message, ROUTER_ADVERTISEMENT, ADVERTISEMENT_LEN)?;
-    let flags = read::byte(message, FLAGS)?;
+    let flags = byte_access::read::byte(message, FLAGS)?;
     let header = AdvertisementHeader {
-        hop_limit: read::byte(message, HOP_LIMIT)?,
+        hop_limit: byte_access::read::byte(message, HOP_LIMIT)?,
         managed_flag: flags & MANAGED_FLAG != 0,
         other_flag: flags & OTHER_FLAG != 0,
-        router_lifetime: read::u16_be(message, ROUTER_LIFETIME)?,
-        reachable_time: read::u32_be(message, REACHABLE_TIME)?,
-        retrans_timer: read::u32_be(message, RETRANS_TIMER)?,
+        router_lifetime: byte_access::read::u16_be(message, ROUTER_LIFETIME)?,
+        reachable_time: byte_access::read::u32_be(message, REACHABLE_TIME)?,
+        retrans_timer: byte_access::read::u32_be(message, RETRANS_TIMER)?,
     };
     let options = message
         .get(ADVERTISEMENT_LEN..)
@@ -84,7 +82,7 @@ pub fn neighbor_solicitation(message: &[u8]) -> Result<NeighborSolicitation<'_>>
     check(message, NEIGHBOR_SOLICITATION, NEIGHBOR_LEN)?;
 
     Ok(NeighborSolicitation {
-        target: Ipv6Addr::from(read::array::<ADDRESS_LEN>(message, TARGET)?),
+        target: Ipv6Addr::from(byte_access::read::array::<ADDRESS_LEN>(message, TARGET)?),
         options: Options::new(options(message)?),
     })
 }
@@ -97,7 +95,7 @@ pub fn neighbor_solicitation(message: &[u8]) -> Result<NeighborSolicitation<'_>>
 /// when the message is not a Neighbor Advertisement.
 pub fn neighbor_advertisement(message: &[u8]) -> Result<NeighborAdvertisement<'_>> {
     check(message, NEIGHBOR_ADVERTISEMENT, NEIGHBOR_LEN)?;
-    let flags = read::byte(message, NEIGHBOR_FLAGS)?;
+    let flags = byte_access::read::byte(message, NEIGHBOR_FLAGS)?;
 
     Ok(NeighborAdvertisement {
         flags: NeighborFlags {
@@ -105,7 +103,7 @@ pub fn neighbor_advertisement(message: &[u8]) -> Result<NeighborAdvertisement<'_
             solicited: flags & SOLICITED_FLAG != 0,
             override_flag: flags & OVERRIDE_FLAG != 0,
         },
-        target: Ipv6Addr::from(read::array::<ADDRESS_LEN>(message, TARGET)?),
+        target: Ipv6Addr::from(byte_access::read::array::<ADDRESS_LEN>(message, TARGET)?),
         options: Options::new(options(message)?),
     })
 }
@@ -114,7 +112,7 @@ fn check(message: &[u8], kind: u8, minimum: usize) -> Result<()> {
     if message.len() < minimum {
         return Err(NdpError::Truncated(message.len(), minimum));
     }
-    let actual = read::byte(message, 0)?;
+    let actual = byte_access::read::byte(message, 0)?;
     if actual != kind {
         return Err(NdpError::WrongType(actual));
     }

@@ -453,8 +453,6 @@ const fn invalid_superblock_checksum_range() -> BtrfsError {
 mod tests {
     use std::fs::{File, OpenOptions};
 
-    use byte_access::read;
-
     use super::super::node::LeafBuilder;
     use super::*;
 
@@ -545,15 +543,18 @@ mod tests {
 
         // ASSERT
         assert_eq!(node.len(), 0x4000);
-        assert_eq!(read::u64_le(&node, 48).unwrap(), 123_456);
-        assert_eq!(read::u64_le(&node, 56).unwrap(), 0x0100_0000_0000_0001);
+        assert_eq!(byte_access::read::u64_le(&node, 48).unwrap(), 123_456);
+        assert_eq!(
+            byte_access::read::u64_le(&node, 56).unwrap(),
+            0x0100_0000_0000_0001
+        );
         assert_eq!(node.get(32..48), Some(context.fsid.as_slice()));
         assert_eq!(node.get(64..80), Some(context.chunk_uuid.as_slice()));
-        assert_eq!(read::u64_le(&node, 80).unwrap(), 1);
-        assert_eq!(read::u64_le(&node, 88).unwrap(), 5);
-        assert_eq!(read::u32_le(&node, 96).unwrap(), 1);
+        assert_eq!(byte_access::read::u64_le(&node, 80).unwrap(), 1);
+        assert_eq!(byte_access::read::u64_le(&node, 88).unwrap(), 5);
+        assert_eq!(byte_access::read::u32_le(&node, 96).unwrap(), 1);
         assert_eq!(node.get(100), Some(&0));
-        assert_eq!(read::u64_le(&node, 101).unwrap(), 1);
+        assert_eq!(byte_access::read::u64_le(&node, 101).unwrap(), 1);
         assert_eq!(node.get(109), Some(&84));
         assert_eq!(node.get(16_380..0x4000), Some([0xAB; 4].as_slice()));
         assert_eq!(node.get(0..4), Some(compute(&node[32..]).as_slice()));

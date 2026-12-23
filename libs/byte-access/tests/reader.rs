@@ -2,8 +2,6 @@
 
 #[cfg(test)]
 mod tests {
-    use byte_access::error::ByteAccessError;
-    use byte_access::{Reader, Writer};
 
     #[test]
     fn new_reader_reports_its_initial_state() {
@@ -11,7 +9,7 @@ mod tests {
         let data = [0x01, 0x02, 0x03];
 
         // ACT
-        let reader = Reader::new(&data);
+        let reader = byte_access::Reader::new(&data);
         let copy = reader;
 
         // ASSERT
@@ -25,7 +23,7 @@ mod tests {
     fn reads_every_scalar_in_order() {
         // ARRANGE
         let mut buffer = [0_u8; 145];
-        let mut writer = Writer::new(&mut buffer);
+        let mut writer = byte_access::Writer::new(&mut buffer);
         writer.write_u8(0xAB).unwrap();
         writer.write_u16_le(0x1234).unwrap();
         writer.write_u16_be(0x1234).unwrap();
@@ -52,7 +50,7 @@ mod tests {
         writer.write_f64_le(1.5).unwrap();
         writer.write_f64_be(1.5).unwrap();
         let written = writer.finish();
-        let mut reader = Reader::new(written);
+        let mut reader = byte_access::Reader::new(written);
 
         // ACT
         let unsigned = (
@@ -129,7 +127,7 @@ mod tests {
     fn read_bytes_returns_slices_tied_to_the_source_lifetime() {
         // ARRANGE
         let data = [0x01, 0x02, 0x03, 0x04];
-        let mut reader = Reader::new(&data);
+        let mut reader = byte_access::Reader::new(&data);
 
         // ACT
         let first = reader.read_bytes(2).unwrap();
@@ -147,7 +145,7 @@ mod tests {
     fn read_array_skip_and_zero_length_reads_advance_correctly() {
         // ARRANGE
         let data = [0x01, 0x02, 0x03, 0x04, 0x05];
-        let mut reader = Reader::new(&data);
+        let mut reader = byte_access::Reader::new(&data);
 
         // ACT
         let prefix = reader.read_u8().unwrap();
@@ -180,15 +178,15 @@ mod tests {
         assert_eq!(
             beyond,
             (
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 5,
                     required: 6,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 5,
                     required: 6,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 5,
                     required: 6,
                 }),
@@ -201,7 +199,7 @@ mod tests {
     fn skip_advances_by_the_requested_length() {
         // ARRANGE
         let data = [0x01, 0x02, 0x03, 0x04];
-        let mut reader = Reader::new(&data);
+        let mut reader = byte_access::Reader::new(&data);
 
         // ACT
         let skipped = reader.skip(2);
@@ -220,7 +218,7 @@ mod tests {
     fn failed_reads_leave_the_position_unchanged() {
         // ARRANGE
         let data = [0x01, 0x02];
-        let mut reader = Reader::new(&data);
+        let mut reader = byte_access::Reader::new(&data);
         reader.read_u8().unwrap();
 
         // ACT
@@ -238,23 +236,23 @@ mod tests {
         assert_eq!(
             failed,
             (
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
             )
         );
         assert_eq!(position, 1);

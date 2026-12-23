@@ -5,7 +5,6 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::path::PathBuf;
 
-use byte_access::write;
 use rustix::fs::{Mode, OFlags, open};
 use rustix::ioctl::{Setter, ioctl};
 
@@ -123,7 +122,7 @@ fn copy_name(dest: &mut [u8; BTRFS_PATH_NAME_MAX + 1], name: &str) {
     let Some(src) = name_bytes.get(..copy_len) else {
         return;
     };
-    let Ok(()) = write::bytes(dest, 0, src) else {
+    let Ok(()) = byte_access::write::bytes(dest, 0, src) else {
         return;
     };
 }

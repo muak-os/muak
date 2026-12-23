@@ -1,9 +1,5 @@
 //! GPT header wire format: parsing and encoding with CRC validation.
 
-use byte_access::error::ByteAccessError;
-#[cfg(feature = "alloc")]
-use byte_access::read;
-use byte_access::write;
 use mbr::units::{Lba, SectorCount};
 
 use super::error::{GptError, Result};
@@ -52,24 +48,25 @@ impl Gpt {
     /// Returns an error when the signature, revision, size, or header CRC is invalid.
     #[cfg(feature = "alloc")]
     pub(crate) fn parse(sector: &[u8; 512]) -> Result<(Self, u32)> {
-        let signature = read::bytes(sector, HDR_SIGNATURE, b"EFI PART".len()).map_err(truncated)?;
+        let signature = byte_access::read::bytes(sector, HDR_SIGNATURE, b"EFI PART".len())
+            .map_err(truncated)?;
         if signature != b"EFI PART" {
             return Err(GptError::InvalidSignature);
         }
 
-        let revision = read::u32_le(sector, HDR_REVISION).map_err(truncated)?;
+        let revision = byte_access::read::u32_le(sector, HDR_REVISION).map_err(truncated)?;
         if revision < 0x0001_0000 {
             return Err(GptError::UnsupportedRevision(revision));
         }
 
-        let header_size = read::u32_le(sector, HDR_SIZE).map_err(truncated)?;
+        let header_size = byte_access::read::u32_le(sector, HDR_SIZE).map_err(truncated)?;
         if header_size < u32::try_from(GPT_SIZE).unwrap_or(0) {
             return Err(GptError::HeaderTooSmall(header_size));
         }
 
-        let header_crc = read::u32_le(sector, HDR_CRC).map_err(truncated)?;
-        let mut crc_buffer = read::array::<GPT_SIZE>(sector, 0).map_err(truncated)?;
-        write::u32_le(&mut crc_buffer, HDR_CRC, 0).map_err(truncated)?;
+        let header_crc = byte_access::read::u32_le(sector, HDR_CRC).map_err(truncated)?;
+        let mut crc_buffer = byte_access::read::array::<GPT_SIZE>(sector, 0).map_err(truncated)?;
+        byte_access::write::u32_le(&mut crc_buffer, HDR_CRC, 0).map_err(truncated)?;
         let computed_crc = crc32fast::hash(&crc_buffer);
         if computed_crc != header_crc {
             return Err(GptError::HeaderCrc {
@@ -79,17 +76,24 @@ impl Gpt {
         }
 
         let header = Self {
-            entries_lba: Lba::new(read::u64_le(sector, HDR_ENTRIES_LBA).map_err(truncated)?),
-            first_usable_lba: Lba::new(read::u64_le(sector, HDR_FIRST_USABLE).map_err(truncated)?),
-            last_usable_lba: Lba::new(read::u64_le(sector, HDR_LAST_USABLE).map_err(truncated)?),
-            disk_guid: read::array::<16>(sector, HDR_DISK_GUID).map_err(truncated)?,
-            entries_count: read::u32_le(sector, HDR_ENTRIES_COUNT).map_err(truncated)?,
-            entries_size: read::u32_le(sector, HDR_ENTRY_SIZE).map_err(truncated)?,
+            entries_lba: Lba::new(
+                byte_access::read::u64_le(sector, HDR_ENTRIES_LBA).map_err(truncated)?,
+            ),
+            first_usable_lba: Lba::new(
+                byte_access::read::u64_le(sector, HDR_FIRST_USABLE).map_err(truncated)?,
+            ),
+            last_usable_lba: Lba::new(
+                byte_access::read::u64_le(sector, HDR_LAST_USABLE).map_err(truncated)?,
+            ),
+            disk_guid: byte_access::read::array::<16>(sector, HDR_DISK_GUID).map_err(truncated)?,
+            entries_count: byte_access::read::u32_le(sector, HDR_ENTRIES_COUNT)
+                .map_err(truncated)?,
+            entries_size: byte_access::read::u32_le(sector, HDR_ENTRY_SIZE).map_err(truncated)?,
         };
 
         Ok((
             header,
-            read::u32_le(sector, HDR_ENTRIES_CRC).map_err(truncated)?,
+            byte_access::read::u32_le(sector, HDR_ENTRIES_CRC).map_err(truncated)?,
         ))
     }
 
@@ -116,9 +120,9 @@ impl Gpt {
                 sectors: sector_count.get(),
             })?;
         let mut header = [0_u8; GPT_SIZE];
-        write::bytes(&mut header, HDR_SIGNATURE, b"EFI PART").map_err(truncated)?;
-        write::u32_le(&mut header, HDR_REVISION, 0x0001_0000).map_err(truncated)?;
-        write::u32_le(&mut header, HDR_SIZE, u32::try_from(GPT_SIZE).unwrap_or(0))
+        byte_access::write::bytes(&mut header, HDR_SIGNATURE, b"EFI PART").map_err(truncated)?;
+        byte_access::write::u32_le(&mut header, HDR_REVISION, 0x0001_0000).map_err(truncated)?;
+        byte_access::write::u32_le(&mut header, HDR_SIZE, u32::try_from(GPT_SIZE).unwrap_or(0))
             .map_err(truncated)?;
 
         let (current_lba, backup_lba) = if backup {
@@ -126,13 +130,16 @@ impl Gpt {
         } else {
             (Lba::new(1), last_lba)
         };
-        write::u64_le(&mut header, HDR_CURRENT_LBA, current_lba.get()).map_err(truncated)?;
-        write::u64_le(&mut header, HDR_BACKUP_LBA, backup_lba.get()).map_err(truncated)?;
-        write::u64_le(&mut header, HDR_FIRST_USABLE, self.first_usable_lba.get())
+        byte_access::write::u64_le(&mut header, HDR_CURRENT_LBA, current_lba.get())
             .map_err(truncated)?;
-        write::u64_le(&mut header, HDR_LAST_USABLE, self.last_usable_lba.get())
+        byte_access::write::u64_le(&mut header, HDR_BACKUP_LBA, backup_lba.get())
             .map_err(truncated)?;
-        write::bytes(&mut header, HDR_DISK_GUID, &self.disk_guid).map_err(truncated)?;
+        byte_access::write::u64_le(&mut header, HDR_FIRST_USABLE, self.first_usable_lba.get())
+            .map_err(truncated)?;
+        byte_access::write::u64_le(&mut header, HDR_LAST_USABLE, self.last_usable_lba.get())
+            .map_err(truncated)?;
+        byte_access::write::bytes(&mut header, HDR_DISK_GUID, &self.disk_guid)
+            .map_err(truncated)?;
 
         let entries_lba = if backup {
             let entries_bytes = u64::from(self.entries_count)
@@ -147,22 +154,25 @@ impl Gpt {
         } else {
             self.entries_lba
         };
-        write::u64_le(&mut header, HDR_ENTRIES_LBA, entries_lba.get()).map_err(truncated)?;
-        write::u32_le(&mut header, HDR_ENTRIES_COUNT, self.entries_count).map_err(truncated)?;
-        write::u32_le(&mut header, HDR_ENTRY_SIZE, self.entries_size).map_err(truncated)?;
-        write::u32_le(&mut header, HDR_ENTRIES_CRC, entries_crc).map_err(truncated)?;
+        byte_access::write::u64_le(&mut header, HDR_ENTRIES_LBA, entries_lba.get())
+            .map_err(truncated)?;
+        byte_access::write::u32_le(&mut header, HDR_ENTRIES_COUNT, self.entries_count)
+            .map_err(truncated)?;
+        byte_access::write::u32_le(&mut header, HDR_ENTRY_SIZE, self.entries_size)
+            .map_err(truncated)?;
+        byte_access::write::u32_le(&mut header, HDR_ENTRIES_CRC, entries_crc).map_err(truncated)?;
 
         let header_crc = crc32fast::hash(&header);
-        write::u32_le(&mut header, HDR_CRC, header_crc).map_err(truncated)?;
+        byte_access::write::u32_le(&mut header, HDR_CRC, header_crc).map_err(truncated)?;
 
         let mut sector = [0_u8; 512];
-        write::bytes(&mut sector, 0, &header).map_err(truncated)?;
+        byte_access::write::bytes(&mut sector, 0, &header).map_err(truncated)?;
 
         Ok(sector)
     }
 }
 
-const fn truncated(_error: ByteAccessError) -> GptError {
+const fn truncated(_error: byte_access::error::ByteAccessError) -> GptError {
     GptError::HeaderTruncated
 }
 
@@ -321,15 +331,15 @@ mod tests {
     fn truncated_maps_byte_access_errors_to_header_truncated() {
         // ARRANGE
         let errors = [
-            ByteAccessError::Truncated {
+            byte_access::error::ByteAccessError::Truncated {
                 available: 0,
                 required: 8,
             },
-            ByteAccessError::TooSmall {
+            byte_access::error::ByteAccessError::TooSmall {
                 capacity: 0,
                 required: 8,
             },
-            ByteAccessError::Overflow,
+            byte_access::error::ByteAccessError::Overflow,
         ];
 
         // ACT

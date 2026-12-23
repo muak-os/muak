@@ -1,7 +1,5 @@
 //! Long file name entry encoding.
 
-use byte_access::write;
-
 use super::short::NAME_LEN;
 use crate::error::Result;
 use crate::types::ATTR_LFN;
@@ -66,11 +64,11 @@ pub(crate) fn fragments(
 
 fn fragment(ordinal: u8, checksum: u8, chars: &[u16]) -> Result<[u8; ENTRY_BYTES]> {
     let mut entry = [0_u8; ENTRY_BYTES];
-    write::byte(&mut entry, 0, ordinal)?;
-    write::byte(&mut entry, 11, ATTR_LFN)?;
-    write::byte(&mut entry, 13, checksum)?;
+    byte_access::write::byte(&mut entry, 0, ordinal)?;
+    byte_access::write::byte(&mut entry, 11, ATTR_LFN)?;
+    byte_access::write::byte(&mut entry, 13, checksum)?;
     for (index, &code) in chars.iter().enumerate() {
-        write::u16_le(&mut entry, char_offset(index), code)?;
+        byte_access::write::u16_le(&mut entry, char_offset(index), code)?;
     }
 
     Ok(entry)

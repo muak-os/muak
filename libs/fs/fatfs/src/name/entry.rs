@@ -1,7 +1,5 @@
 //! 32-byte FAT directory entry encoding.
 
-use byte_access::write;
-
 use super::{lfn, short};
 use crate::error::Result;
 use crate::types::{ATTR_DIRECTORY, ATTR_VOLUME_ID};
@@ -54,8 +52,8 @@ pub(crate) fn dot_entries(me: u32, parent: u32) -> Result<[u8; DOT_BYTES]> {
     let mut entries = [0_u8; DOT_BYTES];
     let dot = entry(&dotted(b"."), ATTR_DIRECTORY, me, 0)?;
     let dotdot = entry(&dotted(b".."), ATTR_DIRECTORY, parent, 0)?;
-    write::bytes(&mut entries, 0, &dot)?;
-    write::bytes(&mut entries, BYTES, &dotdot)?;
+    byte_access::write::bytes(&mut entries, 0, &dot)?;
+    byte_access::write::bytes(&mut entries, BYTES, &dotdot)?;
 
     Ok(entries)
 }
@@ -67,24 +65,24 @@ pub(crate) fn volume_label(label: &[u8; short::NAME_LEN]) -> Result<[u8; BYTES]>
 
 fn entry(name: &[u8; short::NAME_LEN], attr: u8, cluster: u32, size: u32) -> Result<[u8; BYTES]> {
     let mut encoded = [0_u8; BYTES];
-    write::bytes(&mut encoded, 0, name)?;
-    write::byte(&mut encoded, 11, attr)?;
-    write::u16_le(&mut encoded, 14, FIXED_TIME)?;
-    write::u16_le(&mut encoded, 16, FIXED_DATE)?;
-    write::u16_le(&mut encoded, 18, FIXED_DATE)?;
-    write::u16_le(
+    byte_access::write::bytes(&mut encoded, 0, name)?;
+    byte_access::write::byte(&mut encoded, 11, attr)?;
+    byte_access::write::u16_le(&mut encoded, 14, FIXED_TIME)?;
+    byte_access::write::u16_le(&mut encoded, 16, FIXED_DATE)?;
+    byte_access::write::u16_le(&mut encoded, 18, FIXED_DATE)?;
+    byte_access::write::u16_le(
         &mut encoded,
         20,
         u16::try_from(cluster >> 16_u32).unwrap_or(0),
     )?;
-    write::u16_le(&mut encoded, 22, FIXED_TIME)?;
-    write::u16_le(&mut encoded, 24, FIXED_DATE)?;
-    write::u16_le(
+    byte_access::write::u16_le(&mut encoded, 22, FIXED_TIME)?;
+    byte_access::write::u16_le(&mut encoded, 24, FIXED_DATE)?;
+    byte_access::write::u16_le(
         &mut encoded,
         26,
         u16::try_from(cluster & 0xFFFF).unwrap_or(0),
     )?;
-    write::u32_le(&mut encoded, 28, size)?;
+    byte_access::write::u32_le(&mut encoded, 28, size)?;
 
     Ok(encoded)
 }

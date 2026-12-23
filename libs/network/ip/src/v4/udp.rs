@@ -2,8 +2,6 @@
 
 use core::net::Ipv4Addr;
 
-use byte_access::{Writer, read, write};
-
 use super::Addr;
 use crate::checksum;
 use crate::error::{IpError, Result};
@@ -54,7 +52,7 @@ pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     if segment.len() < HEADER_LEN {
         return Err(IpError::Truncated(segment.len(), HEADER_LEN));
     }
-    let udp_len = usize::from(read::u16_be(segment, 4)?);
+    let udp_len = usize::from(byte_access::read::u16_be(segment, 4)?);
     if udp_len < HEADER_LEN {
         return Err(IpError::Truncated(udp_len, HEADER_LEN));
     }
@@ -65,11 +63,11 @@ pub fn unwrap(buf: &[u8]) -> Result<(Addr, Addr, &[u8])> {
     Ok((
         Addr {
             ip: header.src,
-            port: read::u16_be(segment, 0)?,
+            port: byte_access::read::u16_be(segment, 0)?,
         },
         Addr {
             ip: header.dst,
-            port: read::u16_be(segment, 2)?,
+            port: byte_access::read::u16_be(segment, 2)?,
         },
         payload,
     ))
@@ -79,7 +77,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
     let udp_len =
         u16::try_from(segment.len()).map_err(|_error| IpError::LengthOverflow(segment.len()))?;
 
-    let mut writer = Writer::new(segment);
+    let mut writer = byte_access::Writer::new(segment);
     writer.write_u16_be(src.port)?;
     writer.write_u16_be(dst.port)?;
     writer.write_u16_be(udp_len)?;
@@ -93,7 +91,7 @@ fn write_segment(payload: &[u8], src: Addr, dst: Addr, segment: &mut [u8]) -> Re
     } else {
         udp_checksum
     };
-    write::u16_be(segment, CHECKSUM_OFFSET, udp_checksum)?;
+    byte_access::write::u16_be(segment, CHECKSUM_OFFSET, udp_checksum)?;
 
     Ok(())
 }

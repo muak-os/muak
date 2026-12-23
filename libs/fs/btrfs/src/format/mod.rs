@@ -10,8 +10,6 @@ mod node;
 mod structures;
 mod trees;
 
-use byte_access::error::ByteAccessError;
-use byte_access::write;
 use context::Mkfs;
 
 use crate::error::{BtrfsError, Result};
@@ -46,19 +44,19 @@ fn write_bytes(
     overflow: &'static str,
     too_small: &'static str,
 ) -> Result<()> {
-    write::bytes(dest, offset, src).map_err(|error| write_error(error, overflow, too_small))
+    byte_access::write::bytes(dest, offset, src)
+        .map_err(|error| write_error(error, overflow, too_small))
 }
 
 const fn write_error(
-    error: ByteAccessError,
+    error: byte_access::error::ByteAccessError,
     overflow: &'static str,
     too_small: &'static str,
 ) -> BtrfsError {
     match error {
-        ByteAccessError::Overflow => BtrfsError::Mkfs(overflow),
-        ByteAccessError::TooSmall { .. } | ByteAccessError::Truncated { .. } => {
-            BtrfsError::Mkfs(too_small)
-        }
+        byte_access::error::ByteAccessError::Overflow => BtrfsError::Mkfs(overflow),
+        byte_access::error::ByteAccessError::TooSmall { .. }
+        | byte_access::error::ByteAccessError::Truncated { .. } => BtrfsError::Mkfs(too_small),
     }
 }
 

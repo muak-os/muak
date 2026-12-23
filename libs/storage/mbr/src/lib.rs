@@ -17,10 +17,6 @@ use alloc::io::Read;
 use core::io::Write;
 
 #[cfg(feature = "alloc")]
-use byte_access::read;
-use byte_access::write;
-
-#[cfg(feature = "alloc")]
 use crate::error::MbrError;
 use crate::error::Result;
 use crate::units::{Lba, SectorCount};
@@ -69,12 +65,12 @@ impl PartitionEntry {
         let mut entry = [0_u8; ENTRY_SIZE];
         let starting_lba = self.starting_lba.to_u32()?;
         let size_lba = self.size_lba.to_u32()?;
-        write::byte(&mut entry, 0, u8::from(self.bootable))?;
-        write::bytes(&mut entry, 1, &[0x00, 0x02, 0x00])?;
-        write::byte(&mut entry, 4, self.partition_type)?;
-        write::bytes(&mut entry, 5, &[0xFF, 0xFF, 0xFF])?;
-        write::u32_le(&mut entry, 8, starting_lba)?;
-        write::u32_le(&mut entry, 12, size_lba)?;
+        byte_access::write::byte(&mut entry, 0, u8::from(self.bootable))?;
+        byte_access::write::bytes(&mut entry, 1, &[0x00, 0x02, 0x00])?;
+        byte_access::write::byte(&mut entry, 4, self.partition_type)?;
+        byte_access::write::bytes(&mut entry, 5, &[0xFF, 0xFF, 0xFF])?;
+        byte_access::write::u32_le(&mut entry, 8, starting_lba)?;
+        byte_access::write::u32_le(&mut entry, 12, size_lba)?;
 
         Ok(entry)
     }
@@ -82,16 +78,16 @@ impl PartitionEntry {
     /// Parses a 16-byte entry, returning `None` for unused (empty) slots.
     #[cfg(feature = "alloc")]
     pub(crate) fn decode(bytes: &[u8; ENTRY_SIZE]) -> Option<Self> {
-        let partition_type = read::byte(bytes, 4).ok()?;
+        let partition_type = byte_access::read::byte(bytes, 4).ok()?;
         if partition_type == 0 {
             return None;
         }
 
         Some(Self {
-            bootable: read::byte(bytes, 0).ok()? != 0,
+            bootable: byte_access::read::byte(bytes, 0).ok()? != 0,
             partition_type,
-            starting_lba: read::u32_le(bytes, 8).ok()?.into(),
-            size_lba: read::u32_le(bytes, 12).ok()?.into(),
+            starting_lba: byte_access::read::u32_le(bytes, 8).ok()?.into(),
+            size_lba: byte_access::read::u32_le(bytes, 12).ok()?.into(),
         })
     }
 }
@@ -106,8 +102,8 @@ impl PartitionEntry {
 #[must_use = "callers need the sector bytes to write the MBR"]
 pub fn bytes(entry: &PartitionEntry) -> Result<[u8; BYTES]> {
     let mut mbr = [0_u8; BYTES];
-    write::bytes(&mut mbr, PARTITION_ENTRY_OFFSET, &entry.to_bytes()?)?;
-    write::bytes(&mut mbr, BYTES - 2, &BOOT_SIGNATURE)?;
+    byte_access::write::bytes(&mut mbr, PARTITION_ENTRY_OFFSET, &entry.to_bytes()?)?;
+    byte_access::write::bytes(&mut mbr, BYTES - 2, &BOOT_SIGNATURE)?;
 
     Ok(mbr)
 }
@@ -129,9 +125,9 @@ pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIE
         let Some(offset) = entry_offset(index) else {
             continue;
         };
-        write::bytes(&mut sector, offset, &entry.to_bytes()?)?;
+        byte_access::write::bytes(&mut sector, offset, &entry.to_bytes()?)?;
     }
-    write::bytes(&mut sector, BYTES - 2, &BOOT_SIGNATURE)?;
+    byte_access::write::bytes(&mut sector, BYTES - 2, &BOOT_SIGNATURE)?;
     writer.write_all(&sector)?;
 
     Ok(())
@@ -146,7 +142,7 @@ pub fn write<W: Write>(writer: &mut W, entries: &[Option<PartitionEntry>; ENTRIE
 pub fn read<R: Read>(reader: &mut R) -> Result<[Option<PartitionEntry>; ENTRIES]> {
     let mut sector = [0_u8; BYTES];
     reader.read_exact(&mut sector)?;
-    let signature = read::bytes(&sector, BYTES - 2, BOOT_SIGNATURE.len()).ok();
+    let signature = byte_access::read::bytes(&sector, BYTES - 2, BOOT_SIGNATURE.len()).ok();
     if signature != Some(BOOT_SIGNATURE.as_slice()) {
         return Err(MbrError::BootSignature);
     }

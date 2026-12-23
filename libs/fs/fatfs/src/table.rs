@@ -2,8 +2,6 @@
 
 use core::io::Write;
 
-use byte_access::write;
-
 use crate::cluster::Map;
 use crate::error::{FatError, Result};
 use crate::sector::{self, Sink};
@@ -81,7 +79,7 @@ fn emit_chain<W: Write>(
 
 fn push_u32<W: Write>(sink: &mut Sink<'_, W>, value: u32) -> Result<()> {
     let mut encoded = [0_u8; 4];
-    write::u32_le(&mut encoded, 0, value)?;
+    byte_access::write::u32_le(&mut encoded, 0, value)?;
 
     sink.push(&encoded)
 }

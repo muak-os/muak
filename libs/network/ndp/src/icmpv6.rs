@@ -2,7 +2,6 @@
 
 use core::net::Ipv6Addr;
 
-use byte_access::write;
 use ip::v6;
 
 use crate::error::Result;
@@ -26,7 +25,7 @@ pub(crate) fn seal(
     destination: Ipv6Addr,
 ) -> Result<&mut [u8]> {
     let sum = checksum(source, destination, written);
-    write::u16_be(written, CHECKSUM, sum)?;
+    byte_access::write::u16_be(written, CHECKSUM, sum)?;
 
     Ok(written)
 }

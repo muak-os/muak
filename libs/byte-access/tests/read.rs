@@ -2,8 +2,6 @@
 
 #[cfg(test)]
 mod tests {
-    use byte_access::error::ByteAccessError;
-    use byte_access::read;
 
     #[test]
     fn byte_reads_at_an_unaligned_offset() {
@@ -11,7 +9,7 @@ mod tests {
         let data = [0x10, 0x20, 0xAB, 0x40];
 
         // ACT
-        let value = read::byte(&data, 2).unwrap();
+        let value = byte_access::read::byte(&data, 2).unwrap();
 
         // ASSERT
         assert_eq!(value, 0xAB);
@@ -24,20 +22,20 @@ mod tests {
 
         // ACT
         let values = (
-            read::u16_le(&[0x34, 0x12], offset),
-            read::u16_be(&[0x12, 0x34], offset),
-            read::u32_le(&[0x78, 0x56, 0x34, 0x12], offset),
-            read::u32_be(&[0x12, 0x34, 0x56, 0x78], offset),
-            read::u64_le(&[0xEF, 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0x01], offset),
-            read::u64_be(&[0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF], offset),
-            read::u128_le(
+            byte_access::read::u16_le(&[0x34, 0x12], offset),
+            byte_access::read::u16_be(&[0x12, 0x34], offset),
+            byte_access::read::u32_le(&[0x78, 0x56, 0x34, 0x12], offset),
+            byte_access::read::u32_be(&[0x12, 0x34, 0x56, 0x78], offset),
+            byte_access::read::u64_le(&[0xEF, 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0x01], offset),
+            byte_access::read::u64_be(&[0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF], offset),
+            byte_access::read::u128_le(
                 &[
                     0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE, 0xEF, 0xCD, 0xAB, 0x89, 0x67,
                     0x45, 0x23, 0x01,
                 ],
                 offset,
             ),
-            read::u128_be(
+            byte_access::read::u128_be(
                 &[
                     0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0xFE, 0xDC, 0xBA, 0x98, 0x76,
                     0x54, 0x32, 0x10,
@@ -69,20 +67,20 @@ mod tests {
 
         // ACT
         let values = (
-            read::i16_le(&[0xFE, 0xFF], offset),
-            read::i16_be(&[0xFF, 0xFE], offset),
-            read::i32_le(&[0xFE, 0xFF, 0xFF, 0xFF], offset),
-            read::i32_be(&[0xFF, 0xFF, 0xFF, 0xFE], offset),
-            read::i64_le(&[0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], offset),
-            read::i64_be(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE], offset),
-            read::i128_le(
+            byte_access::read::i16_le(&[0xFE, 0xFF], offset),
+            byte_access::read::i16_be(&[0xFF, 0xFE], offset),
+            byte_access::read::i32_le(&[0xFE, 0xFF, 0xFF, 0xFF], offset),
+            byte_access::read::i32_be(&[0xFF, 0xFF, 0xFF, 0xFE], offset),
+            byte_access::read::i64_le(&[0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], offset),
+            byte_access::read::i64_be(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE], offset),
+            byte_access::read::i128_le(
                 &[
                     0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
                     0xFF, 0xFF, 0xFF,
                 ],
                 offset,
             ),
-            read::i128_be(
+            byte_access::read::i128_be(
                 &[
                     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
                     0xFF, 0xFF, 0xFE,
@@ -114,11 +112,11 @@ mod tests {
 
         // ACT
         let values = (
-            read::f32_le(&[0x00, 0x00, 0xC0, 0x3F], offset).map(f32::to_bits),
-            read::f32_be(&[0x3F, 0xC0, 0x00, 0x00], offset).map(f32::to_bits),
-            read::f64_le(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F], offset)
+            byte_access::read::f32_le(&[0x00, 0x00, 0xC0, 0x3F], offset).map(f32::to_bits),
+            byte_access::read::f32_be(&[0x3F, 0xC0, 0x00, 0x00], offset).map(f32::to_bits),
+            byte_access::read::f64_le(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F], offset)
                 .map(f64::to_bits),
-            read::f64_be(&[0x3F, 0xF8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], offset)
+            byte_access::read::f64_be(&[0x3F, 0xF8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], offset)
                 .map(f64::to_bits),
         );
 
@@ -140,7 +138,7 @@ mod tests {
         let data = [0xAA, 0x10, 0x20, 0x30, 0xBB];
 
         // ACT
-        let slice = read::bytes(&data, 1, 3).unwrap();
+        let slice = byte_access::read::bytes(&data, 1, 3).unwrap();
 
         // ASSERT
         assert_eq!(slice, &[0x10, 0x20, 0x30]);
@@ -154,10 +152,10 @@ mod tests {
 
         // ACT
         let results = (
-            read::bytes(&data, 2, 0),
-            read::array::<0>(&data, 2),
-            read::bytes(&data, 3, 0),
-            read::array::<0>(&data, 3),
+            byte_access::read::bytes(&data, 2, 0),
+            byte_access::read::array::<0>(&data, 2),
+            byte_access::read::bytes(&data, 3, 0),
+            byte_access::read::array::<0>(&data, 3),
         );
 
         // ASSERT
@@ -166,11 +164,11 @@ mod tests {
             (
                 Ok(&[][..]),
                 Ok([]),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 2,
                     required: 3,
                 }),
@@ -184,7 +182,7 @@ mod tests {
         let data = [0x01, 0x02, 0x03, 0x04];
 
         // ACT
-        let array = read::array::<3>(&data, 1).unwrap();
+        let array = byte_access::read::array::<3>(&data, 1).unwrap();
 
         // ASSERT
         assert_eq!(array, [0x02, 0x03, 0x04]);
@@ -197,29 +195,29 @@ mod tests {
 
         // ACT
         let results = (
-            read::byte(&data, 3),
-            read::u32_be(&data, 1),
-            read::array::<4>(&data, 0),
-            read::bytes(&data, 2, 2),
+            byte_access::read::byte(&data, 3),
+            byte_access::read::u32_be(&data, 1),
+            byte_access::read::array::<4>(&data, 0),
+            byte_access::read::bytes(&data, 2, 2),
         );
 
         // ASSERT
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 3,
                     required: 4,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 3,
                     required: 5,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 3,
                     required: 4,
                 }),
-                Err(ByteAccessError::Truncated {
+                Err(byte_access::error::ByteAccessError::Truncated {
                     available: 3,
                     required: 4,
                 }),
@@ -234,20 +232,20 @@ mod tests {
 
         // ACT
         let results = (
-            read::byte(&data, usize::MAX),
-            read::u32_le(&data, usize::MAX),
-            read::array::<2>(&data, usize::MAX),
-            read::bytes(&data, usize::MAX, 1),
+            byte_access::read::byte(&data, usize::MAX),
+            byte_access::read::u32_le(&data, usize::MAX),
+            byte_access::read::array::<2>(&data, usize::MAX),
+            byte_access::read::bytes(&data, usize::MAX, 1),
         );
 
         // ASSERT
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
             )
         );
     }

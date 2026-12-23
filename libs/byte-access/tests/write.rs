@@ -2,8 +2,6 @@
 
 #[cfg(test)]
 mod tests {
-    use byte_access::error::ByteAccessError;
-    use byte_access::write;
 
     #[test]
     fn byte_writes_at_an_unaligned_offset() {
@@ -11,7 +9,7 @@ mod tests {
         let mut data = [0_u8; 4];
 
         // ACT
-        write::byte(&mut data, 2, 0xAB).unwrap();
+        byte_access::write::byte(&mut data, 2, 0xAB).unwrap();
 
         // ASSERT
         assert_eq!(data, [0x00, 0x00, 0xAB, 0x00]);
@@ -24,21 +22,23 @@ mod tests {
         let mut offset = 0_usize;
 
         // ACT
-        write::u16_le(&mut data, offset, 0x1234).unwrap();
+        byte_access::write::u16_le(&mut data, offset, 0x1234).unwrap();
         offset += 2;
-        write::u16_be(&mut data, offset, 0x1234).unwrap();
+        byte_access::write::u16_be(&mut data, offset, 0x1234).unwrap();
         offset += 2;
-        write::u32_le(&mut data, offset, 0x1234_5678).unwrap();
+        byte_access::write::u32_le(&mut data, offset, 0x1234_5678).unwrap();
         offset += 4;
-        write::u32_be(&mut data, offset, 0x1234_5678).unwrap();
+        byte_access::write::u32_be(&mut data, offset, 0x1234_5678).unwrap();
         offset += 4;
-        write::u64_le(&mut data, offset, 0x0123_4567_89AB_CDEF).unwrap();
+        byte_access::write::u64_le(&mut data, offset, 0x0123_4567_89AB_CDEF).unwrap();
         offset += 8;
-        write::u64_be(&mut data, offset, 0x0123_4567_89AB_CDEF).unwrap();
+        byte_access::write::u64_be(&mut data, offset, 0x0123_4567_89AB_CDEF).unwrap();
         offset += 8;
-        write::u128_le(&mut data, offset, 0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210).unwrap();
+        byte_access::write::u128_le(&mut data, offset, 0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210)
+            .unwrap();
         offset += 16;
-        write::u128_be(&mut data, offset, 0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210).unwrap();
+        byte_access::write::u128_be(&mut data, offset, 0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210)
+            .unwrap();
         offset += 16;
 
         // ASSERT
@@ -78,21 +78,21 @@ mod tests {
         let mut offset = 0_usize;
 
         // ACT
-        write::i16_le(&mut data, offset, -2).unwrap();
+        byte_access::write::i16_le(&mut data, offset, -2).unwrap();
         offset += 2;
-        write::i16_be(&mut data, offset, -2).unwrap();
+        byte_access::write::i16_be(&mut data, offset, -2).unwrap();
         offset += 2;
-        write::i32_le(&mut data, offset, -2).unwrap();
+        byte_access::write::i32_le(&mut data, offset, -2).unwrap();
         offset += 4;
-        write::i32_be(&mut data, offset, -2).unwrap();
+        byte_access::write::i32_be(&mut data, offset, -2).unwrap();
         offset += 4;
-        write::i64_le(&mut data, offset, -2).unwrap();
+        byte_access::write::i64_le(&mut data, offset, -2).unwrap();
         offset += 8;
-        write::i64_be(&mut data, offset, -2).unwrap();
+        byte_access::write::i64_be(&mut data, offset, -2).unwrap();
         offset += 8;
-        write::i128_le(&mut data, offset, -2).unwrap();
+        byte_access::write::i128_le(&mut data, offset, -2).unwrap();
         offset += 16;
-        write::i128_be(&mut data, offset, -2).unwrap();
+        byte_access::write::i128_be(&mut data, offset, -2).unwrap();
         offset += 16;
 
         // ASSERT
@@ -131,10 +131,10 @@ mod tests {
         let mut data = [0_u8; 24];
 
         // ACT
-        write::f32_le(&mut data, 0, 1.5).unwrap();
-        write::f32_be(&mut data, 4, 1.5).unwrap();
-        write::f64_le(&mut data, 8, 1.5).unwrap();
-        write::f64_be(&mut data, 16, 1.5).unwrap();
+        byte_access::write::f32_le(&mut data, 0, 1.5).unwrap();
+        byte_access::write::f32_be(&mut data, 4, 1.5).unwrap();
+        byte_access::write::f64_le(&mut data, 8, 1.5).unwrap();
+        byte_access::write::f64_be(&mut data, 16, 1.5).unwrap();
 
         // ASSERT
         assert_eq!(&data[0..4], &[0x00, 0x00, 0xC0, 0x3F]);
@@ -156,7 +156,7 @@ mod tests {
         let source = [0x01, 0x02, 0x03];
 
         // ACT
-        write::bytes(&mut data, 2, &source).unwrap();
+        byte_access::write::bytes(&mut data, 2, &source).unwrap();
 
         // ASSERT
         assert_eq!(data, [0xAA, 0xAA, 0x01, 0x02, 0x03, 0xAA]);
@@ -168,7 +168,7 @@ mod tests {
         let mut data = [0xAA; 6];
 
         // ACT
-        write::fill(&mut data, 1, 4, 0x55).unwrap();
+        byte_access::write::fill(&mut data, 1, 4, 0x55).unwrap();
 
         // ASSERT
         assert_eq!(data, [0xAA, 0x55, 0x55, 0x55, 0x55, 0xAA]);
@@ -181,8 +181,8 @@ mod tests {
 
         // ACT
         let results = (
-            write::bytes(&mut data, 2, &[]),
-            write::fill(&mut data, 2, 0, 0x00),
+            byte_access::write::bytes(&mut data, 2, &[]),
+            byte_access::write::fill(&mut data, 2, 0, 0x00),
         );
 
         // ASSERT
@@ -197,19 +197,19 @@ mod tests {
 
         // ACT
         let results = (
-            write::bytes(&mut data, 3, &[]),
-            write::fill(&mut data, 3, 0, 0x55),
+            byte_access::write::bytes(&mut data, 3, &[]),
+            byte_access::write::fill(&mut data, 3, 0, 0x55),
         );
 
         // ASSERT
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::TooSmall {
+                Err(byte_access::error::ByteAccessError::TooSmall {
                     capacity: 2,
                     required: 3,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(byte_access::error::ByteAccessError::TooSmall {
                     capacity: 2,
                     required: 3,
                 }),
@@ -225,29 +225,29 @@ mod tests {
 
         // ACT
         let results = (
-            write::u32_be(&mut data, 1, 0x1234_5678),
-            write::bytes(&mut data, 3, &[0x01, 0x02]),
-            write::fill(&mut data, 4, 1, 0x55),
-            write::byte(&mut data, 4, 0x01),
+            byte_access::write::u32_be(&mut data, 1, 0x1234_5678),
+            byte_access::write::bytes(&mut data, 3, &[0x01, 0x02]),
+            byte_access::write::fill(&mut data, 4, 1, 0x55),
+            byte_access::write::byte(&mut data, 4, 0x01),
         );
 
         // ASSERT
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::TooSmall {
+                Err(byte_access::error::ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(byte_access::error::ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(byte_access::error::ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
-                Err(ByteAccessError::TooSmall {
+                Err(byte_access::error::ByteAccessError::TooSmall {
                     capacity: 4,
                     required: 5,
                 }),
@@ -263,20 +263,20 @@ mod tests {
 
         // ACT
         let results = (
-            write::byte(&mut data, usize::MAX, 0x01),
-            write::u16_le(&mut data, usize::MAX, 0x1234),
-            write::bytes(&mut data, usize::MAX, &[0x01]),
-            write::fill(&mut data, usize::MAX, 1, 0x55),
+            byte_access::write::byte(&mut data, usize::MAX, 0x01),
+            byte_access::write::u16_le(&mut data, usize::MAX, 0x1234),
+            byte_access::write::bytes(&mut data, usize::MAX, &[0x01]),
+            byte_access::write::fill(&mut data, usize::MAX, 1, 0x55),
         );
 
         // ASSERT
         assert_eq!(
             results,
             (
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
-                Err(ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
+                Err(byte_access::error::ByteAccessError::Overflow),
             )
         );
         assert_eq!(data, [0xAA; 4]);

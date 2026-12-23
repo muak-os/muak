@@ -2,9 +2,6 @@
 
 use core::net::Ipv4Addr;
 
-use byte_access::error::ByteAccessError;
-use byte_access::{read, write};
-
 use super::{BOOTREQUEST, FLAG_BROADCAST, MAGIC_COOKIE, field};
 use crate::error::{self, DhcpProtoError, Result};
 
@@ -62,10 +59,10 @@ pub fn build_unicast(buf: &mut [u8], xid: u32, mac: [u8; 6]) -> Result<&mut [u8]
 #[must_use = "the address is the result of parsing"]
 pub fn yiaddr(buf: &[u8]) -> Ipv4Addr {
     Ipv4Addr::new(
-        read::byte(buf, field::YIADDR).unwrap_or(0),
-        read::byte(buf, field::YIADDR + 1).unwrap_or(0),
-        read::byte(buf, field::YIADDR + 2).unwrap_or(0),
-        read::byte(buf, field::YIADDR + 3).unwrap_or(0),
+        byte_access::read::byte(buf, field::YIADDR).unwrap_or(0),
+        byte_access::read::byte(buf, field::YIADDR + 1).unwrap_or(0),
+        byte_access::read::byte(buf, field::YIADDR + 2).unwrap_or(0),
+        byte_access::read::byte(buf, field::YIADDR + 3).unwrap_or(0),
     )
 }
 
@@ -75,16 +72,16 @@ fn write_fields(
     mac: [u8; 6],
     ciaddr: Ipv4Addr,
     flags: u16,
-) -> core::result::Result<(), ByteAccessError> {
-    write::byte(out, field::OP, BOOTREQUEST)?;
-    write::byte(out, field::HTYPE, HTYPE_ETHERNET)?;
-    write::byte(out, field::HLEN, HLEN_ETHERNET)?;
-    write::byte(out, field::HOPS, 0)?;
-    write::u32_be(out, field::XID, xid)?;
-    write::bytes(out, field::CIADDR, &ciaddr.octets())?;
-    write::u16_be(out, field::FLAGS, flags)?;
-    write::bytes(out, field::CHADDR, &mac)?;
-    write::bytes(out, field::HEADER_LEN, &MAGIC_COOKIE)?;
+) -> core::result::Result<(), byte_access::error::ByteAccessError> {
+    byte_access::write::byte(out, field::OP, BOOTREQUEST)?;
+    byte_access::write::byte(out, field::HTYPE, HTYPE_ETHERNET)?;
+    byte_access::write::byte(out, field::HLEN, HLEN_ETHERNET)?;
+    byte_access::write::byte(out, field::HOPS, 0)?;
+    byte_access::write::u32_be(out, field::XID, xid)?;
+    byte_access::write::bytes(out, field::CIADDR, &ciaddr.octets())?;
+    byte_access::write::u16_be(out, field::FLAGS, flags)?;
+    byte_access::write::bytes(out, field::CHADDR, &mac)?;
+    byte_access::write::bytes(out, field::HEADER_LEN, &MAGIC_COOKIE)?;
 
     Ok(())
 }
@@ -118,18 +115,21 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            read::byte(header, field::OP).expect("header has op"),
+            byte_access::read::byte(header, field::OP).expect("header has op"),
             BOOTREQUEST
         );
         assert_eq!(
-            read::byte(header, field::HTYPE).expect("header has htype"),
+            byte_access::read::byte(header, field::HTYPE).expect("header has htype"),
             HTYPE_ETHERNET
         );
         assert_eq!(
-            read::byte(header, field::HLEN).expect("header has hlen"),
+            byte_access::read::byte(header, field::HLEN).expect("header has hlen"),
             HLEN_ETHERNET
         );
-        assert_eq!(read::byte(header, field::HOPS).expect("header has hops"), 0);
+        assert_eq!(
+            byte_access::read::byte(header, field::HOPS).expect("header has hops"),
+            0
+        );
         assert_eq!(
             header.get(field::XID..field::XID + 4),
             Some(&0xDEAD_BEEF_u32.to_be_bytes()[..])
@@ -183,7 +183,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            read::u16_be(header, field::FLAGS).expect("header has flags"),
+            byte_access::read::u16_be(header, field::FLAGS).expect("header has flags"),
             FLAG_BROADCAST
         );
     }
@@ -198,7 +198,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(
-            read::u16_be(header, field::FLAGS).expect("header has flags"),
+            byte_access::read::u16_be(header, field::FLAGS).expect("header has flags"),
             0
         );
     }

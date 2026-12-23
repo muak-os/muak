@@ -3,8 +3,6 @@
 use core::ops::Range;
 use core::str;
 
-use byte_access::error::ByteAccessError;
-use byte_access::{read, write};
 use sha2::{Digest as _, Sha256};
 
 use crate::error::{Luks2Error as Error, Result};
@@ -78,9 +76,10 @@ impl Header {
         let mut buf = vec![0_u8; BINARY_SIZE];
 
         write_field(&mut buf, MAGIC_OFFSET..MAGIC_END, &LUKS_MAGIC)?;
-        write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION).map_err(write_error)?;
-        write::u64_be(&mut buf, SIZE_OFFSET, self.size).map_err(write_error)?;
-        write::u64_be(&mut buf, SEQUENCE_ID_OFFSET, self.sequence_id).map_err(write_error)?;
+        byte_access::write::u16_be(&mut buf, VERSION_OFFSET, LUKS2_VERSION).map_err(write_error)?;
+        byte_access::write::u64_be(&mut buf, SIZE_OFFSET, self.size).map_err(write_error)?;
+        byte_access::write::u64_be(&mut buf, SEQUENCE_ID_OFFSET, self.sequence_id)
+            .map_err(write_error)?;
         write_field(&mut buf, LABEL_OFFSET..LABEL_END, &self.label)?;
         let alg = CHECKSUM_ALG.as_bytes();
         let checksum_alg_end = CHECKSUM_ALG_OFFSET
@@ -91,7 +90,7 @@ impl Header {
         write_field(&mut buf, UUID_OFFSET..UUID_END, &self.uuid)?;
         write_field(&mut buf, SUBSYSTEM_OFFSET..SUBSYSTEM_END, &self.subsystem)?;
         let offset = if is_primary { 0_u64 } else { self.size };
-        write::u64_be(&mut buf, OFFSET_OFFSET, offset).map_err(write_error)?;
+        byte_access::write::u64_be(&mut buf, OFFSET_OFFSET, offset).map_err(write_error)?;
 
         fill_field(&mut buf, CHECKSUM_OFFSET..CHECKSUM_OFFSET + 64, 0)?;
 
@@ -116,13 +115,14 @@ impl Header {
             return Err(Error::InvalidMagic);
         }
 
-        let version = read::u16_be(data, VERSION_OFFSET).map_err(slice_error)?;
+        let version = byte_access::read::u16_be(data, VERSION_OFFSET).map_err(slice_error)?;
         if version != LUKS2_VERSION {
             return Err(Error::UnsupportedVersion(version));
         }
 
-        let header_size = read::u64_be(data, SIZE_OFFSET).map_err(slice_error)?;
-        let sequence_id = read::u64_be(data, SEQUENCE_ID_OFFSET).map_err(slice_error)?;
+        let header_size = byte_access::read::u64_be(data, SIZE_OFFSET).map_err(slice_error)?;
+        let sequence_id =
+            byte_access::read::u64_be(data, SEQUENCE_ID_OFFSET).map_err(slice_error)?;
 
         let label = read_fixed::<48>(data, LABEL_OFFSET..LABEL_END)?;
         let salt = read_fixed::<64>(data, SALT_OFFSET..SALT_END)?;
@@ -163,11 +163,11 @@ impl Header {
     }
 }
 
-fn slice_error(_error: ByteAccessError) -> Error {
+fn slice_error(_error: byte_access::error::ByteAccessError) -> Error {
     Error::InvalidField("header slice out of bounds".into())
 }
 
-fn write_error(_error: ByteAccessError) -> Error {
+fn write_error(_error: byte_access::error::ByteAccessError) -> Error {
     Error::InvalidField("header write out of bounds".into())
 }
 
@@ -184,7 +184,7 @@ fn read_slice(data: &[u8], range: Range<usize>) -> Result<&[u8]> {
     let len = range_len(&range, data.len())
         .ok_or_else(|| Error::InvalidField("header slice out of bounds".into()))?;
 
-    read::bytes(data, range.start, len).map_err(slice_error)
+    byte_access::read::bytes(data, range.start, len).map_err(slice_error)
 }
 
 fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N]> {
@@ -194,7 +194,7 @@ fn read_fixed<const N: usize>(data: &[u8], range: Range<usize>) -> Result<[u8; N
         return Err(Error::InvalidField("slice size mismatch".into()));
     }
 
-    read::array::<N>(data, range.start).map_err(slice_error)
+    byte_access::read::array::<N>(data, range.start).map_err(slice_error)
 }
 
 fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
@@ -204,14 +204,14 @@ fn write_field(buf: &mut [u8], range: Range<usize>, src: &[u8]) -> Result<()> {
         return Err(Error::InvalidField("header write size mismatch".into()));
     }
 
-    write::bytes(buf, range.start, src).map_err(write_error)
+    byte_access::write::bytes(buf, range.start, src).map_err(write_error)
 }
 
 fn fill_field(buf: &mut [u8], range: Range<usize>, value: u8) -> Result<()> {
     let len = range_len(&range, buf.len())
         .ok_or_else(|| Error::InvalidField("header fill out of bounds".into()))?;
 
-    write::fill(buf, range.start, len, value)
+    byte_access::write::fill(buf, range.start, len, value)
         .map_err(|_error| Error::InvalidField("header fill out of bounds".into()))
 }
 
@@ -220,7 +220,7 @@ fn write_prefix(dst: &mut [u8], src: &[u8], len: usize) -> Result<()> {
         .get(..len)
         .ok_or_else(|| Error::InvalidField("source prefix out of bounds".into()))?;
 
-    write::bytes(dst, 0, source)
+    byte_access::write::bytes(dst, 0, source)
         .map_err(|_error| Error::InvalidField("destination prefix out of bounds".into()))
 }
 
@@ -332,7 +332,7 @@ mod tests {
         let serialized = header.serialize(true).unwrap();
 
         // ASSERT
-        let version = read::u16_be(&serialized, VERSION_OFFSET).unwrap();
+        let version = byte_access::read::u16_be(&serialized, VERSION_OFFSET).unwrap();
         assert_eq!(version, LUKS2_VERSION);
     }
 
@@ -396,7 +396,7 @@ mod tests {
         let mut header = Header::new(uuid, "test").unwrap();
         let mut serialized = header.serialize(true).unwrap();
 
-        write::u16_be(&mut serialized, VERSION_OFFSET, 1).unwrap();
+        byte_access::write::u16_be(&mut serialized, VERSION_OFFSET, 1).unwrap();
 
         // ACT
         let result = Header::parse(&serialized);
@@ -442,14 +442,15 @@ mod tests {
         let serialized_primary = header.serialize(true).unwrap();
 
         // ASSERT
-        let offset_primary = read::u64_be(&serialized_primary, OFFSET_OFFSET).unwrap();
+        let offset_primary = byte_access::read::u64_be(&serialized_primary, OFFSET_OFFSET).unwrap();
         assert_eq!(offset_primary, 0);
 
         // ACT
         let serialized_secondary = header.serialize(false).unwrap();
 
         // ASSERT
-        let offset_secondary = read::u64_be(&serialized_secondary, OFFSET_OFFSET).unwrap();
+        let offset_secondary =
+            byte_access::read::u64_be(&serialized_secondary, OFFSET_OFFSET).unwrap();
         assert_eq!(offset_secondary, DEFAULT_SIZE);
     }
 

@@ -2,8 +2,6 @@
 
 use core::net::Ipv4Addr;
 
-use byte_access::write;
-
 use super::{header, message_type, option};
 use crate::FLAG_BROADCAST;
 use crate::error::{self, DhcpProtoError, Result};
@@ -139,7 +137,8 @@ pub(crate) fn append_param_request_list(buf: &mut [u8], cursor: usize) -> Result
 
 fn put(buf: &mut [u8], cursor: usize, bytes: &[u8]) -> Result<usize> {
     let capacity = buf.len();
-    write::bytes(buf, cursor, bytes).map_err(|failure| error::from_write(failure, capacity))?;
+    byte_access::write::bytes(buf, cursor, bytes)
+        .map_err(|failure| error::from_write(failure, capacity))?;
 
     Ok(cursor.saturating_add(bytes.len()))
 }

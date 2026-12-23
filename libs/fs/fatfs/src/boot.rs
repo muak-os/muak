@@ -1,7 +1,5 @@
 //! FAT32 boot sector and `FSInfo` encoding.
 
-use byte_access::write;
-
 use crate::error::Result;
 use crate::types::{
     BACKUP_BOOT_SECTOR, FAT_COUNT, FSINFO_SECTOR, FatLayout, FsInfo, ROOT_CLUSTER, SECTOR_SIZE,
@@ -52,27 +50,27 @@ pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> Result<[u8; SECT
     let bytes_per_sector =
         u16::try_from(SECTOR_SIZE).map_err(|_conversion_error| image_overflow())?;
     let fat_count = u8::try_from(FAT_COUNT).map_err(|_conversion_error| image_overflow())?;
-    write::bytes(&mut boot, 0, &[0xEB, 0x58, 0x90])?;
-    write::bytes(&mut boot, 3, b"MSWIN4.1")?;
-    write::u16_le(&mut boot, 11, bytes_per_sector)?;
-    write::byte(&mut boot, 13, spc)?;
-    write::u16_le(&mut boot, 14, reserved)?;
-    write::byte(&mut boot, 16, fat_count)?;
-    write::byte(&mut boot, 21, MEDIA)?;
-    write::u16_le(&mut boot, 24, SECTORS_PER_TRACK)?;
-    write::u16_le(&mut boot, 26, HEADS)?;
-    write::u32_le(&mut boot, 32, total_sectors)?;
-    write::u32_le(&mut boot, 36, fat_sectors)?;
-    write::u32_le(&mut boot, 44, ROOT_CLUSTER.get())?;
-    write::u16_le(&mut boot, 48, FSINFO_SECTOR)?;
-    write::u16_le(&mut boot, 50, BACKUP_BOOT_SECTOR)?;
-    write::byte(&mut boot, 64, DRIVE_NUMBER)?;
-    write::byte(&mut boot, 66, EXTENDED_SIGNATURE)?;
-    write::u32_le(&mut boot, 67, VOLUME_ID)?;
-    write::bytes(&mut boot, 71, label.as_bytes())?;
-    write::bytes(&mut boot, 82, b"FAT32   ")?;
-    write::bytes(&mut boot, 90, &CODE)?;
-    write::bytes(&mut boot, 510, &[0x55, 0xAA])?;
+    byte_access::write::bytes(&mut boot, 0, &[0xEB, 0x58, 0x90])?;
+    byte_access::write::bytes(&mut boot, 3, b"MSWIN4.1")?;
+    byte_access::write::u16_le(&mut boot, 11, bytes_per_sector)?;
+    byte_access::write::byte(&mut boot, 13, spc)?;
+    byte_access::write::u16_le(&mut boot, 14, reserved)?;
+    byte_access::write::byte(&mut boot, 16, fat_count)?;
+    byte_access::write::byte(&mut boot, 21, MEDIA)?;
+    byte_access::write::u16_le(&mut boot, 24, SECTORS_PER_TRACK)?;
+    byte_access::write::u16_le(&mut boot, 26, HEADS)?;
+    byte_access::write::u32_le(&mut boot, 32, total_sectors)?;
+    byte_access::write::u32_le(&mut boot, 36, fat_sectors)?;
+    byte_access::write::u32_le(&mut boot, 44, ROOT_CLUSTER.get())?;
+    byte_access::write::u16_le(&mut boot, 48, FSINFO_SECTOR)?;
+    byte_access::write::u16_le(&mut boot, 50, BACKUP_BOOT_SECTOR)?;
+    byte_access::write::byte(&mut boot, 64, DRIVE_NUMBER)?;
+    byte_access::write::byte(&mut boot, 66, EXTENDED_SIGNATURE)?;
+    byte_access::write::u32_le(&mut boot, 67, VOLUME_ID)?;
+    byte_access::write::bytes(&mut boot, 71, label.as_bytes())?;
+    byte_access::write::bytes(&mut boot, 82, b"FAT32   ")?;
+    byte_access::write::bytes(&mut boot, 90, &CODE)?;
+    byte_access::write::bytes(&mut boot, 510, &[0x55, 0xAA])?;
 
     Ok(boot)
 }
@@ -80,11 +78,11 @@ pub(crate) fn sector(layout: &FatLayout, label: VolumeLabel) -> Result<[u8; SECT
 /// Encodes the `FSInfo` sector of a FAT32 volume.
 pub(crate) fn fsinfo(info: FsInfo) -> Result<[u8; SECTOR_BYTES]> {
     let mut sector = [0_u8; SECTOR_BYTES];
-    write::u32_le(&mut sector, 0, FSINFO_LEAD)?;
-    write::u32_le(&mut sector, 484, FSINFO_STRUCT)?;
-    write::u32_le(&mut sector, 488, info.free_clusters)?;
-    write::u32_le(&mut sector, 492, info.next_free)?;
-    write::u32_le(&mut sector, 508, FSINFO_TRAIL)?;
+    byte_access::write::u32_le(&mut sector, 0, FSINFO_LEAD)?;
+    byte_access::write::u32_le(&mut sector, 484, FSINFO_STRUCT)?;
+    byte_access::write::u32_le(&mut sector, 488, info.free_clusters)?;
+    byte_access::write::u32_le(&mut sector, 492, info.next_free)?;
+    byte_access::write::u32_le(&mut sector, 508, FSINFO_TRAIL)?;
 
     Ok(sector)
 }

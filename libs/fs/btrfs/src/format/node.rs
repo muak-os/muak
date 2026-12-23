@@ -2,8 +2,6 @@
 
 use core::mem::size_of;
 
-use byte_access::read;
-
 use super::accessors::{write_disk_key, write_u32};
 use super::layout::BTRFS_DEFAULT_NODESIZE_USIZE;
 use super::structures::{AsBytes, BtrfsDiskKey, BtrfsHeader, BtrfsItem};
@@ -198,7 +196,7 @@ impl LeafBuilder {
             let data_start = BTRFS_LEAF_DATA_OFFSET
                 .checked_add(current_offset)
                 .ok_or(BtrfsError::Mkfs("leaf data offset overflow"))?;
-            let source = read::bytes(&self.data, entry.data_start, entry.data_len)
+            let source = byte_access::read::bytes(&self.data, entry.data_start, entry.data_len)
                 .map_err(|_error| BtrfsError::Mkfs("leaf data range invalid"))?;
             write_bytes(
                 node,
@@ -281,11 +279,11 @@ mod tests {
         let start = 101_usize
             .checked_add(index.checked_mul(25).unwrap())
             .unwrap();
-        let objectid = read::u64_le(node, start).unwrap();
-        let type_ = read::byte(node, start.saturating_add(8)).unwrap();
-        let offset = read::u64_le(node, start.saturating_add(9)).unwrap();
-        let data_offset = read::u32_le(node, start.saturating_add(17)).unwrap();
-        let size = read::u32_le(node, start.saturating_add(21)).unwrap();
+        let objectid = byte_access::read::u64_le(node, start).unwrap();
+        let type_ = byte_access::read::byte(node, start.saturating_add(8)).unwrap();
+        let offset = byte_access::read::u64_le(node, start.saturating_add(9)).unwrap();
+        let data_offset = byte_access::read::u32_le(node, start.saturating_add(17)).unwrap();
+        let size = byte_access::read::u32_le(node, start.saturating_add(21)).unwrap();
 
         (objectid, type_, offset, data_offset, size)
     }

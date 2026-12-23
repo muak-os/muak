@@ -2,8 +2,6 @@
 
 use core::net::Ipv4Addr;
 
-use byte_access::{Reader, read};
-
 use super::option;
 use crate::{DnsServers, ParsedOptions};
 
@@ -19,7 +17,7 @@ pub fn parse(options_bytes: &[u8]) -> ParsedOptions<'_> {
         lease_time: None,
     };
 
-    let mut reader = Reader::new(options_bytes);
+    let mut reader = byte_access::Reader::new(options_bytes);
     while let Ok(code) = reader.read_u8() {
         if code == option::END {
             break;
@@ -36,19 +34,25 @@ pub fn parse(options_bytes: &[u8]) -> ParsedOptions<'_> {
 
         match code {
             option::MESSAGE_TYPE if length == 1 => {
-                parsed.message_type = read::byte(data, 0).ok();
+                parsed.message_type = byte_access::read::byte(data, 0).ok();
             }
             option::SUBNET_MASK if length == 4 => {
-                parsed.subnet_mask = read::array::<4>(data, 0).ok().map(Ipv4Addr::from);
+                parsed.subnet_mask = byte_access::read::array::<4>(data, 0)
+                    .ok()
+                    .map(Ipv4Addr::from);
             }
             option::ROUTER if length >= 4 => {
-                parsed.router = read::array::<4>(data, 0).ok().map(Ipv4Addr::from);
+                parsed.router = byte_access::read::array::<4>(data, 0)
+                    .ok()
+                    .map(Ipv4Addr::from);
             }
             option::LEASE_TIME if length == 4 => {
-                parsed.lease_time = read::u32_be(data, 0).ok();
+                parsed.lease_time = byte_access::read::u32_be(data, 0).ok();
             }
             option::SERVER_ID if length == 4 => {
-                parsed.server_id = read::array::<4>(data, 0).ok().map(Ipv4Addr::from);
+                parsed.server_id = byte_access::read::array::<4>(data, 0)
+                    .ok()
+                    .map(Ipv4Addr::from);
             }
             _ => {}
         }

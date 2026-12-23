@@ -2,8 +2,6 @@
 
 use core::mem::size_of;
 
-use byte_access::error::ByteAccessError;
-use byte_access::write;
 use zeroize::Zeroize as _;
 
 use super::abi::{
@@ -34,7 +32,7 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
 
     let mut header = DmIoctl::with_name(params.name, usize_to_u32(buffer_size)?)?;
     header.target_count = 1;
-    write::bytes(&mut buffer, 0, dm_ioctl_bytes(&header)).map_err(write_error)?;
+    byte_access::write::bytes(&mut buffer, 0, dm_ioctl_bytes(&header)).map_err(write_error)?;
 
     let mut target = DmTargetSpec {
         sector_start: 0,
@@ -44,16 +42,17 @@ pub(super) fn build_buffer(params: &Params<'_>) -> Result<Vec<u8>> {
         target_type: [0_u8; 16],
     };
     copy_prefix(&mut target.target_type, TARGET_TYPE);
-    write::bytes(&mut buffer, header_size, dm_target_spec_bytes(&target)).map_err(write_error)?;
+    byte_access::write::bytes(&mut buffer, header_size, dm_target_spec_bytes(&target))
+        .map_err(write_error)?;
 
     let params_offset = header_size
         .checked_add(target_spec_size)
         .ok_or_else(|| Error::InvalidField("dm params offset overflow".into()))?;
-    write::bytes(&mut buffer, params_offset, params_bytes).map_err(write_error)?;
+    byte_access::write::bytes(&mut buffer, params_offset, params_bytes).map_err(write_error)?;
     let terminator_offset = params_offset
         .checked_add(params_bytes.len())
         .ok_or_else(|| Error::InvalidField("dm params terminator overflow".into()))?;
-    write::byte(&mut buffer, terminator_offset, 0).map_err(byte_write_error)?;
+    byte_access::write::byte(&mut buffer, terminator_offset, 0).map_err(byte_write_error)?;
 
     Ok(buffer)
 }
@@ -80,16 +79,19 @@ fn hex_encode(data: &[u8]) -> String {
     base16ct::lower::encode_string(data)
 }
 
-fn write_error(error: ByteAccessError) -> Error {
+fn write_error(error: byte_access::error::ByteAccessError) -> Error {
     match error {
-        ByteAccessError::Overflow => Error::InvalidField("buffer write overflow".into()),
-        ByteAccessError::Truncated { .. } | ByteAccessError::TooSmall { .. } => {
+        byte_access::error::ByteAccessError::Overflow => {
+            Error::InvalidField("buffer write overflow".into())
+        }
+        byte_access::error::ByteAccessError::Truncated { .. }
+        | byte_access::error::ByteAccessError::TooSmall { .. } => {
             Error::InvalidField("buffer write out of bounds".into())
         }
     }
 }
 
-fn byte_write_error(_error: ByteAccessError) -> Error {
+fn byte_write_error(_error: byte_access::error::ByteAccessError) -> Error {
     Error::InvalidField("buffer byte write out of bounds".into())
 }
 
@@ -183,7 +185,7 @@ mod tests {
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write::bytes(&mut buffer, 1, &[1, 2]).map_err(write_error);
+        let result = byte_access::write::bytes(&mut buffer, 1, &[1, 2]).map_err(write_error);
 
         // ASSERT
         assert!(
@@ -197,7 +199,7 @@ mod tests {
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write::bytes(&mut buffer, usize::MAX, &[1]).map_err(write_error);
+        let result = byte_access::write::bytes(&mut buffer, usize::MAX, &[1]).map_err(write_error);
 
         // ASSERT
         assert!(
@@ -211,7 +213,7 @@ mod tests {
         let mut buffer = [0_u8; 2];
 
         // ACT
-        let result = write::byte(&mut buffer, 2, 1).map_err(byte_write_error);
+        let result = byte_access::write::byte(&mut buffer, 2, 1).map_err(byte_write_error);
 
         // ASSERT
         assert!(

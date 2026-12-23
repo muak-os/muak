@@ -4,8 +4,6 @@ pub mod router;
 
 use core::net::Ipv6Addr;
 
-use byte_access::Writer;
-
 use crate::error::{NdpError, Result};
 use crate::message::NeighborFlags;
 use crate::types::{self, LINK_LAYER_LEN};
@@ -39,7 +37,7 @@ pub fn router_solicitation(
         return Err(NdpError::TooSmall(required));
     }
 
-    let mut writer = Writer::new(message);
+    let mut writer = byte_access::Writer::new(message);
     writer.write_bytes(&[ROUTER_SOLICITATION, 0, 0, 0, 0, 0, 0, 0])?;
     if let Some(address) = link_layer {
         write_link_layer(&mut writer, types::SOURCE_LINK_LAYER, address)?;
@@ -65,7 +63,7 @@ pub fn neighbor_solicitation(
         return Err(NdpError::TooSmall(required));
     }
 
-    let mut writer = Writer::new(message);
+    let mut writer = byte_access::Writer::new(message);
     writer.write_bytes(&[NEIGHBOR_SOLICITATION, 0, 0, 0, 0, 0, 0, 0])?;
     writer.write_bytes(&target.octets())?;
     if let Some(address) = link_layer {
@@ -104,7 +102,7 @@ pub fn neighbor_advertisement(
         flag_bits |= OVERRIDE_FLAG;
     }
 
-    let mut writer = Writer::new(message);
+    let mut writer = byte_access::Writer::new(message);
     writer.write_bytes(&[NEIGHBOR_ADVERTISEMENT, 0, 0, 0, flag_bits, 0, 0, 0])?;
     writer.write_bytes(&target.octets())?;
     if let Some(address) = link_layer {
@@ -116,7 +114,7 @@ pub fn neighbor_advertisement(
 
 /// Writes a link-layer address option into `writer`.
 pub(crate) fn write_link_layer(
-    writer: &mut Writer<'_>,
+    writer: &mut byte_access::Writer<'_>,
     kind: u8,
     address: [u8; LINK_LAYER_LEN],
 ) -> Result<()> {
