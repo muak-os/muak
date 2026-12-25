@@ -264,7 +264,7 @@ proc-macro2 = "1.0"
 [profile.dev]
 debug = "line-tables-only"
 
-[profile.test]
+[profile.dev.package."*"]
 opt-level = 1
 
 [profile.release]
