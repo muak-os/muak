@@ -64,6 +64,8 @@ jobs:
           target: x86_64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
 
       - run: just lint
 
@@ -104,6 +106,8 @@ jobs:
           target: x86_64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
 
       - run: just test
 
@@ -127,6 +131,8 @@ jobs:
           target: x86_64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
 
       - run: just features
 
@@ -150,5 +156,7 @@ jobs:
           target: x86_64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
 
       - run: just docs
