@@ -1,5 +1,7 @@
 //! Fake firmware variable store shared by the sbolt integration tests.
 
+pub(crate) mod fixtures;
+
 use core::cell::RefCell;
 
 use firmware::error::FirmwareError;

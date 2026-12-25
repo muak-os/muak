@@ -5,13 +5,19 @@ mod tests {
     use der::Encode as _;
     use firmware::variable::{Id, Store as _};
     use sbolt::efi::{enrollment, siglist};
-    use sbolt::keys::hierarchy::{self, KeyType};
+    use sbolt::keys::hierarchy::{Bundle, KeyType};
     use sbolt::keys::storage::{load_hierarchy, save_hierarchy};
     use secureboot::query;
     use secureboot::variables::{DB, KEK, PK, SECURE_BOOT, SETUP_MODE};
     use x509_cert::Certificate;
 
     use crate::common::Firmware;
+    use crate::common::fixtures::seed_fixture_hierarchy;
+
+    fn fixture_bundle() -> Bundle {
+        let temp = tempfile::tempdir().expect("create fixture hierarchy directory");
+        seed_fixture_hierarchy(temp.path()).expect("load fixture hierarchy")
+    }
 
     fn contains_bytes(payload: &[u8], needle: &[u8]) -> bool {
         payload.windows(needle.len()).any(|window| window == needle)
@@ -84,7 +90,7 @@ mod tests {
     fn enroll_keys_writes_db_kek_and_pk_in_order() {
         // ARRANGE
         let store = Firmware::ready().with_variable(SETUP_MODE, vec![1]);
-        let hierarchy = hierarchy::Bundle::generate("Enroll Success").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
         let db_sigdb = signed_database(&hierarchy.owner_guid, &hierarchy.db.certificate);
         let kek_sigdb = signed_database(&hierarchy.owner_guid, &hierarchy.kek.certificate);
         let pk_sigdb = signed_database(&hierarchy.owner_guid, &hierarchy.pk.certificate);
@@ -121,8 +127,7 @@ mod tests {
         let store = Firmware::ready()
             .with_variable(SETUP_MODE, vec![1])
             .failing_on(KEK);
-        let hierarchy =
-            hierarchy::Bundle::generate("Enroll Failure Before PK").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::enroll(&store, &hierarchy);
@@ -158,8 +163,7 @@ mod tests {
         let store = Firmware::ready()
             .with_variable(SETUP_MODE, vec![1])
             .dropping_writes();
-        let hierarchy =
-            hierarchy::Bundle::generate("Enroll Missing Database").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::enroll(&store, &hierarchy);
@@ -178,8 +182,7 @@ mod tests {
         let store = Firmware::ready()
             .with_variable(SETUP_MODE, vec![1])
             .ignoring_writes_on(KEK);
-        let hierarchy =
-            hierarchy::Bundle::generate("Enroll Dropped Kek").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::enroll(&store, &hierarchy);
@@ -206,8 +209,7 @@ mod tests {
         let store = Firmware::ready()
             .with_variable(SETUP_MODE, vec![1])
             .ignoring_writes_on(PK);
-        let hierarchy =
-            hierarchy::Bundle::generate("Enroll Dropped Pk").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::enroll(&store, &hierarchy);
@@ -228,8 +230,7 @@ mod tests {
     fn enroll_keys_rejects_unavailable_variable_store() {
         // ARRANGE
         let store = Firmware::ready().not_ready();
-        let hierarchy =
-            hierarchy::Bundle::generate("Enroll Unavailable").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::enroll(&store, &hierarchy);
@@ -245,7 +246,7 @@ mod tests {
         let store = Firmware::ready()
             .with_variable(SETUP_MODE, vec![0])
             .with_variable(PK, vec![1]);
-        let hierarchy = hierarchy::Bundle::generate("Enroll No Setup").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::enroll(&store, &hierarchy);
@@ -262,7 +263,7 @@ mod tests {
             .with_variable(PK, vec![1])
             .with_variable(KEK, vec![1])
             .with_variable(DB, vec![1]);
-        let hierarchy = hierarchy::Bundle::generate("Unenroll").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         enrollment::unenroll(&store, &hierarchy).expect("unenroll hierarchy");
@@ -283,7 +284,7 @@ mod tests {
             .with_variable(PK, vec![1])
             .with_variable(KEK, vec![1])
             .with_variable(DB, vec![1]);
-        let hierarchy = hierarchy::Bundle::generate("Clear").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
         let kek_der = hierarchy
             .kek
             .certificate
@@ -329,8 +330,7 @@ mod tests {
             .with_variable(KEK, vec![1])
             .with_variable(DB, vec![1])
             .failing_on(DB);
-        let hierarchy =
-            hierarchy::Bundle::generate("Clear db Failure").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::clear(&store, &hierarchy);
@@ -359,8 +359,7 @@ mod tests {
             .with_variable(KEK, vec![1])
             .with_variable(DB, vec![1])
             .ignoring_writes_on(DB);
-        let hierarchy =
-            hierarchy::Bundle::generate("Clear Stubborn db").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::clear(&store, &hierarchy);
@@ -387,8 +386,7 @@ mod tests {
             .with_variable(KEK, vec![1])
             .with_variable(DB, vec![1])
             .ignoring_writes_on(KEK);
-        let hierarchy =
-            hierarchy::Bundle::generate("Clear Stubborn KEK").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::clear(&store, &hierarchy);
@@ -411,7 +409,7 @@ mod tests {
     fn unenroll_is_idempotent_when_keys_are_absent() {
         // ARRANGE
         let store = Firmware::ready();
-        let hierarchy = hierarchy::Bundle::generate("Unenroll Absent").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::unenroll(&store, &hierarchy);
@@ -430,8 +428,7 @@ mod tests {
         let store = Firmware::ready()
             .with_variable(PK, vec![1])
             .keeping_deletes();
-        let hierarchy =
-            hierarchy::Bundle::generate("Unenroll Stubborn").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::unenroll(&store, &hierarchy);
@@ -444,8 +441,7 @@ mod tests {
     fn unenroll_rejects_unavailable_variable_store() {
         // ARRANGE
         let store = Firmware::ready().not_ready();
-        let hierarchy =
-            hierarchy::Bundle::generate("Unenroll Unavailable").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         let result = enrollment::unenroll(&store, &hierarchy);
@@ -460,8 +456,7 @@ mod tests {
         let backend = Firmware::ready()
             .with_variable(DB, vec![1])
             .with_variable(KEK, vec![1]);
-        let hierarchy =
-            hierarchy::Bundle::generate("Clear Integration").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
 
         // ACT
         enrollment::clear(&backend, &hierarchy).expect("clear hierarchy");
@@ -481,8 +476,7 @@ mod tests {
     #[test]
     fn public_key_storage_api_round_trips_hierarchy() {
         // ARRANGE
-        let hierarchy =
-            hierarchy::Bundle::generate("Storage Integration").expect("generate hierarchy");
+        let hierarchy = fixture_bundle();
         let temp_dir = tempfile::tempdir().expect("create temp dir");
 
         // ACT

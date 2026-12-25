@@ -5,17 +5,16 @@ mod tests {
     use firmware::variable::Store as _;
     use sbolt::error::SboltError;
     use sbolt::keys::hierarchy::Bundle;
-    use sbolt::keys::storage::save_hierarchy;
     use sbolt::lifecycle::material::{self, Directory, HierarchyStore as _};
     use sbolt::lifecycle::{reconcile, reset};
     use secureboot::variables::{DB, KEK, PK};
 
     use crate::common::Firmware;
+    use crate::common::fixtures::seed_fixture_hierarchy;
 
-    fn seeded_directory(temp: &tempfile::TempDir, owner: &str) -> (Directory, Bundle) {
+    fn seeded_directory(temp: &tempfile::TempDir) -> (Directory, Bundle) {
         let path = temp.path().join("secureboot");
-        let bundle = Bundle::generate(owner).expect("generate hierarchy");
-        save_hierarchy(&bundle, &path).expect("save hierarchy");
+        let bundle = seed_fixture_hierarchy(&path).expect("seed fixture hierarchy");
 
         (Directory::new(path), bundle)
     }
@@ -39,7 +38,7 @@ mod tests {
     fn resolve_loads_existing_hierarchy() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, bundle) = seeded_directory(&temp, "Resolve Existing");
+        let (directory, bundle) = seeded_directory(&temp);
 
         // ACT
         let resolved = material::resolve(&directory, "Ignored").expect("resolve hierarchy");
@@ -85,7 +84,7 @@ mod tests {
     fn for_removal_returns_stored_hierarchy_without_reading_firmware() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, bundle) = seeded_directory(&temp, "Removal");
+        let (directory, bundle) = seeded_directory(&temp);
         let store = Firmware::ready().with_variable(PK, vec![1]).failing_reads();
 
         // ACT
@@ -141,7 +140,7 @@ mod tests {
     fn enroll_if_missing_propagates_read_errors() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Enroll Failing Reads");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().failing_reads();
 
         // ACT
@@ -159,7 +158,7 @@ mod tests {
     fn remove_deletes_stored_hierarchy() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Delete");
+        let (directory, _bundle) = seeded_directory(&temp);
 
         // ACT
         material::remove(&directory).expect("remove hierarchy");
@@ -215,7 +214,7 @@ mod tests {
     fn enroll_if_missing_enrolls_when_platform_key_absent() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Enroll");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready();
 
         // ACT
@@ -230,7 +229,7 @@ mod tests {
     fn enroll_if_missing_rejects_unavailable_storage() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Enroll Not Ready");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().not_ready();
 
         // ACT
@@ -245,7 +244,7 @@ mod tests {
     fn enroll_if_missing_rejects_failing_write() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Enroll Failing");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().failing_on(DB);
 
         // ACT
@@ -259,7 +258,7 @@ mod tests {
     fn enroll_if_missing_rejects_ignored_write() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Enroll Ignored");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().ignoring_writes_on(DB);
 
         // ACT
@@ -273,7 +272,7 @@ mod tests {
     fn enroll_if_missing_rejects_dropped_write() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Enroll Dropped");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().dropping_writes();
 
         // ACT
@@ -301,7 +300,7 @@ mod tests {
     fn unenroll_if_present_unenrolls_when_platform_key_present() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Unenroll");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().with_variable(PK, vec![1]);
 
         // ACT
@@ -315,7 +314,7 @@ mod tests {
     fn unenroll_if_present_rejects_kept_platform_key() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Unenroll Kept");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready()
             .with_variable(PK, vec![1])
             .keeping_deletes();
@@ -346,7 +345,7 @@ mod tests {
     fn re_enroll_if_missing_enrolls_when_platform_key_absent() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Re-enroll");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready();
 
         // ACT
@@ -361,7 +360,7 @@ mod tests {
     fn re_enroll_if_missing_skips_when_platform_key_present() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Re-enroll Present");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready().with_variable(PK, vec![1]);
 
         // ACT
@@ -375,7 +374,7 @@ mod tests {
     fn clear_removes_enrolled_keys() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Reset");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready()
             .with_variable(PK, vec![1])
             .with_variable(KEK, vec![1])
@@ -395,7 +394,7 @@ mod tests {
     fn clear_removes_keys_left_without_a_platform_key() {
         // ARRANGE
         let temp = tempfile::tempdir().expect("temp dir");
-        let (directory, _bundle) = seeded_directory(&temp, "Reset Leftovers");
+        let (directory, _bundle) = seeded_directory(&temp);
         let store = Firmware::ready()
             .with_variable(KEK, vec![1])
             .with_variable(DB, vec![1]);
