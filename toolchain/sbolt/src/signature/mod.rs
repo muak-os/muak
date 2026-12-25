@@ -22,15 +22,11 @@ pub(super) const SPC_INDIRECT_DATA_OBJID: const_oid::ObjectIdentifier =
     const_oid::ObjectIdentifier::new_unwrap("1.3.6.1.4.1.311.2.1.4");
 pub(super) const PE_ALIGNMENT: usize = 8;
 
-// Upper bound on the PE header bytes buffered before hashing, matching the
-// bound yuki::probe accepts for the EFI stub headers.
-const HEADER_CAPACITY: usize = 64 * 1024;
-
 // Stack buffer reused to stream section and trailing bytes without allocating.
 const STREAM_CHUNK_SIZE: usize = 4 * 1024;
 
 // Copied onto the stack by [`sign`]; a direct literal trips `large_stack_arrays`.
-static EMPTY_HEADER: [u8; HEADER_CAPACITY] = [0_u8; HEADER_CAPACITY];
+static EMPTY_HEADER: [u8; metadata::MAX_HEADER_BYTES] = [0_u8; metadata::MAX_HEADER_BYTES];
 
 /// Exact size of the `WIN_CERTIFICATE` table appended by [`sign`], aligned to
 /// 8 bytes.
@@ -225,6 +221,7 @@ mod tests {
     use der::asn1::OctetString;
     use object::pe::IMAGE_NT_OPTIONAL_HDR64_MAGIC;
     use sha2::Sha256;
+    use uki::error::UkiError;
 
     use super::*;
     use crate::keys::{cert, rsa2048};
@@ -268,6 +265,13 @@ mod tests {
     }
 
     fn build_signable_pe_with_section(section_len: usize) -> Vec<u8> {
+        build_signable_pe_with_header_capacity(section_len, 512)
+    }
+
+    fn build_signable_pe_with_header_capacity(
+        section_len: usize,
+        header_capacity: usize,
+    ) -> Vec<u8> {
         let pe_offset: u32 = 0x40;
         let pe_offset_usize = usize::try_from(pe_offset).expect("PE offset fits usize");
         let coff_offset = pe_offset_usize.checked_add(4).expect("COFF offset");
@@ -282,7 +286,8 @@ mod tests {
             .expect("headers size fits u32")
             .div_ceil(file_alignment)
             .checked_mul(file_alignment)
-            .expect("headers size overflow");
+            .expect("headers size overflow")
+            .max(u32::try_from(header_capacity).expect("header capacity fits u32"));
 
         let section_data = vec![0xCC_u8; section_len];
         let section_raw_offset = size_of_headers;
@@ -647,6 +652,61 @@ mod tests {
 
         // ASSERT
         assert!(spc.windows(hash.len()).any(|window| window == hash));
+    }
+
+    #[test]
+    fn sign_rejects_headers_outside_shared_bounds() {
+        // ARRANGE
+        let (signer, cert) = signer_and_cert();
+        let max_plus_one = u32::try_from(metadata::MAX_HEADER_BYTES)
+            .expect("max header fits u32")
+            .saturating_add(1);
+        let invalid_sizes = [0_u32, 496, max_plus_one];
+        let size_of_headers_offset = 0x58_usize.checked_add(60).expect("size of headers offset");
+
+        for size in invalid_sizes {
+            let mut pe = build_signable_pe();
+            put_u32(&mut pe, size_of_headers_offset, size);
+
+            // ACT
+            let mut signed_pe = Vec::new();
+            let result = sign(&mut pe.as_slice(), &signer, &cert, &mut signed_pe);
+
+            // ASSERT
+            assert!(
+                matches!(result, Err(SboltError::Uki(UkiError::SizeOfHeaders { .. }))),
+                "size_of_headers {size} must be rejected"
+            );
+            assert!(signed_pe.is_empty(), "no bytes may be written on rejection");
+        }
+    }
+
+    #[test]
+    fn sign_accepts_a_1024_byte_header_and_streams_sections() {
+        // ARRANGE
+        let pe = build_signable_pe_with_header_capacity(512, 1024);
+        let (signer, cert) = signer_and_cert();
+
+        // ACT
+        let mut signed_pe = Vec::new();
+        sign(&mut pe.as_slice(), &signer, &cert, &mut signed_pe).expect("sign should succeed");
+
+        // ASSERT
+        assert_eq!(
+            signed_pe.get(1024..pe.len()).expect("signed section bytes"),
+            pe.get(1024..).expect("section bytes"),
+            "the section bytes must follow the 1024-byte headers unchanged"
+        );
+        let cert_dd_offset = 0x58_usize
+            .checked_add(112)
+            .expect("data directory offset")
+            .checked_add(4 * 8)
+            .expect("certificate directory offset");
+        let cert_addr =
+            usize::try_from(read_u32_le(&signed_pe, cert_dd_offset).expect("read cert address"))
+                .expect("cert address fits usize");
+        assert_eq!(cert_addr & 7, 0, "cert table must be 8-byte aligned");
+        assert!(cert_addr >= pe.len(), "cert table must follow the sections");
     }
 
     #[test]

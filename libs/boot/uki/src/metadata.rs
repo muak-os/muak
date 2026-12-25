@@ -8,7 +8,11 @@ use object::pe::{ImageFileHeader, ImageOptionalHeader64};
 use crate::error::{Result, UkiError};
 use crate::{align, pe};
 
-const PREFIX_LEN: usize = 512;
+/// Smallest PE header length accepted by [`from_reader`].
+pub const MIN_HEADER_BYTES: usize = 512;
+
+/// Largest PE header length accepted by [`from_reader`].
+pub const MAX_HEADER_BYTES: usize = 64 * 1024;
 
 /// Metadata extracted from a PE32+ image header.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,46 +72,45 @@ pub fn peek_size_of_headers(data: &[u8]) -> Result<u32> {
 ///
 /// # Errors
 ///
-/// Returns [`UkiError::BufferTooSmall`] when `header` cannot hold the 512-byte
-/// prefix or the `size_of_headers` bytes the image declares, [`UkiError::Io`]
-/// when the reader fails, [`UkiError::InvalidPe`] when the PE image is malformed,
-/// and [`UkiError::Overflow`] when a section extent does not fit in a `u32`.
+/// Returns [`UkiError::BufferTooSmall`] when `header` is shorter than
+/// [`MIN_HEADER_BYTES`] or, for a declared `size_of_headers` within
+/// `MIN_HEADER_BYTES..=MAX_HEADER_BYTES`, cannot hold that many bytes,
+/// [`UkiError::SizeOfHeaders`] when `size_of_headers` lies outside
+/// `MIN_HEADER_BYTES..=MAX_HEADER_BYTES`, [`UkiError::Io`] when the reader
+/// fails, [`UkiError::InvalidPe`] when the PE image is malformed, and
+/// [`UkiError::Overflow`] when a value does not fit in the target type.
 pub fn from_reader<'a, R: Read + ?Sized>(
     source: &mut R,
     header: &'a mut [u8],
 ) -> Result<(&'a mut [u8], Metadata)> {
     let provided = header.len();
     let prefix = header
-        .get_mut(..PREFIX_LEN)
+        .get_mut(..MIN_HEADER_BYTES)
         .ok_or(UkiError::BufferTooSmall {
-            needed: PREFIX_LEN,
+            needed: MIN_HEADER_BYTES,
             provided,
         })?;
     source.read_exact(prefix)?;
 
     let size_of_headers = usize::try_from(peek_size_of_headers(prefix)?)
         .map_err(|_source| UkiError::Overflow("size_of_headers"))?;
-    let consumed = if size_of_headers > PREFIX_LEN {
-        let tail = header
-            .get_mut(PREFIX_LEN..size_of_headers)
+    if !(MIN_HEADER_BYTES..=MAX_HEADER_BYTES).contains(&size_of_headers) {
+        return Err(UkiError::SizeOfHeaders {
+            size: size_of_headers,
+            min: MIN_HEADER_BYTES,
+            max: MAX_HEADER_BYTES,
+        });
+    }
+
+    let (used, _rest) =
+        header
+            .split_at_mut_checked(size_of_headers)
             .ok_or(UkiError::BufferTooSmall {
                 needed: size_of_headers,
                 provided,
             })?;
-        source.read_exact(tail)?;
-        size_of_headers
-    } else if size_of_headers == 0 {
-        PREFIX_LEN
-    } else {
-        size_of_headers
-    };
-
-    let (used, _rest) = header
-        .split_at_mut_checked(consumed)
-        .ok_or(UkiError::BufferTooSmall {
-            needed: consumed,
-            provided,
-        })?;
+    let (_prefix, tail) = used.split_at_mut(MIN_HEADER_BYTES);
+    source.read_exact(tail)?;
     let info = parse(used)?;
 
     Ok((used, info))
