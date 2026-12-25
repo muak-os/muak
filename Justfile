@@ -332,12 +332,8 @@ test *pkgs:
 doctest *pkgs:
     printf "{{ cyan }}Running doctests{{ reset }}\n"
     doc_args=()
-    for pkg in {{ pkgs }}; do
-        doc_args+=(-p "$pkg")
-    done
-    if [ ${#doc_args[@]} -eq 0 ]; then
-        doc_args=(--workspace --exclude e2e)
-    fi
+    if [ "$#" -eq 0 ]; then doc_args=(--workspace --exclude e2e); fi
+    for pkg in "$@"; do doc_args+=(-p "$pkg"); done
     cargo test --doc --locked {{ target }} "${doc_args[@]}"
 
 # Build documentation and deny rustdoc warnings.
