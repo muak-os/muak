@@ -324,11 +324,24 @@ test *pkgs:
     printf "{{ cyan }}Running tests{{ reset }}\n"
     printf '[profile.default]\nslow-timeout = { period = "60s", terminate-after = 2 }\n' | install -Dm644 /dev/stdin {{ out }}/nextest.toml
     just _test-run "cargo nextest run --locked {{ target }} --config-file {{ out }}/nextest.toml --no-fail-fast --failure-output immediate-final --final-status-level slow" "Running tests for" {{ pkgs }}
-    doc_args=$(cargo metadata --locked --no-deps --format-version 1 \
-        | jq -r '($ARGS.positional) as $s | .packages[] | select(any(.targets[]; .kind[] == "lib") and (if $s == [] then .name != "e2e" else .name | IN($s[]) end)) | "-p \(.name)"' --args {{ pkgs }})
-    if [ -n "$doc_args" ]; then
+    lib_meta=$(cargo metadata --locked --no-deps --format-version 1 \
+        | jq -r '($ARGS.positional) as $s | .packages[] | select(any(.targets[]; .kind[] == "lib") and (if $s == [] then .name != "e2e" else .name | IN($s[]) end)) | "\(.name)\t\(.manifest_path)"' --args {{ pkgs }})
+    lib_pkgs=()
+    if [ -n "$lib_meta" ]; then
+        mapfile -t lib_pkgs <<< "$lib_meta"
+    fi
+    doc_args=()
+    for entry in "${lib_pkgs[@]}"; do
+        name=${entry%%$'\t'*}
+        dir=$(dirname "${entry#*$'\t'}")
+        # Doctests are assumed to be backtick-fenced under <pkg>/src; missing src stays included to stay safe.
+        if [ ! -d "$dir/src" ] || grep -rqF '```' "$dir/src"; then
+            doc_args+=(-p "$name")
+        fi
+    done
+    if [ ${#doc_args[@]} -gt 0 ]; then
         printf "{{ cyan }}Running doctests{{ reset }}\n"
-        xargs cargo test --doc --locked {{ target }} <<< "$doc_args"
+        cargo test --doc --locked {{ target }} "${doc_args[@]}"
     else
         printf "{{ cyan }}Skipping doctests{{ reset }}\n"
     fi
