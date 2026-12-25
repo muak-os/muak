@@ -7,11 +7,8 @@ use uki::metadata::{self, Metadata};
 
 use crate::error::{Result, YukiError};
 
-/// Upper bound on the PE header prefix the probe will read from the stub.
-pub const MAX_HEADER_BYTES: usize = metadata::MAX_HEADER_BYTES;
-
-// Copied onto the stack by [`probe`]; a direct literal trips `large_stack_arrays`.
-static EMPTY_HEADER: [u8; MAX_HEADER_BYTES] = [0_u8; MAX_HEADER_BYTES];
+// Copied onto the stack by `probe`; a direct literal trips `large_stack_arrays`.
+static EMPTY_HEADER: [u8; metadata::MAX_HEADER_BYTES] = [0_u8; metadata::MAX_HEADER_BYTES];
 
 /// The raw header bytes plus parsed PE metadata.
 #[derive(Debug)]
@@ -70,7 +67,7 @@ fn map_error(error: UkiError) -> YukiError {
 mod tests {
     use std::io::Cursor;
 
-    use uki::metadata::MIN_HEADER_BYTES;
+    use uki::metadata::{MAX_HEADER_BYTES, MIN_HEADER_BYTES};
 
     use super::*;
 

@@ -70,17 +70,6 @@ pub fn peek_size_of_headers(data: &[u8]) -> Result<u32> {
 
 /// Reads the PE header bytes from `source` into `header` and extracts their metadata.
 ///
-/// The probe reads exactly the fixed [`MIN_HEADER_BYTES`] prefix, validates that
-/// the declared `size_of_headers` lies within `MIN_HEADER_BYTES..=MAX_HEADER_BYTES`
-/// before reading any tail, then reads the remaining header bytes and parses
-/// exactly `size_of_headers` bytes.
-///
-/// On success, `source` is positioned immediately after the `size_of_headers`
-/// bytes. On [`UkiError::SizeOfHeaders`], `source` is positioned immediately
-/// after the prefix because no tail is read. A tail-capacity
-/// [`UkiError::BufferTooSmall`] leaves `source` positioned immediately after the
-/// [`MIN_HEADER_BYTES`] prefix because no tail is read.
-///
 /// # Errors
 ///
 /// Returns [`UkiError::BufferTooSmall`] when `header` is shorter than
