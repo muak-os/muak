@@ -1,3 +1,7 @@
+[files]
+# PEM fixtures contain base64 that conflicts with the spelling dictionary.
+extend-exclude = ["toolchain/sbolt/tests/common/fixtures/pem.rs"]
+
 [default.extend-words]
 # Neighbor Discovery option constants.
 ND = "ND"
