@@ -1,12 +1,18 @@
+//! Artifact path discovery for end-to-end tests.
+
 use std::path::PathBuf;
 
 use anyhow::{Result, bail, ensure};
 
 /// Resolved paths to all artifacts.
 pub struct Artifacts {
+    /// Path to the installer ISO image.
     pub iso: PathBuf,
+    /// Path to the OVMF secure boot firmware code file.
     pub ovmf_code: PathBuf,
+    /// Path to the OVMF firmware variables template.
     pub ovmf_vars: PathBuf,
+    /// Path to the `muakctl` binary.
     pub cli_bin: PathBuf,
 }
 

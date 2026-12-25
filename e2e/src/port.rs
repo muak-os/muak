@@ -1,3 +1,5 @@
+//! Ephemeral TCP port allocation for end-to-end tests.
+
 use std::net::TcpListener;
 
 use anyhow::{Context as _, Result};

@@ -5,6 +5,7 @@
     clippy::print_stderr,
     reason = "service output is captured per service by PID 1; the logging facade is pending"
 )]
+#![warn(missing_docs)]
 
 extern crate alloc;
 
@@ -37,7 +38,9 @@ pub const DEFAULT_PORT: u16 = 50051;
 /// Arguments parsed from command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
+    /// Socket address the server listens on.
     pub listen_addr: String,
+    /// Whether the server runs in maintenance mode.
     pub maintenance_mode: bool,
 }
 

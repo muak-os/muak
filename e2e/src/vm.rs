@@ -1,3 +1,5 @@
+//! QEMU virtual machine lifecycle and log inspection helpers.
+
 use core::time::Duration;
 use std::path::PathBuf;
 
@@ -9,11 +11,13 @@ use tokio::time::{sleep, timeout};
 use crate::artifacts::Artifacts;
 use crate::port;
 
+/// Port the API daemon listens on inside the guest VM.
 pub const APID_PORT: u16 = 50051;
 const APID_READY_MARKER: &str = "[apid] API daemon ready, listening on";
 
 /// Wraps a [`Vm`] and dumps the serial log and stderr when panic occurs.
 pub struct TestFixture {
+    /// The running VM managed by this fixture.
     pub vm: Vm,
 }
 
@@ -60,19 +64,29 @@ impl Drop for TestFixture {
 /// Boot mode for the VM.
 #[derive(Clone, Copy)]
 pub enum BootMode {
+    /// Boots the installer ISO in live mode without a persistent disk.
     Live,
+    /// Boots the installer ISO with a persistent `NVMe` disk for installation.
     Install,
 }
 
 /// A running VM with port-forwarded access to apid.
 pub struct Vm {
+    /// QEMU child process handle.
     pub process: Child,
+    /// Host TCP port forwarded to the guest API daemon.
     pub host_port: u16,
+    /// Path to the temporary serial console log file.
     pub serial_log: PathBuf,
+    /// Path to the temporary QEMU stderr log file.
     pub stderr_log: PathBuf,
+    /// Temp file backing the serial console log.
     pub serial_file: NamedTempFile,
+    /// Temp file backing the QEMU stderr log.
     pub stderr_file: NamedTempFile,
+    /// Temporary copy of the OVMF variables store.
     pub ovmf_vars: NamedTempFile,
+    /// Optional temporary `NVMe` disk used in install mode.
     pub disk: Option<NamedTempFile>,
 }
 

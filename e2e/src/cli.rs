@@ -1,3 +1,5 @@
+//! Drivers and macros for invoking `muakctl` from end-to-end tests.
+
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Output;

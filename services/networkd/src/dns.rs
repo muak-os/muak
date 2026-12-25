@@ -8,13 +8,17 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 
+/// Default path to the generated resolver configuration.
 pub const RESOLV_CONF_PATH: &str = "/run/resolv.conf";
 
 /// Tracks the current nameserver lists and the path to resolv.conf.
 #[derive(Debug, Clone)]
 pub struct Resolver {
+    /// Cached IPv4 nameserver addresses.
     pub v4: Vec<Ipv4Addr>,
+    /// Cached IPv6 nameserver addresses.
     pub v6: Vec<Ipv6Addr>,
+    /// Path to the resolver configuration file written on updates.
     pub resolv_conf: PathBuf,
 }
 
