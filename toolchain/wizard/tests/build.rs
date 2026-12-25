@@ -5,7 +5,7 @@ mod common;
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read as _, Write as _};
+    use std::io::Read as _;
     use std::process::Command;
     use std::sync::{Mutex, OnceLock};
 
@@ -86,29 +86,12 @@ mod tests {
             let mut routes = Routes::new();
             install_routes(&mut routes, &images);
             let harness = Harness::start(routes).expect("start test harness");
-            warm_cache(&harness);
+            // Pre-warm counted tags serially so request counts stay deterministic while other
+            // fixtures stay lazy.
+            warm_image(&harness, "linux", "latest");
+            warm_image(&harness, "sbc/raspberrypi", "latest");
             Env { harness, images }
         })
-    }
-
-    // Serial pre-pull of every fixture image at harness init, so every test
-    // runs against a warm koci blob cache regardless of test parallelism.
-    fn warm_cache(harness: &Harness) {
-        std::thread::scope(|scope| {
-            let handle = scope.spawn(|| warm_up(harness));
-            handle.join().expect("warm-up thread");
-        });
-    }
-
-    // Drains every fixture image into the cache.
-    fn warm_up(harness: &Harness) {
-        warm_image(harness, "installer", "latest");
-        warm_image(harness, "stub", "latest");
-        warm_image(harness, "linux", "latest");
-        warm_image(harness, "pkgs/qemu", "latest");
-        warm_image(harness, "sbc/raspberrypi", "latest");
-        warm_image(harness, "sbc/layers", "latest");
-        warm_image(harness, "sbc/unsorted", "latest");
     }
 
     // Drains one fixture image into the cache.
@@ -866,9 +849,7 @@ extensions = []
         let base = base_uki();
 
         // ACT
-        let image = tempfile::NamedTempFile::new().expect("temp file");
-        image.as_file().write_all(&base.bytes).expect("write uki");
-        let mut source = std::fs::File::open(image.path()).expect("open uki");
+        let mut source = std::io::Cursor::new(&base.bytes);
         let measured = uki::measure::from_reader(&mut source).expect("measure uki");
 
         // ASSERT

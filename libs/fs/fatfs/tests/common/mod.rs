@@ -3,6 +3,7 @@
 //! Independent FAT32 reader and conformance assertions shared by the fatfs tests.
 
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use fatfs::arena::Scratch;
 use fatfs::builder::{self, image_size_for};
@@ -81,12 +82,16 @@ impl Entry {
 /// A parsed FAT32 volume.
 pub(crate) struct Volume<'a> {
     bytes: &'a [u8],
+    fat: OnceLock<Vec<u32>>,
 }
 
 impl<'a> Volume<'a> {
     /// Wraps a raw volume image.
     pub(crate) fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
+        Self {
+            bytes,
+            fat: OnceLock::new(),
+        }
     }
 
     /// Length of the volume image in bytes.
@@ -222,18 +227,23 @@ impl<'a> Volume<'a> {
     }
 
     /// The first FAT copy, limited to the valid data clusters.
-    pub(crate) fn fat(&self) -> Vec<u32> {
-        let start = self
-            .reserved_sectors()
-            .saturating_mul(self.bytes_per_sector());
+    pub(crate) fn fat(&self) -> &[u32] {
+        self.fat.get_or_init(|| {
+            let start = self
+                .reserved_sectors()
+                .saturating_mul(self.bytes_per_sector());
 
-        (0..=self.cluster_count().saturating_add(1))
-            .map(|index| {
-                bytewise::read::u32_le(self.bytes, start.saturating_add(index.saturating_mul(4)))
+            (0..=self.cluster_count().saturating_add(1))
+                .map(|index| {
+                    bytewise::read::u32_le(
+                        self.bytes,
+                        start.saturating_add(index.saturating_mul(4)),
+                    )
                     .expect("FAT entry must be present in image")
-                    & 0x0FFF_FFFF
-            })
-            .collect()
+                        & 0x0FFF_FFFF
+                })
+                .collect()
+        })
     }
 
     /// Follows a cluster chain until its end marker.
@@ -243,7 +253,7 @@ impl<'a> Volume<'a> {
         let mut current = Some(start);
         while let Some(cluster) = current.filter(|&cluster| cluster >= 2) {
             chain.push(cluster);
-            current = next_in_chain(&fat, cluster);
+            current = next_in_chain(fat, cluster);
         }
 
         chain
