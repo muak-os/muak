@@ -228,22 +228,7 @@ impl<'a> Volume<'a> {
 
     /// The first FAT copy, limited to the valid data clusters.
     pub(crate) fn fat(&self) -> &[u32] {
-        self.fat.get_or_init(|| {
-            let start = self
-                .reserved_sectors()
-                .saturating_mul(self.bytes_per_sector());
-
-            (0..=self.cluster_count().saturating_add(1))
-                .map(|index| {
-                    bytewise::read::u32_le(
-                        self.bytes,
-                        start.saturating_add(index.saturating_mul(4)),
-                    )
-                    .expect("FAT entry must be present in image")
-                        & 0x0FFF_FFFF
-                })
-                .collect()
-        })
+        self.fat.get_or_init(|| self.decode_fat())
     }
 
     /// Follows a cluster chain until its end marker.
@@ -285,6 +270,20 @@ impl<'a> Volume<'a> {
         walk(self, self.root_cluster(), "", &mut entries, 0);
 
         entries
+    }
+
+    fn decode_fat(&self) -> Vec<u32> {
+        let start = self
+            .reserved_sectors()
+            .saturating_mul(self.bytes_per_sector());
+
+        (0..=self.cluster_count().saturating_add(1))
+            .map(|index| {
+                bytewise::read::u32_le(self.bytes, start.saturating_add(index.saturating_mul(4)))
+                    .expect("FAT entry must be present in image")
+                    & 0x0FFF_FFFF
+            })
+            .collect()
     }
 }
 
