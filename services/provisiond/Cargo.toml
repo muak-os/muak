@@ -60,6 +60,7 @@ libc = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 mbr = { workspace = true, default-features = false }
 tempfile = { workspace = true }
 

@@ -1,5 +1,6 @@
 use core::time::Duration;
-use std::time::Instant;
+
+use tokio::time::Instant;
 
 pub(super) const DELAY: Duration = Duration::from_secs(1);
 
@@ -88,7 +89,7 @@ impl Queue {
 
 pub(super) async fn wait(deadline: Option<Instant>) {
     if let Some(deadline) = deadline {
-        tokio::time::sleep_until(deadline.into()).await;
+        tokio::time::sleep_until(deadline).await;
     }
 }
 
@@ -103,7 +104,8 @@ pub(super) fn is_clean(exit_code: Option<i32>, signal: Option<i32>) -> bool {
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
-    use std::time::Instant;
+
+    use tokio::time::Instant;
 
     use super::*;
 

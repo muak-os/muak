@@ -2,10 +2,9 @@
 
 use core::future::Future;
 use core::time::Duration;
-use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
@@ -314,7 +313,7 @@ mod tests {
         assert!(error.to_string().contains("no services reported"));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_ready_succeeds_on_the_first_poll() {
         // ARRANGE
         let mut fake = Fake::new(vec![Ok(vec![state("apid", "ready")])]);
@@ -327,7 +326,7 @@ mod tests {
         assert!(fake.polls.is_empty(), "the single poll must be consumed");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_ready_succeeds_on_a_later_poll() {
         // ARRANGE
         let mut fake = Fake::new(vec![
@@ -343,7 +342,7 @@ mod tests {
         assert!(fake.polls.is_empty(), "both polls must be consumed");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_ready_expires_naming_offenders_and_last_error() {
         // ARRANGE
         let mut fake = Fake::new(vec![
@@ -372,7 +371,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_ready_retries_connection_errors() {
         // ARRANGE
         let mut fake = Fake::new(vec![
@@ -388,7 +387,7 @@ mod tests {
         assert!(fake.polls.is_empty(), "every poll must be consumed");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_ready_expires_when_a_poll_stalls() {
         // ARRANGE
         let mut stalled = Stalled;
@@ -415,7 +414,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn wait_until_ready_expires_without_observing_services() {
         // ARRANGE
         let mut unreachable = Unreachable;

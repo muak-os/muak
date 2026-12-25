@@ -187,15 +187,21 @@ mod tests {
     fn wait_survives_a_signal_storm() {
         // ARRANGE
         let policy = identity();
-        let argv = [c"/bin/sh", c"-c", c"sleep 1"];
-        let cmd = Cmd::new(c"/bin/sh", &argv, &[]);
+        let argv = [c"/bin/sh", c"-c", c"cat"];
+        let (reader, writer) = std::io::pipe().unwrap();
+        let cmd = Cmd::new(c"/bin/sh", &argv, &[]).stdin(reader.as_fd());
         let child = spawn_under(&policy, &cmd).unwrap();
+        drop(reader);
         install_handler();
 
         // ACT
-        let storm = std::thread::spawn(storm);
-        let status = child.wait();
-        storm.join().unwrap();
+        let status = std::thread::scope(|scope| {
+            let storm = scope.spawn(storm);
+            let waiter = scope.spawn(move || child.wait());
+            storm.join().unwrap();
+            drop(writer);
+            waiter.join().unwrap()
+        });
 
         // ASSERT
         assert_eq!(status.unwrap().code(), Some(0_i32));

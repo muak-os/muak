@@ -538,7 +538,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::spawn(&[
             &raw("401 Unauthorized", &[BEARER_CHALLENGE_TEMPLATE], ""),
-            &raw("500 Internal Server Error", &[], ""),
+            &raw("400 Bad Request", &[], ""),
         ]);
 
         // ACT
