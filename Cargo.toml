@@ -263,6 +263,8 @@ proc-macro2 = "1.0"
 
 [profile.dev]
 debug = "line-tables-only"
+# Crypto and compression tests are CPU-bound; optimize dev/test builds while keeping debug assertions.
+opt-level = 1
 
 [profile.release]
 lto = "thin"
