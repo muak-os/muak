@@ -1,4 +1,5 @@
 use core::time::Duration;
+
 use tokio::time::Instant;
 
 pub(super) const DELAY: Duration = Duration::from_secs(1);
@@ -103,6 +104,7 @@ pub(super) fn is_clean(exit_code: Option<i32>, signal: Option<i32>) -> bool {
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
+
     use tokio::time::Instant;
 
     use super::*;
