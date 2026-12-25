@@ -177,7 +177,6 @@ mod tests {
                 r#type: "argon2id".to_owned(),
                 salt: Base64::encode_string(&[0x42_u8; 64]),
                 time: Some(1),
-                // Smaller Argon2 memory cost keeps unit tests fast while exercising the same KDF path.
                 memory: Some(0x0000_0400),
                 cpus: Some(4),
             },

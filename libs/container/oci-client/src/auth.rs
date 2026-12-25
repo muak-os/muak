@@ -538,7 +538,6 @@ mod tests {
         // ARRANGE
         let server = TestServer::spawn(&[
             &raw("401 Unauthorized", &[BEARER_CHALLENGE_TEMPLATE], ""),
-            // Non-retryable status so the failure surfaces without retry backoff.
             &raw("400 Bad Request", &[], ""),
         ]);
 

@@ -334,7 +334,6 @@ test *pkgs:
     for entry in "${lib_pkgs[@]}"; do
         name=${entry%%$'\t'*}
         dir=$(dirname "${entry#*$'\t'}")
-        # Matches doc comments and doc attributes containing backtick fences under <pkg>/src; missing src stays included to stay safe.
         if [ ! -d "$dir/src" ] || grep -rqE '^[[:space:]]*(///|//!|/\*\*|/\*!|\*|#\[doc).*```' "$dir/src"; then
             doc_args+=(-p "$name")
         fi

@@ -1,5 +1,3 @@
-//! PEM-encoded RSA-2048 keys and certificates for the Secure Boot fixture hierarchy.
-
 pub(super) const PK_KEY: &str = "-----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCbu8nsmqX2fXQ+
 OGwRpuEV0tOTdIK5gTWbNuQkXsMmFfKuujNPkov08h8Ii+sKKSpP9qOK72sOheeD

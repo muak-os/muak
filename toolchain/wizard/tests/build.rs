@@ -86,9 +86,6 @@ mod tests {
             let mut routes = Routes::new();
             install_routes(&mut routes, &images);
             let harness = Harness::start(routes).expect("start test harness");
-            // Pre-warm the counted linux tag serially so request counts stay deterministic
-            // while other fixtures stay lazy; nextest runs one test per process, so this
-            // per-process cache and count remain isolated between tests.
             warm_image(&harness, "linux", "latest");
             Env { harness, images }
         })
@@ -1095,8 +1092,6 @@ extensions = []
     fn iso_and_overlays_pull_overlay_source_once() {
         // ARRANGE
         let env = env();
-        // Warm the overlay source after harness construction so its manifest request is
-        // counted exactly once before the build runs.
         warm_image(&env.harness, "sbc/raspberrypi", "latest");
         let mut iso = Vec::new();
         let mut tar_out = Vec::new();
