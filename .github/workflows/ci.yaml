@@ -160,3 +160,5 @@ jobs:
           key: ${{ hashFiles('Cargo.toml') }}
 
       - run: just docs
+
+      - run: just doctest

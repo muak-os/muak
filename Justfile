@@ -316,7 +316,7 @@ spell:
     @printf "{{ cyan }}Checking spelling{{ reset }}\n"
     typos
 
-# Run tests and doctests (e.g., just test or just test yuki koci).
+# Run tests (e.g., just test or just test yuki koci).
 [group('test')]
 [env("RUSTFLAGS", rustflags + " -D warnings")]
 [script]
@@ -324,26 +324,21 @@ test *pkgs:
     printf "{{ cyan }}Running tests{{ reset }}\n"
     printf '[profile.default]\nslow-timeout = { period = "60s", terminate-after = 2 }\n' | install -Dm644 /dev/stdin {{ out }}/nextest.toml
     just _test-run "cargo nextest run --locked {{ target }} --config-file {{ out }}/nextest.toml --no-fail-fast --failure-output immediate-final --final-status-level slow" "Running tests for" {{ pkgs }}
-    lib_meta=$(cargo metadata --locked --no-deps --format-version 1 \
-        | jq -r '($ARGS.positional) as $s | .packages[] | select(any(.targets[]; .kind[] == "lib") and (if $s == [] then .name != "e2e" else .name | IN($s[]) end)) | "\(.name)\t\(.manifest_path)"' --args {{ pkgs }})
-    lib_pkgs=()
-    if [ -n "$lib_meta" ]; then
-        mapfile -t lib_pkgs <<< "$lib_meta"
-    fi
+
+# Run doctests (e.g., just doctest or just doctest yuki koci).
+[group('test')]
+[env("RUSTFLAGS", rustflags + " -D warnings")]
+[script]
+doctest *pkgs:
+    printf "{{ cyan }}Running doctests{{ reset }}\n"
     doc_args=()
-    for entry in "${lib_pkgs[@]}"; do
-        name=${entry%%$'\t'*}
-        dir=$(dirname "${entry#*$'\t'}")
-        if [ ! -d "$dir/src" ] || grep -rqE '^[[:space:]]*(///|//!|/\*\*|/\*!|\*|#\[doc).*```' "$dir/src"; then
-            doc_args+=(-p "$name")
-        fi
+    for pkg in {{ pkgs }}; do
+        doc_args+=(-p "$pkg")
     done
-    if [ ${#doc_args[@]} -gt 0 ]; then
-        printf "{{ cyan }}Running doctests{{ reset }}\n"
-        cargo test --doc --locked {{ target }} "${doc_args[@]}"
-    else
-        printf "{{ cyan }}Skipping doctests{{ reset }}\n"
+    if [ ${#doc_args[@]} -eq 0 ]; then
+        doc_args=(--workspace --exclude e2e)
     fi
+    cargo test --doc --locked {{ target }} "${doc_args[@]}"
 
 # Build documentation and deny rustdoc warnings.
 [group('test')]
