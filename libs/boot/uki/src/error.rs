@@ -29,6 +29,17 @@ pub enum UkiError {
         /// Provided header buffer length in bytes.
         provided: usize,
     },
+
+    /// PE `size_of_headers` is outside the supported header bounds.
+    #[error("invalid PE: size of headers {size} outside [{min}, {max}]")]
+    SizeOfHeaders {
+        /// Declared `size_of_headers` in bytes.
+        size: usize,
+        /// Smallest accepted `size_of_headers` in bytes.
+        min: usize,
+        /// Largest accepted `size_of_headers` in bytes.
+        max: usize,
+    },
 }
 
 /// Result type alias for `uki` operations.

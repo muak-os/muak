@@ -8,7 +8,7 @@ mod tests {
     use std::io::Read as _;
 
     use uki::error::UkiError;
-    use uki::metadata::{from_reader, parse};
+    use uki::metadata::{MAX_HEADER_BYTES, MIN_HEADER_BYTES, from_reader, parse};
 
     use crate::common::{
         add_section, add_section_with_virtual_address, build_test_pe, set_section_alignment,
@@ -123,6 +123,11 @@ mod tests {
                 provided: 768
             })
         ));
+        assert_eq!(
+            source,
+            data.get(MIN_HEADER_BYTES..).expect("source after prefix"),
+            "the source must resume right after the 512-byte prefix"
+        );
     }
 
     #[test]
@@ -141,9 +146,20 @@ mod tests {
         let read = source.read_exact(&mut trailer);
 
         // ASSERT
+        let error = result.expect_err("zero size of headers");
+        assert!(matches!(
+            &error,
+            UkiError::SizeOfHeaders {
+                size: 0,
+                min: MIN_HEADER_BYTES,
+                max: MAX_HEADER_BYTES
+            }
+        ));
         assert_eq!(
-            result.expect_err("zero size of headers").to_string(),
-            "invalid PE: invalid size of headers 0"
+            error.to_string(),
+            format!(
+                "invalid PE: size of headers 0 outside [{MIN_HEADER_BYTES}, {MAX_HEADER_BYTES}]"
+            )
         );
         assert!(read.is_ok(), "the source stays readable after the error");
         assert_eq!(
@@ -154,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn from_reader_reads_a_header_shorter_than_the_prefix() {
+    fn from_reader_rejects_a_header_shorter_than_the_prefix() {
         // ARRANGE
         let mut data = build_test_pe();
         set_size_of_headers(&mut data, 496);
@@ -162,25 +178,103 @@ mod tests {
         let mut header = [0_u8; HEADER_LEN];
 
         // ACT
-        let (used, meta) = from_reader(&mut source, &mut header).expect("read headers");
+        let result = from_reader(&mut source, &mut header);
 
         // ASSERT
-        assert_eq!(used.len(), 496);
-        assert_eq!(meta.size_of_headers, 496);
+        assert!(matches!(
+            result,
+            Err(UkiError::SizeOfHeaders {
+                size: 496,
+                min: MIN_HEADER_BYTES,
+                max: MAX_HEADER_BYTES
+            })
+        ));
+    }
+
+    #[test]
+    fn from_reader_accepts_the_maximum_header_size() {
+        // ARRANGE
+        let max = u32::try_from(MAX_HEADER_BYTES).expect("max header fits u32");
+        let data = image_with_size_of_headers(max);
+        let mut source = data.as_slice();
+        let mut header = vec![0_u8; MAX_HEADER_BYTES];
+
+        // ACT
+        let (used, meta) = from_reader(&mut source, &mut header).expect("read max headers");
+
+        // ASSERT
+        assert_eq!(used.len(), MAX_HEADER_BYTES);
+        assert_eq!(meta.size_of_headers, max);
+    }
+
+    #[test]
+    fn from_reader_rejects_a_header_above_maximum_with_large_buffer() {
+        // ARRANGE
+        let over_max = u32::try_from(MAX_HEADER_BYTES)
+            .expect("max header fits u32")
+            .checked_add(1)
+            .expect("above max header");
+        let mut data = build_test_pe();
+        set_size_of_headers(&mut data, over_max);
+        let mut source = data.as_slice();
+        let mut header = vec![0_u8; MAX_HEADER_BYTES.saturating_add(1)];
+
+        // ACT
+        let result = from_reader(&mut source, &mut header);
+
+        // ASSERT
+        assert!(matches!(
+            result,
+            Err(UkiError::SizeOfHeaders {
+                size,
+                min: MIN_HEADER_BYTES,
+                max: MAX_HEADER_BYTES
+            }) if size == usize::try_from(over_max).expect("over max fits usize")
+        ));
     }
 
     #[test]
     fn from_reader_reads_a_header_larger_than_the_prefix() {
         // ARRANGE
-        let data = image_with_size_of_headers(640);
+        const SENTINEL: u8 = 0xEF;
+        let mut data = image_with_size_of_headers(640);
+        data.push(SENTINEL);
+        let mut source = data.as_slice();
+        let mut header = [0xFF_u8; 1024];
+        let mut trailer = [0_u8; 1];
+
+        // ACT
+        let (used, _meta) = from_reader(&mut source, &mut header).expect("read headers");
+        source.read_exact(&mut trailer).expect("read sentinel");
+
+        // ASSERT
+        assert_eq!(used.len(), 640);
+        assert!(used.iter().eq(data.get(..640).expect("header bytes")));
+        assert!(
+            header
+                .get(640..)
+                .expect("scratch tail")
+                .iter()
+                .all(|&byte| byte == 0xFF),
+            "bytes beyond the header must stay untouched"
+        );
+        assert_eq!(trailer, [SENTINEL]);
+    }
+
+    #[test]
+    fn from_reader_rejects_a_truncated_tail() {
+        // ARRANGE
+        let mut data = build_test_pe();
+        set_size_of_headers(&mut data, 1024);
+        data.resize(600, 0);
         let mut source = data.as_slice();
         let mut header = [0_u8; 1024];
 
         // ACT
-        let (used, _meta) = from_reader(&mut source, &mut header).expect("read headers");
+        let result = from_reader(&mut source, &mut header);
 
         // ASSERT
-        assert_eq!(used.len(), 640);
+        assert!(matches!(result, Err(UkiError::Io(_))));
     }
 
     #[test]
@@ -205,6 +299,22 @@ mod tests {
 
         // ASSERT
         assert!(matches!(result, Err(UkiError::InvalidPe(_))));
+    }
+
+    #[test]
+    fn parse_rejects_zero_size_of_headers() {
+        // ARRANGE
+        let mut data = build_test_pe();
+        set_size_of_headers(&mut data, 0);
+
+        // ACT
+        let result = parse(&data);
+
+        // ASSERT
+        assert_eq!(
+            result.expect_err("zero size of headers").to_string(),
+            "invalid PE: invalid size of headers 0"
+        );
     }
 
     #[test]

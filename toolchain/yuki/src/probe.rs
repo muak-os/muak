@@ -2,14 +2,16 @@
 
 use std::io::Read;
 
-use uki::metadata::Metadata;
+use uki::error::UkiError;
+use uki::metadata::{self, Metadata};
 
 use crate::error::{Result, YukiError};
 
 /// Upper bound on the PE header prefix the probe will read from the stub.
-pub const MAX_HEADER_BYTES: usize = 64 * 1024;
+pub const MAX_HEADER_BYTES: usize = metadata::MAX_HEADER_BYTES;
 
-const MIN_HEADER_BYTES: usize = 512;
+// Copied onto the stack by [`probe`]; a direct literal trips `large_stack_arrays`.
+static EMPTY_HEADER: [u8; MAX_HEADER_BYTES] = [0_u8; MAX_HEADER_BYTES];
 
 /// The raw header bytes plus parsed PE metadata.
 #[derive(Debug)]
@@ -40,38 +42,35 @@ impl Probe {
 /// Returns an error when the stub is too short, declares a `size_of_headers`
 /// outside the supported range, or is not a valid PE image.
 pub fn probe(stub: &mut dyn Read) -> Result<Probe> {
-    let mut prefix = [0_u8; MIN_HEADER_BYTES];
-    stub.read_exact(&mut prefix)?;
-
-    let size_of_headers = u64::from(uki::metadata::peek_size_of_headers(&prefix)?);
-    let header_bytes = usize::try_from(size_of_headers)
-        .map_err(|_source| YukiError::InvalidPeStructure("size of headers overflow".to_owned()))?;
-    if !(MIN_HEADER_BYTES..=MAX_HEADER_BYTES).contains(&header_bytes) {
-        return Err(YukiError::InvalidPeStructure(format!(
-            "size of headers {header_bytes} outside [{MIN_HEADER_BYTES}, {MAX_HEADER_BYTES}]"
-        )));
-    }
-
-    let mut buf = Vec::with_capacity(header_bytes);
-    buf.extend_from_slice(&prefix);
-    buf.resize(header_bytes, 0);
-    let tail = buf
-        .get_mut(MIN_HEADER_BYTES..header_bytes)
-        .ok_or_else(|| YukiError::InvalidPeStructure("headers buffer bounds".to_owned()))?;
-    stub.read_exact(tail)?;
-
-    let metadata = uki::metadata::parse(&buf)?;
+    let mut header = EMPTY_HEADER;
+    let (header_buf, meta) =
+        metadata::from_reader(stub, header.as_mut_slice()).map_err(map_error)?;
 
     Ok(Probe {
-        consumed: size_of_headers,
-        prefix: buf,
-        metadata,
+        consumed: u64::from(meta.size_of_headers),
+        prefix: header_buf.to_vec(),
+        metadata: meta,
     })
+}
+
+// Preserves yuki's error surface for I/O and out-of-range header failures.
+fn map_error(error: UkiError) -> YukiError {
+    match error {
+        UkiError::Io(error) => YukiError::Io(error),
+        UkiError::SizeOfHeaders { size, min, max } => {
+            YukiError::InvalidPeStructure(format!("size of headers {size} outside [{min}, {max}]"))
+        }
+        other @ (UkiError::InvalidPe(_)
+        | UkiError::Overflow(_)
+        | UkiError::BufferTooSmall { .. }) => YukiError::Uki(other),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+
+    use uki::metadata::MIN_HEADER_BYTES;
 
     use super::*;
 
@@ -127,7 +126,7 @@ mod tests {
     fn probe_consumes_exactly_size_of_headers() {
         // ARRANGE
         let stub = minimal_stub();
-        let size_of_headers = uki::metadata::peek_size_of_headers(&stub).unwrap();
+        let size_of_headers = metadata::peek_size_of_headers(&stub).unwrap();
 
         // ACT
         let probe = probe(&mut Cursor::new(&stub)).unwrap();
@@ -146,7 +145,7 @@ mod tests {
         // ARRANGE
         let mut stub = minimal_stub();
         let size_of_headers =
-            usize::try_from(uki::metadata::peek_size_of_headers(&stub).unwrap()).unwrap();
+            usize::try_from(metadata::peek_size_of_headers(&stub).unwrap()).unwrap();
         stub[MIN_HEADER_BYTES..size_of_headers].fill(0xA5);
 
         // ACT
@@ -183,14 +182,17 @@ mod tests {
         let result = probe(&mut Cursor::new(&stub));
 
         // ASSERT
-        result.unwrap_err();
+        assert!(matches!(result, Err(YukiError::Io(_))));
     }
 
     #[test]
     fn probe_rejects_size_of_headers_below_minimum() {
         // ARRANGE
         let mut stub = minimal_stub();
-        write_u32(&mut stub, 148, 256);
+        let size = 256_u32;
+        write_u32(&mut stub, 148, size);
+        let expected =
+            format!("size of headers {size} outside [{MIN_HEADER_BYTES}, {MAX_HEADER_BYTES}]");
 
         // ACT
         let result = probe(&mut Cursor::new(&stub));
@@ -198,8 +200,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(YukiError::InvalidPeStructure(msg))
-                if msg.contains("size of headers")
+            Err(YukiError::InvalidPeStructure(msg)) if msg == expected
         ));
     }
 
@@ -207,11 +208,10 @@ mod tests {
     fn probe_rejects_size_of_headers_above_maximum() {
         // ARRANGE
         let mut stub = minimal_stub();
-        write_u32(
-            &mut stub,
-            148,
-            u32::try_from(MAX_HEADER_BYTES).unwrap().saturating_add(1),
-        );
+        let size = u32::try_from(MAX_HEADER_BYTES).unwrap().saturating_add(1);
+        write_u32(&mut stub, 148, size);
+        let expected =
+            format!("size of headers {size} outside [{MIN_HEADER_BYTES}, {MAX_HEADER_BYTES}]");
 
         // ACT
         let result = probe(&mut Cursor::new(&stub));
@@ -219,8 +219,7 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(YukiError::InvalidPeStructure(msg))
-                if msg.contains("size of headers")
+            Err(YukiError::InvalidPeStructure(msg)) if msg == expected
         ));
     }
 
@@ -233,6 +232,9 @@ mod tests {
         let result = probe(&mut Cursor::new(&stub));
 
         // ASSERT
-        result.unwrap_err();
+        assert!(matches!(
+            result,
+            Err(YukiError::Uki(UkiError::InvalidPe(_)))
+        ));
     }
 }
