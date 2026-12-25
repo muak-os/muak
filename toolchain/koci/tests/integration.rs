@@ -2458,7 +2458,7 @@ mod tests {
         registry.set_response(
             "GET",
             "/v2/repo/manifests/stale",
-            HttpResponse::server_error(),
+            HttpResponse::bad_request(),
         );
 
         // ACT

@@ -39,4 +39,5 @@ rustix = { workspace = true, features = ["fs", "mount", "net", "process"] }
 workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }

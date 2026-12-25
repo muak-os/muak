@@ -356,7 +356,7 @@ fn ensure_success(url: &str, response: Response<Incoming>) -> Result<Response<In
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn get_rejects_invalid_url_before_request() {
         // ARRANGE
         let client = crate::transport::build_client().expect("transport should build");
@@ -418,7 +418,7 @@ mod tests {
         assert!(matches!(error, ClientError::Network(_)));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn get_reports_connection_failures_with_the_url() {
         // ARRANGE
         let client = crate::transport::build_client().expect("transport should build");

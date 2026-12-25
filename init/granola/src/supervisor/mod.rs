@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(sup.state("svc").map(|state| state.restart_count), Some(1));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn spawn_failure_fails_service_after_max_attempts() {
         // ARRANGE
         let dir = TempDir::new().expect("tempdir");
