@@ -8,7 +8,7 @@ It is the most lightweight operating system you'll probably use while still bein
 
 - **Immutable root filesystem** with overlayfs to add extensions
 - **Declarative configuration by design** to prevent configuration drift
-- **API driven** using HTTP/2 + JSON with mTLS authentication
+- **API driven** with mTLS authentication
 - **Atomic updates** for safe, predictable updates/rollbacks
 - **Minimal** with **NOT A SINGLE** external binary except your hypervisor of choice by default
 
@@ -28,7 +28,7 @@ Muak has a number of features that make it ideal for virtualization:
 
 ### API Managed
 
-Muak is managed by an HTTP/2 + JSON API instead of a traditional shell.
+Muak is managed by an API instead of a traditional shell.
 
 ### Immutable Filesystem
 
