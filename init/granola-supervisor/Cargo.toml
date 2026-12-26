@@ -1,0 +1,20 @@
+[package]
+name = "granola-supervisor"
+description = "No std, sans-io supervisor state machine for granola services"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Error handling
+thiserror = { workspace = true, default-features = false }
+
+# Internal
+granola-api = { workspace = true }
+
+[lints]
+workspace = true
