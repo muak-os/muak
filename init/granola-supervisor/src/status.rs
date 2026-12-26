@@ -17,6 +17,7 @@ pub fn rows(services: &BTreeMap<String, State>) -> impl Iterator<Item = ApiState
 
 fn row<'a>(name: &'a str, state: &'a State) -> ApiState<'a> {
     let last_status = state.last_status();
+
     ApiState {
         name,
         status: state.status(),
@@ -61,6 +62,7 @@ mod tests {
         let mut services = BTreeMap::new();
         services.insert(String::from("beta"), beta);
         services.insert(String::from("alpha"), alpha);
+
         services
     }
 

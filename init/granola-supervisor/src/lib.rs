@@ -72,6 +72,7 @@ impl Supervisor {
         self.current = None;
         self.apply(now, input);
         self.current = self.pop_action();
+
         actions::render(&self.services, self.current.as_ref())
     }
 
@@ -304,6 +305,7 @@ mod tests {
             };
             seen.push(next);
         }
+
         seen
     }
 
@@ -314,6 +316,7 @@ mod tests {
         };
         let mut seen = vec![first];
         seen.extend(drain_effects(supervisor, now));
+
         seen
     }
 

@@ -57,6 +57,7 @@ fn attributed<'a>(
         observations.push_back(Observation::UnknownNotificationService {
             service: String::from(service_name),
         });
+
         return None;
     };
 
@@ -69,6 +70,7 @@ fn attributed<'a>(
         sender,
         tracked_pid: state.pid(),
     });
+
     None
 }
 
@@ -119,6 +121,7 @@ mod tests {
             depends_on: Vec::new(),
         });
         state.pid = pid;
+
         state
     }
 

@@ -85,6 +85,7 @@ impl Queue {
     {
         if now < restart.due_at {
             self.pending.push(restart);
+
             return;
         }
 
@@ -93,6 +94,7 @@ impl Queue {
                 name: restart.name,
                 due_at: now.checked_add(RESCHEDULE_DELAY).unwrap_or(now),
             });
+
             return;
         }
 

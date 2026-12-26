@@ -66,6 +66,7 @@ mod tests {
                 state.fail();
             }
         }
+
         state
     }
 

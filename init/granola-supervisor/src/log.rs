@@ -41,6 +41,7 @@ impl Store {
         };
         if let Some(ring) = self.entries.get_mut(service) {
             push_ring(ring, stored);
+
             return;
         }
 
@@ -93,6 +94,7 @@ impl Store {
         }
 
         let skip = all.len().saturating_sub(tail);
+
         all.into_iter().skip(skip).collect()
     }
 }

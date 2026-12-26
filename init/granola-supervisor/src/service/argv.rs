@@ -46,6 +46,7 @@ pub fn parse(command: &str) -> Vec<String> {
         builder.accept(ch);
     }
     builder.flush();
+
     builder.args
 }
 

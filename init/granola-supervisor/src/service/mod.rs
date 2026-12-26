@@ -105,6 +105,7 @@ impl State {
         }
 
         self.pid = Some(pid);
+
         true
     }
 
@@ -115,6 +116,7 @@ impl State {
         }
 
         self.restart_count = 0;
+
         true
     }
 
@@ -146,6 +148,7 @@ impl State {
 
         self.restart_count = self.restart_count.saturating_add(1);
         self.last_restart = Some(now);
+
         true
     }
 
@@ -176,6 +179,7 @@ impl State {
         };
 
         self.status = status;
+
         true
     }
 }
@@ -216,6 +220,7 @@ mod tests {
                 state.fail();
             }
         }
+
         state
     }
 

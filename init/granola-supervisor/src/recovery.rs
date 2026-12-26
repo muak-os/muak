@@ -47,6 +47,7 @@ pub fn handle_exit(
         observations.push_back(Observation::ServiceExitedCleanly {
             service: String::from(exit.service),
         });
+
         return;
     }
 
@@ -59,6 +60,7 @@ pub fn handle_exit(
             delay: restart::DELAY,
         });
         restart_queue.schedule(exit.service, now);
+
         return;
     }
 
@@ -85,6 +87,7 @@ pub fn handle_spawn_failure(
             error: String::from(error),
         });
         restart_queue.cancel(name);
+
         return;
     };
 
