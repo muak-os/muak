@@ -6,7 +6,10 @@ use std::io::Write as _;
 
 use pki::{cert, csr, pem};
 use tempfile::NamedTempFile;
-use tls::server::Acceptor;
+use tls_server::server::Acceptor;
+
+const ALPN_H2: &[u8] = b"h2";
+const ALPN: &[&[u8]] = &[ALPN_H2];
 
 pub(crate) struct Material {
     pub(crate) ca_pem: String,
@@ -57,6 +60,7 @@ pub(crate) fn loaded_acceptor(
     let ca = write_pem(&material.ca_pem);
     let cert = write_pem(&material.server_cert_pem);
     let key = write_pem(&material.server_key_pem);
-    let acceptor = Acceptor::load(path(&ca), path(&cert), path(&key)).expect("load TLS config");
+    let acceptor =
+        Acceptor::load(path(&ca), path(&cert), path(&key), ALPN).expect("load TLS config");
     (acceptor, ca, cert, key)
 }

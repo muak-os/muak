@@ -14,6 +14,7 @@ pub mod handler;
 pub mod proxy;
 pub mod rbac;
 pub mod server;
+mod tls;
 
 use alloc::sync::Arc;
 use core::future::Future;
@@ -21,7 +22,7 @@ use core::net::SocketAddr;
 use core::time::Duration;
 
 use anyhow::Result;
-use tls::server::Acceptor;
+use tls_server::server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -93,15 +94,11 @@ fn resolve_listen_addr(configured_port: Option<u16>) -> String {
 /// Returns an error if the TLS configuration cannot be loaded or generated.
 pub fn setup_tls(maintenance_mode: bool) -> Result<Acceptor> {
     if maintenance_mode {
-        let acceptor = Acceptor::ephemeral()?;
+        let acceptor = tls::ephemeral_acceptor()?;
         println!("Ephemeral TLS certificates generated for maintenance mode");
         Ok(acceptor)
     } else {
-        Acceptor::load(
-            constants::CA_CERT_PATH,
-            constants::SERVER_CERT_PATH,
-            constants::SERVER_KEY_PATH,
-        )
+        tls::load_acceptor()
     }
 }
 

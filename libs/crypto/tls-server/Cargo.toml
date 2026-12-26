@@ -1,0 +1,28 @@
+[package]
+name = "tls-server"
+description = "Reusable TLS server acceptor with mTLS client certificate extraction"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net"] }
+tokio-rustls = { workspace = true }
+
+# Cryptography
+pki = { workspace = true }
+rustls = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

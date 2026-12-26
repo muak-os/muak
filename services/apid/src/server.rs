@@ -8,7 +8,7 @@ use core::net::SocketAddr;
 use hyper::server::conn::http2;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use tls::server::Stream;
+use tls_server::server::Stream;
 
 use crate::handler;
 use crate::proxy::BackendPool;

@@ -9,14 +9,18 @@ use anyhow::{Context as _, Result};
 use config::user::ServerContext;
 use hyper::Uri;
 use hyper_util::rt::TokioIo;
+use tls_client::client::{self, Connector, Stream};
+use tls_client::tofu;
 use tokio::task::JoinHandle;
 use tonic::codegen::Service;
 use tonic::transport::{Channel, Endpoint};
 
 const MUAK_SERVER_NAME: &str = "muak-server";
 const CONNECT_TIMEOUT: core::time::Duration = core::time::Duration::from_secs(5);
+const ALPN_H2: &[u8] = b"h2";
+const ALPN: &[&[u8]] = &[ALPN_H2];
 
-type ConnectOutput = Result<TokioIo<tls::client::Stream>, IoError>;
+type ConnectOutput = Result<TokioIo<Stream>, IoError>;
 
 struct ConnectTask {
     handle: JoinHandle<ConnectOutput>,
@@ -42,11 +46,11 @@ impl Drop for ConnectTask {
 
 #[derive(Clone)]
 struct Tls {
-    connector: tls::client::Connector,
+    connector: Connector,
 }
 
 impl Service<Uri> for Tls {
-    type Response = TokioIo<tls::client::Stream>;
+    type Response = TokioIo<Stream>;
     type Error = IoError;
     type Future = ConnectTask;
 
@@ -74,7 +78,7 @@ pub(crate) async fn connect(ctx: &ServerContext, timeout_secs: u64) -> Result<Ch
         anyhow::bail!("Client credentials are required for this operation");
     };
 
-    let connector = tls::client::Connector::mtls(&ctx.endpoint, MUAK_SERVER_NAME, &ca, &crt, &key)
+    let connector = Connector::mtls(&ctx.endpoint, MUAK_SERVER_NAME, &ca, &crt, &key, ALPN)
         .context("Failed to configure TLS")?;
 
     let endpoint = Endpoint::from_shared(format!("http://{}", ctx.endpoint))
@@ -86,7 +90,7 @@ pub(crate) async fn connect(ctx: &ServerContext, timeout_secs: u64) -> Result<Ch
         .connect_with_connector(Tls { connector })
         .await
         .map_err(|error| {
-            if tls::client::is_tls_error(&error) {
+            if client::is_tls_error(&error) {
                 anyhow::anyhow!(
                     "TLS handshake failed with {}. \
                      If the server is in maintenance mode, use --insecure.",
@@ -103,8 +107,8 @@ pub(crate) async fn connect_tls_insecure(
     server: &str,
     timeout_secs: u64,
 ) -> Result<(Channel, String)> {
-    let state = tls::tofu::State::default();
-    let connector = tls::client::Connector::tofu(server, state.clone(), None)?;
+    let state = tofu::State::default();
+    let connector = Connector::tofu(server, state.clone(), None, ALPN)?;
 
     // Use http:// scheme to bypass tonic's TLS check - our connector handles TLS internally
     let endpoint = Endpoint::from_shared(format!("http://{server}"))
@@ -132,10 +136,11 @@ pub(crate) async fn connect_tls_pinned(
     timeout_secs: u64,
     expected_fingerprint: &str,
 ) -> Result<Channel> {
-    let connector = tls::client::Connector::tofu(
+    let connector = Connector::tofu(
         server,
-        tls::tofu::State::default(),
+        tofu::State::default(),
         Some(expected_fingerprint),
+        ALPN,
     )?;
 
     let endpoint = Endpoint::from_shared(format!("http://{server}"))
@@ -162,6 +167,7 @@ mod tests {
     use hyper::server::conn::http2 as server_http2;
     use hyper::{Request, Response, service};
     use hyper_util::rt::{TokioExecutor, TokioIo};
+    use tls_server::server::{Acceptor, Stream};
     use tokio::net::TcpListener;
     use tokio::task::JoinHandle;
 
@@ -169,7 +175,7 @@ mod tests {
     use crate::client::auth_service::ListPendingCsrsRequest;
     use crate::client::auth_service::auth_service_client::AuthServiceClient;
 
-    async fn serve_stream(stream: tls::server::Stream) {
+    async fn serve_stream(stream: Stream) {
         let service = service::service_fn(|_req: Request<Incoming>| async {
             Ok::<_, Infallible>(
                 Response::builder()
@@ -187,20 +193,20 @@ mod tests {
             .await;
     }
 
-    async fn serve_connection(acceptor: tls::server::Acceptor, stream: tokio::net::TcpStream) {
+    async fn serve_connection(acceptor: Acceptor, stream: tokio::net::TcpStream) {
         if let Ok(tls_stream) = acceptor.accept(stream).await {
             serve_stream(tls_stream).await;
         }
     }
 
-    async fn accept_loop(listener: TcpListener, acceptor: tls::server::Acceptor) {
+    async fn accept_loop(listener: TcpListener, acceptor: Acceptor) {
         while let Ok((stream, _peer)) = listener.accept().await {
             let acceptor = acceptor.clone();
             let _task = tokio::spawn(serve_connection(acceptor, stream));
         }
     }
 
-    async fn spawn_server(acceptor: tls::server::Acceptor) -> (String, JoinHandle<()>) {
+    async fn spawn_server(acceptor: Acceptor) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind listener");
@@ -209,10 +215,7 @@ mod tests {
         (addr, handle)
     }
 
-    async fn accept_mtls_connection(
-        listener: TcpListener,
-        acceptor: tls::server::Acceptor,
-    ) -> Option<String> {
+    async fn accept_mtls_connection(listener: TcpListener, acceptor: Acceptor) -> Option<String> {
         let Ok((stream, _peer)) = listener.accept().await else {
             return None;
         };
@@ -224,9 +227,7 @@ mod tests {
         fingerprint
     }
 
-    async fn spawn_mtls_server(
-        acceptor: tls::server::Acceptor,
-    ) -> (String, JoinHandle<Option<String>>) {
+    async fn spawn_mtls_server(acceptor: Acceptor) -> (String, JoinHandle<Option<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind listener");
@@ -269,7 +270,8 @@ mod tests {
     #[tokio::test]
     async fn tofu_connector_returns_fingerprint_and_enforces_pin() {
         // ARRANGE
-        let acceptor = tls::server::Acceptor::ephemeral().expect("ephemeral acceptor");
+        let material = common::material();
+        let (acceptor, _ca, _cert, _key) = common::loaded_acceptor(&material);
         let (addr, server) = spawn_server(acceptor).await;
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
 
