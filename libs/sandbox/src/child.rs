@@ -3,6 +3,8 @@
 use core::ffi::c_char;
 use std::os::fd::{AsRawFd as _, BorrowedFd, RawFd};
 
+use rustix::{io, stdio};
+
 use crate::error::Errno;
 #[cfg(feature = "mounts")]
 use crate::mount;
@@ -28,13 +30,13 @@ pub(crate) unsafe fn exec(
     envp: *const *const c_char,
     files: [RawFd; 3],
     pass: &[(BorrowedFd<'_>, RawFd)],
-    report: RawFd,
+    report: BorrowedFd<'_>,
 ) -> ! {
     if let Err((stage, errno)) = apply(policy) {
         fail(report, stage, errno);
     }
 
-    let targets = [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO];
+    let targets = [stdio::raw_stdin(), stdio::raw_stdout(), stdio::raw_stderr()];
     for (source, target) in files.into_iter().zip(targets) {
         if source >= 0_i32
             && let Err(errno) = spawn::redirect(source, target)
@@ -110,35 +112,23 @@ fn trap(stage: Stage, result: Result<(), Errno>) -> Result<(), Failure> {
     result.map_err(|errno| (stage, errno))
 }
 
-fn fail(report: RawFd, stage: Stage, errno: Errno) -> ! {
+fn fail(report: BorrowedFd<'_>, stage: Stage, errno: Errno) -> ! {
     let packed = u64::from(stage.code())
         | (u64::from(u32::from_le_bytes(errno.raw().to_le_bytes())) << 16_u32);
     let bytes = packed.to_le_bytes();
     let mut written = 0_usize;
     while written < bytes.len() {
-        let remaining = bytes.len().saturating_sub(written);
-        // SAFETY: the offset stays strictly below the eight byte array length, so the pointer remains inside the array.
-        let pointer = unsafe { bytes.as_ptr().add(written) };
-        // SAFETY: `pointer` points to `remaining` initialized bytes of the array above.
-        let result = unsafe { libc::write(report, pointer.cast(), remaining) };
-        if result < 0 && !interrupted() {
-            break;
-        }
-        if result > 0 {
-            written = written.saturating_add(usize::try_from(result).unwrap_or(0));
+        let remaining = bytes.get(written..).unwrap_or_default();
+        match io::write(report, remaining) {
+            Ok(0) => break,
+            Ok(count) => written = written.saturating_add(count),
+            Err(error) if error == io::Errno::INTR => {}
+            Err(_) => break,
         }
     }
 
     // SAFETY: `_exit` has no pointer preconditions, and 127 fits the integer argument the kernel expects.
     unsafe { libc::_exit(127) }
-}
-
-fn interrupted() -> bool {
-    // SAFETY: `__errno_location` returns the current thread's errno slot, always a valid readable pointer.
-    let location = unsafe { libc::__errno_location() };
-
-    // SAFETY: `location` is the valid errno slot returned above.
-    unsafe { *location == libc::EINTR }
 }
 
 #[cfg(test)]
@@ -149,7 +139,9 @@ mod tests {
     use std::alloc::System;
     use std::fs::File;
     use std::io::Read as _;
-    use std::os::fd::OwnedFd;
+    use std::os::fd::{AsFd as _, OwnedFd};
+
+    use rustix::process;
 
     use super::*;
     use crate::credentials::{Caps, Id};
@@ -192,7 +184,6 @@ mod tests {
     // Runs the child path for `policy` in a forked child and returns what it reported plus what `argv` wrote to standard output. An empty report means the child reached the exec.
     fn run(policy: &Policy<'_>, argv: &[*const c_char]) -> (Vec<u8>, Vec<u8>) {
         let (read, write) = spawn::pipe().unwrap();
-        let report_fd = write.as_raw_fd();
         let (output, out_write) = spawn::pipe().unwrap();
         let stdout_fd = out_write.as_raw_fd();
         let envp = [core::ptr::null::<c_char>()];
@@ -209,7 +200,7 @@ mod tests {
                     envp.as_ptr(),
                     files,
                     &[],
-                    report_fd,
+                    write.as_fd(),
                 );
             }
         }
@@ -217,11 +208,10 @@ mod tests {
         drop(out_write);
         let report = read_all(read);
         let output = read_all(output);
-        let mut status = 0_i32;
-        // SAFETY: `pid` is the child forked above and `status` is a valid out pointer.
-        unsafe {
-            libc::waitpid(pid, &raw mut status, 0);
-        };
+        let _reaped = process::waitpid(
+            Some(process::Pid::from_raw(pid).unwrap()),
+            process::WaitOptions::empty(),
+        );
 
         (report, output)
     }
@@ -251,7 +241,8 @@ mod tests {
             return false;
         };
         let denied = matches!(stage, Stage::Namespaces | Stage::Mounts)
-            && matches!(errno.raw(), libc::EPERM | libc::EACCES);
+            && (errno.raw() == io::Errno::PERM.raw_os_error()
+                || errno.raw() == io::Errno::ACCESS.raw_os_error());
         if denied {
             println!("skipping: the kernel refused the {stage:?} step: {errno}");
         }
@@ -260,34 +251,28 @@ mod tests {
     }
 
     fn identity() -> Id<'static> {
-        // SAFETY: `geteuid` and `getegid` read process state and dereference no pointer.
-        let uid = unsafe { libc::geteuid() };
-        // SAFETY: as above.
-        let gid = unsafe { libc::getegid() };
+        let uid = process::geteuid().as_raw();
+        let gid = process::getegid().as_raw();
 
         Id::new(uid, gid)
     }
 
     #[cfg(all(feature = "mounts", feature = "namespaces"))]
     fn runs_as_root() -> bool {
-        // SAFETY: `geteuid` reads process state and dereferences no pointer.
-        unsafe { libc::geteuid() == 0 }
+        process::geteuid().is_root()
     }
 
     #[test]
     fn pre_exec_half_does_not_allocate() {
         // ARRANGE
-        // SAFETY: `geteuid` and `getegid` read process state and dereference no pointer.
-        let uid = unsafe { libc::geteuid() };
-        // SAFETY: `getegid` reads process state and dereferences no pointer.
-        let gid = unsafe { libc::getegid() };
+        let uid = process::geteuid().as_raw();
+        let gid = process::getegid().as_raw();
         // The kernel validates the count and not the gids, so only an unprivileged run reaches the `setgroups` failure path.
         let groups = [u32::MAX];
         let policy = Policy::new()
             .id(Id::new(uid, gid).groups(&groups))
             .caps(Caps::all());
         let (read, write) = spawn::pipe().unwrap();
-        let write_fd = write.as_raw_fd();
 
         // ACT
         // SAFETY: the test child runs only `apply`, which the crate keeps allocation free and lock free, then writes a fixed integer and exits.
@@ -298,10 +283,7 @@ mod tests {
             let after = ALLOCATIONS.load(Ordering::SeqCst);
             let delta = after.saturating_sub(before);
             let bytes = delta.to_le_bytes();
-            // SAFETY: `bytes` is initialized and outlives the call, and the write targets the pipe the parent still reads.
-            unsafe {
-                libc::write(write_fd, bytes.as_ptr().cast(), bytes.len());
-            }
+            let _written = io::write(write.as_fd(), &bytes).unwrap();
             // SAFETY: the child must not run destructors that belong to the parent, so it leaves through `_exit`.
             unsafe {
                 libc::_exit(i32::from(outcome.is_err()));
@@ -311,11 +293,10 @@ mod tests {
         let mut bytes = [0_u8; size_of::<usize>()];
         let mut report = File::from(read);
         report.read_exact(&mut bytes).unwrap();
-        let mut status = 0_i32;
-        // SAFETY: `pid` is the child forked above and `status` is a valid out pointer.
-        unsafe {
-            libc::waitpid(pid, &raw mut status, 0);
-        };
+        let _reaped = process::waitpid(
+            Some(process::Pid::from_raw(pid).unwrap()),
+            process::WaitOptions::empty(),
+        );
         let delta = usize::from_le_bytes(bytes);
 
         // ASSERT
@@ -354,7 +335,7 @@ mod tests {
         }
         assert_eq!(
             outcome,
-            Some((Stage::Mounts, Errno::new(libc::ENOENT))),
+            Some((Stage::Mounts, Errno::new(io::Errno::NOENT.raw_os_error()))),
             "the child did not reach the mount step"
         );
     }

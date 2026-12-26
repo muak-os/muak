@@ -11,6 +11,7 @@ mod tests {
     use std::os::unix::process::ExitStatusExt as _;
     use std::path::Path;
 
+    use rustix::process;
     use sandbox::cgroup::Limits;
     use sandbox::cgroup::v2::Tree;
     use sandbox::error::{Mechanism, SandboxError};
@@ -94,7 +95,7 @@ mod tests {
         tree.remove().unwrap();
         assert_eq!(
             status.signal(),
-            Some(libc::SIGKILL),
+            Some(process::Signal::KILL.as_raw()),
             "cgroup.kill did not kill the child"
         );
     }

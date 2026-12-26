@@ -8,20 +8,16 @@
     feature = "rootfs"
 ))]
 
-extern crate alloc;
-
 mod common;
 
 #[cfg(test)]
 mod tests {
-    use alloc::ffi::CString;
     use std::fs;
     use std::io::Read as _;
     use std::os::fd::AsFd as _;
-    use std::os::unix::ffi::OsStrExt as _;
     use std::path::{Path, PathBuf};
 
-    use rustix::{mount, thread};
+    use rustix::{io, mount, process, thread};
     use sandbox::error::{Mechanism, SandboxError};
     use sandbox::mount::{Entry, Flags, Source};
     use sandbox::namespace::Set;
@@ -31,6 +27,15 @@ mod tests {
     use sandbox::spawn::{self, Child, Cmd};
 
     use crate::common;
+
+    // Detaches the tmpfs a test mounted when the test returns, so a panicking assertion cannot leave it behind.
+    struct Teardown<'a>(&'a Path);
+
+    impl Drop for Teardown<'_> {
+        fn drop(&mut self) {
+            detach(self.0);
+        }
+    }
 
     #[test]
     fn a_mount_in_the_child_leaves_the_parent_mount_table_untouched() {
@@ -190,8 +195,7 @@ mod tests {
     }
 
     fn root() -> bool {
-        // SAFETY: `geteuid` reads process state and dereferences no pointer.
-        unsafe { libc::geteuid() == 0 }
+        process::geteuid().is_root()
     }
 
     // Runs `cmd` under `resolved`, skipping the test when the kernel refuses the namespace or mount step.
@@ -213,7 +217,8 @@ mod tests {
             SandboxError::Denied {
                 mechanism: Mechanism::Namespaces | Mechanism::Mounts,
                 source,
-            } if matches!(source.raw(), libc::EPERM | libc::EACCES)
+            } if source.raw() == io::Errno::PERM.raw_os_error()
+                || source.raw() == io::Errno::ACCESS.raw_os_error()
         )
     }
 
@@ -291,35 +296,10 @@ mod tests {
     }
 
     fn mount_tmpfs(target: &Path) -> bool {
-        let target = c_string(target);
-        // SAFETY: `mount` reads three NUL terminated strings that outlive the call and two scalar arguments, and it touches no memory of ours.
-        unsafe {
-            libc::mount(
-                c"tmpfs".as_ptr(),
-                target.as_ptr(),
-                c"tmpfs".as_ptr(),
-                0,
-                core::ptr::null(),
-            ) == 0
-        }
+        mount::mount(c"tmpfs", target, c"tmpfs", mount::MountFlags::empty(), None).is_ok()
     }
 
     fn detach(target: &Path) {
-        let target = c_string(target);
-        // SAFETY: `umount2` reads one NUL terminated string that outlives the call and one scalar flag, and it touches no memory of ours.
-        let _status = unsafe { libc::umount2(target.as_ptr(), libc::MNT_DETACH) };
-    }
-
-    fn c_string(path: &Path) -> CString {
-        CString::new(path.as_os_str().as_bytes()).unwrap()
-    }
-
-    // Detaches the tmpfs a test mounted when the test returns, so a panicking assertion cannot leave it behind.
-    struct Teardown<'a>(&'a Path);
-
-    impl Drop for Teardown<'_> {
-        fn drop(&mut self) {
-            detach(self.0);
-        }
+        let _status = mount::unmount(target, mount::UnmountFlags::DETACH);
     }
 }

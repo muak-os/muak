@@ -2,7 +2,7 @@
 
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
 
 use rustix::{io, process};
 
@@ -23,46 +23,33 @@ pub(crate) enum Cloned {
     Child,
     /// The caller is the parent, which now owns the child and its pidfd.
     Parent {
-        /// Raw process identifier of the new child.
-        pid: c_int,
+        /// Process identifier of the new child.
+        pid: process::Pid,
         /// Descriptor that names the new child, always present.
         pidfd: OwnedFd,
     },
 }
 
 pub(crate) fn pipe() -> Result<(OwnedFd, OwnedFd), Errno> {
-    let mut fds = [0_i32; 2];
-    // SAFETY: `fds` holds room for the two descriptors the kernel writes, and the call only touches that array.
-    let result = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
-    check(result)?;
-    // SAFETY: a successful `pipe2` returns two newly owned descriptors that no other value owns yet.
-    let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
-    // SAFETY: the second descriptor is distinct from the first and likewise owned by no other value.
-    let write = unsafe { OwnedFd::from_raw_fd(fds[1]) };
-
-    Ok((read, write))
+    rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).map_err(Errno::from)
 }
 
 pub(crate) fn at_least(fd: OwnedFd, floor: c_int) -> Result<OwnedFd, Errno> {
     if fd.as_raw_fd() >= floor {
         return Ok(fd);
     }
-    // SAFETY: `fcntl` reads the scalar descriptor and the scalar minimum, so no pointer is involved.
-    let result = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, floor) };
-    check(result)?;
-
-    // SAFETY: a successful `F_DUPFD_CLOEXEC` returns a descriptor no other value owns, and dropping `fd` closes the low one the child would otherwise redirect over.
-    Ok(unsafe { OwnedFd::from_raw_fd(result) })
+    // The duplicated descriptor is owned by the returned value, while `fd` drops and closes the low one the child would otherwise redirect over.
+    io::fcntl_dupfd_cloexec(fd.as_fd(), floor).map_err(Errno::from)
 }
 
 pub(crate) fn clone3(cgroup: Option<BorrowedFd<'_>>) -> Result<Cloned, Errno> {
     let mut pidfd_number: c_int = -1;
     // SAFETY: every field of `clone_args` is a plain integer, so an all-zero value is valid.
     let mut args: libc::clone_args = unsafe { core::mem::zeroed() };
-    args.exit_signal = u64::from(libc::SIGCHLD.unsigned_abs());
+    args.exit_signal = u64::from(process::Signal::CHILD.as_raw().unsigned_abs());
     args.flags = CLONE_PIDFD;
-    args.pidfd =
-        u64::try_from((&raw mut pidfd_number).addr()).map_err(|_error| Errno::new(libc::EINVAL))?;
+    args.pidfd = u64::try_from((&raw mut pidfd_number).addr())
+        .map_err(|_error| Errno::from(io::Errno::INVAL))?;
     if let Some(directory) = cgroup {
         args.flags |= CLONE_INTO_CGROUP;
         args.cgroup = u64::from(directory.as_raw_fd().unsigned_abs());
@@ -81,10 +68,11 @@ pub(crate) fn clone3(cgroup: Option<BorrowedFd<'_>>) -> Result<Cloned, Errno> {
     if result == 0 {
         return Ok(Cloned::Child);
     }
-    let pid = c_int::try_from(result).map_err(|_error| Errno::new(libc::EINVAL))?;
+    let raw_pid = c_int::try_from(result).map_err(|_error| Errno::from(io::Errno::INVAL))?;
     if pidfd_number < 0_i32 {
-        return Err(Errno::new(libc::EINVAL));
+        return Err(Errno::from(io::Errno::INVAL));
     }
+    let pid = process::Pid::from_raw(raw_pid).ok_or(Errno::from(io::Errno::INVAL))?;
 
     // SAFETY: the kernel stored a freshly created descriptor number that no other value owns.
     let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd_number) };
@@ -115,15 +103,11 @@ pub(crate) fn redirect(source: c_int, target: c_int) -> Result<(), Errno> {
 }
 
 pub(crate) fn clear_cloexec(fd: c_int) -> Result<(), Errno> {
-    // SAFETY: `fcntl` reads the scalar descriptor and returns the flags as a number, so no pointer is involved.
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-    if flags == -1_i32 {
-        return Err(last());
-    }
-    // SAFETY: `fcntl` takes the descriptor and the scalar flag mask, which keeps every flag the descriptor already carried.
-    let result = unsafe { libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) };
+    // SAFETY: the descriptor is open in the child and stays open across both calls, so borrowing it for their duration is valid.
+    let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+    let flags = io::fcntl_getfd(fd).map_err(Errno::from)?;
 
-    check(result)
+    io::fcntl_setfd(fd, flags & !io::FdFlags::CLOEXEC).map_err(Errno::from)
 }
 
 pub(crate) fn reset_signals() -> Result<(), Errno> {
@@ -164,7 +148,7 @@ pub(crate) fn wait(pid: process::Pid) -> Result<process::WaitStatus, Errno> {
         let outcome = process::waitpid(Some(pid), process::WaitOptions::empty());
         let error = match outcome {
             Ok(Some((_, status))) => return Ok(status),
-            Ok(None) => return Err(Errno::new(libc::ECHILD)),
+            Ok(None) => return Err(Errno::from(io::Errno::CHILD)),
             Err(error) => error,
         };
         if error != io::Errno::INTR {
@@ -177,11 +161,12 @@ pub(crate) fn kill(pid: process::Pid, signal: process::Signal) -> Result<(), Err
     process::kill_process(pid, signal).map_err(Errno::from)
 }
 
-pub(crate) fn reap(raw_pid: c_int) {
+pub(crate) fn reap(pid: process::Pid) {
     loop {
-        // SAFETY: the pid names the child forked by this process, and a null status pointer asks the kernel to discard the value.
-        let result = unsafe { libc::waitpid(raw_pid, core::ptr::null_mut(), 0) };
-        if result >= 0_i32 || last() != Errno::new(libc::EINTR) {
+        let Err(error) = process::waitpid(Some(pid), process::WaitOptions::empty()) else {
+            return;
+        };
+        if error != io::Errno::INTR {
             return;
         }
     }
@@ -210,9 +195,9 @@ fn check(result: c_int) -> Result<(), Errno> {
 }
 
 fn last() -> Errno {
-    // SAFETY: `__errno_location` returns the current thread's errno slot, always a valid readable pointer.
-    let location = unsafe { libc::__errno_location() };
+    let raw = std::io::Error::last_os_error()
+        .raw_os_error()
+        .unwrap_or(io::Errno::IO.raw_os_error());
 
-    // SAFETY: `location` is the valid errno slot returned above.
-    Errno::new(unsafe { *location })
+    Errno::new(raw)
 }
