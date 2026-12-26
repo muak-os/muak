@@ -31,6 +31,7 @@ members = [
     "toolchain/yuki",
 
     "domain/api",
+    "domain/api-http",
     "domain/config",
     "domain/disk",
     "domain/luks-seal",
@@ -40,7 +41,6 @@ members = [
     "libs/tui",
     "libs/sandbox",
     "libs/bytewise",
-    "libs/http2-json",
 
     "libs/network/afpacket-linux",
     "libs/network/dhcp-client",
@@ -114,6 +114,7 @@ yuki = { path = "toolchain/yuki", default-features = false }
 
 ## Domain
 api = { path = "domain/api" }
+api-http = { path = "domain/api-http" }
 config = { path = "domain/config" }
 disk = { path = "domain/disk" }
 luks-seal = { path = "domain/luks-seal" }
@@ -129,7 +130,6 @@ granola-macros = { path = "init/granola-macros" }
 granola-service = { path = "init/granola-service" }
 granola-supervisor = { path = "init/granola-supervisor" }
 granola-unix = { path = "init/granola-unix" }
-http2-json = { path = "libs/http2-json" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 

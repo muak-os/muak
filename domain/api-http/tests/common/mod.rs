@@ -6,7 +6,8 @@ use core::future::Future;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use http2_json::{ApiError, Body, Client};
+use api::error::ApiError;
+use api_http::{Body, Client};
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 use tempfile::TempDir;
@@ -43,7 +44,7 @@ impl TestServer {
         let shutdown = async move {
             let _shutdown_result = shutdown_rx.await;
         };
-        let handle = tokio::spawn(http2_json::server::serve_unix(
+        let handle = tokio::spawn(api_http::server::serve_unix(
             listener, handler, shutdown, on_error,
         ));
         tokio::task::yield_now().await;
@@ -86,7 +87,7 @@ impl TestServer {
 }
 
 pub(crate) async fn connect(path: &Path) -> Client {
-    http2_json::client::connect_unix(path, Duration::from_secs(2))
+    api_http::client::connect_unix(path, Duration::from_secs(2))
         .await
         .expect("client should connect")
 }

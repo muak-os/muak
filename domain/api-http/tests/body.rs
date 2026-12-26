@@ -6,10 +6,10 @@ mod tests {
     use std::path::PathBuf;
 
     use api::error::{ApiError, Code};
+    use api_http::body::{File, Lines};
+    use api_http::{Body, MAX_UPLOAD_BODY};
     use http_body::Body as HttpBody;
     use http_body_util::BodyExt as _;
-    use http2_json::body::{File, Lines};
-    use http2_json::{Body, MAX_UPLOAD_BODY};
     use hyper::body::Bytes;
     use tempfile::TempDir;
     use tokio::sync::mpsc;
@@ -164,8 +164,8 @@ mod tests {
 
         // ACT
         let upload = MAX_UPLOAD_BODY;
-        let json = http2_json::MAX_JSON_BODY;
-        let error = http2_json::MAX_ERROR_BODY;
+        let json = api_http::MAX_JSON_BODY;
+        let error = api_http::MAX_ERROR_BODY;
 
         // ASSERT
         assert_eq!(upload, expected_upload);

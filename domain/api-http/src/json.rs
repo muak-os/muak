@@ -160,7 +160,7 @@ mod tests {
         };
 
         // ASSERT
-        assert_eq!(error.code(), crate::Code::Internal);
+        assert_eq!(error.code(), api::error::Code::Internal);
         assert!(error.message().contains("boom"));
     }
 

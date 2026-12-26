@@ -1,6 +1,6 @@
 [package]
-name = "http2-json"
-description = "Shared HTTP/2 JSON and NDJSON transport helpers"
+name = "api-http"
+description = "Muak API HTTP/2 JSON and NDJSON transport"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

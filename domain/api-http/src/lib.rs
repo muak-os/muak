@@ -1,4 +1,4 @@
-//! Shared HTTP/2 JSON and NDJSON transport helpers.
+//! Muak API HTTP/2 JSON and NDJSON transport helpers.
 
 #![warn(missing_docs)]
 
@@ -11,6 +11,7 @@ pub mod query;
 pub mod server;
 pub mod upload;
 
+use api::error::ApiError;
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response, StatusCode};
 use serde::Serialize;
@@ -25,12 +26,6 @@ pub const MAX_UPLOAD_BODY: u64 = 16 * 1024 * 1024 * 1024;
 
 /// Maximum error response body size read by clients.
 pub const MAX_ERROR_BODY: usize = 64 * 1024;
-
-/// Error code returned by API operations.
-pub type Code = api::error::Code;
-
-/// Error returned by API operations.
-pub type ApiError = api::error::ApiError;
 
 /// Concrete body used by HTTP/2 JSON requests and responses.
 pub type Body = body::Body;
