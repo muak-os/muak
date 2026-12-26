@@ -1,10 +1,10 @@
 //! Process creation, execution, signalling, and reaping syscalls.
 
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
 
-use rustix::{io, process};
+use rustix::io::{Errno as SysErrno, FdFlags};
+use rustix::process::{Pid, Signal, WaitOptions, WaitStatus};
 
 use crate::error::Errno;
 
@@ -24,7 +24,7 @@ pub(crate) enum Cloned {
     /// The caller is the parent, which now owns the child and its pidfd.
     Parent {
         /// Process identifier of the new child.
-        pid: process::Pid,
+        pid: Pid,
         /// Descriptor that names the new child, always present.
         pidfd: OwnedFd,
     },
@@ -39,17 +39,17 @@ pub(crate) fn at_least(fd: OwnedFd, floor: c_int) -> Result<OwnedFd, Errno> {
         return Ok(fd);
     }
     // The duplicated descriptor is owned by the returned value, while `fd` drops and closes the low one the child would otherwise redirect over.
-    io::fcntl_dupfd_cloexec(fd.as_fd(), floor).map_err(Errno::from)
+    rustix::io::fcntl_dupfd_cloexec(fd.as_fd(), floor).map_err(Errno::from)
 }
 
 pub(crate) fn clone3(cgroup: Option<BorrowedFd<'_>>) -> Result<Cloned, Errno> {
     let mut pidfd_number: c_int = -1;
     // SAFETY: every field of `clone_args` is a plain integer, so an all-zero value is valid.
     let mut args: libc::clone_args = unsafe { core::mem::zeroed() };
-    args.exit_signal = u64::from(process::Signal::CHILD.as_raw().unsigned_abs());
+    args.exit_signal = u64::from(Signal::CHILD.as_raw().unsigned_abs());
     args.flags = CLONE_PIDFD;
     args.pidfd = u64::try_from((&raw mut pidfd_number).addr())
-        .map_err(|_error| Errno::from(io::Errno::INVAL))?;
+        .map_err(|_error| Errno::from(SysErrno::INVAL))?;
     if let Some(directory) = cgroup {
         args.flags |= CLONE_INTO_CGROUP;
         args.cgroup = u64::from(directory.as_raw_fd().unsigned_abs());
@@ -68,11 +68,11 @@ pub(crate) fn clone3(cgroup: Option<BorrowedFd<'_>>) -> Result<Cloned, Errno> {
     if result == 0 {
         return Ok(Cloned::Child);
     }
-    let raw_pid = c_int::try_from(result).map_err(|_error| Errno::from(io::Errno::INVAL))?;
+    let raw_pid = c_int::try_from(result).map_err(|_error| Errno::from(SysErrno::INVAL))?;
     if pidfd_number < 0_i32 {
-        return Err(Errno::from(io::Errno::INVAL));
+        return Err(Errno::from(SysErrno::INVAL));
     }
-    let pid = process::Pid::from_raw(raw_pid).ok_or(Errno::from(io::Errno::INVAL))?;
+    let pid = Pid::from_raw(raw_pid).ok_or(Errno::from(SysErrno::INVAL))?;
 
     // SAFETY: the kernel stored a freshly created descriptor number that no other value owns.
     let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd_number) };
@@ -105,9 +105,9 @@ pub(crate) fn redirect(source: c_int, target: c_int) -> Result<(), Errno> {
 pub(crate) fn clear_cloexec(fd: c_int) -> Result<(), Errno> {
     // SAFETY: the descriptor is open in the child and stays open across both calls, so borrowing it for their duration is valid.
     let fd = unsafe { BorrowedFd::borrow_raw(fd) };
-    let flags = io::fcntl_getfd(fd).map_err(Errno::from)?;
+    let flags = rustix::io::fcntl_getfd(fd).map_err(Errno::from)?;
 
-    io::fcntl_setfd(fd, flags & !io::FdFlags::CLOEXEC).map_err(Errno::from)
+    rustix::io::fcntl_setfd(fd, flags & !FdFlags::CLOEXEC).map_err(Errno::from)
 }
 
 pub(crate) fn reset_signals() -> Result<(), Errno> {
@@ -143,30 +143,30 @@ pub(crate) fn restore_signals() -> Result<(), Errno> {
     check(result)
 }
 
-pub(crate) fn wait(pid: process::Pid) -> Result<process::WaitStatus, Errno> {
+pub(crate) fn wait(pid: Pid) -> Result<WaitStatus, Errno> {
     loop {
-        let outcome = process::waitpid(Some(pid), process::WaitOptions::empty());
+        let outcome = rustix::process::waitpid(Some(pid), WaitOptions::empty());
         let error = match outcome {
             Ok(Some((_, status))) => return Ok(status),
-            Ok(None) => return Err(Errno::from(io::Errno::CHILD)),
+            Ok(None) => return Err(Errno::from(SysErrno::CHILD)),
             Err(error) => error,
         };
-        if error != io::Errno::INTR {
+        if error != SysErrno::INTR {
             return Err(Errno::from(error));
         }
     }
 }
 
-pub(crate) fn kill(pid: process::Pid, signal: process::Signal) -> Result<(), Errno> {
-    process::kill_process(pid, signal).map_err(Errno::from)
+pub(crate) fn kill(pid: Pid, signal: Signal) -> Result<(), Errno> {
+    rustix::process::kill_process(pid, signal).map_err(Errno::from)
 }
 
-pub(crate) fn reap(pid: process::Pid) {
+pub(crate) fn reap(pid: Pid) {
     loop {
-        let Err(error) = process::waitpid(Some(pid), process::WaitOptions::empty()) else {
+        let Err(error) = rustix::process::waitpid(Some(pid), WaitOptions::empty()) else {
             return;
         };
-        if error != io::Errno::INTR {
+        if error != SysErrno::INTR {
             return;
         }
     }
@@ -197,7 +197,7 @@ fn check(result: c_int) -> Result<(), Errno> {
 fn last() -> Errno {
     let raw = std::io::Error::last_os_error()
         .raw_os_error()
-        .unwrap_or(io::Errno::IO.raw_os_error());
+        .unwrap_or(SysErrno::IO.raw_os_error());
 
     Errno::new(raw)
 }

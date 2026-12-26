@@ -4,32 +4,29 @@
 
 pub mod error;
 
-use core::ffi;
-use std::io;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 
-use net_sys_linux::device;
-use rustix::fs::{Mode, OFlags, open};
-use rustix::ioctl::{Opcode, Setter, ioctl, opcode};
+use rustix::fs::{Mode, OFlags};
+use rustix::ioctl::{Opcode, Setter, opcode};
 
 use crate::error::Result;
 
 const TUN_DEVICE: &str = "/dev/net/tun";
 
-const IFF_TAP: ffi::c_short = 0x0002;
-const IFF_NO_PI: ffi::c_short = 0x1000;
-const IFF_VNET_HDR: ffi::c_short = 0x4000;
+const IFF_TAP: core::ffi::c_short = 0x0002;
+const IFF_NO_PI: core::ffi::c_short = 0x1000;
+const IFF_VNET_HDR: core::ffi::c_short = 0x4000;
 
-const TUNSETIFF: Opcode = opcode::write::<ffi::c_int>(b'T', 202);
-const TUNSETPERSIST: Opcode = opcode::write::<ffi::c_int>(b'T', 203);
+const TUNSETIFF: Opcode = opcode::write::<core::ffi::c_int>(b'T', 202);
+const TUNSETPERSIST: Opcode = opcode::write::<core::ffi::c_int>(b'T', 203);
 
-const PERSIST: ffi::c_int = 1;
-const NON_PERSIST: ffi::c_int = 0;
+const PERSIST: core::ffi::c_int = 1;
+const NON_PERSIST: core::ffi::c_int = 0;
 
 #[repr(C)]
 struct IfReq {
-    ifr_name: [u8; device::IF_NAME_MAX],
-    ifr_flags: ffi::c_short,
+    ifr_name: [u8; net_sys_linux::device::IF_NAME_MAX],
+    ifr_flags: core::ffi::c_short,
     _padding: [u8; 22],
 }
 
@@ -63,8 +60,8 @@ pub fn delete(name: &str) -> Result<()> {
 }
 
 fn attach(name: &str) -> Result<OwnedFd> {
-    let mut ifr_name = [0_u8; device::IF_NAME_MAX];
-    device::copy(name, &mut ifr_name)?;
+    let mut ifr_name = [0_u8; net_sys_linux::device::IF_NAME_MAX];
+    net_sys_linux::device::copy(name, &mut ifr_name)?;
 
     let ifr = IfReq {
         ifr_name,
@@ -72,8 +69,8 @@ fn attach(name: &str) -> Result<OwnedFd> {
         _padding: [0_u8; 22],
     };
 
-    let fd =
-        open(TUN_DEVICE, OFlags::RDWR | OFlags::CLOEXEC, Mode::empty()).map_err(io::Error::from)?;
+    let fd = rustix::fs::open(TUN_DEVICE, OFlags::RDWR | OFlags::CLOEXEC, Mode::empty())
+        .map_err(std::io::Error::from)?;
 
     let set_iff = unsafe {
         // SAFETY: `Setter::new` packages a plain old data `ifreq` for `TUNSETIFF`.
@@ -81,32 +78,30 @@ fn attach(name: &str) -> Result<OwnedFd> {
     };
     unsafe {
         // SAFETY: The opcode and argument layout match the `TUNSETIFF` ioctl contract.
-        ioctl(&fd, set_iff)
+        rustix::ioctl::ioctl(&fd, set_iff)
     }
-    .map_err(io::Error::from)?;
+    .map_err(std::io::Error::from)?;
 
     Ok(fd)
 }
 
-fn set_persist(fd: BorrowedFd<'_>, persist: ffi::c_int) -> Result<()> {
+fn set_persist(fd: BorrowedFd<'_>, persist: core::ffi::c_int) -> Result<()> {
     let set_persist = unsafe {
         // SAFETY: `Setter::new` packages the persistence flag for `TUNSETPERSIST`.
-        Setter::<TUNSETPERSIST, ffi::c_int>::new(persist)
+        Setter::<TUNSETPERSIST, core::ffi::c_int>::new(persist)
     };
 
     unsafe {
         // SAFETY: The opcode and argument layout match the `TUNSETPERSIST` ioctl contract.
-        ioctl(fd, set_persist)
+        rustix::ioctl::ioctl(fd, set_persist)
     }
-    .map_err(io::Error::from)?;
+    .map_err(std::io::Error::from)?;
 
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use core::mem::size_of;
-
     use super::*;
     use crate::error::TapError;
 

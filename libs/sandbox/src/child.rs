@@ -3,16 +3,10 @@
 use core::ffi::c_char;
 use std::os::fd::{AsRawFd as _, BorrowedFd, RawFd};
 
-use rustix::{io, stdio};
+use rustix::io::Errno as SysErrno;
 
 use crate::error::Errno;
-#[cfg(feature = "mounts")]
-use crate::mount;
-#[cfg(feature = "namespaces")]
-use crate::namespace;
 use crate::policy::Policy;
-#[cfg(feature = "rootfs")]
-use crate::rootfs;
 use crate::stage::Stage;
 #[cfg(feature = "limits")]
 use crate::sys::linux::limits;
@@ -36,7 +30,11 @@ pub(crate) unsafe fn exec(
         fail(report, stage, errno);
     }
 
-    let targets = [stdio::raw_stdin(), stdio::raw_stdout(), stdio::raw_stderr()];
+    let targets = [
+        rustix::stdio::raw_stdin(),
+        rustix::stdio::raw_stdout(),
+        rustix::stdio::raw_stderr(),
+    ];
     for (source, target) in files.into_iter().zip(targets) {
         if source >= 0_i32
             && let Err(errno) = spawn::redirect(source, target)
@@ -69,17 +67,20 @@ fn apply(policy: &Policy<'_>) -> Result<(), Failure> {
 
     #[cfg(feature = "namespaces")]
     if !policy.namespaces.is_empty() {
-        trap(Stage::Namespaces, namespace::apply(policy.namespaces))?;
+        trap(
+            Stage::Namespaces,
+            crate::namespace::apply(policy.namespaces),
+        )?;
     }
 
     #[cfg(feature = "mounts")]
     if !policy.mounts.is_empty() || policy.rootfs.is_some() {
-        trap(Stage::Mounts, mount::apply(policy.mounts))?;
+        trap(Stage::Mounts, crate::mount::apply(policy.mounts))?;
     }
 
     #[cfg(feature = "rootfs")]
     if let Some(root) = policy.rootfs {
-        trap(Stage::Rootfs, rootfs::apply(root))?;
+        trap(Stage::Rootfs, crate::rootfs::apply(root))?;
     }
 
     #[cfg(feature = "limits")]
@@ -119,10 +120,10 @@ fn fail(report: BorrowedFd<'_>, stage: Stage, errno: Errno) -> ! {
     let mut written = 0_usize;
     while written < bytes.len() {
         let remaining = bytes.get(written..).unwrap_or_default();
-        match io::write(report, remaining) {
+        match rustix::io::write(report, remaining) {
             Ok(0) => break,
             Ok(count) => written = written.saturating_add(count),
-            Err(error) if error == io::Errno::INTR => {}
+            Err(error) if error == SysErrno::INTR => {}
             Err(_) => break,
         }
     }
@@ -134,14 +135,13 @@ fn fail(report: BorrowedFd<'_>, stage: Stage, errno: Errno) -> ! {
 #[cfg(test)]
 mod tests {
     use core::alloc::{GlobalAlloc, Layout};
-    use core::mem::size_of;
     use core::sync::atomic::{AtomicUsize, Ordering};
     use std::alloc::System;
     use std::fs::File;
     use std::io::Read as _;
     use std::os::fd::{AsFd as _, OwnedFd};
 
-    use rustix::process;
+    use rustix::process::{Pid, WaitOptions};
 
     use super::*;
     use crate::credentials::{Caps, Id};
@@ -208,10 +208,8 @@ mod tests {
         drop(out_write);
         let report = read_all(read);
         let output = read_all(output);
-        let _reaped = process::waitpid(
-            Some(process::Pid::from_raw(pid).unwrap()),
-            process::WaitOptions::empty(),
-        );
+        let _reaped =
+            rustix::process::waitpid(Some(Pid::from_raw(pid).unwrap()), WaitOptions::empty());
 
         (report, output)
     }
@@ -241,8 +239,8 @@ mod tests {
             return false;
         };
         let denied = matches!(stage, Stage::Namespaces | Stage::Mounts)
-            && (errno.raw() == io::Errno::PERM.raw_os_error()
-                || errno.raw() == io::Errno::ACCESS.raw_os_error());
+            && (errno.raw() == SysErrno::PERM.raw_os_error()
+                || errno.raw() == SysErrno::ACCESS.raw_os_error());
         if denied {
             println!("skipping: the kernel refused the {stage:?} step: {errno}");
         }
@@ -251,22 +249,22 @@ mod tests {
     }
 
     fn identity() -> Id<'static> {
-        let uid = process::geteuid().as_raw();
-        let gid = process::getegid().as_raw();
+        let uid = rustix::process::geteuid().as_raw();
+        let gid = rustix::process::getegid().as_raw();
 
         Id::new(uid, gid)
     }
 
     #[cfg(all(feature = "mounts", feature = "namespaces"))]
     fn runs_as_root() -> bool {
-        process::geteuid().is_root()
+        rustix::process::geteuid().is_root()
     }
 
     #[test]
     fn pre_exec_half_does_not_allocate() {
         // ARRANGE
-        let uid = process::geteuid().as_raw();
-        let gid = process::getegid().as_raw();
+        let uid = rustix::process::geteuid().as_raw();
+        let gid = rustix::process::getegid().as_raw();
         // The kernel validates the count and not the gids, so only an unprivileged run reaches the `setgroups` failure path.
         let groups = [u32::MAX];
         let policy = Policy::new()
@@ -283,7 +281,7 @@ mod tests {
             let after = ALLOCATIONS.load(Ordering::SeqCst);
             let delta = after.saturating_sub(before);
             let bytes = delta.to_le_bytes();
-            let _written = io::write(write.as_fd(), &bytes).unwrap();
+            let _written = rustix::io::write(write.as_fd(), &bytes).unwrap();
             // SAFETY: the child must not run destructors that belong to the parent, so it leaves through `_exit`.
             unsafe {
                 libc::_exit(i32::from(outcome.is_err()));
@@ -293,10 +291,8 @@ mod tests {
         let mut bytes = [0_u8; size_of::<usize>()];
         let mut report = File::from(read);
         report.read_exact(&mut bytes).unwrap();
-        let _reaped = process::waitpid(
-            Some(process::Pid::from_raw(pid).unwrap()),
-            process::WaitOptions::empty(),
-        );
+        let _reaped =
+            rustix::process::waitpid(Some(Pid::from_raw(pid).unwrap()), WaitOptions::empty());
         let delta = usize::from_le_bytes(bytes);
 
         // ASSERT
@@ -335,7 +331,7 @@ mod tests {
         }
         assert_eq!(
             outcome,
-            Some((Stage::Mounts, Errno::new(io::Errno::NOENT.raw_os_error()))),
+            Some((Stage::Mounts, Errno::new(SysErrno::NOENT.raw_os_error()))),
             "the child did not reach the mount step"
         );
     }

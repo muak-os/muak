@@ -3,15 +3,12 @@
 extern crate alloc;
 
 use alloc::ffi::CString;
-use std::fs::{self, File};
+use std::fs::File;
 use std::os::fd::AsRawFd as _;
 use std::path::Path;
 
-use anyhow::{Context as _, Result, anyhow};
-use rustix::fs::sync;
-use rustix::system::{RebootCommand, reboot};
-
-use super::{DIR, snapshot};
+use anyhow::{Context as _, Result};
+use rustix::system::RebootCommand;
 
 #[cfg(target_arch = "x86_64")]
 const SYS_FILE_LOAD: core::ffi::c_long = 320;
@@ -24,31 +21,32 @@ const SYS_FILE_LOAD: core::ffi::c_long = 294;
 
 /// Loads the staged kernel via kexec and reboots into it.
 pub(crate) fn run(update_id: &str) -> Result<()> {
-    let update_dir = Path::new(DIR);
+    let update_dir = Path::new(super::DIR);
     let kernel_path = update_dir.join("assets").join("kernel");
     let initrd_path = update_dir.join("assets").join("initramfs");
 
     if let Err(error) = load(&kernel_path, &initrd_path, update_id) {
         let reason = format!("kexec load failed: {error}");
-        revert_config(update_id, &snapshot::path(), &reason);
+        revert_config(update_id, &super::snapshot::path(), &reason);
 
         return Err(error).context("Failed to load new kernel with kexec");
     }
 
     kmsg::info!("kexec booting into update {update_id}");
-    if let Err(error) = reboot(RebootCommand::Kexec) {
+    if let Err(error) = rustix::system::reboot(RebootCommand::Kexec) {
         let reason = format!("kexec reboot failed: {error}");
-        revert_config(update_id, &snapshot::path(), &reason);
-        return Err(anyhow!("Failed to execute new kernel: {error}"));
+        revert_config(update_id, &super::snapshot::path(), &reason);
+        return Err(anyhow::anyhow!("Failed to execute new kernel: {error}"));
     }
 
-    Err(anyhow!("Kexec reboot returned unexpectedly"))
+    Err(anyhow::anyhow!("Kexec reboot returned unexpectedly"))
 }
 
 fn revert_config(update_id: &str, snapshot_path: &Path, reason: &str) {
     let failed_version = medium::version().unwrap_or_else(|_| "unknown".to_owned());
 
-    if let Err(revert_error) = snapshot::restore(update_id, snapshot_path, &failed_version, reason)
+    if let Err(revert_error) =
+        super::snapshot::restore(update_id, snapshot_path, &failed_version, reason)
     {
         kmsg::error!("Failed to revert config after kexec failure: {revert_error:#}");
     }
@@ -73,16 +71,16 @@ fn load(kernel_path: &Path, initrd_path: &Path, update_id: &str) -> Result<()> {
 
     if res != 0 {
         let errno = std::io::Error::last_os_error();
-        return Err(anyhow!("Failed to load new kernel: {errno}"));
+        return Err(anyhow::anyhow!("Failed to load new kernel: {errno}"));
     }
 
-    sync();
+    rustix::fs::sync();
 
     Ok(())
 }
 
 fn add_cmdline_update_marker(update_id: &str) -> Result<CString> {
-    let cmdline = fs::read_to_string("/proc/cmdline")
+    let cmdline = std::fs::read_to_string("/proc/cmdline")
         .unwrap_or_default()
         .trim()
         .to_owned();
@@ -94,5 +92,5 @@ fn add_cmdline_update_marker(update_id: &str) -> Result<CString> {
         .join(" ");
 
     CString::new(format!("{filtered_cmdline} muak.update_id={update_id}"))
-        .map_err(|err| anyhow!("Kernel cmdline contains interior NUL: {err}"))
+        .map_err(|err| anyhow::anyhow!("Kernel cmdline contains interior NUL: {err}"))
 }

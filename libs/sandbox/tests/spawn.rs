@@ -11,24 +11,21 @@ mod tests {
     use std::os::fd::AsFd as _;
     use std::os::unix::process::ExitStatusExt as _;
 
-    use rustix::{io, process};
     use sandbox::error::{Mechanism, Result, SandboxError};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{self, Child, Cmd, Signal};
-
-    use crate::common;
+    use sandbox::spawn::{Child, Cmd, Signal};
 
     const ENOENT: i32 = 2;
     const EBADF: i32 = 9;
 
     fn spawn_under(policy: &Policy<'_>, cmd: &Cmd<'_>) -> Result<Child> {
         let resolved = policy.resolve(&Capabilities::empty())?;
-        spawn::run(&resolved, cmd, None)
+        sandbox::spawn::run(&resolved, cmd, None)
     }
 
     fn identity() -> Policy<'static> {
-        Policy::new().id(common::identity())
+        Policy::new().id(crate::common::identity())
     }
 
     #[test]
@@ -141,11 +138,11 @@ mod tests {
         let cmd = Cmd::new(c"/bin/sh", &argv, &[]);
         // The pidfd comes from `clone3`, so it does not depend on a probed capability.
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
-        let child = spawn::run(&resolved, &cmd, None).unwrap();
+        let child = sandbox::spawn::run(&resolved, &cmd, None).unwrap();
 
         // ACT
-        let flags = io::fcntl_getfd(child.pidfd());
-        let sent = process::pidfd_send_signal(child.pidfd(), process::Signal::TERM);
+        let flags = rustix::io::fcntl_getfd(child.pidfd());
+        let sent = rustix::process::pidfd_send_signal(child.pidfd(), Signal::TERM);
         let status = child.wait().unwrap();
 
         // ASSERT
@@ -159,7 +156,7 @@ mod tests {
         );
         assert_eq!(
             status.signal(),
-            Some(process::Signal::TERM.as_raw()),
+            Some(Signal::TERM.as_raw()),
             "the signal went somewhere other than the child"
         );
     }
@@ -177,7 +174,7 @@ mod tests {
         let status = child.wait().unwrap();
 
         // ASSERT
-        assert_eq!(status.signal(), Some(process::Signal::KILL.as_raw()));
+        assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
     }
 
     #[test]
@@ -227,8 +224,8 @@ mod tests {
 
     fn storm() {
         for _ in 0_i32..5_000_i32 {
-            let pid = process::getpid();
-            process::kill_process(pid, process::Signal::USR1).unwrap();
+            let pid = rustix::process::getpid();
+            rustix::process::kill_process(pid, Signal::USR1).unwrap();
         }
     }
 
@@ -254,7 +251,7 @@ mod tests {
         // SAFETY: `action` is initialized and outlives the call; a null old action asks the kernel to skip the previous handler.
         let result = unsafe {
             libc::sigaction(
-                process::Signal::USR1.as_raw(),
+                Signal::USR1.as_raw(),
                 &raw const action,
                 core::ptr::null_mut(),
             )

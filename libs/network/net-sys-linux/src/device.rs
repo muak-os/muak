@@ -1,7 +1,5 @@
 //! Interface name buffers and `SO_BINDTODEVICE` binding.
 
-use core::ffi;
-use std::io;
 use std::os::fd::{AsRawFd as _, BorrowedFd};
 
 use crate::error::{NetSysError, Result};
@@ -46,7 +44,7 @@ pub fn bind(fd: BorrowedFd<'_>, device: &str) -> Result<()> {
             fd.as_raw_fd(),
             libc::SOL_SOCKET,
             libc::SO_BINDTODEVICE,
-            name.as_ptr().cast::<ffi::c_void>(),
+            name.as_ptr().cast::<core::ffi::c_void>(),
             length,
         )
     };
@@ -54,7 +52,7 @@ pub fn bind(fd: BorrowedFd<'_>, device: &str) -> Result<()> {
     if result == 0 {
         Ok(())
     } else {
-        Err(NetSysError::Io(io::Error::last_os_error()))
+        Err(NetSysError::Io(std::io::Error::last_os_error()))
     }
 }
 

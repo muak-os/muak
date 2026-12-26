@@ -1,7 +1,5 @@
 //! Shared rtnetlink connection creation, requests, and replies.
 
-use std::io;
-
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use net_sys_linux::error::NetSysError;
@@ -13,7 +11,6 @@ use netlink_sys::{AsyncSocket as _, TokioSocket};
 use netmodel::Name;
 use rustix::io::Errno;
 
-use crate::cache;
 use crate::error::{Result, TokioError};
 
 const RTNLGRP_LINK: u32 = 1;
@@ -88,7 +85,7 @@ pub(crate) async fn links(handle: &Handle) -> Result<Vec<netmodel::Link>> {
 
 /// Forgets the cached index of `name` and reports `NotFound` when `result` says the link no longer exists.
 pub(crate) async fn forget_absent(
-    indices: &cache::Index,
+    indices: &crate::cache::Index,
     name: &Name,
     result: Result<()>,
 ) -> Result<()> {
@@ -102,7 +99,7 @@ pub(crate) async fn forget_absent(
 }
 
 /// Returns whether `error` reports that the targeted link no longer exists.
-pub(crate) fn is_missing(error: &io::Error) -> bool {
+pub(crate) fn is_missing(error: &std::io::Error) -> bool {
     error
         .raw_os_error()
         .is_some_and(|code| MISSING_LINK.contains(&code))
@@ -135,12 +132,12 @@ fn kernel() -> SocketAddr {
     SocketAddr::new(0, 0)
 }
 
-fn request_error(error: Error<Protocol>) -> io::Error {
+fn request_error(error: Error<Protocol>) -> std::io::Error {
     match error {
         Error::ConnectionClosed => {
-            io::Error::new(io::ErrorKind::BrokenPipe, "netlink connection closed")
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "netlink connection closed")
         }
-        Error::NetlinkError(_message) => io::Error::other("netlink rejected the request"),
+        Error::NetlinkError(_message) => std::io::Error::other("netlink rejected the request"),
         Error::SocketIo(error) => error,
     }
 }
@@ -197,7 +194,7 @@ mod tests {
         let error = request_error(error);
 
         // ASSERT
-        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
         assert_eq!(error.to_string(), "netlink connection closed");
     }
 
@@ -210,7 +207,7 @@ mod tests {
             Errno::NODEV.raw_os_error(),
         ] {
             // ARRANGE
-            let error = TokioError::Io(io::Error::from_raw_os_error(code));
+            let error = TokioError::Io(std::io::Error::from_raw_os_error(code));
 
             // ACT
             let result = tolerate(Err(error), ALREADY_ABSENT);
@@ -223,10 +220,12 @@ mod tests {
     #[test]
     fn present_errno_is_tolerated_only_by_the_present_set() {
         // ARRANGE
-        let present_error =
-            TokioError::Io(io::Error::from_raw_os_error(Errno::EXIST.raw_os_error()));
-        let absent_error =
-            TokioError::Io(io::Error::from_raw_os_error(Errno::EXIST.raw_os_error()));
+        let present_error = TokioError::Io(std::io::Error::from_raw_os_error(
+            Errno::EXIST.raw_os_error(),
+        ));
+        let absent_error = TokioError::Io(std::io::Error::from_raw_os_error(
+            Errno::EXIST.raw_os_error(),
+        ));
 
         // ACT
         let present = tolerate(Err(present_error), ALREADY_PRESENT);
@@ -243,7 +242,9 @@ mod tests {
     #[test]
     fn unrelated_errno_is_propagated() {
         // ARRANGE
-        let error = TokioError::Io(io::Error::from_raw_os_error(Errno::PERM.raw_os_error()));
+        let error = TokioError::Io(std::io::Error::from_raw_os_error(
+            Errno::PERM.raw_os_error(),
+        ));
 
         // ACT
         let result = tolerate(Err(error), ALREADY_ABSENT);
@@ -258,7 +259,7 @@ mod tests {
     #[test]
     fn error_without_raw_errno_is_propagated() {
         // ARRANGE
-        let error = TokioError::Io(io::Error::from(io::ErrorKind::Other));
+        let error = TokioError::Io(std::io::Error::from(std::io::ErrorKind::Other));
 
         // ACT
         let result = tolerate(Err(error), ALREADY_ABSENT);

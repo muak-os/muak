@@ -7,19 +7,15 @@ mod common;
 #[cfg(test)]
 mod tests {
     use core::sync::atomic::{AtomicU32, Ordering};
-    use std::fs;
     use std::os::unix::process::ExitStatusExt as _;
     use std::path::Path;
 
-    use rustix::process;
     use sandbox::cgroup::Limits;
     use sandbox::cgroup::v2::Tree;
     use sandbox::error::{Mechanism, SandboxError};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{self, Child, Cmd};
-
-    use crate::common;
+    use sandbox::spawn::{Child, Cmd, Signal};
 
     const ROOT: &str = "/sys/fs/cgroup";
     const SLEEP: &[&core::ffi::CStr] = &[c"/bin/sleep", c"30"];
@@ -95,7 +91,7 @@ mod tests {
         tree.remove().unwrap();
         assert_eq!(
             status.signal(),
-            Some(process::Signal::KILL.as_raw()),
+            Some(Signal::KILL.as_raw()),
             "cgroup.kill did not kill the child"
         );
     }
@@ -117,7 +113,7 @@ mod tests {
         // ASSERT
         child.kill().unwrap();
         child.wait().unwrap();
-        fs::remove_dir(&path).unwrap();
+        std::fs::remove_dir(&path).unwrap();
         assert!(
             result.is_err(),
             "removing a cgroup that still holds a process must fail"
@@ -231,15 +227,15 @@ mod tests {
 
     // Spawns a sleeping child inside `tree`, which proves placement by birth rather than by a write to `cgroup.procs`.
     fn spawn_in(tree: &Tree<'_>) -> Child {
-        let policy = Policy::new().id(common::identity());
+        let policy = Policy::new().id(crate::common::identity());
         let cmd = Cmd::new(c"/bin/sleep", SLEEP, &[]);
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
         let fd = tree.fd().unwrap();
-        spawn::run(&resolved, &cmd, Some(fd)).unwrap()
+        sandbox::spawn::run(&resolved, &cmd, Some(fd)).unwrap()
     }
 
     fn read(path: &Path) -> String {
-        match fs::read_to_string(path) {
+        match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) => panic!("{} is unreadable: {error}", path.display()),
         }
@@ -253,9 +249,9 @@ mod tests {
     // A test process can run as root and still sit in a container whose cgroup hierarchy is read only or absent, which is a skip.
     fn writable() -> bool {
         let probe = Path::new(ROOT).join(unique("probe"));
-        match fs::create_dir_all(&probe) {
+        match std::fs::create_dir_all(&probe) {
             Ok(()) => {
-                let _unused = fs::remove_dir(&probe);
+                let _unused = std::fs::remove_dir(&probe);
                 true
             }
             Err(error) => {
