@@ -4,6 +4,7 @@
 
 pub mod error;
 
+use core::ffi;
 use std::io;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 
@@ -15,20 +16,20 @@ use crate::error::Result;
 
 const TUN_DEVICE: &str = "/dev/net/tun";
 
-const IFF_TAP: libc::c_short = 0x0002;
-const IFF_NO_PI: libc::c_short = 0x1000;
-const IFF_VNET_HDR: libc::c_short = 0x4000;
+const IFF_TAP: ffi::c_short = 0x0002;
+const IFF_NO_PI: ffi::c_short = 0x1000;
+const IFF_VNET_HDR: ffi::c_short = 0x4000;
 
-const TUNSETIFF: Opcode = opcode::write::<libc::c_int>(b'T', 202);
-const TUNSETPERSIST: Opcode = opcode::write::<libc::c_int>(b'T', 203);
+const TUNSETIFF: Opcode = opcode::write::<ffi::c_int>(b'T', 202);
+const TUNSETPERSIST: Opcode = opcode::write::<ffi::c_int>(b'T', 203);
 
-const PERSIST: libc::c_int = 1;
-const NON_PERSIST: libc::c_int = 0;
+const PERSIST: ffi::c_int = 1;
+const NON_PERSIST: ffi::c_int = 0;
 
 #[repr(C)]
 struct IfReq {
     ifr_name: [u8; device::IF_NAME_MAX],
-    ifr_flags: libc::c_short,
+    ifr_flags: ffi::c_short,
     _padding: [u8; 22],
 }
 
@@ -87,10 +88,10 @@ fn attach(name: &str) -> Result<OwnedFd> {
     Ok(fd)
 }
 
-fn set_persist(fd: BorrowedFd<'_>, persist: libc::c_int) -> Result<()> {
+fn set_persist(fd: BorrowedFd<'_>, persist: ffi::c_int) -> Result<()> {
     let set_persist = unsafe {
         // SAFETY: `Setter::new` packages the persistence flag for `TUNSETPERSIST`.
-        Setter::<TUNSETPERSIST, libc::c_int>::new(persist)
+        Setter::<TUNSETPERSIST, ffi::c_int>::new(persist)
     };
 
     unsafe {

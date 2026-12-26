@@ -2,6 +2,9 @@
 
 use std::io;
 
+use rustix::io::Errno;
+use rustix::net;
+
 use crate::device::{self, IF_NAME_MAX};
 use crate::error::{NetSysError, Result};
 
@@ -15,19 +18,21 @@ pub fn resolve(name: &netmodel::Name) -> Result<u32> {
     let mut buffer = [0_u8; IF_NAME_MAX];
     device::copy(name.as_str(), &mut buffer)?;
 
-    // SAFETY: `buffer` holds a NUL terminated interface name and the pointer is valid for the call.
-    let index = unsafe { libc::if_nametoindex(buffer.as_ptr().cast()) };
-    if index == 0 {
-        return Err(missing(name, io::Error::last_os_error()));
-    }
+    let socket = net::socket_with(
+        net::AddressFamily::UNIX,
+        net::SocketType::DGRAM,
+        net::SocketFlags::CLOEXEC,
+        None,
+    )
+    .map_err(|error| NetSysError::Io(io::Error::from(error)))?;
 
-    Ok(index)
+    net::netdevice::name_to_index(&socket, name.as_str()).map_err(|error| missing(name, error))
 }
 
-fn missing(name: &netmodel::Name, error: io::Error) -> NetSysError {
-    match error.raw_os_error() {
-        Some(libc::ENODEV | libc::ENXIO) => NetSysError::NotFound(*name),
-        _ => NetSysError::Io(error),
+fn missing(name: &netmodel::Name, error: Errno) -> NetSysError {
+    match error {
+        Errno::NODEV | Errno::NXIO => NetSysError::NotFound(*name),
+        error => NetSysError::Io(io::Error::from(error)),
     }
 }
 

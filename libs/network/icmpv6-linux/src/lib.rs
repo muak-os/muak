@@ -4,6 +4,7 @@
 
 pub mod error;
 
+use core::ffi;
 use core::mem::size_of;
 use core::net::{Ipv6Addr, SocketAddrV6};
 use std::io;
@@ -16,7 +17,7 @@ use rustix::net::ipproto;
 
 use crate::error::{Icmpv6Error, Result};
 
-const ICMP6_FILTER: libc::c_int = 1;
+const ICMP6_FILTER: ffi::c_int = 1;
 const FILTER_WORDS: usize = 8;
 const ALLOW_ALL: u32 = 0;
 
@@ -84,8 +85,7 @@ pub fn recv(fd: BorrowedFd<'_>, buf: &mut [u8]) -> Result<(usize, Option<Ipv6Add
 }
 
 fn apply_filter(fd: BorrowedFd<'_>, filter: &Filter) -> Result<()> {
-    let length = libc::socklen_t::try_from(size_of::<Filter>())
-        .map_err(|_error| Icmpv6Error::InvalidFilter)?;
+    let length = u32::try_from(size_of::<Filter>()).map_err(|_error| Icmpv6Error::InvalidFilter)?;
 
     // SAFETY: `filter` is a fully initialized `icmp6_filter` of `length` bytes and `fd` is a socket.
     let result = unsafe {
@@ -93,7 +93,7 @@ fn apply_filter(fd: BorrowedFd<'_>, filter: &Filter) -> Result<()> {
             fd.as_raw_fd(),
             libc::IPPROTO_ICMPV6,
             ICMP6_FILTER,
-            core::ptr::from_ref(filter).cast::<libc::c_void>(),
+            core::ptr::from_ref(filter).cast::<ffi::c_void>(),
             length,
         )
     };

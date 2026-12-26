@@ -2,6 +2,7 @@
 
 use net_sys_linux::error::NetSysError;
 use netmodel::Name;
+use rustix::io::Errno;
 
 use crate::error::TokioError;
 use crate::{cache, control};
@@ -73,7 +74,9 @@ impl net_runtime::Link for super::Tokio {
         let replies =
             match control::collect(&self.link, netlink_linux::request::get_link(index)).await {
                 Ok(replies) => replies,
-                Err(TokioError::Io(error)) if error.raw_os_error() == Some(libc::ENODEV) => {
+                Err(TokioError::Io(error))
+                    if error.raw_os_error() == Some(Errno::NODEV.raw_os_error()) =>
+                {
                     self.indices.forget(name).await;
                     return Ok(None);
                 }

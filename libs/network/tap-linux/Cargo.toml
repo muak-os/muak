@@ -10,7 +10,6 @@ categories = ["network-programming", "os::linux-apis"]
 
 [dependencies]
 # System/platform APIs
-libc = { workspace = true }
 rustix = { workspace = true }
 
 # Internal

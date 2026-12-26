@@ -50,6 +50,8 @@ pub type Result<T> = core::result::Result<T, NetSysError>;
 
 #[cfg(test)]
 mod tests {
+    use rustix::io::Errno;
+
     use super::*;
 
     #[test]
@@ -100,7 +102,7 @@ mod tests {
     #[test]
     fn io_conversion_keeps_the_source_kind() {
         // ARRANGE
-        let error = NetSysError::Io(io::Error::from_raw_os_error(libc::EPERM));
+        let error = NetSysError::Io(io::Error::from_raw_os_error(Errno::PERM.raw_os_error()));
 
         // ACT
         let error = io::Error::from(error);

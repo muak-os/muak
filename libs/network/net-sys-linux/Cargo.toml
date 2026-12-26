@@ -15,6 +15,7 @@ thiserror = { workspace = true }
 # Networking
 getrandom = { workspace = true }
 libc = { workspace = true }
+rustix = { workspace = true, features = ["net"] }
 
 # Internal
 net-runtime = { workspace = true }
