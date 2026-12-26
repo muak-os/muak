@@ -4,21 +4,23 @@ mod common;
 
 #[cfg(test)]
 mod tests {
-    use core::future::pending;
+    use core::future;
 
     use http_body_util::Empty;
     use hyper::Request;
     use hyper::body::Bytes;
     use hyper::client::conn::http2;
     use hyper_util::rt::{TokioExecutor, TokioIo};
-    use tls::client::{Connector, Stream};
-    use tls::server::Acceptor;
-    use tls::tofu::State;
+    use tls_client::client::{Connector, Stream};
+    use tls_client::tofu::State;
+    use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
 
     use crate::common;
 
     const PROTECTED_PATH: &str = "/muak.auth.v1.AuthService/ListPendingCsrs";
+    const ALPN_H2: &[u8] = b"h2";
+    const ALPN: &[&[u8]] = &[ALPN_H2];
 
     async fn accept_fingerprint(listener: TcpListener, acceptor: Acceptor) -> Option<String> {
         let (stream, _peer) = listener.accept().await.ok()?;
@@ -33,12 +35,13 @@ mod tests {
             material.ca_pem.as_bytes(),
             material.client_cert_pem.as_bytes(),
             material.client_key_pem.as_bytes(),
+            ALPN,
         )
         .expect("mTLS client connector")
     }
 
     async fn serve(listener: TcpListener, acceptor: Acceptor) {
-        apid::run(&listener, &acceptor, pending::<()>(), false).await;
+        apid::run(&listener, &acceptor, future::pending::<()>(), false).await;
     }
 
     async fn grpc_status(stream: Stream, path: &str) -> String {
@@ -88,7 +91,7 @@ mod tests {
         let addr = listener.local_addr().expect("local addr").to_string();
         let server = tokio::spawn(serve(listener, acceptor));
         let connector =
-            Connector::tofu(&addr, State::default(), None).expect("TOFU client connector");
+            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU client connector");
 
         // ACT
         let stream = connector.connect().await.expect("TLS connect");
@@ -121,7 +124,7 @@ mod tests {
         let probe_connector = mtls_connector(&probe_addr, &material);
         let mtls = mtls_connector(&addr, &material);
         let anonymous =
-            Connector::tofu(&addr, State::default(), None).expect("TOFU client connector");
+            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU client connector");
 
         // ACT
         let probe_stream = probe_connector.connect().await.expect("probe mTLS connect");

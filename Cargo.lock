@@ -118,7 +118,8 @@ dependencies = [
  "pki",
  "tempfile",
  "thiserror",
- "tls",
+ "tls-client",
+ "tls-server",
  "tokio",
 ]
 
@@ -1553,7 +1554,8 @@ dependencies = [
  "prost",
  "protox",
  "tempfile",
- "tls",
+ "tls-client",
+ "tls-server",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -2673,7 +2675,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "tls"
+name = "tls-client"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "pki",
+ "rustls",
+ "tempfile",
+ "tls-server",
+ "tokio",
+ "tokio-rustls",
+ "x509-cert",
+]
+
+[[package]]
+name = "tls-server"
 version = "0.0.0"
 dependencies = [
  "anyhow",
@@ -2682,7 +2698,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-rustls",
- "x509-cert",
 ]
 
 [[package]]

@@ -1,17 +1,12 @@
-//! Shared TLS, mTLS, and TOFU policy for Muak clients and servers.
+//! Reusable TLS server acceptor with mTLS client certificate extraction.
 
 extern crate alloc;
 
-pub mod client;
 pub mod server;
-pub mod tofu;
 
 use alloc::sync::Arc;
 
 use rustls::crypto::{CryptoProvider, ring};
-
-// ALPN protocol advertised by both client and server configs.
-const ALPN_H2: &[u8] = b"h2";
 
 /// Checks if an error or any of its causes indicates a TLS failure.
 ///

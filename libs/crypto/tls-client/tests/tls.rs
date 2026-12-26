@@ -1,4 +1,4 @@
-//! Integration tests for TLS config loading, TOFU/pinning, ALPN, mTLS, and errors.
+//! Integration tests for TLS client behavior and TLS error classification.
 
 mod common;
 
@@ -9,13 +9,15 @@ mod tests {
     use anyhow::Context as _;
     use rustls::client::danger::ServerCertVerifier as _;
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-    use tempfile::NamedTempFile;
-    use tls::client::{self, Connector, Stream as ClientStream};
-    use tls::server::{self, Acceptor, Stream as ServerStream};
-    use tls::tofu::{State, Verifier};
+    use tls_client::client::{self, Connector, Stream as ClientStream};
+    use tls_client::tofu::{State, Verifier};
+    use tls_server::server::{self, Acceptor, Stream as ServerStream};
     use tokio::net::TcpListener;
 
     use crate::common::{Material, material, path, write_pem};
+
+    const ALPN_H2: &[u8] = b"h2";
+    const ALPN: &[&[u8]] = &[ALPN_H2];
 
     async fn bind() -> (TcpListener, String) {
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -40,75 +42,29 @@ mod tests {
 
     fn loaded_acceptor(
         material: &Material,
-    ) -> (Acceptor, NamedTempFile, NamedTempFile, NamedTempFile) {
+    ) -> (
+        Acceptor,
+        tempfile::NamedTempFile,
+        tempfile::NamedTempFile,
+        tempfile::NamedTempFile,
+    ) {
         let ca = write_pem(&material.ca_pem);
         let cert = write_pem(&material.server_cert_pem);
         let key = write_pem(&material.server_key_pem);
-        let acceptor = Acceptor::load(path(&ca), path(&cert), path(&key)).expect("load TLS config");
+        let acceptor =
+            Acceptor::load(path(&ca), path(&cert), path(&key), ALPN).expect("load TLS config");
         (acceptor, ca, cert, key)
-    }
-
-    #[test]
-    fn generates_ephemeral_config() {
-        // ARRANGE
-
-        // ACT
-        let result = Acceptor::ephemeral();
-
-        // ASSERT
-        assert!(
-            result.is_ok(),
-            "ephemeral config generation failed: {:?}",
-            result.err()
-        );
-    }
-
-    #[test]
-    fn loads_config_with_valid_paths() {
-        // ARRANGE
-        let material = material();
-        let ca = write_pem(&material.ca_pem);
-        let cert = write_pem(&material.server_cert_pem);
-        let key = write_pem(&material.server_key_pem);
-
-        // ACT
-        let result = Acceptor::load(path(&ca), path(&cert), path(&key));
-
-        // ASSERT
-        assert!(
-            result.is_ok(),
-            "valid TLS config should load: {:?}",
-            result.err()
-        );
-    }
-
-    #[test]
-    fn load_config_with_missing_ca_fails() {
-        // ARRANGE
-        let ca_path = "/nonexistent/ca.crt";
-        let server_cert_path = "/nonexistent/server.crt";
-        let server_key_path = "/nonexistent/server.key";
-
-        // ACT
-        let result = Acceptor::load(ca_path, server_cert_path, server_key_path);
-
-        // ASSERT
-        let Err(error) = result else {
-            panic!("missing CA cert should fail");
-        };
-        assert!(
-            error.to_string().contains("CA certificate"),
-            "error should mention CA certificate: {error}"
-        );
     }
 
     #[test]
     fn verifier_captures_fingerprint_and_enforces_pin() {
         // ARRANGE
         let material = material();
-        let cert_der = CertificateDer::from(material.ca_cert_der.clone());
-        let server_name = ServerName::try_from("muak-server").expect("server name");
-        let expected = pki::cert::compute_fingerprint_der(&material.ca_cert_der);
+        let ca_cert = pki::pem::decode_cert(&material.ca_pem).expect("decode CA cert");
+        let ca_cert_der = x509_cert::der::Encode::to_der(&ca_cert).expect("encode CA cert DER");
+        let cert_der = CertificateDer::from(ca_cert_der.clone());
+        let server_name = ServerName::try_from("test-server").expect("server name");
+        let expected = pki::cert::compute_fingerprint_der(&ca_cert_der);
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
         let mismatch_state = State::default();
         let mismatch = Verifier::new(mismatch_state.clone(), Some(wrong));
@@ -140,31 +96,30 @@ mod tests {
     #[tokio::test]
     async fn tofu_handshake_captures_fingerprint_and_respects_pin() {
         // ARRANGE
-        let acceptor = Acceptor::ephemeral().expect("ephemeral acceptor");
+        let material = material();
+        let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
         let (listener, addr) = bind().await;
         let state = State::default();
-        let connector = Connector::tofu(&addr, state.clone(), None).expect("TOFU connector");
+        let connector = Connector::tofu(&addr, state.clone(), None, ALPN).expect("TOFU connector");
 
         // ACT
         let (client_result, server_result) = handshake(&connector, &listener, &acceptor).await;
         let fingerprint = state.fingerprint().map(str::to_owned);
-        let pinned_connector = Connector::tofu(&addr, State::default(), fingerprint.as_deref())
-            .expect("pinned connector");
+        let pinned_connector =
+            Connector::tofu(&addr, State::default(), fingerprint.as_deref(), ALPN)
+                .expect("pinned connector");
         let (pinned_client, pinned_server) =
             handshake(&pinned_connector, &listener, &acceptor).await;
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
-        let mismatch_connector =
-            Connector::tofu(&addr, State::default(), Some(wrong)).expect("mismatch connector");
+        let mismatch_connector = Connector::tofu(&addr, State::default(), Some(wrong), ALPN)
+            .expect("mismatch connector");
         let (mismatch_client, _mismatch_server) =
             handshake(&mismatch_connector, &listener, &acceptor).await;
 
         // ASSERT
         let client_stream = client_result.expect("TOFU client handshake");
         let server_stream = server_result.expect("TOFU server handshake");
-        assert_eq!(
-            client_stream.get_ref().1.alpn_protocol(),
-            Some(b"h2".as_slice())
-        );
+        assert_eq!(client_stream.get_ref().1.alpn_protocol(), Some(ALPN_H2));
         assert!(server_stream.client_fingerprint().is_none());
         let fingerprint = fingerprint.expect("fingerprint captured");
         assert_eq!(fingerprint.len(), 64);
@@ -193,10 +148,11 @@ mod tests {
         let (listener, addr) = bind().await;
         let connector = Connector::mtls(
             &addr,
-            "muak-server",
+            "test-server",
             material.ca_pem.as_bytes(),
             material.client_cert_pem.as_bytes(),
             material.client_key_pem.as_bytes(),
+            ALPN,
         )
         .expect("mTLS connector");
 
@@ -206,10 +162,7 @@ mod tests {
         // ASSERT
         let client_stream = client_result.expect("mTLS client handshake");
         let server_stream = server_result.expect("mTLS server handshake");
-        assert_eq!(
-            client_stream.get_ref().1.alpn_protocol(),
-            Some(b"h2".as_slice())
-        );
+        assert_eq!(client_stream.get_ref().1.alpn_protocol(), Some(ALPN_H2));
         assert_eq!(
             server_stream.client_fingerprint(),
             Some(material.client_fingerprint.as_str())
@@ -226,7 +179,8 @@ mod tests {
         let material = material();
         let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
         let (listener, addr) = bind().await;
-        let connector = Connector::tofu(&addr, State::default(), None).expect("TOFU connector");
+        let connector =
+            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU connector");
 
         // ACT
         let (client_result, server_result) = handshake(&connector, &listener, &acceptor).await;
@@ -234,10 +188,7 @@ mod tests {
         // ASSERT
         let client_stream = client_result.expect("unauthenticated client handshake");
         let server_stream = server_result.expect("server allows unauthenticated client");
-        assert_eq!(
-            client_stream.get_ref().1.alpn_protocol(),
-            Some(b"h2".as_slice())
-        );
+        assert_eq!(client_stream.get_ref().1.alpn_protocol(), Some(ALPN_H2));
         assert!(server_stream.client_fingerprint().is_none());
         assert!(server_stream.client_certificate().is_none());
     }
@@ -257,8 +208,8 @@ mod tests {
         let closed_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind closed port");
         let closed_addr = closed_listener.local_addr().expect("closed local addr");
         drop(closed_listener);
-        let connector =
-            Connector::tofu(&closed_addr.to_string(), State::default(), None).expect("connector");
+        let connector = Connector::tofu(&closed_addr.to_string(), State::default(), None, ALPN)
+            .expect("connector");
 
         // ACT
         let actual_transport_error = connector

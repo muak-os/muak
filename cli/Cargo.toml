@@ -34,11 +34,12 @@ hyper-util = { workspace = true }
 # Internal
 pki = { workspace = true }
 config = { workspace = true }
-tls = { workspace = true }
+tls-client = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tls-server = { workspace = true }
 
 [build-dependencies]
 tonic-prost-build = { workspace = true }
