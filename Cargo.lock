@@ -116,12 +116,10 @@ dependencies = [
  "hyper-util",
  "kmsg",
  "pki",
- "rustls",
  "tempfile",
  "thiserror",
+ "tls",
  "tokio",
- "tokio-rustls",
- "x509-cert",
 ]
 
 [[package]]
@@ -1554,10 +1552,9 @@ dependencies = [
  "pki",
  "prost",
  "protox",
- "rustls",
  "tempfile",
+ "tls",
  "tokio",
- "tokio-rustls",
  "tokio-stream",
  "tonic",
  "tonic-prost",
@@ -2673,6 +2670,19 @@ dependencies = [
  "granola-service",
  "rustix",
  "tokio",
+]
+
+[[package]]
+name = "tls"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "pki",
+ "rustls",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "x509-cert",
 ]
 
 [[package]]

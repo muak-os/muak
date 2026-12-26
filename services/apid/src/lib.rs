@@ -14,7 +14,6 @@ pub mod handler;
 pub mod proxy;
 pub mod rbac;
 pub mod server;
-pub mod tls;
 
 use alloc::sync::Arc;
 use core::future::Future;
@@ -22,10 +21,10 @@ use core::net::SocketAddr;
 use core::time::Duration;
 
 use anyhow::Result;
+use tls::server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
-use tokio_rustls::TlsAcceptor;
 
 use crate::proxy::BackendPool;
 
@@ -92,18 +91,24 @@ fn resolve_listen_addr(configured_port: Option<u16>) -> String {
 /// # Errors
 ///
 /// Returns an error if the TLS configuration cannot be loaded or generated.
-pub fn setup_tls(maintenance_mode: bool) -> Result<TlsAcceptor> {
+pub fn setup_tls(maintenance_mode: bool) -> Result<Acceptor> {
     if maintenance_mode {
-        tls::generate_ephemeral_config()
+        let acceptor = Acceptor::ephemeral()?;
+        println!("Ephemeral TLS certificates generated for maintenance mode");
+        Ok(acceptor)
     } else {
-        tls::load_config()
+        Acceptor::load(
+            constants::CA_CERT_PATH,
+            constants::SERVER_CERT_PATH,
+            constants::SERVER_KEY_PATH,
+        )
     }
 }
 
 /// Runs the main loop for incoming connections.
 pub async fn run<S>(
     listener: &TcpListener,
-    tls_acceptor: &TlsAcceptor,
+    tls_acceptor: &Acceptor,
     shutdown: S,
     maintenance_mode: bool,
 ) where
@@ -142,27 +147,14 @@ pub async fn run<S>(
 // Handles the TLS handshake and connection for a single client.
 async fn handle_tls_connection(
     pool: Arc<BackendPool>,
-    acceptor: TlsAcceptor,
+    acceptor: Acceptor,
     stream: TcpStream,
     peer_addr: SocketAddr,
     maintenance_mode: bool,
 ) {
     match acceptor.accept(stream).await {
         Ok(tls_stream) => {
-            let client_cert = tls_stream
-                .get_ref()
-                .1
-                .peer_certificates()
-                .and_then(|certs| certs.first().cloned());
-
-            server::serve_tls_connection(
-                pool,
-                tls_stream,
-                peer_addr,
-                client_cert,
-                maintenance_mode,
-            )
-            .await;
+            server::serve_tls_connection(pool, tls_stream, peer_addr, maintenance_mode).await;
         }
         Err(e) => {
             eprintln!("TLS handshake failed from {peer_addr}: {e}");

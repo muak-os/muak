@@ -1,0 +1,263 @@
+//! TLS client connector supporting mTLS, TOFU, and certificate pinning.
+
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::net::SocketAddr;
+
+use anyhow::{Context as _, Result};
+use rustls::pki_types::pem::PemObject as _;
+use rustls::pki_types::{CertificateDer, IpAddr as RustlsIpAddr, PrivateKeyDer, ServerName};
+use rustls::{ClientConfig, RootCertStore};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+
+use crate::tofu::{State, Verifier};
+
+/// Established client TLS stream.
+pub type Stream = tokio_rustls::client::TlsStream<TcpStream>;
+
+/// Client TLS connector for mTLS or TOFU/pinning.
+#[derive(Clone)]
+pub struct Connector {
+    inner: TlsConnector,
+    server_name: ServerName<'static>,
+    server: String,
+}
+
+impl Connector {
+    /// Creates a connector using client credentials for mTLS.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the CA, certificate, key, or server name is invalid.
+    pub fn mtls(
+        server: &str,
+        server_name: &str,
+        ca_pem: &[u8],
+        cert_pem: &[u8],
+        key_pem: &[u8],
+    ) -> Result<Self> {
+        let roots = load_roots(ca_pem)?;
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem)
+            .collect::<Result<Vec<_>, _>>()
+            .context("Failed to parse client certificate")?;
+        let key = PrivateKeyDer::from_pem_slice(key_pem)
+            .context("Failed to read/parse client private key")?;
+
+        let mut config = ClientConfig::builder_with_provider(crate::crypto_provider())
+            .with_safe_default_protocol_versions()
+            .context("Failed to select TLS protocol versions")?
+            .with_root_certificates(roots)
+            .with_client_auth_cert(certs, key)
+            .context("Failed to build client auth config")?;
+        config.alpn_protocols = vec![crate::ALPN_H2.to_vec()];
+
+        let server_name = ServerName::try_from(server_name.to_owned())
+            .with_context(|| format!("Invalid server name: {server_name}"))?;
+
+        Ok(Self::from_config(config, server, server_name))
+    }
+
+    /// Creates a connector that captures the server fingerprint, optionally pinned.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the server address is invalid or config creation fails.
+    pub fn tofu(server: &str, state: State, pinned_fingerprint: Option<&str>) -> Result<Self> {
+        let server_addr: SocketAddr = server
+            .parse()
+            .with_context(|| format!("Invalid server address: {server}"))?;
+        let verifier = Verifier::new(state, pinned_fingerprint);
+
+        let mut config = ClientConfig::builder_with_provider(crate::crypto_provider())
+            .with_safe_default_protocol_versions()
+            .context("Failed to select TLS protocol versions")?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(verifier))
+            .with_no_client_auth();
+        config.alpn_protocols = vec![crate::ALPN_H2.to_vec()];
+
+        let server_name = ServerName::IpAddress(RustlsIpAddr::from(server_addr.ip()));
+
+        Ok(Self::from_config(config, server, server_name))
+    }
+
+    /// Connects to the configured server and completes the TLS handshake.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the TCP connection or TLS handshake fails.
+    pub async fn connect(&self) -> Result<Stream> {
+        let tcp_stream = TcpStream::connect(&self.server)
+            .await
+            .with_context(|| format!("Failed to connect to {}", self.server))?;
+
+        let stream = self
+            .inner
+            .connect(self.server_name.clone(), tcp_stream)
+            .await
+            .with_context(|| format!("TLS handshake failed with {}", self.server))?;
+
+        let negotiated = stream.get_ref().1.alpn_protocol();
+        if negotiated != Some(crate::ALPN_H2) {
+            anyhow::bail!(
+                "TLS handshake with {} did not negotiate ALPN h2 (got {:?})",
+                self.server,
+                negotiated
+            );
+        }
+
+        Ok(stream)
+    }
+
+    fn from_config(config: ClientConfig, server: &str, server_name: ServerName<'static>) -> Self {
+        Self {
+            inner: TlsConnector::from(Arc::new(config)),
+            server_name,
+            server: server.to_owned(),
+        }
+    }
+}
+
+/// Checks if an error or any of its causes indicates a TLS failure.
+///
+/// Returns `false` for network and transport failures such as connection
+/// refusal.
+#[must_use = "callers must branch on the error kind"]
+pub fn is_tls_error(error: &(dyn core::error::Error + 'static)) -> bool {
+    crate::is_tls_error(error)
+}
+
+fn load_roots(ca_pem: &[u8]) -> Result<RootCertStore> {
+    let ca_certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(ca_pem)
+        .collect::<Result<Vec<_>, _>>()
+        .context("Failed to parse CA certificate")?;
+
+    let mut roots = RootCertStore::empty();
+    for cert in ca_certs {
+        roots
+            .add(cert)
+            .context("Failed to add CA cert to root store")?;
+    }
+
+    Ok(roots)
+}
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+#[cfg(test)]
+mod tests {
+    use alloc::sync::Arc;
+    use alloc::vec::Vec;
+
+    use anyhow::Result;
+    use rustls::RootCertStore;
+    use rustls::pki_types::pem::PemObject as _;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use rustls::server::WebPkiClientVerifier;
+    use tokio::net::TcpListener;
+    use tokio_rustls::TlsAcceptor;
+
+    use super::common::{Material, material, path, write_pem};
+    use super::{Connector, Stream};
+    use crate::tofu::State;
+
+    fn acceptor_without_alpn(material: &Material) -> TlsAcceptor {
+        let cert = write_pem(&material.server_cert_pem);
+        let key = write_pem(&material.server_key_pem);
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(path(&cert))
+            .expect("read server certificate")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("parse server certificate");
+        let key = PrivateKeyDer::from_pem_file(path(&key)).expect("parse server key");
+
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from(material.ca_cert_der.clone()))
+            .expect("add CA cert to root store");
+        let provider = crate::crypto_provider();
+        let client_verifier =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
+                .allow_unauthenticated()
+                .build()
+                .expect("build client verifier");
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("select TLS protocol versions")
+            .with_client_cert_verifier(client_verifier)
+            .with_single_cert(certs, key)
+            .expect("build server config without ALPN");
+
+        TlsAcceptor::from(Arc::new(config))
+    }
+
+    async fn accept_without_alpn(listener: TcpListener, acceptor: TlsAcceptor) {
+        let Ok((stream, _peer)) = listener.accept().await else {
+            return;
+        };
+        let Ok(_tls_stream) = acceptor.accept(stream).await else {
+            return;
+        };
+    }
+
+    async fn spawn_without_alpn(material: &Material) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let acceptor = acceptor_without_alpn(material);
+        let server = tokio::spawn(accept_without_alpn(listener, acceptor));
+        (addr, server)
+    }
+
+    fn assert_alpn_rejected(label: &str, result: Result<Stream>) {
+        let error = result.expect_err("server without h2 ALPN must be rejected");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("did not negotiate ALPN h2"),
+            "{label} error should report the ALPN mismatch: {message}"
+        );
+        assert!(
+            crate::is_tls_error(error.as_ref()),
+            "{label} ALPN mismatch should classify as a TLS error: {message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_server_without_h2_alpn() {
+        // ARRANGE
+        let material = material();
+        assert_eq!(
+            pki::cert::compute_fingerprint_der(&material.client_cert_der),
+            material.client_fingerprint,
+            "fixture client fingerprint must match client certificate"
+        );
+        let (tofu_addr, tofu_server) = spawn_without_alpn(&material).await;
+        let tofu_connector =
+            Connector::tofu(&tofu_addr, State::default(), None).expect("TOFU connector");
+        let (mtls_addr, mtls_server) = spawn_without_alpn(&material).await;
+        let mtls_connector = Connector::mtls(
+            &mtls_addr,
+            "muak-server",
+            material.ca_pem.as_bytes(),
+            material.client_cert_pem.as_bytes(),
+            material.client_key_pem.as_bytes(),
+        )
+        .expect("mTLS connector");
+
+        // ACT
+        let tofu_result = tofu_connector.connect().await;
+        let mtls_result = mtls_connector.connect().await;
+
+        // ASSERT
+        assert_alpn_rejected("TOFU", tofu_result);
+        assert_alpn_rejected("mTLS", mtls_result);
+        tofu_server.abort();
+        mtls_server.abort();
+    }
+}
