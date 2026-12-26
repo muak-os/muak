@@ -1,0 +1,27 @@
+[package]
+name = "api"
+description = "Transport-neutral API wire types, errors, and route metadata"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["api-bindings", "encoding"]
+
+[dependencies]
+# Encoding
+serde = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# Encoding
+serde_json = { workspace = true }
+
+# Internal
+config = { workspace = true }
+
+[lints]
+workspace = true

@@ -27,6 +27,7 @@ members = [
     "toolchain/sbolt",
     "toolchain/yuki",
 
+    "domain/api",
     "domain/config",
     "domain/disk",
     "domain/luks-seal",
@@ -108,6 +109,7 @@ sbolt = { path = "toolchain/sbolt", default-features = false }
 yuki = { path = "toolchain/yuki", default-features = false }
 
 ## Domain
+api = { path = "domain/api" }
 config = { path = "domain/config" }
 disk = { path = "domain/disk" }
 luks-seal = { path = "domain/luks-seal" }
