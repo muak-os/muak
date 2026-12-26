@@ -61,7 +61,6 @@ impl Listener {
         let mut buf = [0_u8; notify::MAX_DATAGRAM_SIZE];
         let mut received = false;
 
-        // Ends on `WouldBlock`, which clears readiness so the next `wait_readable` blocks.
         let _readiness: io::Result<()> = self.socket.try_io(Interest::READABLE, |socket| {
             received = drain_ready(socket, &mut buf, &mut apply);
 
