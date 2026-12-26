@@ -33,6 +33,7 @@ impl Builder {
         if self.current.is_empty() {
             return;
         }
+
         self.args.push(core::mem::take(&mut self.current));
     }
 }

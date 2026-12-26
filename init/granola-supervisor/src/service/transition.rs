@@ -79,6 +79,7 @@ pub(super) fn target(current: Status, event: Event) -> Option<Status> {
     if !rule.1.contains(&current) {
         return None;
     }
+
     Some(rule.2)
 }
 

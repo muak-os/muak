@@ -49,6 +49,7 @@ pub fn handle_exit(
         });
         return;
     }
+
     if state.should_restart(now) {
         state.begin_restart_attempt(now);
         observations.push_back(Observation::RetryScheduled {
@@ -60,6 +61,7 @@ pub fn handle_exit(
         restart_queue.schedule(exit.service, now);
         return;
     }
+
     if state.fail() {
         observations.push_back(Observation::ServiceFailedPermanently {
             service: String::from(state.service().name.as_str()),

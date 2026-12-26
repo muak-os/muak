@@ -31,6 +31,7 @@ pub fn apply(
     let Some(state) = attributed(services, message.service_name, sender, observations) else {
         return;
     };
+
     match message.kind {
         Kind::Ready { .. } => {
             state.mark_ready();
@@ -58,9 +59,11 @@ fn attributed<'a>(
         });
         return None;
     };
+
     if state.pid() == Some(sender) {
         return Some(state);
     }
+
     observations.push_back(Observation::ForeignNotification {
         service: String::from(service_name),
         sender,
@@ -81,6 +84,7 @@ fn apply_status(
     {
         return;
     }
+
     observations.push_back(Observation::ServiceStatus {
         service: String::from(state.service().name.as_str()),
         text: String::from(status_text),

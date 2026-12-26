@@ -1,4 +1,4 @@
-//! Queued supervisor effects and their rendering.
+//! Queued supervisor actions and their rendering.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -20,6 +20,7 @@ pub(super) fn render<'a>(
     let Some(action) = action else {
         return Step::Wait;
     };
+
     match *action {
         Action::Spawn(ref name) => match services.get(name.as_str()) {
             Some(state) => Step::Effect(Effect::Spawn {

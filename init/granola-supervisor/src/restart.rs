@@ -87,6 +87,7 @@ impl Queue {
             self.pending.push(restart);
             return;
         }
+
         if !deps_ready(&restart.name) {
             self.pending.push(Scheduled {
                 name: restart.name,
@@ -94,6 +95,7 @@ impl Queue {
             });
             return;
         }
+
         ready.push(restart.name);
     }
 }

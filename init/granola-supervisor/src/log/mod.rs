@@ -43,6 +43,7 @@ impl Store {
             push_ring(ring, stored);
             return;
         }
+
         let mut ring = VecDeque::with_capacity(MAX_ENTRIES_PER_SERVICE);
         push_ring(&mut ring, stored);
         self.entries.insert(String::from(service), ring);
@@ -64,12 +65,14 @@ impl Store {
         let Some((service, ring)) = self.entries.get_key_value(name) else {
             return Vec::new();
         };
+
         if tail == 0 {
             return ring
                 .iter()
                 .map(|stored| view(service.as_str(), stored))
                 .collect();
         }
+
         ring.iter()
             .rev()
             .take(tail)
@@ -88,6 +91,7 @@ impl Store {
         if tail == 0 {
             return all;
         }
+
         let skip = all.len().saturating_sub(tail);
         all.into_iter().skip(skip).collect()
     }

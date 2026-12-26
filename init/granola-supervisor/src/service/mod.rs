@@ -103,6 +103,7 @@ impl State {
         if !self.apply(transition::Event::Started) {
             return false;
         }
+
         self.pid = Some(pid);
         true
     }
@@ -112,6 +113,7 @@ impl State {
         if !self.apply(transition::Event::Ready) {
             return false;
         }
+
         self.restart_count = 0;
         true
     }
@@ -141,6 +143,7 @@ impl State {
         if !self.apply(transition::Event::RestartAttempt) {
             return false;
         }
+
         self.restart_count = self.restart_count.saturating_add(1);
         self.last_restart = Some(now);
         true
@@ -154,6 +157,7 @@ impl State {
         {
             return true;
         }
+
         self.restart_count < MAX_ATTEMPTS
     }
 
@@ -170,6 +174,7 @@ impl State {
         let Some(status) = transition::target(self.status, event) else {
             return false;
         };
+
         self.status = status;
         true
     }
