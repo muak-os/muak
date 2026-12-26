@@ -1,0 +1,50 @@
+[package]
+name = "granola-unix"
+description = "Unix runtime adapter and event driver for granola services"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = [
+    "signal",
+    "fs",
+    "io-util",
+    "net",
+    "sync",
+    "time",
+] }
+
+# Encoding
+serde = { workspace = true }
+toml = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+# Internal
+granola-api = { workspace = true }
+granola-api-io = { workspace = true }
+granola-supervisor = { workspace = true }
+kmsg = { workspace = true }
+sandbox = { workspace = true, features = [
+    "caps",
+    "cgroupv2",
+    "limits",
+    "probe",
+    "spawn",
+] }
+
+# System/platform APIs
+rustix = { workspace = true, features = ["fs", "mount", "net", "process"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }
