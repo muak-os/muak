@@ -22,13 +22,6 @@ percent-encoding = { workspace = true }
 # Error handling
 anyhow = { workspace = true }
 
-# gRPC
-tonic = { workspace = true }
-
-# HTTP
-hyper = { workspace = true }
-hyper-util = { workspace = true }
-
 # Internal
 api = { workspace = true }
 api-http = { workspace = true }
@@ -38,12 +31,9 @@ tls-client = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
 
 [dev-dependencies]
+hyper = { workspace = true }
 tempfile = { workspace = true }
 tls-server = { workspace = true }
-
-[build-dependencies]
-tonic-prost-build = { workspace = true }
-protox = { workspace = true }
 
 [lints]
 workspace = true

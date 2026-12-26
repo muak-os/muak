@@ -30,35 +30,12 @@ pub enum RbacError {
         required: Permission,
     },
 
-    /// Method not found in any known service.
-    #[error("unknown method")]
-    UnknownMethod,
-
     /// Auth state could not be loaded.
     #[error("auth state unavailable")]
     Internal,
 }
 
 impl RbacError {
-    /// Returns the appropriate gRPC status code for this error.
-    #[must_use = "callers need the code to build the gRPC status"]
-    pub const fn grpc_status_code(&self) -> u8 {
-        match *self {
-            Self::Unauthenticated => 16,
-            Self::CertificateRevoked
-            | Self::UnknownCertificate
-            | Self::PermissionDenied { .. }
-            | Self::Internal => 7,
-            Self::UnknownMethod => 12,
-        }
-    }
-
-    /// Returns the error message suitable for gRPC response.
-    #[must_use = "callers need the message to build the gRPC status"]
-    pub fn grpc_message(&self) -> String {
-        self.to_string()
-    }
-
     /// Converts this RBAC error into an HTTP API error.
     #[must_use = "callers need the mapped API error to build the response"]
     pub(crate) fn into_api_error(self) -> ApiError {
@@ -68,7 +45,6 @@ impl RbacError {
             Self::CertificateRevoked | Self::UnknownCertificate | Self::PermissionDenied { .. } => {
                 Code::PermissionDenied
             }
-            Self::UnknownMethod => Code::NotFound,
             Self::Internal => Code::Internal,
         };
 
@@ -79,22 +55,6 @@ impl RbacError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn grpc_status_codes() {
-        // ASSERT
-        assert_eq!(RbacError::Unauthenticated.grpc_status_code(), 16);
-        assert_eq!(RbacError::CertificateRevoked.grpc_status_code(), 7);
-        assert_eq!(RbacError::UnknownCertificate.grpc_status_code(), 7);
-        assert_eq!(
-            RbacError::PermissionDenied {
-                required: Permission::Admin
-            }
-            .grpc_status_code(),
-            7
-        );
-        assert_eq!(RbacError::UnknownMethod.grpc_status_code(), 12);
-    }
 
     #[test]
     fn api_error_mapping_preserves_code() {
@@ -109,7 +69,6 @@ mod tests {
                 },
                 Code::PermissionDenied,
             ),
-            (RbacError::UnknownMethod, Code::NotFound),
             (RbacError::Internal, Code::Internal),
         ];
 

@@ -11,7 +11,7 @@ use tls_server::server::Stream;
 use crate::handler;
 use crate::proxy::BackendPool;
 
-/// Serves a TLS-wrapped HTTP/2 connection for migrated JSON and legacy gRPC paths.
+/// Serves a TLS-wrapped HTTP/2 JSON connection.
 pub async fn serve_tls_connection(
     pool: Arc<BackendPool>,
     tls_stream: Stream,

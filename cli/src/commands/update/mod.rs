@@ -1,25 +1,25 @@
-pub mod poll;
+mod poll;
 mod progress;
 mod request;
-pub mod trigger;
+mod trigger;
 
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Error as AnyhowError, Result};
+use anyhow::{Context as _, Result, bail};
 use api::error::ApiError;
 use api::provision::config::Document;
-use api::provision::update::PrepareEvent;
+use api::provision::update::{PrepareEvent, PrepareRequest};
 use api::route::Method;
-use api_http::body::Body;
-use api_http::client::Client;
+use api_http::Client;
 use config::system::Config;
-use hyper::Request;
+use tokio::time::timeout;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
 use self::progress::Progress;
-use self::trigger::Outcome;
+use self::request::{prepare_request, request_payload};
+use self::trigger::TriggerOutcome;
 use crate::client::connection::Session;
 
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -30,11 +30,7 @@ enum PrepareOutcome {
 }
 
 /// Handles the update command.
-///
-/// # Errors
-///
-/// Returns an error when connecting, preparing, triggering, or polling fails.
-pub async fn handle(
+pub(crate) async fn handle(
     session: &Session,
     version: Option<String>,
     config_path: Option<PathBuf>,
@@ -44,11 +40,11 @@ pub async fn handle(
 ) -> Result<()> {
     ensure_target(version.as_deref(), config_path.as_deref())?;
 
-    let mut client = tokio::time::timeout(UPDATE_TIMEOUT, session.connect())
+    let mut client = timeout(UPDATE_TIMEOUT, session.connect())
         .await
-        .map_err(|_elapsed| AnyhowError::new(ApiError::timeout("connection timed out")))??;
+        .map_err(|_elapsed| anyhow::Error::new(ApiError::timeout("connection timed out")))??;
     let installed = fetch_installed_config(&mut client).await?;
-    let payload = request::request_payload(version, config_path.as_deref(), &installed)?;
+    let payload = request_payload(version, config_path.as_deref(), &installed)?;
     if let Some(warning) = payload.warning.as_deref() {
         console.warn(warning)?;
     }
@@ -56,15 +52,11 @@ pub async fn handle(
     let steps = console.steps()?;
     let reporter = Progress::new(&steps, console.stderr().verbose);
 
-    let request = api_http::client::json_request(
-        Method::Post,
-        "/v1/updates/prepare",
-        &request::prepare_request(&payload, force, offline)?,
-    )?;
+    let prepare = prepare_request(&payload, force, offline)?;
 
-    let outcome_result = tokio::time::timeout(
+    let outcome_result = timeout(
         UPDATE_TIMEOUT,
-        consume_prepare(&mut client, request, &steps, &reporter),
+        consume_prepare(&mut client, &prepare, &steps, &reporter),
     )
     .await;
     let outcome = match outcome_result {
@@ -77,7 +69,7 @@ pub async fn handle(
         Err(_elapsed) => {
             let _finish_result = steps.finish();
 
-            return Err(AnyhowError::new(ApiError::timeout(
+            return Err(anyhow::Error::new(ApiError::timeout(
                 "update prepare timed out",
             )));
         }
@@ -99,14 +91,14 @@ pub async fn handle(
     steps.start("Triggering update...");
 
     match trigger::trigger(session, &update_id, trigger::APPLY_TIMEOUT).await {
-        Outcome::Success => {}
-        Outcome::AssumeReboot(detail) => steps.start(trigger::reboot_notice(&detail)),
-        Outcome::Failed(error) => {
+        TriggerOutcome::Success => {}
+        TriggerOutcome::AssumeReboot(detail) => steps.start(trigger::reboot_notice(&detail)),
+        TriggerOutcome::Failed(error) => {
             let msg = trigger::failure_message(&error);
             steps.fail(&msg);
             let _finish_result = steps.finish();
 
-            return Err(AnyhowError::new(error));
+            return Err(anyhow::Error::new(error));
         }
     }
 
@@ -119,25 +111,18 @@ pub async fn handle(
     Ok(())
 }
 
-/// Requires the update target to be given as `--version`, `--config`, or both.
-pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Result<()> {
-    match (version, config) {
-        (None, None) => anyhow::bail!("one of --version or --config must be specified!"),
-        _ => Ok(()),
-    }
-}
-
 async fn consume_prepare(
     client: &mut Client,
-    request: Request<Body>,
+    prepare: &PrepareRequest,
     steps: &Steps,
     reporter: &Progress,
 ) -> Result<PrepareOutcome> {
+    let request = api_http::client::json_request(Method::Post, "/v1/updates/prepare", prepare)?;
     let response = client
         .send(request)
         .await
         .context("Failed to send prepare_update request")?;
-    let mut lines = api_http::ndjson::expect(response).await?;
+    let mut lines = api_http::expect_ndjson(response).await?;
     let mut outcome: Option<PrepareOutcome> = None;
 
     while let Some(event) = lines.next::<PrepareEvent>().await? {
@@ -153,7 +138,7 @@ async fn consume_prepare(
                 let msg = format!("Update preparation failed: {error}");
                 steps.fail(&msg);
 
-                return Err(AnyhowError::new(error));
+                return Err(anyhow::Error::new(error));
             }
             event @ (PrepareEvent::StageStarted { .. }
             | PrepareEvent::StageCompleted { .. }
@@ -171,6 +156,14 @@ async fn consume_prepare(
     })
 }
 
+/// Requires the update target to be given as `--version`, `--config`, or both.
+pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Result<()> {
+    match (version, config) {
+        (None, None) => bail!("one of --version or --config must be specified!"),
+        _ => Ok(()),
+    }
+}
+
 async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
     let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
     let Document { config } = client
@@ -183,9 +176,59 @@ async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
 
 #[cfg(test)]
 mod tests {
+    use core::future::{Ready, ready};
     use std::path::Path;
 
+    use api::error::{ApiError, Code};
+    use api_http::Body;
+    use config::system::Config;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
+    use tokio::sync::mpsc;
+    use tui::output::Flags;
+
     use super::*;
+    use crate::commands::Failure;
+
+    fn installed_document() -> String {
+        let mut config = Config::default();
+        config.release.version = "v1.0.0".to_owned();
+
+        config::system::serialize(&config).expect("serialize config")
+    }
+
+    fn config_document() -> Response<Body> {
+        let body = Document {
+            config: installed_document(),
+        };
+
+        api_http::json_response(StatusCode::OK, &body).expect("config response")
+    }
+
+    fn prepare_ndjson(events: &'static [u8]) -> Response<Body> {
+        let (tx, rx) = mpsc::channel(1);
+        let _task = tokio::spawn(async move {
+            let _sent = tx.send(hyper::body::Bytes::from_static(events)).await;
+        });
+
+        api_http::ndjson_response(rx)
+    }
+
+    fn prepare_handler(
+        events: &'static [u8],
+    ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
+        move |request: Request<Incoming>| {
+            let (parts, _body) = request.into_parts();
+            let key = (parts.method.as_str(), parts.uri.path());
+
+            match key {
+                ("GET", "/v1/config") => ready(Ok(config_document())),
+                ("POST", "/v1/updates/prepare") => ready(Ok(prepare_ndjson(events))),
+                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            }
+        }
+    }
 
     #[test]
     fn target_requires_version_or_config() {
@@ -220,5 +263,84 @@ mod tests {
         // ARRANGE / ACT / ASSERT
         assert_eq!(UPDATE_TIMEOUT, Duration::from_secs(600));
         assert_eq!(trigger::APPLY_TIMEOUT, Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn prepare_failed_terminal_is_normal_error_not_incomplete() {
+        // ARRANGE
+        let events = b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"prepare boom\"}}\n";
+        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let error = handle(
+            &session,
+            Some("v2.0.0".to_owned()),
+            None,
+            false,
+            false,
+            &console,
+        )
+        .await
+        .expect_err("failed prepare must error");
+
+        // ASSERT
+        assert!(error.downcast_ref::<Failure>().is_none());
+        assert_eq!(
+            error.downcast_ref::<ApiError>().map(ApiError::code),
+            Some(Code::Internal)
+        );
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn prepare_stream_without_terminal_is_normal_error() {
+        // ARRANGE
+        let events = b"{\"type\":\"message\",\"message\":\"pulling\"}\n";
+        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let error = handle(
+            &session,
+            Some("v2.0.0".to_owned()),
+            None,
+            false,
+            false,
+            &console,
+        )
+        .await
+        .expect_err("missing terminal must error");
+
+        // ASSERT
+        assert!(error.downcast_ref::<Failure>().is_none());
+        assert!(error.to_string().contains("without completion"));
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn prepare_already_current_succeeds_without_trigger() {
+        // ARRANGE
+        let events = b"{\"type\":\"already_current\",\"message\":\"up to date\"}\n";
+        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let result = handle(
+            &session,
+            Some("v2.0.0".to_owned()),
+            None,
+            false,
+            false,
+            &console,
+        )
+        .await;
+
+        // ASSERT
+        result.expect("already current should succeed");
+        server.shutdown().await;
     }
 }

@@ -3,24 +3,10 @@
 pub mod error;
 mod user;
 
-// Include the generated RBAC rules from build.rs
-#[expect(
-    clippy::inline_modules,
-    unreachable_pub,
-    reason = "generated RBAC rules"
-)]
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/rbac_rules.rs"));
-}
-
 use api::error::ApiError;
 use api::route::Access;
-use config::auth::State;
 use config::permission::Permission;
 use error::RbacError;
-pub(crate) use generated::MethodRequirement;
-#[cfg(test)]
-use generated::{KNOWN_METHODS, MAINTENANCE_METHODS, UNAUTHENTICATED_METHODS};
 use user::Authenticated;
 
 /// Access requirement derived from a static API route entry.
@@ -32,42 +18,6 @@ pub(crate) enum Requirement {
     Permission(Permission),
     /// Route allows unauthenticated access only in maintenance mode.
     MaintenanceOr(Permission),
-}
-
-/// Checks if a legacy gRPC method is authorized for the client fingerprint.
-///
-/// # Errors
-///
-/// Returns an error if the method is unknown or requires authentication and
-/// the client is missing, revoked, unknown, or lacks the required permission.
-pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), RbacError> {
-    enforce(requirement_for_method(path)?, client_fingerprint, false)
-}
-
-/// Checks if a legacy gRPC method is authorized using an injected auth state.
-pub(crate) fn check_access_with_state(
-    path: &str,
-    client_fingerprint: Option<&str>,
-    auth: Option<&State>,
-) -> Result<(), RbacError> {
-    enforce_with_state(
-        requirement_for_method(path)?,
-        client_fingerprint,
-        false,
-        auth,
-    )
-}
-
-const fn requirement_for_method(path: &str) -> Result<Requirement, RbacError> {
-    match method_permission(path) {
-        MethodRequirement::Unknown => Err(RbacError::UnknownMethod),
-    }
-}
-
-/// Returns the permission requirement for a gRPC method path.
-#[must_use = "callers must branch on the required permission"]
-pub(crate) const fn method_permission(path: &str) -> MethodRequirement {
-    generated::method_permission(path)
 }
 
 /// Maps a static route access rule to a validated RBAC requirement.
@@ -89,20 +39,6 @@ pub(crate) fn requirement(access: Access) -> Result<Requirement, ApiError> {
     }
 }
 
-/// Enforces a requirement for a request fingerprint and server mode.
-///
-/// # Errors
-///
-/// Returns an error when a protected route lacks a valid authorized client
-/// certificate or when the auth state cannot be loaded.
-pub(crate) fn enforce(
-    requirement: Requirement,
-    client_fingerprint: Option<&str>,
-    maintenance_mode: bool,
-) -> Result<(), RbacError> {
-    enforce_with_state(requirement, client_fingerprint, maintenance_mode, None)
-}
-
 /// Enforces a requirement against an injected auth state or the configured
 /// auth state when none is provided.
 ///
@@ -114,7 +50,7 @@ pub(crate) fn enforce_with_state(
     requirement: Requirement,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<(), RbacError> {
     match requirement {
         Requirement::Public => Ok(()),
@@ -128,7 +64,7 @@ pub(crate) fn enforce_with_state(
 fn authorize_credentials(
     client_fingerprint: Option<&str>,
     required: Permission,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<(), RbacError> {
     let fingerprint = client_fingerprint.ok_or(RbacError::Unauthenticated)?;
 
@@ -141,7 +77,11 @@ fn authorize_credentials(
     }
 }
 
-fn authorize(auth: &State, fingerprint: &str, required: Permission) -> Result<(), RbacError> {
+fn authorize(
+    auth: &config::auth::State,
+    fingerprint: &str,
+    required: Permission,
+) -> Result<(), RbacError> {
     if auth
         .revoked
         .iter()
@@ -165,12 +105,9 @@ fn authorize(auth: &State, fingerprint: &str, required: Permission) -> Result<()
 
 #[cfg(test)]
 mod tests {
-    use api::error::Code;
-    use api::route::{ALL, Lookup, Method, Route, Service};
-    use config::auth::User;
+    use api::route::{self, ALL, Lookup, Method, Route, Service};
 
     use super::*;
-    use crate::constants::{GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
         "admin",
@@ -194,113 +131,15 @@ mod tests {
     ];
 
     #[test]
-    fn no_legacy_grpc_methods_are_generated() {
-        // ARRANGE
-        let legacy_paths = [
-            "/muak.vm.v1.VmService/CreateVm",
-            "/muak.vm.v1.VmService/UploadFile",
-        ];
-
-        // ACT
-        let unauthenticated = UNAUTHENTICATED_METHODS;
-        let maintenance = MAINTENANCE_METHODS;
-        let known = KNOWN_METHODS;
-        let legacy = legacy_paths.map(method_permission);
-
-        // ASSERT
-        assert_eq!(unauthenticated, Vec::<&str>::new());
-        assert_eq!(maintenance, Vec::<&str>::new());
-        assert_eq!(known, Vec::<&str>::new());
-        assert!(
-            legacy
-                .into_iter()
-                .all(|requirement| requirement == MethodRequirement::Unknown)
-        );
-    }
-
-    #[test]
-    fn removed_legacy_services_are_unknown() {
-        // ARRANGE
-        let paths = [
-            "/muak.vm.v1.VmService/CreateVm",
-            "/muak.provision.v1.ProvisionService/Install",
-            "/muak.auth.v1.AuthService/SubmitCsr",
-            "/muak.security.v1.SecurityService/GetSecurityState",
-            "/muak.version.v1.VersionService/GetVersion",
-            "/muak.log.v1.LogService/GetLogs",
-        ];
-
-        // ACT
-        let requirements = paths.map(method_permission);
-
-        // ASSERT
-        for (path, requirement) in paths.iter().zip(requirements) {
-            assert_eq!(requirement, MethodRequirement::Unknown, "{path}");
-        }
-    }
-
-    #[test]
-    fn unknown_method_denied() {
-        // ARRANGE
-        let path = "/muak.vm.v1.VmService/UnknownMethod";
-        let fingerprint = "fp";
-
-        // ACT
-        let result = check_access(path, Some(fingerprint));
-
-        // ASSERT
-        assert!(matches!(result, Err(RbacError::UnknownMethod)));
-    }
-
-    #[test]
-    fn unknown_service_denied() {
-        // ARRANGE
-        let path = "/unknown.Service/Method";
-        let fingerprint = "fp";
-
-        // ACT
-        let result = check_access(path, Some(fingerprint));
-
-        // ASSERT
-        assert!(matches!(result, Err(RbacError::UnknownMethod)));
-    }
-
-    #[test]
     fn authenticated_without_cert_denied() {
         // ARRANGE
         let requirement = requirement(Access::Permission("vm:create")).expect("requirement");
 
         // ACT
-        let result = enforce(requirement, None, false);
+        let result = enforce_with_state(requirement, None, false, None);
 
         // ASSERT
         assert!(matches!(result, Err(RbacError::Unauthenticated)));
-    }
-
-    #[test]
-    fn known_methods_are_empty_after_vm_proto_removal() {
-        // ARRANGE
-        let count = KNOWN_METHODS.len();
-
-        // ACT
-        let known = KNOWN_METHODS;
-
-        // ASSERT
-        assert_eq!(count, 0);
-        assert_eq!(known, Vec::<&str>::new());
-    }
-
-    #[test]
-    fn unauthenticated_and_maintenance_lists_are_empty() {
-        // ARRANGE
-        let unauthenticated = UNAUTHENTICATED_METHODS;
-        let maintenance = MAINTENANCE_METHODS;
-
-        // ACT
-        let lists_empty = (unauthenticated.is_empty(), maintenance.is_empty());
-
-        // ASSERT
-        assert_eq!(lists_empty, (true, true));
     }
 
     fn access_permission(access: Access) -> Option<&'static str> {
@@ -377,35 +216,107 @@ mod tests {
     }
 
     #[test]
-    fn process_and_unmigrated_routes_resolve_as_expected() {
-        // ARRANGE
-
-        // ACT
-        let process = api::route::resolve(Method::Get, "/v1/processes");
+    fn process_route_is_absent_and_resolves_not_found() {
+        // ARRANGE & ACT
+        let process = route::resolve(Method::Get, "/v1/processes");
         let absent = ALL.iter().all(|route| route.pattern != "/v1/processes");
-        let log = api::route::resolve(Method::Get, "/v1/logs");
-        let services = api::route::resolve(Method::Get, "/v1/services");
 
         // ASSERT
         assert_eq!(process, Lookup::NotFound);
         assert!(absent);
-        assert!(matches!(
-            log,
-            Lookup::Found { route, .. } if route.service == Service::Log
-        ));
-        assert!(matches!(
-            services,
-            Lookup::Found { route, .. } if route.service == Service::ServiceState
-        ));
+    }
+
+    const fn method_text(method: Method) -> &'static str {
+        match method {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Delete => "DELETE",
+        }
+    }
+
+    fn concrete_segment(segment: &str) -> &str {
+        if segment.starts_with('{') && segment.ends_with('}') {
+            "sample"
+        } else {
+            segment
+        }
+    }
+
+    fn concrete_path(pattern: &str) -> String {
+        pattern
+            .split('/')
+            .map(concrete_segment)
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    fn record_route(
+        route: &'static Route,
+        seen: &mut Vec<(Method, &str)>,
+        failures: &mut Vec<String>,
+    ) {
+        let key = (route.method, route.pattern);
+        if seen.contains(&key) {
+            failures.push(format!("duplicate route {key:?}"));
+        } else {
+            seen.push(key);
+        }
+        if Method::parse(method_text(route.method)) != Some(route.method) {
+            failures.push(format!("method parse failed for {key:?}"));
+        }
+        let path = concrete_path(route.pattern);
+        match route::resolve(route.method, &path) {
+            Lookup::Found { route: found, .. } if found == route => {}
+            Lookup::Found { route: found, .. } => {
+                failures.push(format!("found wrong route for {key:?}: {found:?}"));
+            }
+            Lookup::MethodNotAllowed => {
+                failures.push(format!("method not allowed for {key:?}"));
+            }
+            Lookup::NotFound => failures.push(format!("not found for {key:?}")),
+        }
+    }
+
+    #[test]
+    fn route_table_has_36_unique_routes_and_every_route_matches() {
+        // ARRANGE
+        let mut seen: Vec<(Method, &str)> = Vec::new();
+        let mut failures: Vec<String> = Vec::new();
+
+        // ACT
+        for route in ALL {
+            record_route(route, &mut seen, &mut failures);
+        }
+
+        // ASSERT
+        assert_eq!(ALL.len(), 36);
+        assert_eq!(seen.len(), 36);
+        assert!(failures.is_empty(), "route matcher failures: {failures:?}");
+    }
+
+    #[test]
+    fn unknown_paths_and_method_mismatches_resolve_as_expected() {
+        // ARRANGE & ACT
+        let unknown = route::resolve(Method::Get, "/v1/does-not-exist");
+        let wrong_method = route::resolve(Method::Post, "/v1/version");
+        let unsupported = Method::parse("PATCH");
+        let process_wrong_method = route::resolve(Method::Post, "/v1/processes");
+
+        // ASSERT
+        assert_eq!(unknown, Lookup::NotFound);
+        assert_eq!(wrong_method, Lookup::MethodNotAllowed);
+        assert_eq!(unsupported, None);
+        assert_eq!(process_wrong_method, Lookup::NotFound);
     }
 
     const fn expected_socket(service: Service) -> &'static str {
         match service {
             Service::Auth | Service::Provision | Service::Security | Service::Version => {
-                PROVISIOND_SOCKET
+                crate::constants::PROVISIOND_SOCKET
             }
-            Service::Log | Service::ServiceState => GRANOLA_SOCKET,
-            Service::Vm => WORKLOADD_SOCKET,
+            Service::Log | Service::ServiceState => crate::constants::GRANOLA_SOCKET,
+            Service::Vm => crate::constants::WORKLOADD_SOCKET,
         }
     }
 
@@ -435,10 +346,10 @@ mod tests {
         let permission = requirement(Access::Permission("system:read")).unwrap();
 
         // ACT
-        let public_result = enforce(public, None, false);
-        let maintenance_allowed = enforce(maintenance, None, true);
-        let maintenance_denied = enforce(maintenance, None, false);
-        let permission_denied = enforce(permission, None, true);
+        let public_result = enforce_with_state(public, None, false, None);
+        let maintenance_allowed = enforce_with_state(maintenance, None, true, None);
+        let maintenance_denied = enforce_with_state(maintenance, None, false, None);
+        let permission_denied = enforce_with_state(permission, None, true, None);
 
         // ASSERT
         public_result.unwrap();
@@ -459,14 +370,17 @@ mod tests {
         let result = requirement(access);
 
         // ASSERT
-        assert_eq!(result.err().map(|error| error.code()), Some(Code::Internal));
+        assert_eq!(
+            result.err().map(|error| error.code()),
+            Some(api::error::Code::Internal)
+        );
     }
 
-    fn state(users: &[(&str, &[Permission])], revoked: &[&str]) -> State {
-        State {
+    fn state(users: &[(&str, &[Permission])], revoked: &[&str]) -> config::auth::State {
+        config::auth::State {
             users: users
                 .iter()
-                .map(|&(fingerprint, permissions)| User {
+                .map(|&(fingerprint, permissions)| config::auth::User {
                     fingerprint: fingerprint.to_owned(),
                     permissions: permissions.to_vec(),
                 })
@@ -538,23 +452,5 @@ mod tests {
 
         // ASSERT
         assert!(matches!(result, Err(RbacError::UnknownCertificate)));
-    }
-
-    #[test]
-    fn no_overlap_between_unauthenticated_and_maintenance() {
-        // ARRANGE
-        let unauthenticated = UNAUTHENTICATED_METHODS;
-        let maintenance = MAINTENANCE_METHODS;
-
-        // ACT
-        let conflict = unauthenticated
-            .iter()
-            .find(|method| maintenance.contains(method));
-
-        // ASSERT
-        assert!(
-            conflict.is_none(),
-            "unauthenticated and maintenance lists must not overlap",
-        );
     }
 }

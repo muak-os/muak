@@ -210,6 +210,12 @@ mod tests {
     }
 
     #[test]
+    fn reset_timeout_is_ten_minutes() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(600));
+    }
+
+    #[test]
     fn plan_lists_the_removable_partitions_of_an_installed_system() {
         // ARRANGE
         let disks = vec![disk(

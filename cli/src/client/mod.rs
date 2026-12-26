@@ -1,3 +1,5 @@
-pub mod connection;
+pub(crate) mod connection;
 pub mod connector;
-pub mod upload;
+pub(crate) mod upload;
+
+pub(crate) use connector::{connect, connect_tls_insecure, connect_tls_pinned};

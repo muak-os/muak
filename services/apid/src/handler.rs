@@ -1,4 +1,4 @@
-//! Mixed HTTP/2 JSON and legacy gRPC request handling.
+//! HTTP/2 JSON request handling and authorization.
 
 extern crate alloc;
 
@@ -6,10 +6,8 @@ use alloc::sync::Arc;
 
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route};
-use api_http::body::Body;
-use config::auth::State;
+use api_http::Body;
 use hyper::body::Incoming;
-use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
 
 use crate::proxy::{self, BackendPool};
@@ -36,44 +34,7 @@ pub(crate) async fn handle_request_with_auth(
     req: Request<Incoming>,
     client_fingerprint: Option<Arc<str>>,
     maintenance_mode: bool,
-    auth: Option<&State>,
-) -> Result<Response<Body>, ApiError> {
-    if grpc_request(&req) {
-        Ok(handle_grpc(&req, client_fingerprint.as_deref(), auth))
-    } else {
-        handle_http(
-            pool,
-            req,
-            client_fingerprint.as_deref(),
-            maintenance_mode,
-            auth,
-        )
-        .await
-    }
-}
-
-/// Creates a legacy gRPC error response with the given status code and message.
-#[must_use = "the error response must be sent to the caller"]
-pub fn grpc_error(status: u8, message: &str) -> Response<Body> {
-    let mut response = Response::new(Body::Empty);
-    let headers = response.headers_mut();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
-    let status_value = HeaderValue::from_str(&status.to_string())
-        .unwrap_or_else(|_error| HeaderValue::from_static("13"));
-    headers.insert("grpc-status", status_value);
-    let message_value = HeaderValue::from_str(message)
-        .unwrap_or_else(|_error| HeaderValue::from_static("internal error"));
-    headers.insert("grpc-message", message_value);
-
-    response
-}
-
-async fn handle_http(
-    pool: &BackendPool,
-    req: Request<Incoming>,
-    client_fingerprint: Option<&str>,
-    maintenance_mode: bool,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let method = parse_method(req.method().as_str(), path)?;
@@ -84,7 +45,7 @@ async fn handle_http(
         }
         Lookup::NotFound => return Err(ApiError::not_found("route not found")),
     };
-    authorize(route, client_fingerprint, maintenance_mode, auth)?;
+    authorize(route, client_fingerprint.as_deref(), maintenance_mode, auth)?;
 
     let socket_path = pool.socket_for(route.service);
     let (parts, body) = req.into_parts();
@@ -98,23 +59,6 @@ async fn handle_http(
             Err(error)
         }
     }
-}
-
-fn handle_grpc(
-    req: &Request<Incoming>,
-    client_fingerprint: Option<&str>,
-    auth: Option<&State>,
-) -> Response<Body> {
-    let path = req.uri().path();
-    if let Err(error) = rbac::check_access_with_state(path, client_fingerprint, auth) {
-        kmsg::warn!("Access denied for {}: {error}", path);
-
-        return grpc_error(error.grpc_status_code(), &error.grpc_message());
-    }
-
-    kmsg::warn!("Unknown service path: {path}");
-
-    grpc_error(12, "Unknown service")
 }
 
 fn parse_method(method: &str, path: &str) -> Result<Method, ApiError> {
@@ -135,7 +79,7 @@ fn authorize(
     route: &Route,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
 
@@ -148,35 +92,9 @@ fn authorize(
     )
 }
 
-fn grpc_request(req: &Request<Incoming>) -> bool {
-    let grpc_content_type = req
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(';')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .eq_ignore_ascii_case("application/grpc")
-        });
-
-    req.uri().path().starts_with("/muak.") || grpc_content_type
-}
-
 #[cfg(test)]
 mod tests {
-    use api::error::Code;
-
     use super::*;
-
-    fn header_value<'a>(response: &'a Response<Body>, name: &str) -> Option<&'a str> {
-        response
-            .headers()
-            .get(name)
-            .and_then(|value| value.to_str().ok())
-    }
 
     #[test]
     fn parse_method_returns_not_found_and_method_not_allowed() {
@@ -193,57 +111,11 @@ mod tests {
         assert_eq!(supported, Ok(Method::Get));
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
-            Some(Code::MethodNotAllowed)
+            Some(api::error::Code::MethodNotAllowed)
         );
         assert_eq!(
             unsupported_unknown.err().map(|error| error.code()),
-            Some(Code::NotFound)
+            Some(api::error::Code::NotFound)
         );
-    }
-
-    #[test]
-    fn grpc_error_content_type_and_status_headers() {
-        // ARRANGE
-        let status_code = 7_u8;
-        let message = "permission denied";
-
-        // ACT
-        let response = grpc_error(status_code, message);
-
-        // ASSERT
-        assert_eq!(response.status().as_u16(), 200);
-        assert_eq!(
-            header_value(&response, "content-type"),
-            Some("application/grpc")
-        );
-        assert_eq!(header_value(&response, "grpc-status"), Some("7"));
-        assert_eq!(
-            header_value(&response, "grpc-message"),
-            Some("permission denied")
-        );
-    }
-
-    #[test]
-    fn grpc_error_unauthenticated_and_unavailable() {
-        // ARRANGE & ACT
-        let unauthenticated = grpc_error(16, "client certificate required");
-        let unavailable = grpc_error(14, "Backend unavailable: connection refused");
-
-        // ASSERT
-        assert_eq!(header_value(&unauthenticated, "grpc-status"), Some("16"));
-        assert_eq!(header_value(&unavailable, "grpc-status"), Some("14"));
-        assert!(
-            header_value(&unavailable, "grpc-message")
-                .is_some_and(|text| text.contains("Backend unavailable"))
-        );
-    }
-
-    #[test]
-    fn grpc_error_empty_message() {
-        // ARRANGE & ACT
-        let response = grpc_error(0, "");
-
-        // ASSERT
-        assert_eq!(header_value(&response, "grpc-message"), Some(""));
     }
 }

@@ -67,7 +67,7 @@ pub struct Config {
     pub extensions: Vec<String>,
     /// Whether Secure Boot is enabled.
     pub secureboot: bool,
-    /// gRPC port for the provision daemon.
+    /// HTTP/2 JSON API port for the API daemon.
     pub port: u16,
     /// Which clock to set the system time from.
     #[serde(default)]

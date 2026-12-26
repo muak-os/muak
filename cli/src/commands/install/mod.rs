@@ -246,6 +246,12 @@ mod tests {
     }
 
     #[test]
+    fn install_timeout_is_ten_minutes() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(600));
+    }
+
+    #[test]
     fn plan_error_maps_preflight_usage_and_other_errors() {
         // ARRANGE
         let preflight = plan_error(ApiError::failed_precondition("Use --allow-system-disk"));
