@@ -27,9 +27,11 @@ net-sys-linux = { workspace = true }
 netmodel = { workspace = true }
 
 # Networking
-libc = { workspace = true }
 netlink-proto = { workspace = true }
 netlink-sys = { workspace = true, features = ["tokio_socket"] }
+
+# System/platform APIs
+rustix = { workspace = true }
 
 [dev-dependencies]
 mac = { workspace = true }

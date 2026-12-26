@@ -1620,7 +1620,6 @@ dependencies = [
  "futures-util",
  "icmpv6-linux",
  "ip-method",
- "libc",
  "mac",
  "net-runtime",
  "net-sys-linux",
@@ -1628,6 +1627,7 @@ dependencies = [
  "netlink-proto",
  "netlink-sys",
  "netmodel",
+ "rustix",
  "thiserror",
  "tokio",
 ]
@@ -1653,6 +1653,7 @@ dependencies = [
  "libc",
  "net-runtime",
  "netmodel",
+ "rustix",
  "thiserror",
 ]
 
@@ -2599,7 +2600,6 @@ checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 name = "tap-linux"
 version = "0.0.0"
 dependencies = [
- "libc",
  "net-sys-linux",
  "rustix",
 ]

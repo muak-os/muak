@@ -1,14 +1,13 @@
 //! Spawning a command under a resolved policy.
 
 use core::ffi::{CStr, c_char};
-use core::mem::size_of;
 use std::fs::File;
 use std::io::Read as _;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::ExitStatus;
 
-use rustix::process;
+use rustix::io::Errno as SysErrno;
 
 use crate::child;
 use crate::error::{Errno, Mechanism, Result, SandboxError};
@@ -17,10 +16,10 @@ use crate::stage::Stage;
 use crate::sys::linux::spawn;
 
 /// Process identifier of a spawned child.
-pub type Pid = process::Pid;
+pub type Pid = rustix::process::Pid;
 
 /// Signal delivered by [`Child::signal`].
-pub type Signal = process::Signal;
+pub type Signal = rustix::process::Signal;
 
 /// A command to execute, built from NUL terminated byte strings.
 #[derive(Clone, Copy, Debug)]
@@ -144,11 +143,10 @@ pub fn run(
     let envp = pointers(cmd.envp);
     let program = cmd.program.as_ptr();
     let files = [raw(cmd.stdin), raw(cmd.stdout), raw(cmd.stderr)];
-    let report_fd = write.as_raw_fd();
 
     let cloned = spawn::clone3(cgroup).map_err(SandboxError::Io)?;
-    let (raw_pid, pidfd) = match cloned {
-        // SAFETY: this is the child created by the clone above, where the command pointers, passed descriptors and report descriptor are valid and `exec` never returns.
+    let (pid, pidfd) = match cloned {
+        // SAFETY: this is the child created by the clone above, where the command pointers, passed descriptors and borrowed report descriptor are valid and `exec` never returns.
         spawn::Cloned::Child => unsafe {
             child::exec(
                 resolved.policy,
@@ -157,7 +155,7 @@ pub fn run(
                 envp.as_ptr(),
                 files,
                 cmd.pass,
-                report_fd,
+                write.as_fd(),
             )
         },
 
@@ -168,19 +166,17 @@ pub fn run(
     let report = match reported(read) {
         Ok(report) => report,
         Err(error) => {
-            spawn::reap(raw_pid);
+            spawn::reap(pid);
             return Err(error);
         }
     };
     if let Some((stage, errno)) = report {
-        spawn::reap(raw_pid);
+        spawn::reap(pid);
         return Err(SandboxError::Denied {
             mechanism: mechanism(stage),
             source: errno,
         });
     }
-
-    let pid = process::Pid::from_raw(raw_pid).ok_or(SandboxError::Io(Errno::new(libc::EINVAL)))?;
 
     Ok(Child { pid, pidfd })
 }
@@ -210,13 +206,14 @@ fn raw(fd: Option<BorrowedFd<'_>>) -> RawFd {
 }
 
 fn report_floor(pass: &[(BorrowedFd<'_>, RawFd)]) -> RawFd {
+    let stderr = rustix::stdio::raw_stderr();
     let highest = pass
         .iter()
         .map(|&(_, target)| target)
         .max()
-        .unwrap_or(libc::STDERR_FILENO);
+        .unwrap_or(stderr);
 
-    highest.max(libc::STDERR_FILENO).saturating_add(1)
+    highest.max(stderr).saturating_add(1)
 }
 
 fn reported(read: OwnedFd) -> Result<Option<(Stage, Errno)>> {
@@ -229,7 +226,7 @@ fn reported(read: OwnedFd) -> Result<Option<(Stage, Errno)>> {
             Ok(count) => filled = filled.saturating_add(count),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(error) => {
-                let raw = error.raw_os_error().unwrap_or(libc::EIO);
+                let raw = error.raw_os_error().unwrap_or(SysErrno::IO.raw_os_error());
                 return Err(SandboxError::Io(Errno::new(raw)));
             }
         }
@@ -238,12 +235,12 @@ fn reported(read: OwnedFd) -> Result<Option<(Stage, Errno)>> {
         return Ok(None);
     }
     if filled != bytes.len() {
-        return Err(SandboxError::Io(Errno::new(libc::EIO)));
+        return Err(SandboxError::Io(Errno::from(SysErrno::IO)));
     }
 
     let packed = u64::from_le_bytes(bytes);
     let code = u16::try_from(packed & 0xffff).unwrap_or(0);
-    let stage = Stage::from_code(code).ok_or(SandboxError::Io(Errno::new(libc::EINVAL)))?;
+    let stage = Stage::from_code(code).ok_or(SandboxError::Io(Errno::from(SysErrno::INVAL)))?;
     let raw = u32::try_from((packed >> 16_u32) & 0xffff_ffff).unwrap_or(0);
 
     Ok(Some((

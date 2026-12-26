@@ -1,12 +1,11 @@
 //! Interface name buffers and `SO_BINDTODEVICE` binding.
 
-use std::io;
 use std::os::fd::{AsRawFd as _, BorrowedFd};
 
 use crate::error::{NetSysError, Result};
 
 /// Size of the kernel interface name buffer, including the NUL terminator.
-pub const IF_NAME_MAX: usize = libc::IFNAMSIZ;
+pub const IF_NAME_MAX: usize = 16;
 
 /// Copies `name` into `buffer` as a NUL terminated interface name.
 ///
@@ -37,8 +36,7 @@ pub fn copy(name: &str, buffer: &mut [u8; IF_NAME_MAX]) -> Result<usize> {
 pub fn bind(fd: BorrowedFd<'_>, device: &str) -> Result<()> {
     let mut name = [0_u8; IF_NAME_MAX];
     let length = copy(device, &mut name)?;
-    let length =
-        libc::socklen_t::try_from(length).map_err(|_error| NetSysError::InvalidNameLength)?;
+    let length = u32::try_from(length).map_err(|_error| NetSysError::InvalidNameLength)?;
 
     // SAFETY: `name` holds a NUL terminated device name of `length` bytes and `fd` is an open socket.
     let result = unsafe {
@@ -46,7 +44,7 @@ pub fn bind(fd: BorrowedFd<'_>, device: &str) -> Result<()> {
             fd.as_raw_fd(),
             libc::SOL_SOCKET,
             libc::SO_BINDTODEVICE,
-            name.as_ptr().cast::<libc::c_void>(),
+            name.as_ptr().cast::<core::ffi::c_void>(),
             length,
         )
     };
@@ -54,7 +52,7 @@ pub fn bind(fd: BorrowedFd<'_>, device: &str) -> Result<()> {
     if result == 0 {
         Ok(())
     } else {
-        Err(NetSysError::Io(io::Error::last_os_error()))
+        Err(NetSysError::Io(std::io::Error::last_os_error()))
     }
 }
 

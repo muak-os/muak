@@ -1,7 +1,5 @@
 //! Error type and shared result alias.
 
-use std::io;
-
 use thiserror::Error;
 
 /// Errors reported by the Linux network primitives.
@@ -22,22 +20,22 @@ pub enum NetSysError {
     NotFound(netmodel::Name),
     /// An operating system call failed.
     #[error("net sys operation failed: {0}")]
-    Io(#[from] io::Error),
+    Io(#[from] std::io::Error),
 }
 
-impl From<NetSysError> for io::Error {
+impl From<NetSysError> for std::io::Error {
     fn from(error: NetSysError) -> Self {
         match error {
-            NetSysError::InvalidName => io::Error::new(
-                io::ErrorKind::InvalidInput,
+            NetSysError::InvalidName => std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
                 "device name must be non empty and shorter than IFNAMSIZ",
             ),
-            NetSysError::InvalidNameLength => io::Error::new(
-                io::ErrorKind::InvalidInput,
+            NetSysError::InvalidNameLength => std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
                 "device name length exceeds socklen_t range",
             ),
-            NetSysError::NotFound(name) => io::Error::new(
-                io::ErrorKind::NotFound,
+            NetSysError::NotFound(name) => std::io::Error::new(
+                std::io::ErrorKind::NotFound,
                 format!("link {name} does not exist"),
             ),
             NetSysError::Io(source) => source,
@@ -50,6 +48,8 @@ pub type Result<T> = core::result::Result<T, NetSysError>;
 
 #[cfg(test)]
 mod tests {
+    use rustix::io::Errno;
+
     use super::*;
 
     #[test]
@@ -58,10 +58,10 @@ mod tests {
         let error = NetSysError::InvalidName;
 
         // ACT
-        let error = io::Error::from(error);
+        let error = std::io::Error::from(error);
 
         // ASSERT
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(
             error.to_string(),
             "device name must be non empty and shorter than IFNAMSIZ"
@@ -74,10 +74,10 @@ mod tests {
         let error = NetSysError::InvalidNameLength;
 
         // ACT
-        let error = io::Error::from(error);
+        let error = std::io::Error::from(error);
 
         // ASSERT
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(
             error.to_string(),
             "device name length exceeds socklen_t range"
@@ -90,22 +90,24 @@ mod tests {
         let name = netmodel::Name::new("nomissing0").expect("valid name");
 
         // ACT
-        let error = io::Error::from(NetSysError::NotFound(name));
+        let error = std::io::Error::from(NetSysError::NotFound(name));
 
         // ASSERT
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
         assert_eq!(error.to_string(), "link nomissing0 does not exist");
     }
 
     #[test]
     fn io_conversion_keeps_the_source_kind() {
         // ARRANGE
-        let error = NetSysError::Io(io::Error::from_raw_os_error(libc::EPERM));
+        let error = NetSysError::Io(std::io::Error::from_raw_os_error(
+            Errno::PERM.raw_os_error(),
+        ));
 
         // ACT
-        let error = io::Error::from(error);
+        let error = std::io::Error::from(error);
 
         // ASSERT
-        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     }
 }

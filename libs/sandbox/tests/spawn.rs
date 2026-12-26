@@ -6,14 +6,15 @@ mod common;
 
 #[cfg(test)]
 mod tests {
+    use core::ffi::c_int;
     use std::io::Read as _;
-    use std::os::fd::{AsFd as _, AsRawFd as _};
+    use std::os::fd::AsFd as _;
     use std::os::unix::process::ExitStatusExt as _;
 
     use sandbox::error::{Mechanism, Result, SandboxError};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{self, Child, Cmd, Signal};
+    use sandbox::spawn::{Child, Cmd, Signal};
 
     use crate::common;
 
@@ -22,7 +23,7 @@ mod tests {
 
     fn spawn_under(policy: &Policy<'_>, cmd: &Cmd<'_>) -> Result<Child> {
         let resolved = policy.resolve(&Capabilities::empty())?;
-        spawn::run(&resolved, cmd, None)
+        sandbox::spawn::run(&resolved, cmd, None)
     }
 
     fn identity() -> Policy<'static> {
@@ -139,30 +140,25 @@ mod tests {
         let cmd = Cmd::new(c"/bin/sh", &argv, &[]);
         // The pidfd comes from `clone3`, so it does not depend on a probed capability.
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
-        let child = spawn::run(&resolved, &cmd, None).unwrap();
-        let descriptor = child.pidfd().as_raw_fd();
+        let child = sandbox::spawn::run(&resolved, &cmd, None).unwrap();
 
         // ACT
-        // SAFETY: `fcntl` reads the scalar descriptor and returns its flags as a number, so no pointer is involved.
-        let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFD) };
-        // SAFETY: the call reads the scalar descriptor and signal, and a null siginfo pointer asks the kernel to deliver the default signal.
-        let sent = unsafe {
-            libc::syscall(
-                libc::SYS_pidfd_send_signal,
-                descriptor,
-                libc::SIGTERM,
-                core::ptr::null::<libc::siginfo_t>(),
-                0,
-            )
-        };
+        let flags = rustix::io::fcntl_getfd(child.pidfd());
+        let sent = rustix::process::pidfd_send_signal(child.pidfd(), Signal::TERM);
         let status = child.wait().unwrap();
 
         // ASSERT
-        assert_ne!(flags, -1_i32, "the child pidfd is not a live descriptor");
-        assert_ne!(sent, -1_i64, "the pidfd could not signal the child");
+        assert!(
+            flags.is_ok(),
+            "the child pidfd is not a live descriptor: {flags:?}"
+        );
+        assert!(
+            sent.is_ok(),
+            "the pidfd could not signal the child: {sent:?}"
+        );
         assert_eq!(
             status.signal(),
-            Some(libc::SIGTERM),
+            Some(Signal::TERM.as_raw()),
             "the signal went somewhere other than the child"
         );
     }
@@ -180,7 +176,7 @@ mod tests {
         let status = child.wait().unwrap();
 
         // ASSERT
-        assert_eq!(status.signal(), Some(libc::SIGKILL));
+        assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
     }
 
     #[test]
@@ -226,16 +222,12 @@ mod tests {
         }
     }
 
-    extern "C" fn quiet(_signal: libc::c_int) {}
+    extern "C" fn quiet(_signal: c_int) {}
 
     fn storm() {
         for _ in 0_i32..5_000_i32 {
-            // SAFETY: `getpid` reads process state and takes no pointer.
-            let pid = unsafe { libc::getpid() };
-            // SAFETY: `kill` takes only scalar arguments, so no pointer is involved.
-            unsafe {
-                libc::kill(pid, libc::SIGUSR1);
-            }
+            let pid = rustix::process::getpid();
+            rustix::process::kill_process(pid, Signal::USR1).unwrap();
         }
     }
 
@@ -259,8 +251,13 @@ mod tests {
             libc::sigemptyset(&raw mut action.sa_mask);
         }
         // SAFETY: `action` is initialized and outlives the call; a null old action asks the kernel to skip the previous handler.
-        let result =
-            unsafe { libc::sigaction(libc::SIGUSR1, &raw const action, core::ptr::null_mut()) };
+        let result = unsafe {
+            libc::sigaction(
+                Signal::USR1.as_raw(),
+                &raw const action,
+                core::ptr::null_mut(),
+            )
+        };
         assert_eq!(result, 0_i32);
     }
 }

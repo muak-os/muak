@@ -4,19 +4,17 @@
 
 pub mod error;
 
-use core::mem::size_of;
 use core::net::{Ipv6Addr, SocketAddrV6};
-use std::io;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
 
-use net_sys_linux::device;
 use netmodel::Name;
-use rustix::net;
-use rustix::net::ipproto;
+use rustix::net::{
+    AddressFamily, RecvFlags, SendFlags, SocketAddrAny, SocketFlags, SocketType, ipproto,
+};
 
 use crate::error::{Icmpv6Error, Result};
 
-const ICMP6_FILTER: libc::c_int = 1;
+const ICMP6_FILTER: core::ffi::c_int = 1;
 const FILTER_WORDS: usize = 8;
 const ALLOW_ALL: u32 = 0;
 
@@ -41,15 +39,15 @@ impl Filter {
 /// length does not fit the `socklen_t` range, and [`Icmpv6Error::Sys`] again when socket creation,
 /// `SO_BINDTODEVICE`, or the `ICMP6_FILTER` option fails.
 pub fn open(link: &Name) -> Result<OwnedFd> {
-    let fd = net::socket_with(
-        net::AddressFamily::INET6,
-        net::SocketType::RAW,
-        net::SocketFlags::NONBLOCK | net::SocketFlags::CLOEXEC,
+    let fd = rustix::net::socket_with(
+        AddressFamily::INET6,
+        SocketType::RAW,
+        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
         Some(ipproto::ICMPV6),
     )
-    .map_err(io::Error::from)?;
+    .map_err(std::io::Error::from)?;
 
-    device::bind(fd.as_fd(), link.as_str())?;
+    net_sys_linux::device::bind(fd.as_fd(), link.as_str())?;
     apply_filter(fd.as_fd(), &Filter::allow_all())?;
 
     Ok(fd)
@@ -64,8 +62,8 @@ pub fn open(link: &Name) -> Result<OwnedFd> {
 pub fn send(fd: BorrowedFd<'_>, dst: Ipv6Addr, payload: &[u8]) -> Result<usize> {
     let addr = SocketAddrV6::new(dst, 0, 0, 0);
 
-    let length =
-        net::sendto(fd, payload, net::SendFlags::empty(), &addr).map_err(io::Error::from)?;
+    let length = rustix::net::sendto(fd, payload, SendFlags::empty(), &addr)
+        .map_err(std::io::Error::from)?;
 
     Ok(length)
 }
@@ -78,14 +76,13 @@ pub fn send(fd: BorrowedFd<'_>, dst: Ipv6Addr, payload: &[u8]) -> Result<usize> 
 /// blocking socket.
 pub fn recv(fd: BorrowedFd<'_>, buf: &mut [u8]) -> Result<(usize, Option<Ipv6Addr>)> {
     let (_flags, length, addr) =
-        net::recvfrom(fd, buf, net::RecvFlags::empty()).map_err(io::Error::from)?;
+        rustix::net::recvfrom(fd, buf, RecvFlags::empty()).map_err(std::io::Error::from)?;
 
     Ok((length, source_address(addr)))
 }
 
 fn apply_filter(fd: BorrowedFd<'_>, filter: &Filter) -> Result<()> {
-    let length = libc::socklen_t::try_from(size_of::<Filter>())
-        .map_err(|_error| Icmpv6Error::InvalidFilter)?;
+    let length = u32::try_from(size_of::<Filter>()).map_err(|_error| Icmpv6Error::InvalidFilter)?;
 
     // SAFETY: `filter` is a fully initialized `icmp6_filter` of `length` bytes and `fd` is a socket.
     let result = unsafe {
@@ -93,7 +90,7 @@ fn apply_filter(fd: BorrowedFd<'_>, filter: &Filter) -> Result<()> {
             fd.as_raw_fd(),
             libc::IPPROTO_ICMPV6,
             ICMP6_FILTER,
-            core::ptr::from_ref(filter).cast::<libc::c_void>(),
+            core::ptr::from_ref(filter).cast::<core::ffi::c_void>(),
             length,
         )
     };
@@ -101,13 +98,13 @@ fn apply_filter(fd: BorrowedFd<'_>, filter: &Filter) -> Result<()> {
     if result == 0 {
         Ok(())
     } else {
-        Err(Icmpv6Error::from(io::Error::last_os_error()))
+        Err(Icmpv6Error::from(std::io::Error::last_os_error()))
     }
 }
 
-fn source_address(addr: Option<net::SocketAddrAny>) -> Option<Ipv6Addr> {
+fn source_address(addr: Option<SocketAddrAny>) -> Option<Ipv6Addr> {
     let addr = addr?;
-    if addr.address_family() != net::AddressFamily::INET6 {
+    if addr.address_family() != AddressFamily::INET6 {
         return None;
     }
 
@@ -170,7 +167,7 @@ mod tests {
         let (socket, _peer) = UnixStream::pair().expect("unix socket pair should open");
 
         // ACT
-        let addr = net::getsockname(socket.as_fd()).expect("getsockname should succeed");
+        let addr = rustix::net::getsockname(socket.as_fd()).expect("getsockname should succeed");
 
         // ASSERT
         assert_eq!(source_address(Some(addr)), None);

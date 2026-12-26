@@ -1,8 +1,9 @@
 //! Interface name to kernel index resolution.
 
-use std::io;
+use rustix::io::Errno;
+use rustix::net::{AddressFamily, SocketFlags, SocketType, netdevice};
 
-use crate::device::{self, IF_NAME_MAX};
+use crate::device;
 use crate::error::{NetSysError, Result};
 
 /// Resolves an interface name to its kernel index.
@@ -12,22 +13,24 @@ use crate::error::{NetSysError, Result};
 /// Returns [`NetSysError::InvalidName`] when the name does not fit the interface name buffer, [`NetSysError::NotFound`]
 /// when the link does not exist and [`NetSysError::Io`] for any other operating system error.
 pub fn resolve(name: &netmodel::Name) -> Result<u32> {
-    let mut buffer = [0_u8; IF_NAME_MAX];
+    let mut buffer = [0_u8; device::IF_NAME_MAX];
     device::copy(name.as_str(), &mut buffer)?;
 
-    // SAFETY: `buffer` holds a NUL terminated interface name and the pointer is valid for the call.
-    let index = unsafe { libc::if_nametoindex(buffer.as_ptr().cast()) };
-    if index == 0 {
-        return Err(missing(name, io::Error::last_os_error()));
-    }
+    let socket = rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::DGRAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .map_err(|error| NetSysError::Io(std::io::Error::from(error)))?;
 
-    Ok(index)
+    netdevice::name_to_index(&socket, name.as_str()).map_err(|error| missing(name, error))
 }
 
-fn missing(name: &netmodel::Name, error: io::Error) -> NetSysError {
-    match error.raw_os_error() {
-        Some(libc::ENODEV | libc::ENXIO) => NetSysError::NotFound(*name),
-        _ => NetSysError::Io(error),
+fn missing(name: &netmodel::Name, error: Errno) -> NetSysError {
+    match error {
+        Errno::NODEV | Errno::NXIO => NetSysError::NotFound(*name),
+        error => NetSysError::Io(std::io::Error::from(error)),
     }
 }
 

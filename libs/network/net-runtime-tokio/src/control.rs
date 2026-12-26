@@ -1,7 +1,5 @@
 //! Shared rtnetlink connection creation, requests, and replies.
 
-use std::io;
-
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use net_sys_linux::error::NetSysError;
@@ -11,6 +9,7 @@ use netlink_proto::sys::{SocketAddr, protocols};
 use netlink_proto::{Connection, ConnectionHandle, Error};
 use netlink_sys::{AsyncSocket as _, TokioSocket};
 use netmodel::Name;
+use rustix::io::Errno;
 
 use crate::cache;
 use crate::error::{Result, TokioError};
@@ -18,14 +17,18 @@ use crate::error::{Result, TokioError};
 const RTNLGRP_LINK: u32 = 1;
 
 /// Raw errno values reported when the targeted kernel object does not exist.
-pub(crate) const ALREADY_ABSENT: &[i32] =
-    &[libc::ENOENT, libc::ESRCH, libc::EADDRNOTAVAIL, libc::ENODEV];
+pub(crate) const ALREADY_ABSENT: &[i32] = &[
+    Errno::NOENT.raw_os_error(),
+    Errno::SRCH.raw_os_error(),
+    Errno::ADDRNOTAVAIL.raw_os_error(),
+    Errno::NODEV.raw_os_error(),
+];
 
 /// Raw errno values reported when the targeted kernel object already exists.
-pub(crate) const ALREADY_PRESENT: &[i32] = &[libc::EEXIST];
+pub(crate) const ALREADY_PRESENT: &[i32] = &[Errno::EXIST.raw_os_error()];
 
 // Raw errno values reported when the targeted link no longer exists.
-const MISSING_LINK: &[i32] = &[libc::ENODEV, libc::ENOENT];
+const MISSING_LINK: &[i32] = &[Errno::NODEV.raw_os_error(), Errno::NOENT.raw_os_error()];
 
 pub(crate) type Handle = ConnectionHandle<Protocol>;
 pub(crate) type Messages = UnboundedReceiver<(Message, SocketAddr)>;
@@ -97,7 +100,7 @@ pub(crate) async fn forget_absent(
 }
 
 /// Returns whether `error` reports that the targeted link no longer exists.
-pub(crate) fn is_missing(error: &io::Error) -> bool {
+pub(crate) fn is_missing(error: &std::io::Error) -> bool {
     error
         .raw_os_error()
         .is_some_and(|code| MISSING_LINK.contains(&code))
@@ -130,12 +133,12 @@ fn kernel() -> SocketAddr {
     SocketAddr::new(0, 0)
 }
 
-fn request_error(error: Error<Protocol>) -> io::Error {
+fn request_error(error: Error<Protocol>) -> std::io::Error {
     match error {
         Error::ConnectionClosed => {
-            io::Error::new(io::ErrorKind::BrokenPipe, "netlink connection closed")
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "netlink connection closed")
         }
-        Error::NetlinkError(_message) => io::Error::other("netlink rejected the request"),
+        Error::NetlinkError(_message) => std::io::Error::other("netlink rejected the request"),
         Error::SocketIo(error) => error,
     }
 }
@@ -192,15 +195,20 @@ mod tests {
         let error = request_error(error);
 
         // ASSERT
-        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
         assert_eq!(error.to_string(), "netlink connection closed");
     }
 
     #[test]
     fn absent_errnos_are_tolerated() {
-        for code in [libc::ENOENT, libc::ESRCH, libc::EADDRNOTAVAIL, libc::ENODEV] {
+        for code in [
+            Errno::NOENT.raw_os_error(),
+            Errno::SRCH.raw_os_error(),
+            Errno::ADDRNOTAVAIL.raw_os_error(),
+            Errno::NODEV.raw_os_error(),
+        ] {
             // ARRANGE
-            let error = TokioError::Io(io::Error::from_raw_os_error(code));
+            let error = TokioError::Io(std::io::Error::from_raw_os_error(code));
 
             // ACT
             let result = tolerate(Err(error), ALREADY_ABSENT);
@@ -213,8 +221,12 @@ mod tests {
     #[test]
     fn present_errno_is_tolerated_only_by_the_present_set() {
         // ARRANGE
-        let present_error = TokioError::Io(io::Error::from_raw_os_error(libc::EEXIST));
-        let absent_error = TokioError::Io(io::Error::from_raw_os_error(libc::EEXIST));
+        let present_error = TokioError::Io(std::io::Error::from_raw_os_error(
+            Errno::EXIST.raw_os_error(),
+        ));
+        let absent_error = TokioError::Io(std::io::Error::from_raw_os_error(
+            Errno::EXIST.raw_os_error(),
+        ));
 
         // ACT
         let present = tolerate(Err(present_error), ALREADY_PRESENT);
@@ -231,7 +243,9 @@ mod tests {
     #[test]
     fn unrelated_errno_is_propagated() {
         // ARRANGE
-        let error = TokioError::Io(io::Error::from_raw_os_error(libc::EPERM));
+        let error = TokioError::Io(std::io::Error::from_raw_os_error(
+            Errno::PERM.raw_os_error(),
+        ));
 
         // ACT
         let result = tolerate(Err(error), ALREADY_ABSENT);
@@ -239,14 +253,14 @@ mod tests {
         // ASSERT
         assert!(matches!(
             result,
-            Err(TokioError::Io(error)) if error.raw_os_error() == Some(libc::EPERM)
+            Err(TokioError::Io(error)) if error.raw_os_error() == Some(Errno::PERM.raw_os_error())
         ));
     }
 
     #[test]
     fn error_without_raw_errno_is_propagated() {
         // ARRANGE
-        let error = TokioError::Io(io::Error::from(io::ErrorKind::Other));
+        let error = TokioError::Io(std::io::Error::from(std::io::ErrorKind::Other));
 
         // ACT
         let result = tolerate(Err(error), ALREADY_ABSENT);

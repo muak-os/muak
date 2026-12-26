@@ -8,29 +8,34 @@
     feature = "rootfs"
 ))]
 
-extern crate alloc;
-
 mod common;
 
 #[cfg(test)]
 mod tests {
-    use alloc::ffi::CString;
-    use std::fs;
     use std::io::Read as _;
     use std::os::fd::AsFd as _;
-    use std::os::unix::ffi::OsStrExt as _;
     use std::path::{Path, PathBuf};
 
-    use rustix::{mount, thread};
+    use rustix::io::Errno;
+    use rustix::mount::{MountFlags, MountPropagationFlags, UnmountFlags};
+    use rustix::thread::UnshareFlags;
     use sandbox::error::{Mechanism, SandboxError};
     use sandbox::mount::{Entry, Flags, Source};
     use sandbox::namespace::Set;
     use sandbox::policy::Policy;
-    use sandbox::probe;
     use sandbox::resolve::Resolved;
-    use sandbox::spawn::{self, Child, Cmd};
+    use sandbox::spawn::{Child, Cmd};
 
     use crate::common;
+
+    // Detaches the tmpfs a test mounted when the test returns, so a panicking assertion cannot leave it behind.
+    struct Teardown<'a>(&'a Path);
+
+    impl Drop for Teardown<'_> {
+        fn drop(&mut self) {
+            detach(self.0);
+        }
+    }
 
     #[test]
     fn a_mount_in_the_child_leaves_the_parent_mount_table_untouched() {
@@ -54,7 +59,7 @@ mod tests {
             .namespaces(Set::MOUNT)
             .mounts(&entries);
         let resolved = policy
-            .resolve(&probe::current())
+            .resolve(&sandbox::probe::current())
             .expect("the policy must resolve on this host");
         let argv = [c"/bin/cat", c"/proc/self/mountinfo"];
         let (mut reader, writer) = std::io::pipe().unwrap();
@@ -104,7 +109,7 @@ mod tests {
         }
         let work = tempfile::tempdir().unwrap();
         let root = work.path().join("root");
-        fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
         assert!(mount_tmpfs(&root), "cannot mount the test tmpfs");
         let _teardown = Teardown(&root);
         let names: Vec<&str> = ["bin", "sbin", "usr", "lib", "lib64", "lib32"]
@@ -115,12 +120,12 @@ mod tests {
         let sources: Vec<PathBuf> = names.iter().map(|name| Path::new("/").join(name)).collect();
         let targets: Vec<PathBuf> = names.iter().map(|name| root.join(name)).collect();
         for target in &targets {
-            fs::create_dir_all(target).unwrap();
+            std::fs::create_dir_all(target).unwrap();
         }
         let proc_target = root.join("proc");
-        fs::create_dir_all(&proc_target).unwrap();
+        std::fs::create_dir_all(&proc_target).unwrap();
         let etc = root.join("etc");
-        fs::create_dir_all(&etc).unwrap();
+        std::fs::create_dir_all(&etc).unwrap();
 
         let mut entries: Vec<Entry<'_>> = Vec::with_capacity(sources.len() + 2);
         entries.push(Entry {
@@ -152,7 +157,7 @@ mod tests {
             .mounts(&entries)
             .rootfs(&root);
         let resolved = policy
-            .resolve(&probe::current())
+            .resolve(&sandbox::probe::current())
             .expect("the policy must resolve on this host");
         let argv = [c"/bin/cat", c"/proc/self/mountinfo"];
         let (mut reader, writer) = std::io::pipe().unwrap();
@@ -190,13 +195,12 @@ mod tests {
     }
 
     fn root() -> bool {
-        // SAFETY: `geteuid` reads process state and dereferences no pointer.
-        unsafe { libc::geteuid() == 0 }
+        rustix::process::geteuid().is_root()
     }
 
     // Runs `cmd` under `resolved`, skipping the test when the kernel refuses the namespace or mount step.
     fn run_or_skip(resolved: Resolved<'_>, cmd: &Cmd<'_>) -> Option<Child> {
-        match spawn::run(&resolved, cmd, None) {
+        match sandbox::spawn::run(&resolved, cmd, None) {
             Ok(child) => Some(child),
             Err(error) if refused(&error) => {
                 println!("skipping: the kernel refused the sandbox: {error}");
@@ -213,7 +217,8 @@ mod tests {
             SandboxError::Denied {
                 mechanism: Mechanism::Namespaces | Mechanism::Mounts,
                 source,
-            } if matches!(source.raw(), libc::EPERM | libc::EACCES)
+            } if source.raw() == Errno::PERM.raw_os_error()
+                || source.raw() == Errno::ACCESS.raw_os_error()
         )
     }
 
@@ -221,10 +226,10 @@ mod tests {
     fn in_private_namespace() -> bool {
         // SAFETY: the mount namespace alone is unshared, so no file descriptor table is unshared under a thread that may still use it.
         let created =
-            unsafe { thread::unshare_unsafe(thread::UnshareFlags::NEWNS) }.and_then(|()| {
-                mount::mount_change(
+            unsafe { rustix::thread::unshare_unsafe(UnshareFlags::NEWNS) }.and_then(|()| {
+                rustix::mount::mount_change(
                     "/",
-                    mount::MountPropagationFlags::REC | mount::MountPropagationFlags::PRIVATE,
+                    MountPropagationFlags::REC | MountPropagationFlags::PRIVATE,
                 )
             });
         match created {
@@ -241,9 +246,9 @@ mod tests {
         if !in_private_namespace() {
             return false;
         }
-        match mount::mount_change(
+        match rustix::mount::mount_change(
             "/",
-            mount::MountPropagationFlags::REC | mount::MountPropagationFlags::SHARED,
+            MountPropagationFlags::REC | MountPropagationFlags::SHARED,
         ) {
             Ok(()) => true,
             Err(error) => {
@@ -255,7 +260,7 @@ mod tests {
 
     // Reads the mount table of the calling thread: the namespace a test unshares belongs to that thread, while `/proc/self` points at the thread group leader.
     fn mountinfo() -> String {
-        String::from_utf8_lossy(&fs::read("/proc/thread-self/mountinfo").unwrap()).into_owned()
+        String::from_utf8_lossy(&std::fs::read("/proc/thread-self/mountinfo").unwrap()).into_owned()
     }
 
     // Returns the mount point, the fifth field, of a mountinfo line.
@@ -291,35 +296,10 @@ mod tests {
     }
 
     fn mount_tmpfs(target: &Path) -> bool {
-        let target = c_string(target);
-        // SAFETY: `mount` reads three NUL terminated strings that outlive the call and two scalar arguments, and it touches no memory of ours.
-        unsafe {
-            libc::mount(
-                c"tmpfs".as_ptr(),
-                target.as_ptr(),
-                c"tmpfs".as_ptr(),
-                0,
-                core::ptr::null(),
-            ) == 0
-        }
+        rustix::mount::mount(c"tmpfs", target, c"tmpfs", MountFlags::empty(), None).is_ok()
     }
 
     fn detach(target: &Path) {
-        let target = c_string(target);
-        // SAFETY: `umount2` reads one NUL terminated string that outlives the call and one scalar flag, and it touches no memory of ours.
-        let _status = unsafe { libc::umount2(target.as_ptr(), libc::MNT_DETACH) };
-    }
-
-    fn c_string(path: &Path) -> CString {
-        CString::new(path.as_os_str().as_bytes()).unwrap()
-    }
-
-    // Detaches the tmpfs a test mounted when the test returns, so a panicking assertion cannot leave it behind.
-    struct Teardown<'a>(&'a Path);
-
-    impl Drop for Teardown<'_> {
-        fn drop(&mut self) {
-            detach(self.0);
-        }
+        let _status = rustix::mount::unmount(target, UnmountFlags::DETACH);
     }
 }
