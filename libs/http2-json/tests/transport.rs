@@ -124,19 +124,15 @@ mod tests {
     }
 
     async fn fail_not_found(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Ok(http2_json::error_response(&ApiError::not_found("missing")))
+        Err(ApiError::not_found("missing"))
     }
 
     async fn fail_permission(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Ok(http2_json::error_response(&ApiError::permission_denied(
-            "denied",
-        )))
+        Err(ApiError::permission_denied("denied"))
     }
 
     async fn fail_invalid(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Ok(http2_json::error_response(&ApiError::invalid_request(
-            "bad input",
-        )))
+        Err(ApiError::invalid_request("bad input"))
     }
 
     async fn fail_internal(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -214,7 +210,9 @@ mod tests {
     }
 
     async fn accepted_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Ok(http2_json::empty_response(StatusCode::ACCEPTED))
+        let mut response = Response::new(Body::Empty);
+        *response.status_mut() = StatusCode::ACCEPTED;
+        Ok(response)
     }
 
     async fn json_ok_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -281,7 +279,7 @@ mod tests {
     }
 
     async fn ndjson_error(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Ok(http2_json::error_response(&ApiError::not_found("none")))
+        Err(ApiError::not_found("none"))
     }
 
     async fn query_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -473,7 +471,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn root_empty_response_and_expect_empty_round_trip() {
+    async fn accepted_empty_response_and_expect_empty_round_trip() {
         // ARRANGE
         let server = TestServer::start(accepted_handler).await;
         let mut client = common::connect(server.path()).await;

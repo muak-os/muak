@@ -41,7 +41,7 @@ impl JsonLines {
 
 /// Builds an `application/x-ndjson` streaming response.
 #[must_use = "the response must be sent to the caller"]
-pub fn response(rx: mpsc::Receiver<Bytes>) -> Response<crate::Body> {
+pub(crate) fn response(rx: mpsc::Receiver<Bytes>) -> Response<crate::Body> {
     let mut response = Response::new(crate::Body::Lines(Lines::new(rx)));
     response.headers_mut().insert(
         CONTENT_TYPE,
@@ -56,7 +56,7 @@ pub fn response(rx: mpsc::Receiver<Bytes>) -> Response<crate::Body> {
 ///
 /// Returns an internal error when a successful response is not
 /// `application/x-ndjson`, or the decoded HTTP error for non-success statuses.
-pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError> {
+pub(crate) async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError> {
     if response.status().is_success() {
         if !is_ndjson_content_type(&response) {
             return Err(ApiError::internal("expected application/x-ndjson response"));

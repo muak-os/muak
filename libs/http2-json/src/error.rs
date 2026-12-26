@@ -10,7 +10,7 @@ use crate::{Body, MAX_ERROR_BODY};
 
 /// Builds a JSON error response with the status assigned to the error code.
 #[must_use = "the error response must be sent to the caller"]
-pub fn response(error: &ApiError) -> Response<Body> {
+pub(crate) fn response(error: &ApiError) -> Response<Body> {
     let status = StatusCode::from_u16(error.code().http_status())
         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     match crate::json::response(status, error) {

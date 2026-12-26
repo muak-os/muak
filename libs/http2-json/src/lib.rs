@@ -4,8 +4,8 @@
 
 pub mod body;
 pub mod client;
-pub mod error;
-pub mod json;
+mod error;
+mod json;
 pub mod ndjson;
 pub mod query;
 pub mod server;
@@ -41,12 +41,6 @@ pub type Client = client::Client;
 /// Incremental JSON-lines decoder over an HTTP/2 response body.
 pub type JsonLines = ndjson::JsonLines;
 
-/// Builds a JSON error response with the status assigned to the error code.
-#[must_use = "the error response must be sent to the caller"]
-pub fn error_response(error: &ApiError) -> Response<Body> {
-    error::response(error)
-}
-
 /// Builds a JSON response with the given status code.
 ///
 /// # Errors
@@ -57,12 +51,6 @@ pub fn json_response<T: Serialize>(
     body: &T,
 ) -> Result<Response<Body>, ApiError> {
     json::response(status, body)
-}
-
-/// Builds a response with an empty body and no content type.
-#[must_use = "the response must be sent to the caller"]
-pub fn empty_response(status: StatusCode) -> Response<Body> {
-    json::empty_response(status)
 }
 
 /// Builds a `204 No Content` response without a body or content type.
