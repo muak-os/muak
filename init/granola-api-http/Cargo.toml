@@ -1,0 +1,36 @@
+[package]
+name = "granola-api-http"
+description = "HTTP/2 JSON transport exposing the granola API over a Unix socket"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net", "sync", "rt"] }
+
+# Error handling
+anyhow = { workspace = true }
+
+# HTTP
+hyper = { workspace = true }
+api-http = { workspace = true }
+
+# Logging
+kmsg = { workspace = true }
+
+# Internal
+api = { workspace = true }
+granola-api = { workspace = true }
+granola-api-io = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "test-util", "time"] }
+
+[lints]
+workspace = true

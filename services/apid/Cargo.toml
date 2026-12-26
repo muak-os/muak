@@ -19,10 +19,10 @@ thiserror = { workspace = true }
 
 # HTTP
 hyper = { workspace = true }
-hyper-util = { workspace = true }
-http-body-util = { workspace = true }
+api-http = { workspace = true }
 
 # Internal
+api = { workspace = true }
 granola-service = { workspace = true }
 kmsg = { workspace = true }
 config = { workspace = true }
@@ -30,6 +30,8 @@ pki = { workspace = true }
 tls-server = { workspace = true }
 
 [dev-dependencies]
+http-body-util = { workspace = true }
+hyper-util = { workspace = true }
 tempfile = { workspace = true }
 tls-client = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

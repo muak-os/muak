@@ -1,290 +1,396 @@
-//! Integration tests for the proxy functionality.
+//! Integration tests for the HTTP/2 reverse proxy.
+
+extern crate alloc;
 
 mod fixtures;
 
 #[cfg(test)]
 mod tests {
+    use alloc::sync::Arc;
+    use core::future::{Ready, ready};
+    use core::time::Duration;
+
+    use api::error::{ApiError, Code};
+    use api::route::Method;
+    use api_http::{Body, client};
     use apid::proxy::{self, BackendPool};
-    use http_body_util::{BodyExt as _, Empty, Full};
+    use http_body_util::BodyExt as _;
     use hyper::body::{Bytes, Incoming};
-    use hyper::{Request, Response};
+    use hyper::header::{CONTENT_TYPE, HeaderValue};
+    use hyper::{Request, Response, StatusCode};
+    use tempfile::TempDir;
+    use tokio::sync::{Barrier, mpsc};
+    use tokio::time::{sleep, timeout};
 
     use super::fixtures::mock_backend::MockBackend;
 
-    fn ok_response_with_body(body: &'static [u8]) -> Response<Full<Bytes>> {
-        Response::builder()
-            .status(200)
-            .header("content-type", "application/grpc")
-            .header("grpc-status", "0")
-            .body(Full::new(Bytes::from_static(body)))
-            .unwrap()
+    const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
+
+    fn json_ok(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &api::log::Entries { entries: vec![] },
+        ))
     }
 
-    fn ok_response_with_path(path: &str) -> Response<Full<Bytes>> {
-        Response::builder()
-            .status(200)
-            .header("content-type", "application/grpc")
-            .header("grpc-status", "0")
-            .header("x-received-path", path)
-            .body(Full::new(Bytes::new()))
-            .unwrap()
+    fn echo_log_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let entry = api::log::Entry {
+            timestamp: 7,
+            service: parts.uri.path().to_owned(),
+            stream: api::log::Stream::Stdout,
+            message: parts.uri.query().unwrap_or_default().to_owned(),
+            level: api::log::Level::Info,
+        };
+        let mut response = api_http::json_response(
+            StatusCode::OK,
+            &api::log::Entries {
+                entries: vec![entry],
+            },
+        )
+        .expect("build JSON response");
+        if let Some(value) = parts.headers.get("x-custom") {
+            response.headers_mut().insert("x-echo", value.clone());
+        }
+        ready(Ok(response))
     }
 
-    fn ok_response_with_custom_header(req: &Request<Incoming>) -> Response<Full<Bytes>> {
-        let custom_value = req
+    fn ndjson_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (tx, rx) = mpsc::channel(4);
+        tokio::spawn(async move {
+            let _first = tx
+                .send(Bytes::from_static(b"{\"message\":\"one\"}\n"))
+                .await;
+            sleep(Duration::from_millis(40)).await;
+            let _second = tx
+                .send(Bytes::from_static(b"{\"message\":\"two\"}\n"))
+                .await;
+        });
+        ready(Ok(api_http::ndjson_response(rx)))
+    }
+
+    async fn upload_echo_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        let content_type = request
             .headers()
-            .get("x-custom-header")
-            .map_or("not-found", |value| value.to_str().unwrap_or("missing"));
-        Response::builder()
-            .status(200)
-            .header("content-type", "application/grpc")
-            .header("grpc-status", "0")
-            .header("x-echoed-custom", custom_value)
-            .body(Full::new(Bytes::new()))
-            .unwrap()
-    }
-
-    async fn request_once(pool: &BackendPool, socket_path: &str, i: usize) {
-        let req = Request::builder()
-            .method("POST")
-            .uri(format!("/test.Service/Method{i}"))
-            .header("content-type", "application/grpc")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
-
-        let result = proxy::forward(pool, req, socket_path).await;
-        assert!(
-            result.is_ok(),
-            "Request {i} should succeed: {:?}",
-            result.err()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let path = request.uri().path().to_owned();
+        let query = request.uri().query().unwrap_or_default().to_owned();
+        let bytes = api_http::upload::read_body(request.into_body(), 1024).await?;
+        let echoed = format!(
+            "{path}?{query}|{content_type}|{}",
+            String::from_utf8_lossy(&bytes)
         );
+        Ok(Response::new(Body::Full(Bytes::from(echoed))))
     }
 
-    #[tokio::test]
-    async fn proxy_to_backend_success() {
-        // ARRANGE
-        let backend = MockBackend::success()
-            .await
-            .expect("Failed to create mock backend");
-
-        let req = Request::builder()
-            .method("POST")
-            .uri("/test.Service/Method")
-            .header("content-type", "application/grpc")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
-
-        let socket_path = backend.socket_path().to_str().unwrap();
-        let pool = BackendPool::from_socket(socket_path);
-
-        // ACT
-        let result = proxy::forward(&pool, req, socket_path).await;
-
-        // ASSERT
-        assert!(result.is_ok(), "Proxy should succeed: {:?}", result.err());
-
-        let response = result.unwrap();
-        assert_eq!(response.status(), 200);
-
-        let grpc_status = response.headers().get("grpc-status");
-        assert!(grpc_status.is_some(), "Should have grpc-status header");
-        assert_eq!(grpc_status.unwrap(), "0");
-
-        backend.shutdown().await;
+    fn grpc_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let mut response = Response::new(Body::Full(Bytes::from_static(b"grpc-body")));
+        response
+            .headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
+        response
+            .headers_mut()
+            .insert("grpc-status", HeaderValue::from_static("0"));
+        ready(Ok(response))
     }
 
-    #[tokio::test]
-    async fn proxy_to_backend_connection_error() {
-        // ARRANGE
-        let req = Request::builder()
-            .method("POST")
-            .uri("/test.Service/Method")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
-
-        let socket_path = "/nonexistent/path/to/socket.sock";
-        let pool = BackendPool::from_socket(socket_path);
-
-        // ACT
-        let result = proxy::forward(&pool, req, socket_path).await;
-
-        // ASSERT
-        assert!(result.is_err(), "Should fail for non-existent socket");
-        let err = result.unwrap_err();
-        assert!(
-            err.to_string().contains("Failed to connect"),
-            "Error should mention connection failure: {err}"
-        );
+    async fn barrier_handler(
+        barrier: Arc<Barrier>,
+        _request: Request<Incoming>,
+    ) -> Result<Response<Body>, ApiError> {
+        let _wait = barrier.wait().await;
+        api_http::json_response(StatusCode::OK, &api::log::Entries { entries: vec![] })
     }
 
-    #[tokio::test]
-    async fn proxy_to_backend_with_body() {
-        // ARRANGE
-        let backend = MockBackend::success()
-            .await
-            .expect("Failed to create mock backend");
-
-        let body_content = b"test request body";
-        let req = Request::builder()
-            .method("POST")
-            .uri("/test.Service/Method")
-            .header("content-type", "application/grpc")
-            .body(Full::new(Bytes::from_static(body_content)))
-            .unwrap();
-
-        let socket_path = backend.socket_path().to_str().unwrap();
-        let pool = BackendPool::from_socket(socket_path);
-
-        // ACT
-        let result = proxy::forward(&pool, req, socket_path).await;
-
-        // ASSERT
-        assert!(
-            result.is_ok(),
-            "Proxy with body should succeed: {:?}",
-            result.err()
-        );
-
-        backend.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn proxy_receives_response_body() {
-        // ARRANGE
-        let backend = MockBackend::start(|_req| ok_response_with_body(b"response data"))
-            .await
-            .expect("Failed to create mock backend");
-
-        let req = Request::builder()
-            .method("POST")
-            .uri("/test.Service/Method")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
-
-        let socket_path = backend.socket_path().to_str().unwrap();
-        let pool = BackendPool::from_socket(socket_path);
-
-        // ACT
-        let response = proxy::forward(&pool, req, socket_path)
-            .await
-            .expect("Proxy should succeed");
-
-        // ASSERT
-        let body_bytes = response
+    async fn body_bytes(response: Response<Body>) -> Bytes {
+        response
             .into_body()
             .collect()
             .await
-            .expect("Should collect body")
+            .expect("collect response body")
+            .to_bytes()
+    }
+
+    async fn join_requests(
+        pool: &BackendPool,
+        socket_path: &str,
+    ) -> (
+        Result<Response<Body>, ApiError>,
+        Result<Response<Body>, ApiError>,
+    ) {
+        let first = proxy::forward(
+            pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            socket_path,
+        );
+        let second = proxy::forward(
+            pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            socket_path,
+        );
+        tokio::join!(first, second)
+    }
+
+    #[tokio::test]
+    async fn proxy_preserves_json_path_query_headers_and_status() {
+        // ARRANGE
+        let backend = MockBackend::start(echo_log_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let mut request =
+            client::empty_request(Method::Get, "/v1/logs?service=kernel&tail=5").expect("request");
+        request
+            .headers_mut()
+            .insert("x-custom", HeaderValue::from_static("echo-me"));
+
+        // ACT
+        let response = proxy::forward(&pool, request, &socket_path)
+            .await
+            .expect("proxy success");
+
+        // ASSERT
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-echo")
+                .and_then(|value| value.to_str().ok()),
+            Some("echo-me")
+        );
+        let body = body_bytes(response).await;
+        assert_eq!(
+            body.as_ref(),
+            br#"{"entries":[{"timestamp":7,"service":"/v1/logs","stream":"stdout","message":"service=kernel&tail=5","level":"info"}]}"#
+        );
+        assert_eq!(backend.connections(), 1);
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_streams_ndjson_frames_without_waiting_for_completion() {
+        // ARRANGE
+        let backend = MockBackend::start(ndjson_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+
+        // ACT
+        let response = timeout(
+            REQUEST_TIMEOUT,
+            proxy::forward(
+                &pool,
+                client::empty_request(Method::Get, "/v1/logs/follow").expect("request"),
+                &socket_path,
+            ),
+        )
+        .await
+        .expect("headers must not wait for stream completion")
+        .expect("proxy success");
+        let mut body = response.into_body();
+        let first = timeout(REQUEST_TIMEOUT, body.frame())
+            .await
+            .expect("first frame timed out")
+            .expect("missing first frame")
+            .expect("first frame error");
+        let second = timeout(REQUEST_TIMEOUT, body.frame())
+            .await
+            .expect("second frame timed out")
+            .expect("missing second frame")
+            .expect("second frame error");
+        let trailing = timeout(REQUEST_TIMEOUT, body.collect())
+            .await
+            .expect("end timed out")
+            .expect("body error")
             .to_bytes();
 
-        assert_eq!(body_bytes.as_ref(), b"response data");
-
-        backend.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn proxy_preserves_uri_path() {
-        // ARRANGE
-        let backend = MockBackend::start(|req| ok_response_with_path(req.uri().path()))
-            .await
-            .expect("Failed to create mock backend");
-
-        let req = Request::builder()
-            .method("POST")
-            .uri("/muak.vm.v1.VmService/CreateVm")
-            .header("content-type", "application/grpc")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
-
-        let socket_path = backend.socket_path().to_str().unwrap();
-        let pool = BackendPool::from_socket(socket_path);
-
-        // ACT
-        let response = proxy::forward(&pool, req, socket_path)
-            .await
-            .expect("Proxy should succeed");
-
         // ASSERT
-        let received_path = response.headers().get("x-received-path");
-        assert!(received_path.is_some(), "Should have received path header");
         assert_eq!(
-            received_path.unwrap(),
-            "/muak.vm.v1.VmService/CreateVm",
-            "Path should be preserved"
+            first.into_data().expect("first data").as_ref(),
+            b"{\"message\":\"one\"}\n"
         );
-
+        assert_eq!(
+            second.into_data().expect("second data").as_ref(),
+            b"{\"message\":\"two\"}\n"
+        );
+        assert_eq!(trailing.as_ref(), b"");
         backend.shutdown().await;
     }
 
     #[tokio::test]
-    async fn proxy_preserves_headers() {
+    async fn proxy_preserves_raw_upload_body_path_query_and_content_type() {
         // ARRANGE
-        let backend = MockBackend::start(|req| ok_response_with_custom_header(&req))
+        let backend = MockBackend::start(upload_echo_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let request = client::raw_request(
+            Method::Put,
+            "/v1/vms/vm-1/files?filename=foo%20bar",
+            "application/octet-stream",
+            Body::Full(Bytes::from_static(b"upload-bytes")),
+        )
+        .expect("request");
+
+        // ACT
+        let response = proxy::forward(&pool, request, &socket_path)
             .await
-            .expect("Failed to create mock backend");
+            .expect("proxy success");
+        let body = body_bytes(response).await;
 
-        let req = Request::builder()
-            .method("POST")
-            .uri("/test.Service/Method")
-            .header("content-type", "application/grpc")
-            .header("x-custom-header", "test-value-123")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
+        // ASSERT
+        assert_eq!(
+            body.as_ref(),
+            b"/v1/vms/vm-1/files?filename=foo%20bar|application/octet-stream|upload-bytes"
+        );
+        backend.shutdown().await;
+    }
 
-        let socket_path = backend.socket_path().to_str().unwrap();
+    #[tokio::test]
+    async fn proxy_legacy_grpc_passthrough_still_works() {
+        // ARRANGE
+        let backend = MockBackend::start(grpc_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let request = client::raw_request(
+            Method::Post,
+            "/muak.provision.v1.ProvisionService/Install",
+            "application/grpc",
+            Body::Empty,
+        )
+        .expect("request");
+
+        // ACT
+        let response = proxy::forward(&pool, request, &socket_path)
+            .await
+            .expect("legacy proxy success");
+
+        // ASSERT
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/grpc")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("grpc-status")
+                .and_then(|value| value.to_str().ok()),
+            Some("0")
+        );
+        assert_eq!(body_bytes(response).await.as_ref(), b"grpc-body");
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_pool_reuses_connection_and_reconnects_after_shutdown() {
+        // ARRANGE
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("backend.sock");
+        let first_backend = MockBackend::start_at(path.clone(), json_ok).expect("first backend");
+        let socket_path = path.to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+
+        // ACT
+        let first = proxy::forward(
+            &pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            &socket_path,
+        )
+        .await
+        .expect("first request");
+        let second = proxy::forward(
+            &pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            &socket_path,
+        )
+        .await
+        .expect("pooled request");
+        let reused_connections = first_backend.connections();
+        first_backend.shutdown().await;
+        let failed = proxy::forward(
+            &pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            &socket_path,
+        )
+        .await
+        .err()
+        .expect("shutdown must invalidate pooled connection");
+        let second_backend = MockBackend::start_at(path.clone(), json_ok).expect("second backend");
+        let reconnected = proxy::forward(
+            &pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            &socket_path,
+        )
+        .await
+        .expect("reconnect after failure");
+
+        // ASSERT
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(second.status(), StatusCode::OK);
+        assert_eq!(reused_connections, 1);
+        assert_eq!(failed.code(), Code::Unavailable);
+        assert_eq!(reconnected.status(), StatusCode::OK);
+        assert_eq!(second_backend.connections(), 1);
+        second_backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_releases_pool_lock_before_send_for_concurrent_requests() {
+        // ARRANGE
+        let barrier = Arc::new(Barrier::new(2));
+        let handler = Arc::clone(&barrier);
+        let backend =
+            MockBackend::start(move |request| barrier_handler(Arc::clone(&handler), request))
+                .expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+
+        // ACT
+        let outcome = timeout(REQUEST_TIMEOUT, join_requests(&pool, &socket_path)).await;
+
+        // ASSERT
+        let (first_result, second_result) =
+            outcome.expect("pool lock must not be held across send");
+        assert_eq!(
+            first_result.expect("first request").status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            second_result.expect("second request").status(),
+            StatusCode::OK
+        );
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_unavailable_backend_returns_unavailable_error() {
+        // ARRANGE
+        let socket_path = "/tmp/apid-missing-backend-12345.sock";
         let pool = BackendPool::from_socket(socket_path);
 
         // ACT
-        let response = proxy::forward(&pool, req, socket_path)
-            .await
-            .expect("Proxy should succeed");
+        let result = proxy::forward(
+            &pool,
+            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            socket_path,
+        )
+        .await;
 
         // ASSERT
-        let echoed = response.headers().get("x-echoed-custom");
-        assert!(echoed.is_some(), "Should have echoed header");
-        assert_eq!(echoed.unwrap(), "test-value-123", "Header value preserved");
-
-        backend.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn proxy_multiple_requests() {
-        // ARRANGE
-        let backend = MockBackend::success()
-            .await
-            .expect("Failed to create mock backend");
-
-        let socket_path = backend.socket_path().to_str().unwrap();
-        let pool = BackendPool::from_socket(socket_path);
-
-        // ACT & ASSERT
-        request_once(&pool, socket_path, 0).await;
-        request_once(&pool, socket_path, 1).await;
-        request_once(&pool, socket_path, 2).await;
-
-        backend.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn proxy_error_includes_socket_path() {
-        // ARRANGE
-        let socket_path = "/tmp/specific_test_socket_path_12345.sock";
-        let pool = BackendPool::from_socket(socket_path);
-        let req = Request::builder()
-            .method("POST")
-            .uri("/test")
-            .body(Empty::<Bytes>::new())
-            .unwrap();
-
-        // ACT
-        let result = proxy::forward(&pool, req, socket_path).await;
-
-        // ASSERT
-        assert!(result.is_err());
-        let err = result.unwrap_err();
-        assert!(
-            err.to_string().contains(socket_path),
-            "Error should contain socket path '{socket_path}': {err}"
-        );
+        let error = result.err().expect("missing backend must fail");
+        assert_eq!(error.code(), Code::Unavailable);
+        assert!(error.message().contains("Failed to connect"));
+        assert!(error.message().contains(socket_path));
     }
 }

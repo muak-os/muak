@@ -1,16 +1,13 @@
+//! `dmesg` command implementation over the HTTP/2 JSON API.
+
 use anyhow::Result;
-use tonic::transport::Channel;
+use api_http::Client;
 use tui::console::Console;
 
-use crate::client::log_service::log_service_client::LogServiceClient;
 use crate::commands::logs;
 
 /// Streams kernel logs.
-pub(crate) async fn handle(
-    client: &mut LogServiceClient<Channel>,
-    follow: bool,
-    console: &Console,
-) -> Result<()> {
+pub(crate) async fn handle(client: &mut Client, follow: bool, console: &Console) -> Result<()> {
     logs::handle(
         client,
         Some("kernel".to_owned()),
@@ -20,4 +17,80 @@ pub(crate) async fn handle(
         console,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tokio::sync::mpsc;
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn kernel_get_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let uri = parts.uri;
+        if uri.path() != "/v1/logs" || uri.query() != Some("service=kernel") {
+            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+        }
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &api::log::Entries { entries: vec![] },
+        ))
+    }
+
+    fn kernel_follow_handler(
+        request: Request<Incoming>,
+    ) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let uri = parts.uri;
+        if uri.path() != "/v1/logs/follow" || uri.query() != Some("service=kernel") {
+            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+        }
+        let (tx, rx) = mpsc::channel(1);
+        tokio::spawn(async move {
+            let _line = tx
+                .send(hyper::body::Bytes::from_static(
+                    b"{\"timestamp\":1,\"service\":\"kernel\",\"stream\":\"stdout\",\"message\":\"line\",\"level\":\"info\"}\n",
+                ))
+                .await;
+        });
+        ready(Ok(api_http::ndjson_response(rx)))
+    }
+
+    #[tokio::test]
+    async fn dmesg_requests_kernel_service_logs() {
+        // ARRANGE
+        let server = MockHttpServer::start(kernel_get_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let result = handle(&mut client, false, &console).await;
+
+        // ASSERT
+        result.expect("dmesg should succeed");
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn dmesg_follow_requests_kernel_service_stream() {
+        // ARRANGE
+        let server = MockHttpServer::start(kernel_follow_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let result = handle(&mut client, true, &console).await;
+
+        // ASSERT
+        result.expect("dmesg follow should succeed");
+        server.shutdown().await;
+    }
 }

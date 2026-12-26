@@ -2,52 +2,44 @@
 
 use core::future::Future;
 use core::time::Duration;
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
+use api::service::{List, State, Status};
+use api_http::Client;
 use tokio::time::{Instant, sleep, timeout};
-use tonic::Request;
-use tonic::transport::{Channel, Endpoint};
-
-use crate::ipc::proto::service::service_state_service_client::ServiceStateServiceClient;
-use crate::ipc::proto::service::{ListServiceStatesRequest, ServiceState};
 
 const WINDOW: Duration = Duration::from_mins(4);
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
-const GRANOLA_SOCKET: &str = "unix:/run/services/granola.sock";
-const READY: &str = "ready";
-const STOPPING: &str = "stopping";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
+const SERVICES_PATH: &str = "/v1/services";
 
 /// Source of the supervised service states reported by granola.
 pub(crate) trait States {
     /// Fetches the current state of every supervised service.
-    fn list(&mut self) -> impl Future<Output = Result<Vec<ServiceState>>> + Send;
-}
-
-impl States for ServiceStateServiceClient<Channel> {
-    async fn list(&mut self) -> Result<Vec<ServiceState>> {
-        let request = Request::new(ListServiceStatesRequest {});
-        let response = self
-            .list_service_states(request)
-            .await
-            .context("List service states")?;
-
-        Ok(response.into_inner().states)
-    }
+    fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> + Send;
 }
 
 struct Granola {
-    client: Option<ServiceStateServiceClient<Channel>>,
+    socket: PathBuf,
+    client: Option<Client>,
 }
 
 impl Granola {
-    async fn connected(&mut self) -> Result<&mut ServiceStateServiceClient<Channel>> {
+    fn new(socket: impl Into<PathBuf>) -> Self {
+        Self {
+            socket: socket.into(),
+            client: None,
+        }
+    }
+
+    async fn connected(&mut self) -> Result<&mut Client> {
         if self.client.is_none() {
-            let channel = Endpoint::from_static(GRANOLA_SOCKET)
-                .connect()
+            let client = api_http::client::connect_unix(&self.socket, REQUEST_TIMEOUT)
                 .await
                 .context("Connect to granola")?;
-
-            self.client = Some(ServiceStateServiceClient::new(channel));
+            self.client = Some(client);
         }
 
         self.client.as_mut().context("Granola client is connected")
@@ -55,8 +47,21 @@ impl Granola {
 }
 
 impl States for Granola {
-    async fn list(&mut self) -> Result<Vec<ServiceState>> {
-        self.connected().await?.list().await
+    async fn list(&mut self) -> Result<Vec<State>> {
+        let request = api_http::client::empty_request(api::route::Method::Get, SERVICES_PATH)
+            .context("Build service state request")?;
+        let result = match self.connected().await {
+            Ok(client) => client.call::<List>(request, REQUEST_TIMEOUT).await,
+            Err(error) => return Err(error),
+        };
+
+        match result {
+            Ok(List { states }) => Ok(states),
+            Err(error) => {
+                self.client = None;
+                Err(error).context("List service states")
+            }
+        }
     }
 }
 
@@ -66,7 +71,7 @@ impl States for Granola {
 ///
 /// Returns an error when granola is unreachable or the readiness window expires.
 pub(crate) async fn await_all_ready() -> Result<()> {
-    let mut states = Granola { client: None };
+    let mut states = Granola::new(GRANOLA_SOCKET);
 
     wait_until_ready(&mut states, WINDOW).await
 }
@@ -114,7 +119,7 @@ pub(crate) async fn wait_until_ready<S: States>(states: &mut S, window: Duration
 /// cleanly: granola records a zero exit code as `stopping` with no restarts, so
 /// a oneshot-style service that completed has not failed to start. A service
 /// that stopped after any restart still fails the gate.
-pub(crate) fn assess(states: &[ServiceState]) -> Result<()> {
+pub(crate) fn assess(states: &[State]) -> Result<()> {
     if states.is_empty() {
         bail!("no services reported");
     }
@@ -127,7 +132,7 @@ pub(crate) fn assess(states: &[ServiceState]) -> Result<()> {
     bail!("{}", offenders.join(", "))
 }
 
-fn offenders(states: &[ServiceState]) -> Vec<String> {
+fn offenders(states: &[State]) -> Vec<String> {
     states
         .iter()
         .filter(|state| !satisfied(state))
@@ -135,15 +140,12 @@ fn offenders(states: &[ServiceState]) -> Vec<String> {
         .collect()
 }
 
-fn satisfied(state: &ServiceState) -> bool {
-    state.status == READY || (state.status == STOPPING && state.restarts == 0)
+fn satisfied(state: &State) -> bool {
+    state.status == Status::Ready || (state.status == Status::Stopping && state.restarts == 0)
 }
 
-fn describe(state: &ServiceState) -> String {
-    let name = state.name.as_str();
-    let status = state.status.as_str();
-
-    format!("{name}={status}")
+fn describe(state: &State) -> String {
+    format!("{}={}", state.name, state.status)
 }
 
 fn window_expired(
@@ -165,8 +167,17 @@ mod tests {
 
     use alloc::collections::VecDeque;
     use core::future::{pending, ready};
+    use std::path::PathBuf;
 
     use anyhow::anyhow;
+    use api::error::ApiError;
+    use api::service::List;
+    use api_http::{Body, server};
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tempfile::TempDir;
+    use tokio::net::UnixListener;
+    use tokio::task::JoinHandle;
 
     use super::*;
 
@@ -175,11 +186,11 @@ mod tests {
     const TWO_POLLS: Duration = POLL_INTERVAL.saturating_add(Duration::from_secs(1));
 
     struct Fake {
-        polls: VecDeque<Result<Vec<ServiceState>>>,
+        polls: VecDeque<Result<Vec<State>>>,
     }
 
     impl Fake {
-        fn new(polls: Vec<Result<Vec<ServiceState>>>) -> Self {
+        fn new(polls: Vec<Result<Vec<State>>>) -> Self {
             Self {
                 polls: polls.into(),
             }
@@ -187,7 +198,7 @@ mod tests {
     }
 
     impl States for Fake {
-        fn list(&mut self) -> impl Future<Output = Result<Vec<ServiceState>>> {
+        fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> {
             let poll = match self.polls.pop_front() {
                 Some(poll) => poll,
                 None => Err(anyhow!("Fake polls exhausted")),
@@ -200,7 +211,7 @@ mod tests {
     struct Stalled;
 
     impl States for Stalled {
-        fn list(&mut self) -> impl Future<Output = Result<Vec<ServiceState>>> + Send {
+        fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> + Send {
             pending()
         }
     }
@@ -208,15 +219,69 @@ mod tests {
     struct Unreachable;
 
     impl States for Unreachable {
-        fn list(&mut self) -> impl Future<Output = Result<Vec<ServiceState>>> + Send {
+        fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> + Send {
             ready(Err(anyhow!("granola unreachable")))
         }
     }
 
-    fn state(name: &str, status: &str) -> ServiceState {
-        ServiceState {
+    struct MockServer {
+        _dir: TempDir,
+        path: PathBuf,
+        task: JoinHandle<()>,
+    }
+
+    impl MockServer {
+        fn start(response: Result<List, ApiError>) -> Self {
+            let dir = TempDir::new().expect("temp dir");
+            let path = dir.path().join("granola.sock");
+            let listener = UnixListener::bind(&path).expect("bind mock granola socket");
+            let task = tokio::spawn(serve_mock(listener, response));
+            Self {
+                _dir: dir,
+                path,
+                task,
+            }
+        }
+    }
+
+    impl Drop for MockServer {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    async fn serve_mock(listener: UnixListener, response: Result<List, ApiError>) {
+        let handler =
+            move |request: Request<Incoming>| ready(render_checked(&request, response.clone()));
+        let _result = server::serve_unix(listener, handler, pending::<()>(), |_message| {}).await;
+    }
+
+    fn render_checked(
+        request: &Request<Incoming>,
+        response: Result<List, ApiError>,
+    ) -> Result<Response<Body>, ApiError> {
+        let expected_request = request.method().as_str() == "GET"
+            && request.uri().path() == SERVICES_PATH
+            && matches!(request.uri().query(), None | Some(""));
+        if !expected_request {
+            return Err(ApiError::invalid_request(
+                "unexpected readiness request method, path, or query",
+            ));
+        }
+        render(response)
+    }
+
+    fn render(response: Result<List, ApiError>) -> Result<Response<Body>, ApiError> {
+        match response {
+            Ok(list) => api_http::json_response(StatusCode::OK, &list),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn state(name: &str, status: Status) -> State {
+        State {
             name: name.to_owned(),
-            status: status.to_owned(),
+            status,
             restarts: 0,
             pid: None,
             health: None,
@@ -224,17 +289,17 @@ mod tests {
         }
     }
 
-    fn stopped(name: &str, restarts: u32) -> ServiceState {
-        ServiceState {
+    fn stopped(name: &str, restarts: u32) -> State {
+        State {
             restarts,
-            ..state(name, "stopping")
+            ..state(name, Status::Stopping)
         }
     }
 
     #[test]
     fn assess_accepts_all_ready_states() {
         // ARRANGE
-        let states = [state("apid", "ready"), state("timed", "ready")];
+        let states = [state("apid", Status::Ready), state("timed", Status::Ready)];
 
         // ACT
         let outcome = assess(&states);
@@ -246,7 +311,7 @@ mod tests {
     #[test]
     fn assess_accepts_clean_exits() {
         // ARRANGE
-        let states = [state("apid", "ready"), stopped("consoled", 0)];
+        let states = [state("apid", Status::Ready), stopped("consoled", 0)];
 
         // ACT
         let outcome = assess(&states);
@@ -258,7 +323,7 @@ mod tests {
     #[test]
     fn assess_rejects_stopping_after_a_restart() {
         // ARRANGE
-        let states = [state("apid", "ready"), stopped("consoled", 1)];
+        let states = [state("apid", Status::Ready), stopped("consoled", 1)];
 
         // ACT
         let error = assess(&states).expect_err("a restarted service must be rejected");
@@ -270,7 +335,12 @@ mod tests {
     #[test]
     fn assess_rejects_unhealthy_statuses() {
         // ARRANGE
-        let statuses = ["degraded", "starting", "pending", "failed"];
+        let statuses = [
+            Status::Degraded,
+            Status::Starting,
+            Status::Pending,
+            Status::Failed,
+        ];
 
         for status in statuses {
             // ACT
@@ -289,9 +359,9 @@ mod tests {
     fn assess_rejects_mixed_states_naming_offenders() {
         // ARRANGE
         let states = [
-            state("apid", "ready"),
-            state("timed", "degraded"),
-            state("networkd", "starting"),
+            state("apid", Status::Ready),
+            state("timed", Status::Degraded),
+            state("networkd", Status::Starting),
         ];
 
         // ACT
@@ -304,7 +374,7 @@ mod tests {
     #[test]
     fn assess_rejects_empty_states() {
         // ARRANGE
-        let states: [ServiceState; 0] = [];
+        let states: [State; 0] = [];
 
         // ACT
         let error = assess(&states).expect_err("empty states must be rejected");
@@ -316,7 +386,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn wait_until_ready_succeeds_on_the_first_poll() {
         // ARRANGE
-        let mut fake = Fake::new(vec![Ok(vec![state("apid", "ready")])]);
+        let mut fake = Fake::new(vec![Ok(vec![state("apid", Status::Ready)])]);
 
         // ACT
         let outcome = wait_until_ready(&mut fake, Duration::from_millis(100)).await;
@@ -330,8 +400,8 @@ mod tests {
     async fn wait_until_ready_succeeds_on_a_later_poll() {
         // ARRANGE
         let mut fake = Fake::new(vec![
-            Ok(vec![state("apid", "starting")]),
-            Ok(vec![state("apid", "ready")]),
+            Ok(vec![state("apid", Status::Starting)]),
+            Ok(vec![state("apid", Status::Ready)]),
         ]);
 
         // ACT
@@ -347,7 +417,7 @@ mod tests {
         // ARRANGE
         let mut fake = Fake::new(vec![
             Err(anyhow!("granola unreachable")),
-            Ok(vec![state("apid", "degraded")]),
+            Ok(vec![state("apid", Status::Degraded)]),
         ]);
 
         // ACT
@@ -376,7 +446,7 @@ mod tests {
         // ARRANGE
         let mut fake = Fake::new(vec![
             Err(anyhow!("granola unreachable")),
-            Ok(vec![state("apid", "ready")]),
+            Ok(vec![state("apid", Status::Ready)]),
         ]);
 
         // ACT
@@ -433,6 +503,45 @@ mod tests {
         assert!(
             message.contains("last error") && message.contains("granola unreachable"),
             "error '{message}' must carry the last error"
+        );
+    }
+
+    #[tokio::test]
+    async fn readiness_client_lists_services_over_http2_unix_socket() {
+        // ARRANGE
+        let expected = vec![state("apid", Status::Ready), stopped("consoled", 0)];
+        let server = MockServer::start(Ok(List {
+            states: expected.clone(),
+        }));
+        let mut granola = Granola::new(server.path.clone());
+
+        // ACT
+        let listed = granola.list().await.expect("list service states");
+        let outcome = wait_until_ready(&mut granola, Duration::from_millis(100)).await;
+
+        // ASSERT
+        assert_eq!(listed, expected);
+        outcome.expect("ready and clean-exit states must satisfy readiness");
+    }
+
+    #[tokio::test]
+    async fn readiness_client_propagates_backend_errors() {
+        // ARRANGE
+        let server = MockServer::start(Err(ApiError::unavailable("granola unavailable")));
+        let mut granola = Granola::new(server.path.clone());
+
+        // ACT
+        let error = granola.list().await.expect_err("backend error must fail");
+
+        // ASSERT
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("List service states"),
+            "error '{message}' must include operation context"
+        );
+        assert!(
+            message.contains("granola unavailable"),
+            "error '{message}' must include backend error"
         );
     }
 }

@@ -13,6 +13,8 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/rbac_rules.rs"));
 }
 
+use api::error::ApiError;
+use api::route::Access;
 use config::permission::Permission;
 use error::RbacError;
 #[cfg(test)]
@@ -20,24 +22,101 @@ use generated::{KNOWN_METHODS, MAINTENANCE_METHODS, UNAUTHENTICATED_METHODS};
 pub(crate) use generated::{MethodRequirement, method_permission};
 use user::Authenticated;
 
-/// Checks if a request is authorized based on the path and client fingerprint.
+/// Access requirement derived from a static API route entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Requirement {
+    /// Route is available without authentication.
+    Public,
+    /// Route always requires a certificate with the permission.
+    Permission(Permission),
+    /// Route allows unauthenticated access only in maintenance mode.
+    MaintenanceOr(Permission),
+}
+
+/// Checks if a legacy gRPC method is authorized for the client fingerprint.
 ///
 /// # Errors
 ///
-/// Returns an error if the method requires authentication and the client is
-/// missing, revoked, unknown, or lacks the required permission.
+/// Returns an error if the method is unknown or requires authentication and
+/// the client is missing, revoked, unknown, or lacks the required permission.
 pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), RbacError> {
-    match method_permission(path) {
-        MethodRequirement::Unauthenticated => Ok(()),
-        MethodRequirement::Unknown => Err(RbacError::UnknownMethod),
-        MethodRequirement::RequiresPermission(required)
-        | MethodRequirement::MaintenanceOrPermission(required) => {
-            let fingerprint = client_fingerprint.ok_or(RbacError::Unauthenticated)?;
-
-            let auth = config::auth::current().map_err(|_config| RbacError::Internal)?;
-
-            authorize(&auth, fingerprint, required)
+    let requirement = match method_permission(path) {
+        MethodRequirement::Unauthenticated => Requirement::Public,
+        MethodRequirement::Unknown => return Err(RbacError::UnknownMethod),
+        MethodRequirement::RequiresPermission(required) => Requirement::Permission(required),
+        MethodRequirement::MaintenanceOrPermission(required) => {
+            Requirement::MaintenanceOr(required)
         }
+    };
+
+    enforce(requirement, client_fingerprint, false)
+}
+
+/// Maps a static route access rule to a validated RBAC requirement.
+///
+/// # Errors
+///
+/// Returns an internal error when the route table contains an unknown
+/// permission string.
+pub(crate) fn requirement(access: Access) -> Result<Requirement, ApiError> {
+    let parse = |text: &str| {
+        text.parse::<Permission>()
+            .map_err(|_error| ApiError::internal("unknown permission in route table"))
+    };
+    match access {
+        Access::Public => Ok(Requirement::Public),
+        Access::Permission(text) => parse(text).map(Requirement::Permission),
+        Access::MaintenanceOr(text) => parse(text).map(Requirement::MaintenanceOr),
+    }
+}
+
+/// Enforces a requirement for a request fingerprint and server mode.
+///
+/// # Errors
+///
+/// Returns an error when a protected route lacks a valid authorized client
+/// certificate or when the auth state cannot be loaded.
+pub(crate) fn enforce(
+    requirement: Requirement,
+    client_fingerprint: Option<&str>,
+    maintenance_mode: bool,
+) -> Result<(), RbacError> {
+    enforce_with_state(requirement, client_fingerprint, maintenance_mode, None)
+}
+
+/// Enforces a requirement against an injected auth state or the configured
+/// auth state when none is provided.
+///
+/// # Errors
+///
+/// Returns an error when a protected route lacks a valid authorized client
+/// certificate or when the auth state cannot be loaded.
+pub(crate) fn enforce_with_state(
+    requirement: Requirement,
+    client_fingerprint: Option<&str>,
+    maintenance_mode: bool,
+    auth: Option<&config::auth::State>,
+) -> Result<(), RbacError> {
+    match requirement {
+        Requirement::Public => Ok(()),
+        Requirement::MaintenanceOr(_) if maintenance_mode => Ok(()),
+        Requirement::Permission(required) | Requirement::MaintenanceOr(required) => {
+            authorize_credentials(client_fingerprint, required, auth)
+        }
+    }
+}
+
+fn authorize_credentials(
+    client_fingerprint: Option<&str>,
+    required: Permission,
+    auth: Option<&config::auth::State>,
+) -> Result<(), RbacError> {
+    let fingerprint = client_fingerprint.ok_or(RbacError::Unauthenticated)?;
+    if let Some(auth) = auth {
+        authorize(auth, fingerprint, required)
+    } else {
+        let auth = config::auth::current().map_err(|_config| RbacError::Internal)?;
+        authorize(&auth, fingerprint, required)
     }
 }
 
@@ -69,7 +148,30 @@ fn authorize(
 
 #[cfg(test)]
 mod tests {
+    use api::route::{self, ALL, Lookup, Method, Route, Service};
+
     use super::*;
+
+    const EXPECTED_PERMISSIONS: [&str; 11] = [
+        "admin",
+        "auth:manage",
+        "security:read",
+        "system:read",
+        "system:update",
+        "vm:create",
+        "vm:delete",
+        "vm:read",
+        "vm:start",
+        "vm:stop",
+        "vm:upload",
+    ];
+
+    const EXPECTED_PUBLIC_ROUTES: [(Method, &str); 4] = [
+        (Method::Get, "/v1/version"),
+        (Method::Post, "/v1/auth/csrs"),
+        (Method::Get, "/v1/auth/csrs/{fingerprint}"),
+        (Method::Post, "/v1/auth/enrollments/{fingerprint}/ack"),
+    ];
 
     #[test]
     fn unauthenticated_methods_allowed() {
@@ -91,11 +193,7 @@ mod tests {
             Err(RbacError::Unauthenticated)
         ));
         assert!(matches!(
-            check_access("/muak.log.v1.LogService/GetLogs", None),
-            Err(RbacError::Unauthenticated)
-        ));
-        assert!(matches!(
-            check_access("/muak.log.v1.LogService/FollowLogs", None),
+            check_access("/muak.provision.v1.ProvisionService/GetDefaultConfig", None),
             Err(RbacError::Unauthenticated)
         ));
     }
@@ -112,25 +210,6 @@ mod tests {
                 "Expected MaintenanceOrPermission for {path}",
             );
         }
-    }
-
-    #[test]
-    fn service_state_service_requires_system_read() {
-        // ARRANGE
-        let path = "/muak.service.v1.ServiceStateService/ListServiceStates";
-
-        // ACT
-        let requirement = method_permission(path);
-
-        // ASSERT
-        assert_eq!(
-            requirement,
-            MethodRequirement::RequiresPermission(Permission::SystemRead)
-        );
-        assert!(matches!(
-            check_access(path, None),
-            Err(RbacError::Unauthenticated)
-        ));
     }
 
     #[test]
@@ -206,8 +285,7 @@ mod tests {
         assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/Reboot"));
         assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/PlanInstall"));
         assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/WipeDisk"));
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.log.v1.LogService/GetLogs"));
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.log.v1.LogService/FollowLogs"));
+        assert!(!MAINTENANCE_METHODS.contains(&"/muak.log.v1.LogService/GetLogs"));
         assert_ne!(MAINTENANCE_METHODS, Vec::<&str>::new());
         for method in MAINTENANCE_METHODS {
             assert!(
@@ -215,6 +293,167 @@ mod tests {
                 "Maintenance method {method} is not a known method",
             );
         }
+    }
+
+    fn access_permission(access: Access) -> Option<&'static str> {
+        match access {
+            Access::Public => None,
+            Access::Permission(text) | Access::MaintenanceOr(text) => Some(text),
+        }
+    }
+
+    fn check_route_permission(route: &Route, used: &mut Vec<&'static str>) -> bool {
+        let access = route.access;
+        if access == Access::Public {
+            return requirement(access) == Ok(Requirement::Public);
+        }
+        let Some(text) = access_permission(access) else {
+            return false;
+        };
+        used.push(text);
+        match requirement(access) {
+            Ok(Requirement::Permission(permission) | Requirement::MaintenanceOr(permission)) => {
+                text.parse::<Permission>() == Ok(permission)
+            }
+            Ok(Requirement::Public) | Err(_) => false,
+        }
+    }
+
+    #[test]
+    fn route_permissions_parse_to_config_permission() {
+        // ARRANGE
+        let mut used = Vec::new();
+
+        // ACT
+        let all_parsed = ALL
+            .iter()
+            .all(|route| check_route_permission(route, &mut used));
+
+        // ASSERT
+        assert!(all_parsed);
+        assert_eq!(used.len(), ALL.len() - 4);
+        for text in EXPECTED_PERMISSIONS {
+            assert!(used.contains(&text), "missing permission {text}");
+            text.parse::<Permission>()
+                .expect("route permission must parse");
+        }
+        assert!(!used.contains(&"process:read"));
+        assert_eq!(
+            "process:read".parse::<Permission>(),
+            Ok(Permission::ProcessRead)
+        );
+    }
+
+    #[test]
+    fn public_routes_are_exactly_the_four_expected_endpoints() {
+        // ARRANGE
+        let actual: Vec<(Method, &str)> = ALL
+            .iter()
+            .filter(|route| route.access == Access::Public)
+            .map(|route| (route.method, route.pattern))
+            .collect();
+
+        // ACT
+        let all_expected = EXPECTED_PUBLIC_ROUTES
+            .iter()
+            .all(|expected| actual.contains(expected));
+        let no_extra = actual
+            .iter()
+            .all(|candidate| EXPECTED_PUBLIC_ROUTES.contains(candidate));
+
+        // ASSERT
+        assert_eq!(actual.len(), 4);
+        assert!(all_expected);
+        assert!(no_extra);
+    }
+
+    #[test]
+    fn process_and_unmigrated_routes_resolve_as_expected() {
+        // ARRANGE
+
+        // ACT
+        let process = route::resolve(Method::Get, "/v1/processes");
+        let absent = ALL.iter().all(|route| route.pattern != "/v1/processes");
+        let log = route::resolve(Method::Get, "/v1/logs");
+        let services = route::resolve(Method::Get, "/v1/services");
+
+        // ASSERT
+        assert_eq!(process, Lookup::NotFound);
+        assert!(absent);
+        assert!(matches!(
+            log,
+            Lookup::Found { route, .. } if route.service == Service::Log
+        ));
+        assert!(matches!(
+            services,
+            Lookup::Found { route, .. } if route.service == Service::ServiceState
+        ));
+    }
+
+    const fn expected_socket(service: Service) -> &'static str {
+        match service {
+            Service::Auth | Service::Provision | Service::Security | Service::Version => {
+                crate::constants::PROVISIOND_SOCKET
+            }
+            Service::Log | Service::ServiceState => crate::constants::GRANOLA_SOCKET,
+            Service::Vm => crate::constants::WORKLOADD_SOCKET,
+        }
+    }
+
+    #[test]
+    fn backend_socket_mapping_matches_route_services() {
+        // ARRANGE
+        let expected: Vec<&str> = ALL
+            .iter()
+            .map(|route| expected_socket(route.service))
+            .collect();
+
+        // ACT
+        let actual: Vec<&str> = ALL
+            .iter()
+            .map(|route| crate::constants::backend_socket(route.service))
+            .collect();
+
+        // ASSERT
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn requirement_enforces_public_maintenance_and_certificate_rules() {
+        // ARRANGE
+        let public = requirement(Access::Public).unwrap();
+        let maintenance = requirement(Access::MaintenanceOr("system:read")).unwrap();
+        let permission = requirement(Access::Permission("system:read")).unwrap();
+
+        // ACT
+        let public_result = enforce(public, None, false);
+        let maintenance_allowed = enforce(maintenance, None, true);
+        let maintenance_denied = enforce(maintenance, None, false);
+        let permission_denied = enforce(permission, None, true);
+
+        // ASSERT
+        public_result.unwrap();
+        maintenance_allowed.unwrap();
+        assert!(matches!(
+            maintenance_denied,
+            Err(RbacError::Unauthenticated)
+        ));
+        assert!(matches!(permission_denied, Err(RbacError::Unauthenticated)));
+    }
+
+    #[test]
+    fn invalid_route_permission_is_internal_error() {
+        // ARRANGE
+        let access = Access::Permission("not:a:permission");
+
+        // ACT
+        let result = requirement(access);
+
+        // ASSERT
+        assert_eq!(
+            result.err().map(|error| error.code()),
+            Some(api::error::Code::Internal)
+        );
     }
 
     fn state(users: &[(&str, &[Permission])], revoked: &[&str]) -> config::auth::State {

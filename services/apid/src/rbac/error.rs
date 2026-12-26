@@ -1,5 +1,6 @@
 //! Error types for RBAC operations.
 
+use api::error::{ApiError, Code};
 use config::permission::Permission;
 use thiserror::Error;
 
@@ -33,10 +34,6 @@ pub enum RbacError {
     #[error("unknown method")]
     UnknownMethod,
 
-    /// Insecure access attempted on an installed system.
-    #[error("system is installed, insecure access is not allowed")]
-    InsecureNotAllowed,
-
     /// Auth state could not be loaded.
     #[error("auth state unavailable")]
     Internal,
@@ -51,7 +48,6 @@ impl RbacError {
             Self::CertificateRevoked
             | Self::UnknownCertificate
             | Self::PermissionDenied { .. }
-            | Self::InsecureNotAllowed
             | Self::Internal => 7,
             Self::UnknownMethod => 12,
         }
@@ -61,6 +57,21 @@ impl RbacError {
     #[must_use = "callers need the message to build the gRPC status"]
     pub fn grpc_message(&self) -> String {
         self.to_string()
+    }
+
+    /// Converts this RBAC error into an HTTP API error.
+    #[must_use = "callers need the mapped API error to build the response"]
+    pub(crate) fn into_api_error(self) -> ApiError {
+        let message = self.to_string();
+        let code = match self {
+            Self::Unauthenticated => Code::Unauthenticated,
+            Self::CertificateRevoked | Self::UnknownCertificate | Self::PermissionDenied { .. } => {
+                Code::PermissionDenied
+            }
+            Self::UnknownMethod => Code::NotFound,
+            Self::Internal => Code::Internal,
+        };
+        ApiError::new(code, message)
     }
 }
 
@@ -82,7 +93,29 @@ mod tests {
             7
         );
         assert_eq!(RbacError::UnknownMethod.grpc_status_code(), 12);
-        assert_eq!(RbacError::InsecureNotAllowed.grpc_status_code(), 7);
+    }
+
+    #[test]
+    fn api_error_mapping_preserves_code() {
+        // ARRANGE
+        let cases = [
+            (RbacError::Unauthenticated, Code::Unauthenticated),
+            (RbacError::CertificateRevoked, Code::PermissionDenied),
+            (RbacError::UnknownCertificate, Code::PermissionDenied),
+            (
+                RbacError::PermissionDenied {
+                    required: Permission::VmRead,
+                },
+                Code::PermissionDenied,
+            ),
+            (RbacError::UnknownMethod, Code::NotFound),
+            (RbacError::Internal, Code::Internal),
+        ];
+
+        // ACT & ASSERT
+        for (error, expected) in cases {
+            assert_eq!(error.into_api_error().code(), expected);
+        }
     }
 
     #[test]
@@ -98,10 +131,6 @@ mod tests {
             }
             .to_string(),
             "permission denied: requires vm:create"
-        );
-        assert_eq!(
-            RbacError::InsecureNotAllowed.to_string(),
-            "system is installed, insecure access is not allowed"
         );
     }
 }

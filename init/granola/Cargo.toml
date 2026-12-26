@@ -17,7 +17,7 @@ tokio = { workspace = true, features = ["macros"] }
 anyhow = { workspace = true }
 
 # Internal
-granola-api-grpc = { workspace = true }
+granola-api-http = { workspace = true }
 granola-api-io = { workspace = true }
 granola-unix = { workspace = true }
 kmsg = { workspace = true }

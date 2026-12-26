@@ -40,9 +40,6 @@ pub(crate) mod proto {
     pub(crate) mod security {
         tonic::include_proto!("muak.security.v1");
     }
-    pub(crate) mod service {
-        tonic::include_proto!("muak.service.v1");
-    }
     pub(crate) mod version {
         tonic::include_proto!("muak.version.v1");
     }

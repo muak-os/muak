@@ -11,7 +11,7 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["fs"] }
+tokio = { workspace = true, features = ["fs", "net", "sync", "time"] }
 tokio-stream = { workspace = true }
 
 # Compression
@@ -29,7 +29,11 @@ anyhow = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
 
+# HTTP
+api-http = { workspace = true }
+
 # Internal
+api = { workspace = true }
 blockdev = { workspace = true, features = ["linux"] }
 config = { workspace = true }
 disk = { workspace = true }
@@ -61,6 +65,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+hyper = { workspace = true }
 mbr = { workspace = true, default-features = false }
 tempfile = { workspace = true }
 

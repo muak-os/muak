@@ -2,7 +2,6 @@
 
 #![expect(
     clippy::print_stdout,
-    clippy::print_stderr,
     reason = "service output is captured per service by PID 1; the logging facade is pending"
 )]
 #![warn(missing_docs)]
@@ -79,14 +78,6 @@ pub fn parse_args(args: &[String]) -> Args {
     }
 }
 
-fn resolve_listen_addr(configured_port: Option<u16>) -> String {
-    let port = configured_port
-        .filter(|port| *port != 0)
-        .unwrap_or(DEFAULT_PORT);
-
-    format!("0.0.0.0:{port}")
-}
-
 /// Sets up TLS configuration based on the mode.
 ///
 /// # Errors
@@ -114,6 +105,30 @@ pub async fn run<S>(
 {
     let pool = Arc::new(BackendPool::new());
 
+    run_with_pool(
+        listener,
+        tls_acceptor,
+        shutdown,
+        maintenance_mode,
+        pool,
+        None,
+    )
+    .await;
+}
+
+/// Runs the main loop with an injected backend pool and optional auth state.
+///
+/// When `auth` is `None`, RBAC loads the configured auth state from disk.
+pub async fn run_with_pool<S>(
+    listener: &TcpListener,
+    tls_acceptor: &Acceptor,
+    shutdown: S,
+    maintenance_mode: bool,
+    pool: Arc<BackendPool>,
+    auth: Option<config::auth::State>,
+) where
+    S: Future<Output = ()> + Send + 'static,
+{
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
     tokio::spawn(async move {
         shutdown.await;
@@ -125,21 +140,32 @@ pub async fn run<S>(
             Ok(Ok((stream, peer_addr))) => {
                 let acceptor = tls_acceptor.clone();
                 let pool = Arc::clone(&pool);
+                let auth = auth.clone();
                 tokio::spawn(handle_tls_connection(
                     pool,
                     acceptor,
                     stream,
                     peer_addr,
                     maintenance_mode,
+                    auth,
                 ));
             }
             Ok(Err(e)) => {
-                eprintln!("Accept error: {e}");
+                kmsg::error!("Accept error: {e}");
             }
             Err(_elapsed) if shutdown_rx.try_recv().is_ok() => break,
             Err(_elapsed) => {}
         }
     }
+}
+
+// Resolves the listen address, falling back to the default port when unset or zero.
+fn resolve_listen_addr(configured_port: Option<u16>) -> String {
+    let port = configured_port
+        .filter(|port| *port != 0)
+        .unwrap_or(DEFAULT_PORT);
+
+    format!("0.0.0.0:{port}")
 }
 
 // Handles the TLS handshake and connection for a single client.
@@ -149,13 +175,14 @@ async fn handle_tls_connection(
     stream: TcpStream,
     peer_addr: SocketAddr,
     maintenance_mode: bool,
+    auth: Option<config::auth::State>,
 ) {
     match acceptor.accept(stream).await {
         Ok(tls_stream) => {
-            server::serve_tls_connection(pool, tls_stream, peer_addr, maintenance_mode).await;
+            server::serve_tls_connection(pool, tls_stream, peer_addr, maintenance_mode, auth).await;
         }
         Err(e) => {
-            eprintln!("TLS handshake failed from {peer_addr}: {e}");
+            kmsg::warn!("TLS handshake failed from {peer_addr}: {e}");
         }
     }
 }
