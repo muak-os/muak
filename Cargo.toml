@@ -8,6 +8,7 @@ members = [
     "init/granola-api-grpc",
     "init/granola-macros",
     "init/granola-runtime",
+    "init/granola-supervisor",
     "init/millefeuille",
 
     "services/apid",
@@ -122,6 +123,7 @@ granola-api = { path = "init/granola-api" }
 granola-api-grpc = { path = "init/granola-api-grpc" }
 granola-macros = { path = "init/granola-macros" }
 granola-runtime = { path = "init/granola-runtime" }
+granola-supervisor = { path = "init/granola-supervisor" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 
