@@ -40,6 +40,7 @@ members = [
     "libs/tui",
     "libs/sandbox",
     "libs/bytewise",
+    "libs/http2-json",
 
     "libs/network/afpacket-linux",
     "libs/network/dhcp-client",
@@ -128,6 +129,7 @@ granola-macros = { path = "init/granola-macros" }
 granola-service = { path = "init/granola-service" }
 granola-supervisor = { path = "init/granola-supervisor" }
 granola-unix = { path = "init/granola-unix" }
+http2-json = { path = "libs/http2-json" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 
@@ -224,6 +226,7 @@ zeroize = "1.9"
 ## Encoding
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+percent-encoding = "2.3"
 prost = "0.14"
 toml = "1.2"
 
@@ -246,6 +249,7 @@ protox = "0.9"
 hyper = { version = "1.12", features = ["http2", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-tokio"] }
+http-body = "1.1"
 http-body-util = "0.1"
 
 ## Networking

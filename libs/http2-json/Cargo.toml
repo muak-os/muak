@@ -1,0 +1,34 @@
+[package]
+name = "http2-json"
+description = "Shared HTTP/2 JSON and NDJSON transport helpers"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Encoding
+serde = { workspace = true }
+serde_json = { workspace = true }
+percent-encoding = { workspace = true }
+
+# HTTP
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+http-body = { workspace = true }
+http-body-util = { workspace = true }
+
+# Asynchronous
+tokio = { workspace = true, features = ["net", "io-util", "sync", "time", "fs", "rt"] }
+
+# Internal
+api = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
