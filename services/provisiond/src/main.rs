@@ -25,10 +25,10 @@ mod update;
 use std::path::Path;
 
 use anyhow::Context as _;
-use granola_runtime::{signal, socket};
+use granola_service::{signal, socket};
 use tonic::transport::Server;
 
-#[granola_runtime::service("provisiond")]
+#[granola_service::service("provisiond")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     update::resolve_pending_config();

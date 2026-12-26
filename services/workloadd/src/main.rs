@@ -45,8 +45,8 @@ pub mod proto {
 use actor::start_vm;
 use anyhow::{Context as _, Result};
 use config::system::network::InterfaceKind;
-use granola_runtime::notify::Health;
-use granola_runtime::{signal, socket};
+use granola_service::notify::Health;
+use granola_service::{signal, socket};
 use ipc::VmServiceImpl;
 use rustix::process::{WaitOptions, wait};
 use tokio::fs::create_dir_all;
@@ -54,7 +54,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::transport::Server;
 
-#[granola_runtime::service("workloadd")]
+#[granola_service::service("workloadd")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     config::init()?;

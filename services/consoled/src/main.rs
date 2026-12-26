@@ -10,7 +10,7 @@ mod tty;
 use core::time::Duration;
 
 use anyhow::Context as _;
-use granola_runtime::notify::Health;
+use granola_service::notify::Health;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 use tokio::time::interval;
@@ -30,7 +30,7 @@ enum DaemonEvent {
     Shutdown,
 }
 
-#[granola_runtime::service("consoled")]
+#[granola_service::service("consoled")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     notifier.status("Initializing", Health::Healthy)?;
