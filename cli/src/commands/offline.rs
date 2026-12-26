@@ -32,7 +32,7 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
                     "Authentication enrollment requires --insecure. Use 'muakctl auth --endpoint <ip>:<port> --insecure'."
                 );
             }
-            auth::enroll(endpoint, console).await?;
+            auth::enroll::enroll(endpoint, console).await?;
 
             Ok(true)
         }

@@ -2,16 +2,18 @@ mod preview;
 mod show;
 pub mod wipe;
 
+use core::time::Duration;
+
 use anyhow::Result;
-use clap::Subcommand;
-use tonic::transport::Channel;
+use api::provision::disks::{Info as DiskInfo, List, Partition as PartitionInfo};
+use api::route::Method;
+use api_http::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 use tui::units;
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{DiskInfo, ListDisksRequest, PartitionInfo};
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 const COLUMNS: [&str; 9] = [
     "ID",
@@ -29,7 +31,7 @@ const PARTITION_COLUMNS: [&str; 3] = ["FS", "NAME", "MOUNT"];
 const FIELD_COLUMNS: [&str; 2] = ["FIELD", "VALUE"];
 
 /// Disk subcommands.
-#[derive(Subcommand)]
+#[derive(clap::Subcommand)]
 pub enum Action {
     /// Lists available disks on the system.
     List,
@@ -44,7 +46,7 @@ pub enum Action {
 
 /// Handles the disk command group, defaulting to the list view.
 pub(crate) async fn handle(
-    client: &mut ProvisionServiceClient<Channel>,
+    client: &mut Client,
     action: Option<Action>,
     wide: bool,
     console: &Console,
@@ -57,15 +59,11 @@ pub(crate) async fn handle(
 }
 
 /// Fetches the disk inventory from the provisioning service.
-pub(crate) async fn fetch(client: &mut ProvisionServiceClient<Channel>) -> Result<Vec<DiskInfo>> {
-    let request = tonic::Request::new(ListDisksRequest {});
-    let resp = client.list_disks(request).await?.into_inner();
+pub(crate) async fn fetch(client: &mut Client) -> Result<Vec<DiskInfo>> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/disks")?;
+    let List { disks } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("Error listing disks: {}", resp.error));
-    }
-
-    Ok(resp.disks)
+    Ok(disks)
 }
 
 /// Renders an empty value as a dash and any other value verbatim.
@@ -81,11 +79,7 @@ fn dispatch(action: Option<Action>) -> Action {
     action.unwrap_or(Action::List)
 }
 
-async fn list(
-    client: &mut ProvisionServiceClient<Channel>,
-    wide: bool,
-    console: &Console,
-) -> Result<()> {
+async fn list(client: &mut Client, wide: bool, console: &Console) -> Result<()> {
     let disks = fetch(client).await?;
 
     if disks.is_empty() {
@@ -241,7 +235,16 @@ pub(crate) fn headers(wide: bool) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tui::output::Flags;
+
     use super::*;
+    use crate::test_http::MockHttpServer;
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -518,5 +521,43 @@ mod tests {
 
         // ASSERT
         assert!(matches!(dispatched, Action::Show { id } if id == "sda"));
+    }
+
+    fn list_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        match (parts.method.as_str(), parts.uri.path()) {
+            ("GET", "/v1/disks") => ready(api_http::json_response(
+                StatusCode::OK,
+                &List {
+                    disks: vec![disk("sda")],
+                },
+            )),
+            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+        }
+    }
+
+    #[tokio::test]
+    async fn disk_list_and_show_use_http_inventory() {
+        // ARRANGE
+        let server = MockHttpServer::start(list_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let list_result = handle(&mut client, None, false, &console).await;
+        let show_result = handle(
+            &mut client,
+            Some(Action::Show {
+                id: "sda".to_owned(),
+            }),
+            false,
+            &console,
+        )
+        .await;
+
+        // ASSERT
+        list_result.expect("list should succeed");
+        show_result.expect("show should succeed");
+        server.shutdown().await;
     }
 }

@@ -2,18 +2,18 @@
 
 use std::io;
 
+use api::provision::disks::Info as DiskInfo;
+use api::provision::install::{Plan, PlannedPartition};
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 use tui::units;
 
-use crate::client::provision_service::{DiskInfo, InstallPlan, PlannedPartition};
-
 const DISK_COLUMNS: [&str; 7] = ["ROLE", "DEVICE", "SIZE", "SERIAL", "WWID", "MODEL", "WIPE"];
 const PARTITION_COLUMNS: [&str; 4] = ["DISK", "ROLE", "NAME", "SIZE"];
 
 /// Prints the resolved disks, the data that will be destroyed and the partitions.
-pub(crate) fn print(plan: &InstallPlan, console: &Console) -> io::Result<()> {
+pub(crate) fn print(plan: &Plan, console: &Console) -> io::Result<()> {
     console.table(&table(&DISK_COLUMNS, disk_rows(plan)))?;
 
     if plan.wipe {
@@ -29,11 +29,11 @@ pub(crate) fn print(plan: &InstallPlan, console: &Console) -> io::Result<()> {
 }
 
 /// Returns the device path of the system disk, for operator messages.
-pub(crate) fn system_path(plan: &InstallPlan) -> &str {
+pub(crate) fn system_path(plan: &Plan) -> &str {
     system_disk(plan).map_or("unknown disk", |disk| &disk.path)
 }
 
-const fn system_disk(plan: &InstallPlan) -> Option<&DiskInfo> {
+const fn system_disk(plan: &Plan) -> Option<&DiskInfo> {
     plan.system_disk.as_ref()
 }
 
@@ -47,11 +47,11 @@ fn table(headers: &[&str], rows: Vec<Vec<String>>) -> Table {
     table
 }
 
-fn disk_rows(plan: &InstallPlan) -> Vec<Vec<String>> {
+fn disk_rows(plan: &Plan) -> Vec<Vec<String>> {
     vec![disk_row(system_disk(plan), "system", plan)]
 }
 
-fn disk_row(disk: Option<&DiskInfo>, role: &str, plan: &InstallPlan) -> Vec<String> {
+fn disk_row(disk: Option<&DiskInfo>, role: &str, plan: &Plan) -> Vec<String> {
     let Some(disk) = disk else {
         return vec![
             role.to_owned(),
@@ -75,14 +75,14 @@ fn disk_row(disk: Option<&DiskInfo>, role: &str, plan: &InstallPlan) -> Vec<Stri
     ]
 }
 
-fn wiped(plan: &InstallPlan) -> Vec<&str> {
+fn wiped(plan: &Plan) -> Vec<&str> {
     plan.system_disk
         .iter()
         .map(|disk| disk.path.as_str())
         .collect()
 }
 
-fn partition_rows(plan: &InstallPlan) -> Vec<Vec<String>> {
+fn partition_rows(plan: &Plan) -> Vec<Vec<String>> {
     plan.partitions.iter().map(partition_row).collect()
 }
 
@@ -121,15 +121,22 @@ mod tests {
             path: format!("/dev/{name}"),
             size_bytes: 2048,
             model: "Disk".to_owned(),
+            removable: false,
+            read_only: false,
+            partitions: Vec::new(),
             serial: "SN123".to_owned(),
             wwid: "naa.5000".to_owned(),
+            bus_path: String::new(),
+            subsystem: String::new(),
+            rotational: false,
+            cdrom: false,
+            symlinks: Vec::new(),
             is_system: true,
-            ..Default::default()
         }
     }
 
-    fn plan() -> InstallPlan {
-        InstallPlan {
+    fn plan() -> Plan {
+        Plan {
             system_disk: Some(disk("sda")),
             wipe: true,
             partitions: vec![PlannedPartition {

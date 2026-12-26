@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
+use api::provision::update::PrepareEvent;
 use blockdev::discover;
 use config::document::BuildSpec;
 use config::system;
@@ -18,7 +19,6 @@ use wizard::domain::profile::{CustomizationSpec, Profile};
 use wizard::request::Request;
 
 use super::{DIR, failure, progress, snapshot, stage};
-use crate::ipc::proto::provision::PrepareUpdateProgress;
 use crate::{cache, disk, profile, secrets, streaming};
 
 /// Prepares an update by staging the UKI components via the wizard.
@@ -27,7 +27,7 @@ pub(crate) async fn prepare(
     new_config: Option<Vec<u8>>,
     author: &str,
     strategy: Strategy,
-    progress: mpsc::Sender<PrepareUpdateProgress>,
+    progress: mpsc::Sender<PrepareEvent>,
 ) -> Result<String> {
     match prepare_inner(inputs, new_config, author, strategy, progress).await {
         Ok(update_id) => Ok(update_id),
@@ -43,7 +43,7 @@ async fn prepare_inner(
     new_config: Option<Vec<u8>>,
     author: &str,
     strategy: Strategy,
-    progress: mpsc::Sender<PrepareUpdateProgress>,
+    progress: mpsc::Sender<PrepareEvent>,
 ) -> Result<String> {
     if strategy != Strategy::CacheOnly {
         cache::enforce();
@@ -55,9 +55,8 @@ async fn prepare_inner(
 
     streaming::send_progress(
         &progress,
-        PrepareUpdateProgress {
+        PrepareEvent::Message {
             message: format!("Pulling update for release: {}", inputs.version),
-            ..Default::default()
         },
     )
     .await;
@@ -140,9 +139,8 @@ async fn prepare_inner(
 
     streaming::send_progress(
         &progress,
-        PrepareUpdateProgress {
+        PrepareEvent::Message {
             message: "Finalizing update".to_owned(),
-            ..Default::default()
         },
     )
     .await;

@@ -1,26 +1,28 @@
 //! Prints client and server version with compatibility status.
 
+use core::time::Duration;
+
 use anyhow::Result;
+use api::route::Method;
+use api_http::Client;
 use config::version::CompatibilityStatus;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 
-use crate::client::version_service::GetVersionRequest;
-use crate::client::version_service::version_service_client::VersionServiceClient;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Fetches the server version string via gRPC.
-pub(crate) async fn fetch_server(channel: Channel) -> Option<String> {
-    let mut client = VersionServiceClient::new(channel);
+/// Fetches the server version string over HTTP/2 JSON.
+pub(crate) async fn fetch_server(client: &mut Client) -> Option<String> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/version").ok()?;
     client
-        .get_version(GetVersionRequest {})
+        .call::<api::version::Info>(request, REQUEST_TIMEOUT)
         .await
         .ok()
-        .map(|resp| resp.into_inner().version)
+        .map(|info| info.version)
 }
 
 /// Handles the `version` command: prints client/server versions and any warnings.
-pub(crate) async fn handle(channel: Channel, console: &Console) -> Result<()> {
+pub(crate) async fn handle(client: &mut Client, console: &Console) -> Result<()> {
     let client_ver = env!("CARGO_PKG_VERSION");
     console.write(&format!(
         "{} {}\n",
@@ -28,7 +30,7 @@ pub(crate) async fn handle(channel: Channel, console: &Console) -> Result<()> {
         client_ver
     ))?;
 
-    match fetch_server(channel).await {
+    match fetch_server(client).await {
         None => {
             console
                 .warn("server does not support version reporting (consider updating the server)")?;
@@ -81,4 +83,73 @@ pub(crate) fn print_compat_warning(console: &Console, client_ver: &str, server_v
     };
 
     drop(console.warn(&msg));
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::{ApiError, Code};
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn version_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/version" {
+            return ready(Err(ApiError::invalid_request("unexpected request")));
+        }
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &api::version::Info {
+                version: "v1.2.3".to_owned(),
+            },
+        ))
+    }
+
+    fn failing_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        ready(Err(ApiError::unavailable("offline")))
+    }
+
+    #[test]
+    fn version_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
+        assert_eq!(Code::Unavailable.http_status(), 503);
+    }
+
+    #[tokio::test]
+    async fn version_command_reads_typed_info() {
+        // ARRANGE
+        let server = MockHttpServer::start(version_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let version = fetch_server(&mut client).await;
+        let result = handle(&mut client, &console).await;
+
+        // ASSERT
+        assert_eq!(version.as_deref(), Some("v1.2.3"));
+        result.expect("version command should succeed");
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn version_command_tolerates_fetch_errors() {
+        // ARRANGE
+        let server = MockHttpServer::start(failing_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let version = fetch_server(&mut client).await;
+
+        // ASSERT
+        assert!(version.is_none());
+        server.shutdown().await;
+    }
 }

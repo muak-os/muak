@@ -2,12 +2,12 @@
 
 use ::disk::role::Role;
 use anyhow::{Context as _, Result};
+use api::provision::install::Event;
 use tokio::sync::mpsc;
 
 use super::layout::plan_from_doc;
 use super::send_progress;
 use crate::disk;
-use crate::ipc::proto::provision::InstallProgress;
 
 pub(super) struct PartitionInfo {
     pub(super) efi: String,
@@ -23,7 +23,7 @@ pub(super) struct Mapped {
 
 pub(super) async fn partition(
     targets: &disk::target::Targets,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<PartitionInfo> {
     send_progress(progress, &format!("Partitioning {}", targets.system)).await;
 
@@ -35,7 +35,7 @@ pub(super) async fn partition(
 pub(super) async fn format_luks(
     partitions: &PartitionInfo,
     luks_key: &[u8],
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     send_progress(progress, "Formatting partitions...").await;
 

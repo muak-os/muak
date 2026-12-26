@@ -1,33 +1,27 @@
 //! Config history and diff inspection.
 
 use anyhow::{Context as _, Result};
-use tonic::transport::Channel;
+use api::provision::config::{History, HistoryEntry};
+use api::route::Method;
+use api_http::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::{Cell, Table};
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{ConfigHistoryEntry, GetConfigHistoryRequest};
-use crate::commands::config::fetch_snapshot;
+use crate::commands::config::{REQUEST_TIMEOUT, fetch_snapshot};
 use crate::format::time::format_timestamp;
 
-pub(crate) async fn history(channel: Channel, limit: u32, console: &Console) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-    let response = client
-        .get_config_history(tonic::Request::new(GetConfigHistoryRequest { limit }))
-        .await?;
-    let resp = response.into_inner();
+pub(crate) async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
+    let path = format!("/v1/config/history?limit={limit}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let History { entries } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
-
-    if resp.entries.is_empty() {
+    if entries.is_empty() {
         console.line(Role::Muted, "No config history found.")?;
         return Ok(());
     }
 
-    let table = resp.entries.iter().fold(
+    let table = entries.iter().fold(
         Table::new().header(&["TIMESTAMP", "UPDATE ID", "KIND", "AUTHOR", "REASON"]),
         |table, entry| {
             table.row(&[
@@ -46,29 +40,27 @@ pub(crate) async fn history(channel: Channel, limit: u32, console: &Console) -> 
 }
 
 pub(crate) async fn diff(
-    channel: Channel,
+    client: &mut Client,
     from: Option<String>,
     to: Option<String>,
     console: &Console,
 ) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-
     let (from, to) = match (from, to) {
         (Some(from_id), Some(to_id)) => {
-            let before = fetch_snapshot(&mut client, &from_id).await?;
-            let after = fetch_snapshot(&mut client, &to_id).await?;
+            let before = fetch_snapshot(client, &from_id).await?;
+            let after = fetch_snapshot(client, &to_id).await?;
             (before, after)
         }
         (None, Some(to_id)) => {
-            let entries = fetch_history(&mut client).await?;
+            let entries = fetch_history(client).await?;
             let predecessor = entries
                 .iter()
                 .skip_while(|entry| entry.update_id != to_id)
                 .nth(1)
                 .map(|entry| entry.update_id.as_str());
             if let Some(prev) = predecessor {
-                let before = fetch_snapshot(&mut client, prev).await?;
-                let after = fetch_snapshot(&mut client, &to_id).await?;
+                let before = fetch_snapshot(client, prev).await?;
+                let after = fetch_snapshot(client, &to_id).await?;
 
                 (before, after)
             } else {
@@ -104,16 +96,60 @@ pub(crate) async fn diff(
     Ok(())
 }
 
-async fn fetch_history(
-    client: &mut ProvisionServiceClient<Channel>,
-) -> Result<Vec<ConfigHistoryEntry>> {
-    let resp = client
-        .get_config_history(tonic::Request::new(GetConfigHistoryRequest { limit: 0 }))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
+async fn fetch_history(client: &mut Client) -> Result<Vec<HistoryEntry>> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config/history?limit=0")?;
+    let History { entries } = client.call(request, REQUEST_TIMEOUT).await?;
+
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn history_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        if parts.method.as_str() != "GET"
+            || parts.uri.path() != "/v1/config/history"
+            || parts.uri.query() != Some("limit=5")
+        {
+            return ready(Err(ApiError::invalid_request("unexpected request")));
+        }
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &History {
+                entries: vec![HistoryEntry {
+                    timestamp: 1_700_000_000,
+                    update_id: "update-1".to_owned(),
+                    author: "author".to_owned(),
+                    change_kind: "update".to_owned(),
+                    reason: "reason".to_owned(),
+                }],
+            },
+        ))
     }
 
-    Ok(resp.entries)
+    #[tokio::test]
+    async fn config_history_fetches_typed_entries() {
+        // ARRANGE
+        let server = MockHttpServer::start(history_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let result = history(&mut client, 5, &console).await;
+
+        // ASSERT
+        result.expect("config history should succeed");
+        server.shutdown().await;
+    }
 }

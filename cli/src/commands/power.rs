@@ -1,30 +1,30 @@
 //! Power management.
 
+use core::time::Duration;
+
 use anyhow::{Context as _, Result};
-use tonic::transport::Channel;
+use api::route::Method;
+use api_http::Client;
 use tui::console::Console;
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{RebootRequest, ShutdownRequest};
 use crate::commands::consent;
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Requests a reboot of the target system.
-pub(crate) async fn reboot(
-    client: &mut ProvisionServiceClient<Channel>,
-    console: &Console,
-) -> Result<()> {
+pub(crate) async fn reboot(client: &mut Client, console: &Console) -> Result<()> {
     let steps = console.steps()?;
 
     steps.start("Requesting reboot...");
 
-    let request = tonic::Request::new(RebootRequest {});
+    let request = api_http::client::empty_request(Method::Post, "/v1/power/reboot")?;
 
-    match client.reboot(request).await {
-        Ok(_) => steps.complete("Reboot scheduled, the system will restart shortly"),
-        Err(e) => {
+    match client.call_empty(request, REQUEST_TIMEOUT).await {
+        Ok(()) => steps.complete("Reboot scheduled, the system will restart shortly"),
+        Err(error) => {
             steps.fail("Reboot request failed");
             let _finish_result = steps.finish();
-            return Err(e).context("Failed to send reboot request");
+            return Err(error).context("Failed to send reboot request");
         }
     }
 
@@ -34,29 +34,72 @@ pub(crate) async fn reboot(
 }
 
 /// Requests a shutdown of the target system.
-pub(crate) async fn shutdown(
-    client: &mut ProvisionServiceClient<Channel>,
-    console: &Console,
-    yes: bool,
-) -> Result<()> {
+pub(crate) async fn shutdown(client: &mut Client, console: &Console, yes: bool) -> Result<()> {
     consent::confirm("Shutdown the system?", yes)?;
 
     let steps = console.steps()?;
 
     steps.start("Requesting shutdown...");
 
-    let request = tonic::Request::new(ShutdownRequest {});
+    let request = api_http::client::empty_request(Method::Post, "/v1/power/shutdown")?;
 
-    match client.shutdown(request).await {
-        Ok(_) => steps.complete("Shutdown scheduled, the system will power off shortly"),
-        Err(e) => {
+    match client.call_empty(request, REQUEST_TIMEOUT).await {
+        Ok(()) => steps.complete("Shutdown scheduled, the system will power off shortly"),
+        Err(error) => {
             steps.fail("Shutdown request failed");
             let _finish_result = steps.finish();
-            return Err(e).context("Failed to send shutdown request");
+            return Err(error).context("Failed to send shutdown request");
         }
     }
 
     steps.finish()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response};
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn power_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let expected = parts.method.as_str() == "POST"
+            && matches!(parts.uri.path(), "/v1/power/reboot" | "/v1/power/shutdown");
+        if !expected {
+            return ready(Err(ApiError::invalid_request("unexpected request")));
+        }
+        ready(Ok(api_http::no_content()))
+    }
+
+    #[test]
+    fn power_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn reboot_and_shutdown_expect_no_content() {
+        // ARRANGE
+        let server = MockHttpServer::start(power_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let reboot_result = reboot(&mut client, &console).await;
+        let shutdown_result = shutdown(&mut client, &console, true).await;
+
+        // ASSERT
+        reboot_result.expect("reboot should succeed");
+        shutdown_result.expect("shutdown should succeed");
+        server.shutdown().await;
+    }
 }

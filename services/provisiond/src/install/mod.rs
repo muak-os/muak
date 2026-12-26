@@ -12,6 +12,7 @@ mod volumes;
 
 use ::disk::role::Role;
 use anyhow::{Context as _, Result, bail};
+use api::provision::install::Event;
 use blockdev::model::Disk;
 use config::system;
 use config::system::disk::Target;
@@ -23,7 +24,6 @@ use sbolt::keys::hierarchy::Bundle;
 use tokio::sync::mpsc;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 
-use crate::ipc::proto::provision::InstallProgress;
 use crate::{cache, check, disk, profile, streaming};
 
 /// Installs Muak to the disks assigned in `config`, with the given configuration.
@@ -32,7 +32,7 @@ pub(crate) async fn run(
     allow_system_disk: bool,
     config: &system::Config,
     admin_csr_pem: &str,
-    progress: mpsc::Sender<InstallProgress>,
+    progress: mpsc::Sender<Event>,
 ) -> Result<InstallResult> {
     let inventory = disk::list_disks().await?;
     let disk_target = Target::try_from(&config.disk)?;
@@ -82,7 +82,7 @@ async fn write_volumes(
     config: &system::Config,
     install_profile: Profile,
     enroll_secureboot: bool,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<InstallResult> {
     let mapped = volumes::open_luks(partitions, luks_key).await?;
     volumes::format_btrfs(&mapped).await?;
@@ -134,7 +134,7 @@ async fn validate_disks(
     config: &system::Config,
     force: bool,
     allow_system_disk: bool,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     send_progress(progress, "Validating disks").await;
     let targets = targets.clone();
@@ -174,7 +174,7 @@ fn verify_secureboot(config: &system::Config) -> Result<bool> {
 
 async fn enroll_secureboot_keys(
     sb_hierarchy: Option<&Bundle>,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     let Some(hierarchy) = sb_hierarchy else {
         return Ok(());
@@ -190,7 +190,7 @@ async fn initialize_state(
     config: &system::Config,
     pki_result: &PkiResult,
     sb_hierarchy: Option<&Bundle>,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     send_progress(progress, "Initializing STATE partition").await;
     state::init(
@@ -204,12 +204,11 @@ async fn initialize_state(
     Ok(())
 }
 
-pub(super) async fn send_progress(progress: &mpsc::Sender<InstallProgress>, message: &str) {
+pub(super) async fn send_progress(progress: &mpsc::Sender<Event>, message: &str) {
     streaming::send_progress(
         progress,
-        InstallProgress {
+        Event::Message {
             message: message.to_owned(),
-            ..Default::default()
         },
     )
     .await;

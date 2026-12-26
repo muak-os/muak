@@ -4,25 +4,27 @@ use core::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
-use config::user::ServerContext;
+use api::provision::config::Document;
+use api::route::Method;
+use api_http::Client;
 use tokio::time::sleep;
 use tui::live::steps::Steps;
 
-use crate::client::connect;
-use crate::client::provision_service::GetConfigRequest;
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
+use crate::client::connection::Session;
+
+const POLL_TIMEOUT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_mins(5);
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Polls the server after reboot to verify the install succeeded.
-pub(crate) async fn wait(ctx: &ServerContext, steps: &Steps) -> Result<()> {
+pub(crate) async fn wait(session: &Session, steps: &Steps) -> Result<()> {
     steps.start("Rebooting system...");
     steps.start("Waiting for system to come back online...");
 
-    let timeout = Duration::from_mins(5);
-    let poll_interval = Duration::from_secs(2);
     let start = Instant::now();
 
     loop {
-        if start.elapsed() > timeout {
+        if start.elapsed() > WAIT_TIMEOUT {
             steps.fail("Timed out waiting for system to come back online");
             return Err(anyhow::anyhow!(
                 "The installation completed but the system did not respond within 5 minutes.\n\
@@ -30,23 +32,116 @@ pub(crate) async fn wait(ctx: &ServerContext, steps: &Steps) -> Result<()> {
             ));
         }
 
-        let Ok(channel) = connect(ctx, 10).await else {
-            sleep(poll_interval).await;
-            continue;
-        };
-
-        let mut client = ProvisionServiceClient::new(channel);
-        match client
-            .get_config(tonic::Request::new(GetConfigRequest {}))
-            .await
-        {
-            Ok(_) => {
-                steps.complete("System is back online. Installation verified successfully!");
-                return Ok(());
-            }
-            Err(_) => {
-                sleep(poll_interval).await;
-            }
+        if poll_config(session).await {
+            steps.complete("System is back online. Installation verified successfully!");
+            return Ok(());
         }
+
+        sleep(POLL_INTERVAL).await;
+    }
+}
+
+async fn poll_config(session: &Session) -> bool {
+    let Ok(mut client) = session.connect().await else {
+        return false;
+    };
+
+    fetch_config(&mut client).await.is_ok()
+}
+
+async fn fetch_config(client: &mut Client) -> Result<Document, api::error::ApiError> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
+    let response = tokio::time::timeout(POLL_TIMEOUT, async {
+        let response = client.send(request).await?;
+        api_http::expect_json::<Document>(response).await
+    })
+    .await
+    .map_err(|_elapsed| api::error::ApiError::timeout("config poll timed out"))??;
+
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Pending, Ready, pending, ready};
+    use core::time::Duration;
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn config_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/config" {
+            return ready(Err(ApiError::invalid_request("unexpected request")));
+        }
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &Document {
+                config: "host = {}".to_owned(),
+            },
+        ))
+    }
+
+    fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
+        pending()
+    }
+
+    #[test]
+    fn poll_timeout_is_ten_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(POLL_TIMEOUT, Duration::from_secs(10));
+        assert_eq!(WAIT_TIMEOUT, Duration::from_mins(5));
+    }
+
+    #[tokio::test]
+    async fn fetch_config_expects_typed_document() {
+        // ARRANGE
+        let server = MockHttpServer::start(config_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let document = fetch_config(&mut client).await.expect("config document");
+
+        // ASSERT
+        assert_eq!(document.config, "host = {}");
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_config_times_out_on_stalled_server() {
+        // ARRANGE
+        let server = MockHttpServer::start(stalled_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let result =
+            tokio::time::timeout(Duration::from_millis(50), fetch_config(&mut client)).await;
+
+        // ASSERT
+        assert!(result.is_err(), "stalled poll must time out");
+        drop(server);
+    }
+
+    #[tokio::test]
+    async fn wait_completes_when_config_returns() {
+        // ARRANGE
+        let server = MockHttpServer::start(config_handler);
+        let client = server.connect().await;
+        let session = Session::Client(client);
+        let console = tui::console::Console::detect(Flags::default());
+        let steps = console.steps().expect("steps");
+
+        // ACT
+        let result = wait(&session, &steps).await;
+
+        // ASSERT
+        result.expect("wait should complete");
+        server.shutdown().await;
     }
 }

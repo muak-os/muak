@@ -55,7 +55,7 @@ pub(crate) fn run(target: &Target, options: Options) -> Result<String> {
     Ok(summary)
 }
 
-fn summary(target: &Target, options: Options) -> String {
+pub(crate) fn summary(target: &Target, options: Options) -> String {
     let method = match options.method {
         Method::Fast => "fast, head and tail",
         Method::Zeroes => "zeroes, whole disk",

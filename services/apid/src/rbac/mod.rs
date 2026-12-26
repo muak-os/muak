@@ -41,16 +41,28 @@ pub(crate) enum Requirement {
 /// Returns an error if the method is unknown or requires authentication and
 /// the client is missing, revoked, unknown, or lacks the required permission.
 pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), RbacError> {
-    let requirement = match method_permission(path) {
-        MethodRequirement::Unauthenticated => Requirement::Public,
-        MethodRequirement::Unknown => return Err(RbacError::UnknownMethod),
-        MethodRequirement::RequiresPermission(required) => Requirement::Permission(required),
-        MethodRequirement::MaintenanceOrPermission(required) => {
-            Requirement::MaintenanceOr(required)
-        }
-    };
+    enforce(requirement_for_method(path)?, client_fingerprint, false)
+}
 
-    enforce(requirement, client_fingerprint, false)
+/// Checks if a legacy gRPC method is authorized using an injected auth state.
+pub(crate) fn check_access_with_state(
+    path: &str,
+    client_fingerprint: Option<&str>,
+    auth: Option<&config::auth::State>,
+) -> Result<(), RbacError> {
+    enforce_with_state(
+        requirement_for_method(path)?,
+        client_fingerprint,
+        false,
+        auth,
+    )
+}
+
+fn requirement_for_method(path: &str) -> Result<Requirement, RbacError> {
+    match method_permission(path) {
+        MethodRequirement::Unknown => Err(RbacError::UnknownMethod),
+        MethodRequirement::RequiresPermission(required) => Ok(Requirement::Permission(required)),
+    }
 }
 
 /// Returns the permission requirement for a gRPC method path.
@@ -183,40 +195,37 @@ mod tests {
     ];
 
     #[test]
-    fn unauthenticated_methods_allowed() {
+    fn legacy_vm_methods_require_permissions() {
         // ASSERT
-        check_access("/muak.auth.v1.AuthService/SubmitCsr", None).unwrap();
-        check_access("/muak.auth.v1.AuthService/GetCsrStatus", None).unwrap();
-        check_access("/muak.auth.v1.AuthService/AckEnrollment", None).unwrap();
-    }
-
-    #[test]
-    fn maintenance_methods_require_auth_outside_maintenance() {
-        // ASSERT
+        assert_eq!(UNAUTHENTICATED_METHODS, Vec::<&str>::new());
+        assert_eq!(MAINTENANCE_METHODS, Vec::<&str>::new());
+        assert_eq!(KNOWN_METHODS.len(), 8);
+        assert!(KNOWN_METHODS.contains(&"/muak.vm.v1.VmService/CreateVm"));
+        assert!(KNOWN_METHODS.contains(&"/muak.vm.v1.VmService/GetVmSerialLog"));
         assert!(matches!(
-            check_access("/muak.provision.v1.ProvisionService/Install", None),
-            Err(RbacError::Unauthenticated)
+            method_permission("/muak.vm.v1.VmService/CreateVm"),
+            MethodRequirement::RequiresPermission(Permission::VmCreate)
         ));
         assert!(matches!(
-            check_access("/muak.provision.v1.ProvisionService/ListDisks", None),
-            Err(RbacError::Unauthenticated)
-        ));
-        assert!(matches!(
-            check_access("/muak.provision.v1.ProvisionService/GetDefaultConfig", None),
-            Err(RbacError::Unauthenticated)
+            method_permission("/muak.vm.v1.VmService/UploadFile"),
+            MethodRequirement::RequiresPermission(Permission::VmUpload)
         ));
     }
 
     #[test]
-    fn maintenance_methods_are_maintenance_or_permission() {
+    fn removed_legacy_services_are_unknown() {
         // ASSERT
-        for path in MAINTENANCE_METHODS {
-            assert!(
-                matches!(
-                    method_permission(path),
-                    MethodRequirement::MaintenanceOrPermission(_)
-                ),
-                "Expected MaintenanceOrPermission for {path}",
+        for path in [
+            "/muak.provision.v1.ProvisionService/Install",
+            "/muak.auth.v1.AuthService/SubmitCsr",
+            "/muak.security.v1.SecurityService/GetSecurityState",
+            "/muak.version.v1.VersionService/GetVersion",
+            "/muak.log.v1.LogService/GetLogs",
+        ] {
+            assert_eq!(
+                method_permission(path),
+                MethodRequirement::Unknown,
+                "{path}"
             );
         }
     }
@@ -274,35 +283,10 @@ mod tests {
     }
 
     #[test]
-    fn unauthenticated_methods_list() {
+    fn unauthenticated_and_maintenance_lists_are_empty() {
         // ASSERT
-        assert!(UNAUTHENTICATED_METHODS.contains(&"/muak.auth.v1.AuthService/SubmitCsr"));
-        assert!(UNAUTHENTICATED_METHODS.contains(&"/muak.auth.v1.AuthService/GetCsrStatus"));
-        assert!(UNAUTHENTICATED_METHODS.contains(&"/muak.auth.v1.AuthService/AckEnrollment"));
-        assert!(UNAUTHENTICATED_METHODS.contains(&"/muak.version.v1.VersionService/GetVersion"));
-        assert_eq!(UNAUTHENTICATED_METHODS.len(), 4);
-    }
-
-    #[test]
-    fn maintenance_methods_list() {
-        // ASSERT
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/Install"));
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/ListDisks"));
-        assert!(
-            MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/GetDefaultConfig")
-        );
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/Reboot"));
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/PlanInstall"));
-        assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/WipeDisk"));
-        assert!(!MAINTENANCE_METHODS.contains(&"/muak.log.v1.LogService/GetLogs"));
-        assert_ne!(MAINTENANCE_METHODS, Vec::<&str>::new());
-
-        for method in MAINTENANCE_METHODS {
-            assert!(
-                KNOWN_METHODS.contains(method),
-                "Maintenance method {method} is not a known method",
-            );
-        }
+        assert_eq!(UNAUTHENTICATED_METHODS, Vec::<&str>::new());
+        assert_eq!(MAINTENANCE_METHODS, Vec::<&str>::new());
     }
 
     fn access_permission(access: Access) -> Option<&'static str> {

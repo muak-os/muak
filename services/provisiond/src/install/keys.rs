@@ -1,12 +1,12 @@
 //! Install key material generation and LUKS key sealing.
 
 use anyhow::{Result, bail};
+use api::provision::install::Event;
 use luks2::key::Passphrase;
 use tokio::sync::mpsc;
 use uki::measure::MeasuredSection;
 
 use super::{pki, send_progress, volumes};
-use crate::ipc::proto::provision::InstallProgress;
 
 pub(super) struct PkiResult {
     pub(super) client_result: pki::InstallResult,
@@ -16,7 +16,7 @@ pub(super) struct PkiResult {
 
 pub(super) async fn generate(
     admin_csr_pem: &str,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<(Passphrase, PkiResult)> {
     send_progress(progress, "Generating encryption keys").await;
     let luks_key = luks2::key::generate()?;

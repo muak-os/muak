@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use api::provision::install::Event;
 use blockdev::model::Disk;
 use config::system;
 use tokio::sync::mpsc;
@@ -14,7 +15,6 @@ use crate::check::Check;
 use crate::disk;
 use crate::disk::checks::{for_disk, running_system_disk, system_disk_in_use};
 use crate::disk::target::Targets;
-use crate::ipc::proto::provision::InstallProgress;
 
 /// Runs every preflight check against the resolved install targets.
 pub(crate) fn checks(
@@ -41,7 +41,7 @@ pub(crate) fn checks(
 pub(super) async fn verify_registry(
     install_profile: &Profile,
     config: &system::Config,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     send_progress(progress, "Checking registry").await;
 

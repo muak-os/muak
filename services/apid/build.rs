@@ -72,13 +72,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = std::env::var("OUT_DIR")?;
 
     let proto_dir = Path::new(&manifest_dir).join("../../api");
-    let proto_files = [
-        "auth.proto",
-        "vm.proto",
-        "provision.proto",
-        "security.proto",
-        "version.proto",
-    ];
+    let proto_files = ["vm.proto"];
 
     let mut all_methods = Vec::new();
     let mut errors = Vec::new();
@@ -321,8 +315,6 @@ fn generate_rust_code(methods: &[RpcMethod]) -> Result<String, FmtError> {
          #[derive(Debug, Clone, PartialEq, Eq)]\n\
          pub enum MethodRequirement {\n\
          \x20   RequiresPermission(Permission),\n\
-         \x20   MaintenanceOrPermission(Permission),\n\
-         \x20   Unauthenticated,\n\
          \x20   Unknown,\n\
          }\n\n",
     );

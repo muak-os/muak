@@ -1,13 +1,13 @@
-//! Conversion of the disk inventory into its protobuf representation.
+//! Conversion of the disk inventory into its API representation.
 
+use api::provision::disks::{Info, Partition};
 use blockdev::model;
 
-use super::proto::provision::{DiskInfo, PartitionInfo};
 use crate::disk::roles;
 
-/// Converts a discovered disk into its protobuf representation.
-pub(crate) fn to_disk_info(disk: &model::Disk) -> DiskInfo {
-    DiskInfo {
+/// Converts a discovered disk into its API representation.
+pub(crate) fn to_disk_info(disk: &model::Disk) -> Info {
+    Info {
         is_system: roles::is_system(disk),
         cdrom: false,
         symlinks: Vec::new(),
@@ -26,9 +26,9 @@ pub(crate) fn to_disk_info(disk: &model::Disk) -> DiskInfo {
     }
 }
 
-/// Converts a discovered partition into its protobuf representation.
-pub(crate) fn to_partition_info(partition: &model::Partition) -> PartitionInfo {
-    PartitionInfo {
+/// Converts a discovered partition into its API representation.
+pub(crate) fn to_partition_info(partition: &model::Partition) -> Partition {
+    Partition {
         in_use: roles::in_use(partition),
         number: partition.number(),
         start_sector: partition.start_sector(),
@@ -72,26 +72,26 @@ mod tests {
         ]);
 
         // ACT
-        let proto = to_disk_info(&disk);
+        let info = to_disk_info(&disk);
 
         // ASSERT
-        assert_eq!(proto.serial, "SN123");
-        assert_eq!(proto.wwid, "naa.5000");
-        assert_eq!(proto.bus_path, "/pci0000:00/sda");
-        assert_eq!(proto.subsystem, "scsi");
-        assert!(proto.rotational);
-        assert!(!proto.cdrom, "cdrom is a constant of the proto mapping");
-        assert!(proto.symlinks.is_empty(), "symlinks are always empty");
-        assert!(proto.is_system);
+        assert_eq!(info.serial, "SN123");
+        assert_eq!(info.wwid, "naa.5000");
+        assert_eq!(info.bus_path, "/pci0000:00/sda");
+        assert_eq!(info.subsystem, "scsi");
+        assert!(info.rotational);
+        assert!(!info.cdrom, "cdrom is a constant of the mapping");
+        assert!(info.symlinks.is_empty(), "symlinks are always empty");
+        assert!(info.is_system);
 
-        let partition = proto.partitions.first().expect("partition");
+        let partition = info.partitions.first().expect("partition");
         assert_eq!(partition.gpt_name, Role::State.gpt_name());
         assert_eq!(partition.mount_point, "/mnt");
         assert!(partition.in_use);
     }
 
     #[test]
-    fn absent_optional_facts_map_to_empty_strings_at_the_proto_boundary() {
+    fn absent_optional_facts_map_to_empty_strings_at_the_boundary() {
         // ARRANGE
         let disk = model::Disk::new(
             "sda".to_owned(),
@@ -108,14 +108,14 @@ mod tests {
         )]);
 
         // ACT
-        let proto = to_disk_info(&disk);
+        let info = to_disk_info(&disk);
 
         // ASSERT
-        assert_eq!(proto.serial, "");
-        assert_eq!(proto.wwid, "");
-        assert_eq!(proto.bus_path, "");
-        assert_eq!(proto.subsystem, "");
-        let partition = proto.partitions.first().expect("partition");
+        assert_eq!(info.serial, "");
+        assert_eq!(info.wwid, "");
+        assert_eq!(info.bus_path, "");
+        assert_eq!(info.subsystem, "");
+        let partition = info.partitions.first().expect("partition");
         assert_eq!(partition.fstype, "");
         assert_eq!(partition.gpt_name, "");
         assert_eq!(partition.mount_point, "");

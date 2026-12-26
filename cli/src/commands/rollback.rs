@@ -1,13 +1,17 @@
+use core::time::Duration;
+
 use anyhow::Result;
+use api::provision::config::Rollback;
+use api::route::Method;
+use api_http::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 
-use crate::client::provision_service::GetRollbackHistoryRequest;
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
 use crate::format::time::format_timestamp;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -18,29 +22,23 @@ pub enum Action {
 }
 
 /// Handles rollback subcommands.
-pub(crate) async fn handle(channel: Channel, action: Action, console: &Console) -> Result<()> {
+pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::History { limit } => history(channel, limit, console).await,
+        Action::History { limit } => history(client, limit, console).await,
     }
 }
 
-async fn history(channel: Channel, limit: u32, console: &Console) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-    let resp = client
-        .get_rollback_history(tonic::Request::new(GetRollbackHistoryRequest { limit }))
-        .await?
-        .into_inner();
+async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
+    let path = format!("/v1/rollback/history?limit={limit}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let Rollback { entries } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
-
-    if resp.entries.is_empty() {
+    if entries.is_empty() {
         console.line(Role::Muted, "No rollback history found.")?;
         return Ok(());
     }
 
-    let table = resp.entries.iter().fold(
+    let table = entries.iter().fold(
         Table::new().header(&["ROLLED BACK AT", "UPDATE ID", "FAILED IMAGE", "REASON"]),
         |table, entry| {
             table.row(&[
@@ -55,4 +53,61 @@ async fn history(channel: Channel, limit: u32, console: &Console) -> Result<()> 
     console.table(&table)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api::provision::config::RollbackEntry;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn rollback_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        if parts.method.as_str() != "GET"
+            || parts.uri.path() != "/v1/rollback/history"
+            || parts.uri.query() != Some("limit=10")
+        {
+            return ready(Err(ApiError::invalid_request("unexpected request")));
+        }
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &Rollback {
+                entries: vec![RollbackEntry {
+                    update_id: "update-1".to_owned(),
+                    failed_version: "v2".to_owned(),
+                    reason: "health check failed".to_owned(),
+                    rolled_back_at: 1_700_000_000,
+                }],
+            },
+        ))
+    }
+
+    #[test]
+    fn rollback_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn rollback_history_fetches_typed_entries() {
+        // ARRANGE
+        let server = MockHttpServer::start(rollback_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let result = handle(&mut client, Action::History { limit: 10 }, &console).await;
+
+        // ASSERT
+        result.expect("rollback history should succeed");
+        server.shutdown().await;
+    }
 }

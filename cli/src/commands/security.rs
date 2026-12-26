@@ -1,13 +1,14 @@
+use core::time::Duration;
+
 use anyhow::Result;
+use api::route::Method;
+use api::security::{SecureBootDeviation, SecureBootState, State};
+use api_http::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 
-use crate::client::security_service::security_service_client::SecurityServiceClient;
-use crate::client::security_service::{
-    GetSecurityStateRequest, GetSecurityStateResponse, SecureBootDeviation, SecureBootState,
-};
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -15,17 +16,11 @@ pub enum Action {
 }
 
 /// Handles security subcommands.
-pub(crate) async fn handle(
-    client: &mut SecurityServiceClient<Channel>,
-    action: Action,
-    console: &Console,
-) -> Result<()> {
+pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::State => {
-            let response = client
-                .get_security_state(tonic::Request::new(GetSecurityStateRequest {}))
-                .await?;
-            let state = response.into_inner();
+            let request = api_http::client::empty_request(Method::Get, "/v1/security")?;
+            let state: State = client.call(request, REQUEST_TIMEOUT).await?;
 
             console.line(Role::Header, "Security State")?;
 
@@ -38,7 +33,7 @@ pub(crate) async fn handle(
     Ok(())
 }
 
-fn report(console: &Console, state: &GetSecurityStateResponse) -> Vec<String> {
+fn report(console: &Console, state: &State) -> Vec<String> {
     let status = firmware_status(console, state.secure_boot);
     let setup_mode = toggle(console, state.setup_mode, false);
 
@@ -47,7 +42,7 @@ fn report(console: &Console, state: &GetSecurityStateResponse) -> Vec<String> {
         format!("  Setup Mode:  {setup_mode}"),
     ];
 
-    if let Some(warning) = deviation_warning(deviation(state.deviation)) {
+    if let Some(warning) = deviation_warning(state.deviation) {
         let text = format!("  Warning: {warning}");
         lines.push(console.paint(&text, Role::Warn).to_string());
     }
@@ -55,12 +50,8 @@ fn report(console: &Console, state: &GetSecurityStateResponse) -> Vec<String> {
     lines
 }
 
-fn deviation(value: i32) -> SecureBootDeviation {
-    SecureBootDeviation::try_from(value).unwrap_or(SecureBootDeviation::Unspecified)
-}
-
-fn firmware_status(console: &Console, value: i32) -> String {
-    match SecureBootState::try_from(value).unwrap_or(SecureBootState::Unspecified) {
+fn firmware_status(console: &Console, value: SecureBootState) -> String {
+    match value {
         SecureBootState::Enabled => console.paint("Enabled", Role::Positive).to_string(),
         SecureBootState::Disabled => console.paint("Disabled", Role::Negative).to_string(),
         SecureBootState::Pending => console
@@ -98,12 +89,19 @@ const fn deviation_warning(deviation: SecureBootDeviation) -> Option<&'static st
 
 #[cfg(test)]
 mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
     use tui::glyphs::Glyphs;
-    use tui::output::{Mode, Output};
+    use tui::output::{Flags, Mode, Output};
     use tui::size::Size;
     use tui::style::Theme;
 
     use super::*;
+    use crate::test_http::MockHttpServer;
 
     fn console() -> Console {
         let output = Output {
@@ -121,13 +119,24 @@ mod tests {
         secure_boot: SecureBootState,
         config_enabled: bool,
         deviation: SecureBootDeviation,
-    ) -> GetSecurityStateResponse {
-        GetSecurityStateResponse {
-            secure_boot: secure_boot.into(),
+    ) -> State {
+        State {
+            secure_boot,
             setup_mode: true,
             config_enabled,
-            deviation: deviation.into(),
+            deviation,
         }
+    }
+
+    fn state_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/security" {
+            return ready(Err(ApiError::invalid_request("unexpected request")));
+        }
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &response(SecureBootState::Enabled, true, SecureBootDeviation::None),
+        ))
     }
 
     #[test]
@@ -178,5 +187,24 @@ mod tests {
             lines.first().map(String::as_str),
             Some("  Secure Boot: Pending (firmware reboot required)")
         );
+    }
+
+    #[tokio::test]
+    async fn security_command_reads_typed_state() {
+        // ARRANGE
+        let server = MockHttpServer::start(state_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let result = handle(
+            &mut client,
+            Action::State,
+            &Console::detect(Flags::default()),
+        )
+        .await;
+
+        // ASSERT
+        result.expect("security state should succeed");
+        server.shutdown().await;
     }
 }

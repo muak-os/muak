@@ -2,17 +2,17 @@
 
 mod audit;
 
+use core::time::Duration;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
+use api::provision::config::Document;
+use api::route::Method;
+use api_http::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{
-    GetConfigRequest, GetConfigSnapshotRequest, GetDefaultConfigRequest,
-};
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -36,40 +36,32 @@ pub enum Action {
 }
 
 /// Handles config subcommands.
-pub(crate) async fn handle(channel: Channel, action: Action, console: &Console) -> Result<()> {
+pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::Generate => generate(channel, console).await,
-        Action::Get { from, output } => get(channel, from, output, console).await,
-        Action::History { limit } => audit::history(channel, limit, console).await,
-        Action::Diff { from, to } => audit::diff(channel, from, to, console).await,
+        Action::Generate => generate(client, console).await,
+        Action::Get { from, output } => get(client, from, output, console).await,
+        Action::History { limit } => audit::history(client, limit, console).await,
+        Action::Diff { from, to } => audit::diff(client, from, to, console).await,
     }
 }
 
-async fn generate(channel: Channel, console: &Console) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-    let resp = client
-        .get_default_config(tonic::Request::new(GetDefaultConfigRequest {}))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
+async fn generate(client: &mut Client, console: &Console) -> Result<()> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config/default")?;
+    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    let config = String::from_utf8(resp.config).context("Invalid UTF-8 in config")?;
     console.write(&config)?;
     Ok(())
 }
 
 async fn get(
-    channel: Channel,
+    client: &mut Client,
     from: Option<String>,
     output: Option<PathBuf>,
     console: &Console,
 ) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
     let config = match from.as_deref() {
-        Some(update_id) => fetch_snapshot(&mut client, update_id).await?,
-        None => fetch_current(&mut client).await?,
+        Some(update_id) => fetch_snapshot(client, update_id).await?,
+        None => fetch_current(client).await?,
     };
 
     match output {
@@ -84,29 +76,83 @@ async fn get(
     Ok(())
 }
 
-async fn fetch_current(client: &mut ProvisionServiceClient<Channel>) -> Result<String> {
-    let resp = client
-        .get_config(tonic::Request::new(GetConfigRequest {}))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
-    String::from_utf8(resp.config).context("Invalid UTF-8 in config")
+async fn fetch_current(client: &mut Client) -> Result<String> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
+    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+
+    Ok(config)
 }
 
-pub(crate) async fn fetch_snapshot(
-    client: &mut ProvisionServiceClient<Channel>,
-    update_id: &str,
-) -> Result<String> {
-    let resp = client
-        .get_config_snapshot(tonic::Request::new(GetConfigSnapshotRequest {
-            update_id: update_id.to_owned(),
-        }))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
+pub(crate) async fn fetch_snapshot(client: &mut Client, update_id: &str) -> Result<String> {
+    let path = format!("/v1/config/snapshots/{update_id}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+
+    Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use core::future::{Ready, ready};
+
+    use api::error::ApiError;
+    use api_http::Body;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tui::output::Flags;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    fn config_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let body = match (parts.method.as_str(), parts.uri.path()) {
+            ("GET", "/v1/config") => "current = true",
+            ("GET", "/v1/config/default") => "default = true",
+            ("GET", "/v1/config/snapshots/update-1") => "snapshot = true",
+            _ => return ready(Err(ApiError::invalid_request("unexpected request"))),
+        };
+        ready(api_http::json_response(
+            StatusCode::OK,
+            &Document {
+                config: body.to_owned(),
+            },
+        ))
     }
-    String::from_utf8(resp.config).context("Invalid UTF-8 in config snapshot")
+
+    #[test]
+    fn config_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn config_commands_fetch_documents() {
+        // ARRANGE
+        let server = MockHttpServer::start(config_handler);
+        let mut client = server.connect().await;
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let generate = handle(&mut client, Action::Generate, &console).await;
+        let get = handle(
+            &mut client,
+            Action::Get {
+                from: None,
+                output: None,
+            },
+            &console,
+        )
+        .await;
+        let snapshot = fetch_snapshot(&mut client, "update-1").await;
+
+        // ASSERT
+        generate.expect("generate should succeed");
+        get.expect("get should succeed");
+        assert_eq!(
+            snapshot.expect("snapshot should succeed"),
+            "snapshot = true"
+        );
+        server.shutdown().await;
+    }
 }

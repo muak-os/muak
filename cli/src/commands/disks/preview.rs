@@ -2,19 +2,21 @@
 
 use std::io;
 
+use api::provision::disks::{
+    Info as DiskInfo, Partition as PartitionInfo, PreflightCheck, WipePreview,
+};
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 use tui::units;
 
 use super::{field_table, mount, text};
-use crate::client::provision_service::{DiskInfo, PartitionInfo, PreflightCheck, WipeDiskResponse};
 
 const PARTITION_COLUMNS: [&str; 3] = ["GPT NAME", "SIZE", "MOUNT"];
 const CHECK_COLUMNS: [&str; 3] = ["CHECK", "RESULT", "DETAIL"];
 
 /// Prints the resolved disk identity, its partitions and every check.
-pub(crate) fn print(response: &WipeDiskResponse, console: &Console) -> io::Result<()> {
+pub(crate) fn print(response: &WipePreview, console: &Console) -> io::Result<()> {
     if let Some(disk) = response.disk.as_ref() {
         console.table(&fields_table(disk))?;
         if disk.partitions.is_empty() {
@@ -95,22 +97,31 @@ mod tests {
             path: "/dev/nvme0n1".to_owned(),
             size_bytes: 1024,
             model: "Model".to_owned(),
+            removable: false,
+            read_only: false,
+            partitions: Vec::new(),
             serial: "SN123".to_owned(),
             wwid: "naa.5000".to_owned(),
-            ..DiskInfo::default()
+            bus_path: String::new(),
+            subsystem: String::new(),
+            rotational: false,
+            cdrom: false,
+            symlinks: Vec::new(),
+            is_system: false,
         }
     }
 
     fn partition() -> PartitionInfo {
         PartitionInfo {
             number: 1,
+            start_sector: 2048,
             size_bytes: 512,
             name: "nvme0n1p1".to_owned(),
             path: "/dev/nvme0n1p1".to_owned(),
+            fstype: String::new(),
             gpt_name: "STATE".to_owned(),
             mount_point: "/run/muak".to_owned(),
             in_use: true,
-            ..PartitionInfo::default()
         }
     }
 

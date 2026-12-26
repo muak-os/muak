@@ -1,24 +1,19 @@
 //! Detail view for a single disk.
 
 use anyhow::Result;
-use tonic::transport::Channel;
+use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
+use api_http::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 use tui::units;
 
 use super::{fetch, field_table, fstype, mount, role, text, transport, yes_no};
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{DiskInfo, PartitionInfo};
 
 const PARTITION_COLUMNS: [&str; 5] = ["DEVICE", "GPT NAME", "FS", "SIZE", "MOUNT"];
 
 /// Shows the detail view of the disk matching `id`.
-pub(crate) async fn detail(
-    client: &mut ProvisionServiceClient<Channel>,
-    id: &str,
-    console: &Console,
-) -> Result<()> {
+pub(crate) async fn detail(client: &mut Client, id: &str, console: &Console) -> Result<()> {
     let disks = fetch(client).await?;
     let disk = find(&disks, id).ok_or_else(|| not_found(&disks, id))?;
 
@@ -116,13 +111,18 @@ mod tests {
             subsystem: "nvme".to_owned(),
             rotational: false,
             is_system: true,
-            ..DiskInfo::default()
+            removable: false,
+            read_only: false,
+            cdrom: false,
+            symlinks: Vec::new(),
+            partitions: Vec::new(),
         }
     }
 
     fn partition() -> PartitionInfo {
         PartitionInfo {
             number: 1,
+            start_sector: 2048,
             size_bytes: GIB,
             name: "sda1".to_owned(),
             path: "/dev/sda1".to_owned(),
@@ -130,7 +130,6 @@ mod tests {
             gpt_name: "STATE".to_owned(),
             mount_point: "/run/muak".to_owned(),
             in_use: true,
-            ..PartitionInfo::default()
         }
     }
 

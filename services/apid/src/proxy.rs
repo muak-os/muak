@@ -54,12 +54,28 @@ impl BackendPool {
         }
     }
 
+    /// Creates a pool whose provisiond routes point at `socket_path`.
+    #[must_use = "dropping it discards the proxy routing table"]
+    pub fn with_provisiond_socket(socket_path: &str) -> Self {
+        let mut pool = Self::new();
+        pool.override_socket(constants::PROVISIOND_SOCKET, socket_path);
+        pool
+    }
+
     /// Creates a pool whose granola routes point at `socket_path`.
     #[must_use = "dropping it discards the proxy routing table"]
     pub fn with_granola_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
         pool.override_socket(GRANOLA_SOCKET, socket_path);
 
+        pool
+    }
+
+    /// Creates a pool whose workloadd routes point at `socket_path`.
+    #[must_use = "dropping it discards the proxy routing table"]
+    pub fn with_workloadd_socket(socket_path: &str) -> Self {
+        let mut pool = Self::new();
+        pool.override_socket(constants::WORKLOADD_SOCKET, socket_path);
         pool
     }
 
@@ -208,6 +224,32 @@ mod tests {
         assert_eq!(pool.socket_for(Service::Log), overridden);
         assert_eq!(pool.socket_for(Service::ServiceState), overridden);
         assert_eq!(pool.socket_for(Service::Vm), WORKLOADD_SOCKET);
+    }
+
+    #[test]
+    fn pool_overrides_provisiond_socket() {
+        // ARRANGE
+        let overridden = "/tmp/overridden-provisiond.sock";
+        let pool = BackendPool::with_provisiond_socket(overridden);
+
+        // ACT & ASSERT
+        assert_eq!(pool.socket_for(Service::Auth), overridden);
+        assert_eq!(pool.socket_for(Service::Provision), overridden);
+        assert_eq!(pool.socket_for(Service::Security), overridden);
+        assert_eq!(pool.socket_for(Service::Version), overridden);
+        assert_eq!(pool.socket_for(Service::Log), constants::GRANOLA_SOCKET);
+    }
+
+    #[test]
+    fn pool_overrides_workloadd_socket() {
+        // ARRANGE
+        let overridden = "/tmp/overridden-workloadd.sock";
+        let pool = BackendPool::with_workloadd_socket(overridden);
+
+        // ACT & ASSERT
+        assert_eq!(pool.socket_for(Service::Vm), overridden);
+        assert_eq!(pool.socket_for(Service::Log), constants::GRANOLA_SOCKET);
+        assert_eq!(pool.socket_for(Service::Auth), constants::PROVISIOND_SOCKET);
     }
 
     #[tokio::test]

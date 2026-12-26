@@ -16,7 +16,7 @@ mod tests {
 
     use crate::common::{self, Material};
 
-    const PROTECTED_PATH: &str = "/muak.auth.v1.AuthService/ListPendingCsrs";
+    const PROTECTED_PATH: &str = "/muak.vm.v1.VmService/CreateVm";
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
 
