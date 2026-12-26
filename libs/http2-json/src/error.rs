@@ -1,6 +1,6 @@
 //! API error response encoding and client error decoding.
 
-use api::error::{Code, Error};
+use api::error::{ApiError, Code};
 use http_body_util::BodyExt as _;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
@@ -10,7 +10,7 @@ use crate::{Body, MAX_ERROR_BODY};
 
 /// Builds a JSON error response with the status assigned to the error code.
 #[must_use = "the error response must be sent to the caller"]
-pub fn response(error: &Error) -> Response<Body> {
+pub fn response(error: &ApiError) -> Response<Body> {
     let status = StatusCode::from_u16(error.code().http_status())
         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     match crate::json::response(status, error) {
@@ -20,7 +20,7 @@ pub fn response(error: &Error) -> Response<Body> {
 }
 
 /// Decodes a non-success HTTP response into an API error.
-pub(crate) async fn from_response(response: Response<Incoming>) -> Error {
+pub(crate) async fn from_response(response: Response<Incoming>) -> ApiError {
     let status = response.status();
     let bytes = read_bounded(response.into_body(), MAX_ERROR_BODY).await;
     decode(status, &bytes)
@@ -55,8 +55,8 @@ async fn read_bounded(mut body: Incoming, limit: usize) -> Vec<u8> {
     bytes
 }
 
-fn decode(status: StatusCode, bytes: &[u8]) -> Error {
-    if let Ok(error) = serde_json::from_slice::<Error>(bytes) {
+fn decode(status: StatusCode, bytes: &[u8]) -> ApiError {
+    if let Ok(error) = serde_json::from_slice::<ApiError>(bytes) {
         return error;
     }
     let code = Code::from_http_status(status.as_u16());
@@ -64,7 +64,7 @@ fn decode(status: StatusCode, bytes: &[u8]) -> Error {
         Some(reason) => reason.to_owned(),
         None => format!("HTTP {}", status.as_u16()),
     };
-    Error::new(code, message)
+    ApiError::new(code, message)
 }
 
 #[cfg(test)]
@@ -74,7 +74,7 @@ mod tests {
     #[tokio::test]
     async fn response_has_exact_json_status_and_content_type() {
         // ARRANGE
-        let error = Error::new(Code::NotFound, "missing");
+        let error = ApiError::new(Code::NotFound, "missing");
 
         // ACT
         let response = response(&error);

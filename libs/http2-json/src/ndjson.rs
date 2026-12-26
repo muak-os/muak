@@ -1,6 +1,6 @@
 //! NDJSON response and streaming line decoding helpers.
 
-use api::error::Error;
+use api::error::ApiError;
 use http_body_util::BodyExt as _;
 use hyper::Response;
 use hyper::body::{Bytes, Incoming};
@@ -34,7 +34,7 @@ impl JsonLines {
     ///
     /// Returns an internal error when a line is not valid JSON for `T`, or an
     /// invalid request error when the response body cannot be read.
-    pub async fn next<T: DeserializeOwned>(&mut self) -> Result<Option<T>, Error> {
+    pub async fn next<T: DeserializeOwned>(&mut self) -> Result<Option<T>, ApiError> {
         next_line(self).await
     }
 }
@@ -56,10 +56,10 @@ pub fn response(rx: mpsc::Receiver<Bytes>) -> Response<crate::Body> {
 ///
 /// Returns an internal error when a successful response is not
 /// `application/x-ndjson`, or the decoded HTTP error for non-success statuses.
-pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, Error> {
+pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError> {
     if response.status().is_success() {
         if !is_ndjson_content_type(&response) {
-            return Err(Error::internal("expected application/x-ndjson response"));
+            return Err(ApiError::internal("expected application/x-ndjson response"));
         }
         Ok(JsonLines::new(response.into_body()))
     } else {
@@ -67,7 +67,7 @@ pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, Error> {
     }
 }
 
-async fn next_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, Error> {
+async fn next_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, ApiError> {
     loop {
         match take_line(lines) {
             Some(line) if !line.is_empty() => return decode_line(lines.line, &line).map(Some),
@@ -87,7 +87,7 @@ fn take_line(lines: &mut JsonLines) -> Option<Vec<u8>> {
     Some(line)
 }
 
-fn finish_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, Error> {
+fn finish_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, ApiError> {
     let line = core::mem::take(&mut lines.buffer);
     if line.is_empty() {
         return Ok(None);
@@ -96,7 +96,7 @@ fn finish_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, 
     decode_line(lines.line, &line).map(Some)
 }
 
-async fn fill_line(lines: &mut JsonLines) -> Result<(), Error> {
+async fn fill_line(lines: &mut JsonLines) -> Result<(), ApiError> {
     match lines.body.frame().await {
         Some(Ok(frame)) => {
             if let Ok(data) = frame.into_data() {
@@ -104,7 +104,7 @@ async fn fill_line(lines: &mut JsonLines) -> Result<(), Error> {
             }
         }
         Some(Err(error)) => {
-            return Err(Error::invalid_request(format!(
+            return Err(ApiError::invalid_request(format!(
                 "failed to read NDJSON stream: {error}"
             )));
         }
@@ -113,9 +113,9 @@ async fn fill_line(lines: &mut JsonLines) -> Result<(), Error> {
     Ok(())
 }
 
-fn decode_line<T: DeserializeOwned>(line: u64, bytes: &[u8]) -> Result<T, Error> {
+fn decode_line<T: DeserializeOwned>(line: u64, bytes: &[u8]) -> Result<T, ApiError> {
     serde_json::from_slice(bytes)
-        .map_err(|error| Error::internal(format!("invalid NDJSON line {line}: {error}")))
+        .map_err(|error| ApiError::internal(format!("invalid NDJSON line {line}: {error}")))
 }
 
 fn is_ndjson_content_type(response: &Response<Incoming>) -> bool {

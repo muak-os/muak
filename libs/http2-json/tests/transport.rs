@@ -11,7 +11,7 @@ mod tests {
     use std::path::PathBuf;
 
     use http2_json::body::Lines;
-    use http2_json::{Body, Client, Code, Error};
+    use http2_json::{ApiError, Body, Client, Code, JsonLines};
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
@@ -85,7 +85,7 @@ mod tests {
         id: String,
     }
 
-    async fn echo_json(req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn echo_json(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let payload: Payload = http2_json::read_json(req).await?;
         http2_json::json_response(
             StatusCode::CREATED,
@@ -95,7 +95,7 @@ mod tests {
         )
     }
 
-    async fn upload_handler(req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn upload_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let content_type = req
             .headers()
             .get(CONTENT_TYPE)
@@ -114,7 +114,7 @@ mod tests {
         )
     }
 
-    async fn echo_request_body(req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn echo_request_body(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let mut response = Response::new(Body::Incoming(req.into_body()));
         response.headers_mut().insert(
             CONTENT_TYPE,
@@ -123,27 +123,27 @@ mod tests {
         Ok(response)
     }
 
-    async fn fail_not_found(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
-        Ok(http2_json::error_response(&Error::not_found("missing")))
+    async fn fail_not_found(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        Ok(http2_json::error_response(&ApiError::not_found("missing")))
     }
 
-    async fn fail_permission(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
-        Ok(http2_json::error_response(&Error::permission_denied(
+    async fn fail_permission(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        Ok(http2_json::error_response(&ApiError::permission_denied(
             "denied",
         )))
     }
 
-    async fn fail_invalid(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
-        Ok(http2_json::error_response(&Error::invalid_request(
+    async fn fail_invalid(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        Ok(http2_json::error_response(&ApiError::invalid_request(
             "bad input",
         )))
     }
 
-    async fn fail_internal(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
-        Err(Error::internal("boom"))
+    async fn fail_internal(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        Err(ApiError::internal("boom"))
     }
 
-    async fn malformed_error(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn malformed_error(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let response = Response::builder()
             .status(StatusCode::SERVICE_UNAVAILABLE)
             .body(Body::Full(Bytes::from_static(b"oops")))
@@ -151,7 +151,7 @@ mod tests {
         Ok(response)
     }
 
-    async fn bounded_error_body(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn bounded_error_body(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         tokio::spawn(async move {
             let large = Bytes::from(vec![b'x'; http2_json::MAX_ERROR_BODY + 1024]);
@@ -165,7 +165,7 @@ mod tests {
         Ok(response)
     }
 
-    async fn stall_body_json(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn stall_body_json(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -178,7 +178,7 @@ mod tests {
         Ok(response)
     }
 
-    async fn stall_error_body(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn stall_error_body(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -189,7 +189,7 @@ mod tests {
         Ok(response)
     }
 
-    async fn slow_headers(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn slow_headers(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         tokio::time::sleep(Duration::from_millis(200)).await;
         http2_json::json_response(
             StatusCode::OK,
@@ -199,7 +199,7 @@ mod tests {
         )
     }
 
-    async fn delayed_reply(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn delayed_reply(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         http2_json::json_response(
             StatusCode::OK,
@@ -209,11 +209,15 @@ mod tests {
         )
     }
 
-    async fn no_content_handler(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn no_content_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         Ok(http2_json::no_content())
     }
 
-    async fn json_ok_handler(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn accepted_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        Ok(http2_json::empty_response(StatusCode::ACCEPTED))
+    }
+
+    async fn json_ok_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         http2_json::json_response(
             StatusCode::OK,
             &Reply {
@@ -222,7 +226,7 @@ mod tests {
         )
     }
 
-    async fn invalid_json_success(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn invalid_json_success(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let mut response = Response::new(Body::Full(Bytes::from_static(b"{bad")));
         response
             .headers_mut()
@@ -230,18 +234,18 @@ mod tests {
         Ok(response)
     }
 
-    async fn ndjson_split(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn ndjson_split(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(4);
         tokio::spawn(async move {
-            let _sent = tx.send(Bytes::from_static(b"{\"message\":\"hel")).await;
+            let _sent = tx.send(Bytes::from_static(b"{\"message\":")).await;
             let _sent = tx
-                .send(Bytes::from_static(b"lo\"}\n{\"message\":\"second\"}"))
+                .send(Bytes::from_static(b"\"stream\"}\n{\"message\":\"second\"}"))
                 .await;
         });
         Ok(http2_json::ndjson_response(rx))
     }
 
-    async fn ndjson_trailing(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn ndjson_trailing(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(async move {
             let _sent = tx
@@ -251,13 +255,13 @@ mod tests {
         Ok(http2_json::ndjson_response(rx))
     }
 
-    async fn ndjson_empty(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn ndjson_empty(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         drop(tx);
         Ok(http2_json::ndjson_response(rx))
     }
 
-    async fn ndjson_malformed(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn ndjson_malformed(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(async move {
             let _sent = tx
@@ -267,7 +271,7 @@ mod tests {
         Ok(http2_json::ndjson_response(rx))
     }
 
-    async fn ndjson_wrong_type(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn ndjson_wrong_type(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         http2_json::json_response(
             StatusCode::OK,
             &Reply {
@@ -276,17 +280,17 @@ mod tests {
         )
     }
 
-    async fn ndjson_error(_req: Request<Incoming>) -> Result<Response<Body>, Error> {
-        Ok(http2_json::error_response(&Error::not_found("none")))
+    async fn ndjson_error(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        Ok(http2_json::error_response(&ApiError::not_found("none")))
     }
 
-    async fn query_handler(req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn query_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let query = http2_json::query::Query::parse(req.uri().query(), &["service"])?;
         let value = query.get("service").unwrap_or_default().to_owned();
         http2_json::json_response(StatusCode::OK, &QueryValue { value })
     }
 
-    async fn path_handler(req: Request<Incoming>) -> Result<Response<Body>, Error> {
+    async fn path_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let raw = req.uri().path().strip_prefix("/item/").unwrap_or_default();
         let id = http2_json::query::parse_path_param(raw)?;
         http2_json::json_response(StatusCode::OK, &PathValue { id })
@@ -295,7 +299,7 @@ mod tests {
     async fn forward_to_backend(
         req: Request<Incoming>,
         path: PathBuf,
-    ) -> Result<Response<Body>, Error> {
+    ) -> Result<Response<Body>, ApiError> {
         let mut backend = http2_json::client::connect_unix(&path, Duration::from_secs(2)).await?;
         let request = http2_json::client::raw_request(
             api::route::Method::Post,
@@ -317,7 +321,7 @@ mod tests {
         Ok(proxy_response)
     }
 
-    async fn drain_request(started_tx: UnboundedSender<()>) -> Result<Response<Body>, Error> {
+    async fn drain_request(started_tx: UnboundedSender<()>) -> Result<Response<Body>, ApiError> {
         let _sent = started_tx.send(());
         tokio::time::sleep(Duration::from_millis(100)).await;
         http2_json::json_response(
@@ -328,14 +332,18 @@ mod tests {
         )
     }
 
-    async fn call_error(client: &mut Client, request: Request<Body>, timeout: Duration) -> Error {
+    async fn call_error(
+        client: &mut Client,
+        request: Request<Body>,
+        timeout: Duration,
+    ) -> ApiError {
         client
             .call::<serde_json::Value>(request, timeout)
             .await
             .expect_err("request should fail")
     }
 
-    async fn call_reply(mut client: Client, request: Request<Body>) -> Result<Reply, Error> {
+    async fn call_reply(mut client: Client, request: Request<Body>) -> Result<Reply, ApiError> {
         client.call(request, Duration::from_secs(2)).await
     }
 
@@ -375,7 +383,7 @@ mod tests {
             let bytes = http2_json::upload::read_body(response.into_body(), 1024)
                 .await
                 .unwrap();
-            let error: Error = serde_json::from_slice(&bytes).unwrap();
+            let error: ApiError = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(status, StatusCode::BAD_REQUEST);
             assert_eq!(error.code(), Code::InvalidRequest);
         }
@@ -384,7 +392,7 @@ mod tests {
     async fn assert_query_decodes(client: &mut Client) {
         let cases = [
             ("/q?service=a+b", "a+b"),
-            ("/q?service=caf%C3%A9", "café"),
+            ("/q?service=%E2%82%AC", "€"),
             ("/q?%73ervice=decoded", "decoded"),
             ("/q?service", ""),
             ("/q", ""),
@@ -446,6 +454,41 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+    }
+
+    #[test]
+    fn root_aliases_expose_variants_and_constructors() {
+        // ARRANGE
+        let code = Code::NotFound;
+        let error = ApiError::new(code, "missing");
+        let body = Body::Empty;
+
+        // ACT
+        let status = error.code().http_status();
+
+        // ASSERT
+        assert_eq!(error.message(), "missing");
+        assert_eq!(status, 404);
+        assert!(matches!(body, Body::Empty));
+    }
+
+    #[tokio::test]
+    async fn root_empty_response_and_expect_empty_round_trip() {
+        // ARRANGE
+        let server = TestServer::start(accepted_handler).await;
+        let mut client = common::connect(server.path()).await;
+        let request = http2_json::client::empty_request(api::route::Method::Get, "/empty").unwrap();
+
+        // ACT
+        let response = client.send(request).await.unwrap();
+        let status = response.status();
+        let result = http2_json::expect_empty(response).await;
+
+        // ASSERT
+        assert_eq!(status, StatusCode::ACCEPTED);
+        result.unwrap();
+        drop(client);
+        server.abort().await;
     }
 
     #[tokio::test]
@@ -766,7 +809,7 @@ mod tests {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let mut lines = http2_json::expect_ndjson(response).await.unwrap();
+        let mut lines: JsonLines = http2_json::expect_ndjson(response).await.unwrap();
         let first: Line = lines.next().await.unwrap().unwrap();
         let second: Line = lines.next().await.unwrap().unwrap();
         let end: Option<Line> = lines.next().await.unwrap();
@@ -774,7 +817,7 @@ mod tests {
         // ASSERT
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/x-ndjson"));
-        assert_eq!(first.message, "hello");
+        assert_eq!(first.message, "stream");
         assert_eq!(second.message, "second");
         assert!(end.is_none());
         drop(client);
@@ -953,7 +996,7 @@ mod tests {
         let body = http2_json::upload::read_body(response.into_body(), 1024)
             .await
             .unwrap();
-        let error: Error = serde_json::from_slice(&body).unwrap();
+        let error: ApiError = serde_json::from_slice(&body).unwrap();
 
         // ASSERT
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
@@ -1212,6 +1255,37 @@ mod tests {
         server_result.unwrap();
         wait_closed(&client).await;
         drop(client);
+    }
+
+    #[tokio::test]
+    async fn serve_connection_maps_handler_error_to_json_response() {
+        // ARRANGE
+        let (server_io, client_io) = tokio::net::UnixStream::pair().unwrap();
+        let server = tokio::spawn(http2_json::server::serve_connection(
+            server_io,
+            fail_internal,
+        ));
+        let mut client = http2_json::client::handshake(client_io, Duration::from_secs(2))
+            .await
+            .unwrap();
+        let request =
+            http2_json::client::empty_request(api::route::Method::Get, "/v1/fail").unwrap();
+
+        // ACT
+        let response = client.send(request).await.unwrap();
+        let status = response.status();
+        let bytes = http2_json::upload::read_body(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let error: ApiError = serde_json::from_slice(&bytes).unwrap();
+        drop(client);
+        let result = server.await.unwrap();
+
+        // ASSERT
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(error.code(), Code::Internal);
+        assert_eq!(error.message(), "boom");
+        result.unwrap();
     }
 
     #[tokio::test]

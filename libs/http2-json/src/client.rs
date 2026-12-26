@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use api::error::Error;
+use api::error::ApiError;
 use hyper::body::Bytes;
 use hyper::client::conn::http2;
 use hyper::{Request, Response};
@@ -32,11 +32,11 @@ impl Client {
     pub async fn send(
         &mut self,
         req: Request<crate::Body>,
-    ) -> Result<Response<hyper::body::Incoming>, Error> {
+    ) -> Result<Response<hyper::body::Incoming>, ApiError> {
         self.sender
             .send_request(req)
             .await
-            .map_err(|error| Error::unavailable(format!("request failed: {error}")))
+            .map_err(|error| ApiError::unavailable(format!("request failed: {error}")))
     }
 
     /// Sends a JSON request and decodes the response within one timeout.
@@ -50,14 +50,14 @@ impl Client {
         &mut self,
         req: Request<crate::Body>,
         timeout: Duration,
-    ) -> Result<T, Error> {
+    ) -> Result<T, ApiError> {
         let exchange = async {
             let response = self.send(req).await?;
             crate::json::expect(response).await
         };
         match tokio::time::timeout(timeout, exchange).await {
             Ok(result) => result,
-            Err(_) => Err(Error::timeout("request timed out")),
+            Err(_) => Err(ApiError::timeout("request timed out")),
         }
     }
 
@@ -73,14 +73,14 @@ impl Client {
         &mut self,
         req: Request<crate::Body>,
         timeout: Duration,
-    ) -> Result<(), Error> {
+    ) -> Result<(), ApiError> {
         let exchange = async {
             let response = self.send(req).await?;
             crate::json::expect_empty(response).await
         };
         match tokio::time::timeout(timeout, exchange).await {
             Ok(result) => result,
-            Err(_) => Err(Error::timeout("request timed out")),
+            Err(_) => Err(ApiError::timeout("request timed out")),
         }
     }
 }
@@ -91,13 +91,13 @@ impl Client {
 ///
 /// Returns `Unavailable` when the handshake fails and `Timeout` when the
 /// handshake deadline elapses.
-pub async fn handshake<T>(io: T, timeout: Duration) -> Result<Client, Error>
+pub async fn handshake<T>(io: T, timeout: Duration) -> Result<Client, ApiError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     match tokio::time::timeout(timeout, perform_handshake(io)).await {
         Ok(result) => result,
-        Err(_) => Err(Error::timeout("HTTP/2 handshake timed out")),
+        Err(_) => Err(ApiError::timeout("HTTP/2 handshake timed out")),
     }
 }
 
@@ -108,18 +108,18 @@ where
 ///
 /// Returns `Unavailable` when the connection or handshake fails and `Timeout`
 /// when the deadline elapses.
-pub async fn connect_unix(path: &std::path::Path, timeout: Duration) -> Result<Client, Error> {
+pub async fn connect_unix(path: &std::path::Path, timeout: Duration) -> Result<Client, ApiError> {
     let connect = async {
         let stream = tokio::net::UnixStream::connect(path)
             .await
             .map_err(|error| {
-                Error::unavailable(format!("failed to connect to {}: {error}", path.display()))
+                ApiError::unavailable(format!("failed to connect to {}: {error}", path.display()))
             })?;
         perform_handshake(stream).await
     };
     match tokio::time::timeout(timeout, connect).await {
         Ok(result) => result,
-        Err(_) => Err(Error::timeout("connection timed out")),
+        Err(_) => Err(ApiError::timeout("connection timed out")),
     }
 }
 
@@ -133,9 +133,10 @@ pub fn json_request<T: Serialize>(
     method: api::route::Method,
     path: &str,
     body: &T,
-) -> Result<Request<crate::Body>, Error> {
-    let bytes = serde_json::to_vec(body)
-        .map_err(|error| Error::internal(format!("failed to serialize request body: {error}")))?;
+) -> Result<Request<crate::Body>, ApiError> {
+    let bytes = serde_json::to_vec(body).map_err(|error| {
+        ApiError::internal(format!("failed to serialize request body: {error}"))
+    })?;
     build(
         method,
         path,
@@ -152,7 +153,7 @@ pub fn json_request<T: Serialize>(
 pub fn empty_request(
     method: api::route::Method,
     path: &str,
-) -> Result<Request<crate::Body>, Error> {
+) -> Result<Request<crate::Body>, ApiError> {
     build(method, path, None, crate::Body::Empty)
 }
 
@@ -166,11 +167,11 @@ pub fn raw_request(
     path: &str,
     content_type: &'static str,
     body: crate::Body,
-) -> Result<Request<crate::Body>, Error> {
+) -> Result<Request<crate::Body>, ApiError> {
     build(method, path, Some(content_type), body)
 }
 
-async fn perform_handshake<T>(io: T) -> Result<Client, Error>
+async fn perform_handshake<T>(io: T) -> Result<Client, ApiError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -179,7 +180,7 @@ where
         hyper_util::rt::TokioIo::new(io),
     )
     .await
-    .map_err(|error| Error::unavailable(format!("HTTP/2 handshake failed: {error}")))?;
+    .map_err(|error| ApiError::unavailable(format!("HTTP/2 handshake failed: {error}")))?;
 
     tokio::spawn(async move {
         let _connection_result = connection.await;
@@ -193,14 +194,14 @@ fn build(
     path: &str,
     content_type: Option<&'static str>,
     body: crate::Body,
-) -> Result<Request<crate::Body>, Error> {
+) -> Result<Request<crate::Body>, ApiError> {
     let mut builder = Request::builder().method(http_method(method)).uri(path);
     if let Some(content_type) = content_type {
         builder = builder.header(hyper::header::CONTENT_TYPE, content_type);
     }
     builder
         .body(body)
-        .map_err(|error| Error::invalid_request(format!("failed to build request: {error}")))
+        .map_err(|error| ApiError::invalid_request(format!("failed to build request: {error}")))
 }
 
 const fn http_method(method: api::route::Method) -> hyper::Method {
