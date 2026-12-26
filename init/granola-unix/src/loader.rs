@@ -403,8 +403,6 @@ profile = "strict"
 capabilities = ["chown", "chownn"]
 "#;
         let service = toml::from_str::<Definition>(typo).unwrap();
-        // What a policy that keeps capabilities requires, so resolution would
-        // succeed and only the name itself can fail.
         let caps = probe::Capabilities::CAPSET.insert(probe::Capabilities::CAP_BOUNDING);
 
         // ACT
