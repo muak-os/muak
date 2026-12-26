@@ -10,12 +10,18 @@ keywords.workspace = true
 categories = ["api-bindings", "encoding"]
 
 [dependencies]
+# Encoding
 serde = { workspace = true }
+
+# Error handling
 thiserror = { workspace = true }
 
 [dev-dependencies]
-config = { workspace = true }
+# Encoding
 serde_json = { workspace = true }
+
+# Internal
+config = { workspace = true }
 
 [lints]
 workspace = true
