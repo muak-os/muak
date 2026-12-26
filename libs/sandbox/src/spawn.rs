@@ -9,6 +9,7 @@ use std::process::ExitStatus;
 
 use rustix::io::Errno as SysErrno;
 
+use crate::child;
 use crate::error::{Errno, Mechanism, Result, SandboxError};
 use crate::resolve::Resolved;
 use crate::stage::Stage;
@@ -147,7 +148,7 @@ pub fn run(
     let (pid, pidfd) = match cloned {
         // SAFETY: this is the child created by the clone above, where the command pointers, passed descriptors and borrowed report descriptor are valid and `exec` never returns.
         spawn::Cloned::Child => unsafe {
-            crate::child::exec(
+            child::exec(
                 resolved.policy,
                 program,
                 argv.as_ptr(),

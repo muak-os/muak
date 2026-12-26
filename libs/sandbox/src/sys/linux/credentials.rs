@@ -5,7 +5,7 @@ use rustix::thread::{CapabilitySet, CapabilitySets};
 use rustix::thread::{Gid, Uid};
 
 #[cfg(feature = "caps")]
-use crate::cap::Cap;
+use crate::cap::{self, Cap};
 #[cfg(feature = "caps")]
 use crate::credentials::Caps;
 use crate::error::Errno;
@@ -45,7 +45,7 @@ pub(crate) fn bounding(kept: Caps) -> Result<(), Errno> {
         if kept.contains(cap) {
             continue;
         }
-        let capability = CapabilitySet::from_bits_retain(crate::cap::bit(cap));
+        let capability = CapabilitySet::from_bits_retain(cap::bit(cap));
         rustix::thread::remove_capability_from_bounding_set(capability).map_err(Errno::from)?;
     }
 

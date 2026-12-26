@@ -6,7 +6,13 @@ use std::os::fd::{AsRawFd as _, BorrowedFd, RawFd};
 use rustix::io::Errno as SysErrno;
 
 use crate::error::Errno;
+#[cfg(feature = "mounts")]
+use crate::mount;
+#[cfg(feature = "namespaces")]
+use crate::namespace;
 use crate::policy::Policy;
+#[cfg(feature = "rootfs")]
+use crate::rootfs;
 use crate::stage::Stage;
 #[cfg(feature = "limits")]
 use crate::sys::linux::limits;
@@ -67,20 +73,17 @@ fn apply(policy: &Policy<'_>) -> Result<(), Failure> {
 
     #[cfg(feature = "namespaces")]
     if !policy.namespaces.is_empty() {
-        trap(
-            Stage::Namespaces,
-            crate::namespace::apply(policy.namespaces),
-        )?;
+        trap(Stage::Namespaces, namespace::apply(policy.namespaces))?;
     }
 
     #[cfg(feature = "mounts")]
     if !policy.mounts.is_empty() || policy.rootfs.is_some() {
-        trap(Stage::Mounts, crate::mount::apply(policy.mounts))?;
+        trap(Stage::Mounts, mount::apply(policy.mounts))?;
     }
 
     #[cfg(feature = "rootfs")]
     if let Some(root) = policy.rootfs {
-        trap(Stage::Rootfs, crate::rootfs::apply(root))?;
+        trap(Stage::Rootfs, rootfs::apply(root))?;
     }
 
     #[cfg(feature = "limits")]

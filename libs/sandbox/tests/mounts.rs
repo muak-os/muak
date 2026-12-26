@@ -26,6 +26,8 @@ mod tests {
     use sandbox::resolve::Resolved;
     use sandbox::spawn::{Child, Cmd};
 
+    use crate::common;
+
     // Detaches the tmpfs a test mounted when the test returns, so a panicking assertion cannot leave it behind.
     struct Teardown<'a>(&'a Path);
 
@@ -53,7 +55,7 @@ mod tests {
             flags: Flags::new(),
         }];
         let policy = Policy::new()
-            .id(crate::common::identity())
+            .id(common::identity())
             .namespaces(Set::MOUNT)
             .mounts(&entries);
         let resolved = policy
@@ -150,7 +152,7 @@ mod tests {
             });
         }
         let policy = Policy::new()
-            .id(crate::common::identity())
+            .id(common::identity())
             .namespaces(Set::MOUNT)
             .mounts(&entries)
             .rootfs(&root);

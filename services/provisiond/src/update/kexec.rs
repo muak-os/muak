@@ -10,6 +10,8 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 use rustix::system::RebootCommand;
 
+use super::{DIR, snapshot};
+
 #[cfg(target_arch = "x86_64")]
 const SYS_FILE_LOAD: core::ffi::c_long = 320;
 
@@ -21,13 +23,13 @@ const SYS_FILE_LOAD: core::ffi::c_long = 294;
 
 /// Loads the staged kernel via kexec and reboots into it.
 pub(crate) fn run(update_id: &str) -> Result<()> {
-    let update_dir = Path::new(super::DIR);
+    let update_dir = Path::new(DIR);
     let kernel_path = update_dir.join("assets").join("kernel");
     let initrd_path = update_dir.join("assets").join("initramfs");
 
     if let Err(error) = load(&kernel_path, &initrd_path, update_id) {
         let reason = format!("kexec load failed: {error}");
-        revert_config(update_id, &super::snapshot::path(), &reason);
+        revert_config(update_id, &snapshot::path(), &reason);
 
         return Err(error).context("Failed to load new kernel with kexec");
     }
@@ -35,7 +37,7 @@ pub(crate) fn run(update_id: &str) -> Result<()> {
     kmsg::info!("kexec booting into update {update_id}");
     if let Err(error) = rustix::system::reboot(RebootCommand::Kexec) {
         let reason = format!("kexec reboot failed: {error}");
-        revert_config(update_id, &super::snapshot::path(), &reason);
+        revert_config(update_id, &snapshot::path(), &reason);
         return Err(anyhow::anyhow!("Failed to execute new kernel: {error}"));
     }
 
@@ -45,8 +47,7 @@ pub(crate) fn run(update_id: &str) -> Result<()> {
 fn revert_config(update_id: &str, snapshot_path: &Path, reason: &str) {
     let failed_version = medium::version().unwrap_or_else(|_| "unknown".to_owned());
 
-    if let Err(revert_error) =
-        super::snapshot::restore(update_id, snapshot_path, &failed_version, reason)
+    if let Err(revert_error) = snapshot::restore(update_id, snapshot_path, &failed_version, reason)
     {
         kmsg::error!("Failed to revert config after kexec failure: {revert_error:#}");
     }

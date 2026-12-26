@@ -17,6 +17,8 @@ mod tests {
     use sandbox::probe::Capabilities;
     use sandbox::spawn::{Child, Cmd, Signal};
 
+    use crate::common;
+
     const ROOT: &str = "/sys/fs/cgroup";
     const SLEEP: &[&core::ffi::CStr] = &[c"/bin/sleep", c"30"];
 
@@ -227,7 +229,7 @@ mod tests {
 
     // Spawns a sleeping child inside `tree`, which proves placement by birth rather than by a write to `cgroup.procs`.
     fn spawn_in(tree: &Tree<'_>) -> Child {
-        let policy = Policy::new().id(crate::common::identity());
+        let policy = Policy::new().id(common::identity());
         let cmd = Cmd::new(c"/bin/sleep", SLEEP, &[]);
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
         let fd = tree.fd().unwrap();

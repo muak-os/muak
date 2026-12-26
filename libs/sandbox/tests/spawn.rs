@@ -16,6 +16,8 @@ mod tests {
     use sandbox::probe::Capabilities;
     use sandbox::spawn::{Child, Cmd, Signal};
 
+    use crate::common;
+
     const ENOENT: i32 = 2;
     const EBADF: i32 = 9;
 
@@ -25,7 +27,7 @@ mod tests {
     }
 
     fn identity() -> Policy<'static> {
-        Policy::new().id(crate::common::identity())
+        Policy::new().id(common::identity())
     }
 
     #[test]

@@ -11,6 +11,7 @@ use netlink_sys::{AsyncSocket as _, TokioSocket};
 use netmodel::Name;
 use rustix::io::Errno;
 
+use crate::cache;
 use crate::error::{Result, TokioError};
 
 const RTNLGRP_LINK: u32 = 1;
@@ -85,7 +86,7 @@ pub(crate) async fn links(handle: &Handle) -> Result<Vec<netmodel::Link>> {
 
 /// Forgets the cached index of `name` and reports `NotFound` when `result` says the link no longer exists.
 pub(crate) async fn forget_absent(
-    indices: &crate::cache::Index,
+    indices: &cache::Index,
     name: &Name,
     result: Result<()>,
 ) -> Result<()> {
