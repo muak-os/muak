@@ -14,13 +14,13 @@ use rustix::system::{RebootCommand, reboot};
 use super::{DIR, snapshot};
 
 #[cfg(target_arch = "x86_64")]
-const SYS_FILE_LOAD: libc::c_long = 320;
+const SYS_FILE_LOAD: core::ffi::c_long = 320;
 
 #[cfg(target_arch = "aarch64")]
-const SYS_FILE_LOAD: libc::c_long = 294;
+const SYS_FILE_LOAD: core::ffi::c_long = 294;
 
 #[cfg(target_arch = "riscv64")]
-const SYS_FILE_LOAD: libc::c_long = 294;
+const SYS_FILE_LOAD: core::ffi::c_long = 294;
 
 /// Loads the staged kernel via kexec and reboots into it.
 pub(crate) fn run(update_id: &str) -> Result<()> {
@@ -65,7 +65,7 @@ fn load(kernel_path: &Path, initrd_path: &Path, update_id: &str) -> Result<()> {
             SYS_FILE_LOAD,
             kernel.as_raw_fd(),
             initrd.as_raw_fd(),
-            libc::size_t::try_from(cmdline.as_bytes_with_nul().len()).unwrap_or(0),
+            cmdline.as_bytes_with_nul().len(),
             cmdline.as_ptr(),
             0_u64,
         )
