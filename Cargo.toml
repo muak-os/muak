@@ -6,6 +6,7 @@ members = [
     "init/granola",
     "init/granola-api",
     "init/granola-api-grpc",
+    "init/granola-api-io",
     "init/granola-macros",
     "init/granola-service",
     "init/millefeuille",
@@ -120,6 +121,7 @@ volume = { path = "domain/volume" }
 bytewise = { path = "libs/bytewise", default-features = false }
 granola-api = { path = "init/granola-api" }
 granola-api-grpc = { path = "init/granola-api-grpc" }
+granola-api-io = { path = "init/granola-api-io" }
 granola-macros = { path = "init/granola-macros" }
 granola-service = { path = "init/granola-service" }
 sandbox = { path = "libs/sandbox", default-features = false }

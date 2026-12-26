@@ -23,6 +23,7 @@ anyhow = { workspace = true }
 # Internal
 granola-api = { workspace = true }
 granola-api-grpc = { workspace = true }
+granola-api-io = { workspace = true }
 kmsg = { workspace = true }
 sandbox = { workspace = true, features = [
     "caps",
