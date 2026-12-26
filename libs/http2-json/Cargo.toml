@@ -10,6 +10,9 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net", "io-util", "sync", "time", "fs", "rt"] }
+
 # Encoding
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -20,9 +23,6 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 http-body = { workspace = true }
 http-body-util = { workspace = true }
-
-# Asynchronous
-tokio = { workspace = true, features = ["net", "io-util", "sync", "time", "fs", "rt"] }
 
 # Internal
 api = { workspace = true }
