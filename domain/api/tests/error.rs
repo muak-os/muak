@@ -1,0 +1,186 @@
+use api::{Code, Error};
+use serde_json::Value;
+
+const CODE_TABLE: [(Code, &str, u16); 15] = [
+    (Code::InvalidRequest, "invalid_request", 400),
+    (Code::Unauthenticated, "unauthenticated", 401),
+    (Code::PermissionDenied, "permission_denied", 403),
+    (Code::NotFound, "not_found", 404),
+    (Code::MethodNotAllowed, "method_not_allowed", 405),
+    (Code::AlreadyExists, "already_exists", 409),
+    (Code::Conflict, "conflict", 409),
+    (Code::FailedPrecondition, "failed_precondition", 412),
+    (Code::NotInstalled, "not_installed", 412),
+    (Code::RequestTooLarge, "request_too_large", 413),
+    (Code::UnsupportedMediaType, "unsupported_media_type", 415),
+    (Code::Internal, "internal", 500),
+    (Code::Unimplemented, "unimplemented", 501),
+    (Code::Unavailable, "unavailable", 503),
+    (Code::Timeout, "timeout", 504),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::{CODE_TABLE, Code, Error, Value};
+
+    #[test]
+    fn code_serde_names_match_contract() {
+        // ARRANGE
+        let expected: Vec<(String, Value)> = CODE_TABLE
+            .iter()
+            .map(|&(_, name, _)| (format!("\"{name}\""), Value::String(name.to_owned())))
+            .collect();
+
+        // ACT
+        for ((code, name, _), (raw, value)) in CODE_TABLE.iter().copied().zip(expected) {
+            let serialized = serde_json::to_string(&code).expect("serializes code");
+            let deserialized: Code =
+                serde_json::from_value(value).expect("deserializes known code");
+            // ASSERT
+            assert_eq!(serialized, raw, "unexpected JSON name for {name}");
+            assert_eq!(deserialized, code);
+        }
+    }
+
+    #[test]
+    fn code_serde_rejects_unknown_variant() {
+        // ARRANGE
+        let value = serde_json::json!("totally_unknown");
+
+        // ACT
+        let result = serde_json::from_value::<Code>(value);
+
+        // ASSERT
+        assert!(result.is_err(), "unknown error code must be rejected");
+    }
+
+    #[test]
+    fn code_http_status_matches_exact_table() {
+        // ARRANGE
+        let expected = CODE_TABLE;
+
+        // ACT
+        for (code, name, status) in expected {
+            let actual = code.http_status();
+            // ASSERT
+            assert_eq!(actual, status, "unexpected HTTP status for {name}");
+        }
+    }
+
+    #[test]
+    fn code_from_http_status_maps_known_and_fallback() {
+        // ARRANGE
+        let known = [
+            (400_u16, Code::InvalidRequest),
+            (401, Code::Unauthenticated),
+            (403, Code::PermissionDenied),
+            (404, Code::NotFound),
+            (405, Code::MethodNotAllowed),
+            (409, Code::Conflict),
+            (412, Code::FailedPrecondition),
+            (413, Code::RequestTooLarge),
+            (415, Code::UnsupportedMediaType),
+            (500, Code::Internal),
+            (501, Code::Unimplemented),
+            (503, Code::Unavailable),
+            (504, Code::Timeout),
+        ];
+        let fallback = [200_u16, 201, 402, 408, 410, 418, 502, 505, 599];
+
+        // ACT
+        let mapped: Vec<(u16, Code)> = known
+            .iter()
+            .copied()
+            .map(|(status, _)| (status, Code::from_http_status(status)))
+            .collect();
+        let fallen_back: Vec<(u16, Code)> = fallback
+            .iter()
+            .copied()
+            .map(|status| (status, Code::from_http_status(status)))
+            .collect();
+
+        // ASSERT
+        assert_eq!(mapped, known.to_vec());
+        for (status, code) in fallen_back {
+            assert_eq!(code, Code::Internal, "status {status} should fall back");
+        }
+    }
+
+    #[test]
+    fn error_json_shape_is_exact() {
+        // ARRANGE
+        let error = Error::new(Code::InvalidRequest, "bad config");
+        let expected = r#"{"code":"invalid_request","message":"bad config"}"#;
+
+        // ACT
+        let serialized = serde_json::to_string(&error).expect("serializes error");
+        let parsed: Error = serde_json::from_str(expected).expect("deserializes error");
+
+        // ASSERT
+        assert_eq!(serialized, expected);
+        assert_eq!(parsed, error);
+    }
+
+    #[test]
+    fn error_constructors_set_code_and_message() {
+        // ARRANGE
+        let cases = [
+            (Error::new(Code::Internal, "msg"), Code::Internal),
+            (Error::invalid_request("msg"), Code::InvalidRequest),
+            (Error::unauthenticated("msg"), Code::Unauthenticated),
+            (Error::permission_denied("msg"), Code::PermissionDenied),
+            (Error::not_found("msg"), Code::NotFound),
+            (Error::method_not_allowed("msg"), Code::MethodNotAllowed),
+            (Error::already_exists("msg"), Code::AlreadyExists),
+            (Error::conflict("msg"), Code::Conflict),
+            (Error::failed_precondition("msg"), Code::FailedPrecondition),
+            (Error::not_installed("msg"), Code::NotInstalled),
+            (Error::request_too_large("msg"), Code::RequestTooLarge),
+            (
+                Error::unsupported_media_type("msg"),
+                Code::UnsupportedMediaType,
+            ),
+            (Error::unimplemented("msg"), Code::Unimplemented),
+            (Error::unavailable("msg"), Code::Unavailable),
+            (Error::timeout("msg"), Code::Timeout),
+            (Error::internal("msg"), Code::Internal),
+        ];
+
+        // ACT
+        for (error, expected_code) in cases {
+            // ASSERT
+            assert_eq!(error.code(), expected_code);
+            assert_eq!(error.message(), "msg");
+        }
+    }
+
+    #[test]
+    fn error_display_and_core_error_impl() {
+        // ARRANGE
+        fn assert_core_error<T: core::error::Error>() {}
+        let with_message = Error::not_found("missing item");
+        let without_message = Error::new(Code::NotInstalled, "");
+
+        // ACT
+        assert_core_error::<Error>();
+        let rendered = with_message.to_string();
+        let fallback = without_message.to_string();
+
+        // ASSERT
+        assert_eq!(rendered, "missing item");
+        assert_eq!(fallback, "not_installed");
+    }
+
+    #[test]
+    fn crate_root_reexports_error_types() {
+        // ARRANGE
+        let code: Code = Code::NotFound;
+        let error: Error = Error::new(code, "missing");
+
+        // ACT
+        let roundtrip = Error::new(error.code(), error.message());
+
+        // ASSERT
+        assert_eq!(roundtrip, error);
+    }
+}
