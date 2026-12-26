@@ -29,6 +29,8 @@ netmodel = { workspace = true }
 # Networking
 netlink-proto = { workspace = true }
 netlink-sys = { workspace = true, features = ["tokio_socket"] }
+
+# System/platform APIs
 rustix = { workspace = true }
 
 [dev-dependencies]
