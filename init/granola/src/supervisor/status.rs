@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use granola_api_grpc::model::{Snapshot, State as ApiState};
+use granola_api_io::{Snapshot, State as ApiState};
 use tokio::sync::watch;
 
 use super::service::State;

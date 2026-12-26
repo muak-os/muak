@@ -4,8 +4,8 @@ use core::time::Duration;
 use std::time::{Instant, SystemTime};
 
 use anyhow::Result;
-use granola_runtime::notify::{Health, Notifier};
-use granola_runtime::signal;
+use granola_service::notify::{Health, Notifier};
+use granola_service::signal;
 use net_loop::{Loop, Progress};
 use net_runtime::Runtime;
 

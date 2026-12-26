@@ -6,8 +6,9 @@ members = [
     "init/granola",
     "init/granola-api",
     "init/granola-api-grpc",
+    "init/granola-api-io",
     "init/granola-macros",
-    "init/granola-runtime",
+    "init/granola-service",
     "init/granola-supervisor",
     "init/millefeuille",
 
@@ -121,8 +122,9 @@ volume = { path = "domain/volume" }
 bytewise = { path = "libs/bytewise", default-features = false }
 granola-api = { path = "init/granola-api" }
 granola-api-grpc = { path = "init/granola-api-grpc" }
+granola-api-io = { path = "init/granola-api-io" }
 granola-macros = { path = "init/granola-macros" }
-granola-runtime = { path = "init/granola-runtime" }
+granola-service = { path = "init/granola-service" }
 granola-supervisor = { path = "init/granola-supervisor" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }

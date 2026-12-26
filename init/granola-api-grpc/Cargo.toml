@@ -26,6 +26,7 @@ tonic-prost = { workspace = true }
 
 # Internal
 granola-api = { workspace = true }
+granola-api-io = { workspace = true }
 kmsg = { workspace = true }
 
 [build-dependencies]

@@ -10,7 +10,7 @@ mod supervisor;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use granola_api_grpc::model::Snapshot;
+use granola_api_io::Snapshot;
 use supervisor::logger::LogReader;
 use supervisor::{Supervisor, status};
 use tokio::sync::watch;

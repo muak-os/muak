@@ -1,6 +1,6 @@
 [package]
-name = "granola-runtime"
-description = "Service runtime for granola-managed daemons"
+name = "granola-service"
+description = "Service-side helpers for granola-managed services"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

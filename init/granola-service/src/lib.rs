@@ -1,4 +1,4 @@
-//! Runtime helpers for granola-managed services.
+//! Service-side helpers for granola-managed services.
 
 #![warn(missing_docs)]
 
