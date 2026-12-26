@@ -24,7 +24,6 @@ use crate::{cgroup, loader, logger, socket, status};
 
 const DEFAULT_SERVICES_DIR: &str = "/run/services";
 
-// Adapter-owned resources retained per supervised service.
 struct Assets {
     sandbox: Option<Sandbox>,
     listener_fd: Option<OwnedFd>,

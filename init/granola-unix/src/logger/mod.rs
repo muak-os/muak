@@ -11,10 +11,8 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::LogReader;
 
-// Size of the broadcast channel for live followers.
 const BROADCAST_CAPACITY: usize = 256;
 
-// Commands sent to the log actor.
 pub(crate) enum LogCommand {
     Append(Entry),
     Query {
@@ -138,17 +136,14 @@ mod tests {
 
     use super::*;
 
-    // Appends a stdout info message for the `svc` test service.
     fn append_message(writer: &LogWriter, message: String) {
         writer.append("svc", Stream::Stdout, Level::Info, message);
     }
 
-    // Appends a stdout info message for an arbitrary test service.
     fn append_entry(writer: &LogWriter, service: &str, message: String) {
         writer.append(service, Stream::Stdout, Level::Info, message);
     }
 
-    // Fills the ring buffer of service `svc` with `count + 1` messages.
     fn fill_ring(writer: &LogWriter, count: usize) {
         for number in 0..=count {
             writer.append("svc", Stream::Stdout, Level::Info, format!("msg{number}"));

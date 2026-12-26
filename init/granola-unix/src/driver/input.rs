@@ -11,7 +11,6 @@ use tokio::time::Instant;
 
 use crate::notify::Notification;
 
-// Owned notification event retaining the kernel-verified sender.
 pub(super) enum OwnedNotification {
     Ready {
         sender: i32,
@@ -31,7 +30,6 @@ pub(super) enum OwnedNotification {
     },
 }
 
-// Owned input event fed into the supervisor step machine.
 pub(super) enum Event {
     Start,
     Timer,
@@ -52,14 +50,12 @@ pub(super) enum Event {
     Notification(OwnedNotification),
 }
 
-// Owned effect requested by the supervisor.
 pub(super) enum PendingEffect {
     Spawn { name: String, command: String },
     ReleaseCgroup(String),
     PublishStatus,
 }
 
-// Monotonic clock mapped to supervisor millisecond time.
 pub(super) struct Clock {
     origin: Instant,
 }
