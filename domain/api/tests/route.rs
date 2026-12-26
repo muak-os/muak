@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use api::route::{ALL, Access, Lookup, Method, Route, Service, resolve};
+    use api::route::{self, ALL, Access, Lookup, Method, Route, Service};
     use config::permission::Permission;
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
@@ -24,7 +24,7 @@ mod tests {
         (Method::Post, "/v1/auth/enrollments/{fingerprint}/ack"),
     ];
 
-    const fn route(
+    const fn route_entry(
         method: Method,
         pattern: &'static str,
         service: Service,
@@ -45,42 +45,42 @@ mod tests {
         use Service::{Auth, Log, Provision, Security, ServiceState, Version, Vm};
 
         vec![
-            route(Get, "/v1/version", Version, Public),
-            route(Post, "/v1/auth/csrs", Auth, Public),
-            route(Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
-            route(Get, "/v1/auth/csrs", Auth, Access::Permission("auth:manage")),
-            route(Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Access::Permission("auth:manage")),
-            route(Delete, "/v1/auth/users/{fingerprint}", Auth, Access::Permission("auth:manage")),
-            route(Get, "/v1/auth/users", Auth, Access::Permission("auth:manage")),
-            route(Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
-            route(Get, "/v1/logs", Log, Access::MaintenanceOr("system:read")),
-            route(Get, "/v1/logs/follow", Log, Access::MaintenanceOr("system:read")),
-            route(Get, "/v1/security", Security, Access::Permission("security:read")),
-            route(Get, "/v1/services", ServiceState, Access::Permission("system:read")),
-            route(Post, "/v1/install/plan", Provision, Access::MaintenanceOr("admin")),
-            route(Post, "/v1/install", Provision, Access::MaintenanceOr("admin")),
-            route(Post, "/v1/updates/prepare", Provision, Access::Permission("system:update")),
-            route(Post, "/v1/updates/{update_id}/apply", Provision, Access::Permission("system:update")),
-            route(Get, "/v1/updates/{update_id}", Provision, Access::Permission("system:read")),
-            route(Get, "/v1/disks", Provision, Access::MaintenanceOr("system:read")),
-            route(Post, "/v1/disk-wipes/preview", Provision, Access::MaintenanceOr("admin")),
-            route(Post, "/v1/disk-wipes", Provision, Access::MaintenanceOr("admin")),
-            route(Get, "/v1/config", Provision, Access::Permission("system:read")),
-            route(Get, "/v1/config/default", Provision, Access::MaintenanceOr("system:read")),
-            route(Get, "/v1/config/history", Provision, Access::Permission("system:read")),
-            route(Get, "/v1/config/snapshots/{update_id}", Provision, Access::Permission("system:read")),
-            route(Get, "/v1/rollback/history", Provision, Access::Permission("system:read")),
-            route(Post, "/v1/reset", Provision, Access::Permission("admin")),
-            route(Post, "/v1/power/reboot", Provision, Access::MaintenanceOr("admin")),
-            route(Post, "/v1/power/shutdown", Provision, Access::Permission("admin")),
-            route(Post, "/v1/vms", Vm, Access::Permission("vm:create")),
-            route(Post, "/v1/vms/{vm_id}/start", Vm, Access::Permission("vm:start")),
-            route(Post, "/v1/vms/{vm_id}/stop", Vm, Access::Permission("vm:stop")),
-            route(Delete, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:delete")),
-            route(Get, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:read")),
-            route(Get, "/v1/vms", Vm, Access::Permission("vm:read")),
-            route(Put, "/v1/vms/{vm_id}/files", Vm, Access::Permission("vm:upload")),
-            route(Get, "/v1/vms/{vm_id}/serial-log", Vm, Access::Permission("vm:read")),
+            route_entry(Get, "/v1/version", Version, Public),
+            route_entry(Post, "/v1/auth/csrs", Auth, Public),
+            route_entry(Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
+            route_entry(Get, "/v1/auth/csrs", Auth, Access::Permission("auth:manage")),
+            route_entry(Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Access::Permission("auth:manage")),
+            route_entry(Delete, "/v1/auth/users/{fingerprint}", Auth, Access::Permission("auth:manage")),
+            route_entry(Get, "/v1/auth/users", Auth, Access::Permission("auth:manage")),
+            route_entry(Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
+            route_entry(Get, "/v1/logs", Log, Access::MaintenanceOr("system:read")),
+            route_entry(Get, "/v1/logs/follow", Log, Access::MaintenanceOr("system:read")),
+            route_entry(Get, "/v1/security", Security, Access::Permission("security:read")),
+            route_entry(Get, "/v1/services", ServiceState, Access::Permission("system:read")),
+            route_entry(Post, "/v1/install/plan", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Post, "/v1/install", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Post, "/v1/updates/prepare", Provision, Access::Permission("system:update")),
+            route_entry(Post, "/v1/updates/{update_id}/apply", Provision, Access::Permission("system:update")),
+            route_entry(Get, "/v1/updates/{update_id}", Provision, Access::Permission("system:read")),
+            route_entry(Get, "/v1/disks", Provision, Access::MaintenanceOr("system:read")),
+            route_entry(Post, "/v1/disk-wipes/preview", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Post, "/v1/disk-wipes", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Get, "/v1/config", Provision, Access::Permission("system:read")),
+            route_entry(Get, "/v1/config/default", Provision, Access::MaintenanceOr("system:read")),
+            route_entry(Get, "/v1/config/history", Provision, Access::Permission("system:read")),
+            route_entry(Get, "/v1/config/snapshots/{update_id}", Provision, Access::Permission("system:read")),
+            route_entry(Get, "/v1/rollback/history", Provision, Access::Permission("system:read")),
+            route_entry(Post, "/v1/reset", Provision, Access::Permission("admin")),
+            route_entry(Post, "/v1/power/reboot", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Post, "/v1/power/shutdown", Provision, Access::Permission("admin")),
+            route_entry(Post, "/v1/vms", Vm, Access::Permission("vm:create")),
+            route_entry(Post, "/v1/vms/{vm_id}/start", Vm, Access::Permission("vm:start")),
+            route_entry(Post, "/v1/vms/{vm_id}/stop", Vm, Access::Permission("vm:stop")),
+            route_entry(Delete, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:delete")),
+            route_entry(Get, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:read")),
+            route_entry(Get, "/v1/vms", Vm, Access::Permission("vm:read")),
+            route_entry(Put, "/v1/vms/{vm_id}/files", Vm, Access::Permission("vm:upload")),
+            route_entry(Get, "/v1/vms/{vm_id}/serial-log", Vm, Access::Permission("vm:read")),
         ]
     }
 
@@ -116,7 +116,7 @@ mod tests {
         let Lookup::Found {
             route: matched,
             params,
-        } = resolve(route.method, path)
+        } = route::resolve(route.method, path)
         else {
             panic!("expected Found for {} {path}", route.pattern);
         };
@@ -250,7 +250,7 @@ mod tests {
         });
 
         // ACT
-        let lookup = resolve(Method::Get, "/v1/processes");
+        let lookup = route::resolve(Method::Get, "/v1/processes");
 
         // ASSERT
         assert!(absent_from_table);
@@ -303,7 +303,7 @@ mod tests {
         // ACT
         for (method, path, expected_service) in cases {
             // ASSERT
-            assert_family(resolve(method, path), path, expected_service);
+            assert_family(route::resolve(method, path), path, expected_service);
         }
     }
 
@@ -322,7 +322,7 @@ mod tests {
         let results: Vec<Lookup<'_>> = unknown
             .iter()
             .copied()
-            .map(|(method, path)| resolve(method, path))
+            .map(|(method, path)| route::resolve(method, path))
             .collect();
 
         // ASSERT
@@ -331,12 +331,15 @@ mod tests {
                 .iter()
                 .all(|lookup| matches!(lookup, Lookup::NotFound))
         );
-        assert_eq!(resolve(Method::Get, "/"), Lookup::NotFound);
-        assert_eq!(resolve(Method::Get, ""), Lookup::NotFound);
-        assert_eq!(resolve(Method::Get, "/v2/version"), Lookup::NotFound);
-        assert_eq!(resolve(Method::Get, "/v1/does-not-exist"), Lookup::NotFound);
+        assert_eq!(route::resolve(Method::Get, "/"), Lookup::NotFound);
+        assert_eq!(route::resolve(Method::Get, ""), Lookup::NotFound);
+        assert_eq!(route::resolve(Method::Get, "/v2/version"), Lookup::NotFound);
         assert_eq!(
-            resolve(Method::Put, "/v1/auth/csrs//approve"),
+            route::resolve(Method::Get, "/v1/does-not-exist"),
+            Lookup::NotFound
+        );
+        assert_eq!(
+            route::resolve(Method::Put, "/v1/auth/csrs//approve"),
             Lookup::NotFound
         );
     }
@@ -355,7 +358,7 @@ mod tests {
 
         // ACT
         for (method, path) in cases {
-            let lookup = resolve(method, path);
+            let lookup = route::resolve(method, path);
             // ASSERT
             assert_eq!(lookup, Lookup::MethodNotAllowed, "path {path}");
         }
@@ -374,7 +377,7 @@ mod tests {
 
         // ACT
         for (method, path) in cases {
-            let lookup = resolve(method, path);
+            let lookup = route::resolve(method, path);
             // ASSERT
             assert_eq!(lookup, Lookup::NotFound, "path {path}");
         }
@@ -389,10 +392,10 @@ mod tests {
         let other_path = String::from("/v1/vms/vm-1/serial-log");
 
         // ACT
-        let csr = resolve(Method::Get, &csr_path);
-        let vm = resolve(Method::Get, &vm_path);
-        let upload = resolve(Method::Put, &upload_path);
-        let serial = resolve(Method::Get, &other_path);
+        let csr = route::resolve(Method::Get, &csr_path);
+        let vm = route::resolve(Method::Get, &vm_path);
+        let upload = route::resolve(Method::Put, &upload_path);
+        let serial = route::resolve(Method::Get, &other_path);
 
         // ASSERT
         match csr {
@@ -428,7 +431,7 @@ mod tests {
         let borrowed: &str = owned_path.as_str();
 
         // ACT
-        let value = match resolve(Method::Get, borrowed) {
+        let value = match route::resolve(Method::Get, borrowed) {
             Lookup::Found { params, .. } => params.get("fingerprint"),
             Lookup::MethodNotAllowed | Lookup::NotFound => None,
         };
@@ -443,7 +446,7 @@ mod tests {
         let path = String::from("/v1/vms/abc");
 
         // ACT
-        let borrowed = match resolve(Method::Get, &path) {
+        let borrowed = match route::resolve(Method::Get, &path) {
             Lookup::Found { params, .. } => params.get("vm_id"),
             Lookup::MethodNotAllowed | Lookup::NotFound => None,
         };

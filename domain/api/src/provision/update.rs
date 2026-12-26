@@ -95,7 +95,7 @@ pub enum PrepareEvent {
     /// Update preparation failed.
     Failed {
         /// Structured failure error.
-        error: crate::error::Error,
+        error: crate::error::ApiError,
     },
 }
 

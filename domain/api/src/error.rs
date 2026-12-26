@@ -1,6 +1,7 @@
 //! Error codes and JSON error payload shared by every API endpoint.
 
 use serde::{Deserialize, Serialize};
+use thiserror::Error as ThisError;
 
 /// Machine-readable API error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,18 +105,19 @@ impl Code {
 
 /// Structured API error payload serialized as `code` and `message`.
 #[expect(
-    clippy::error_impl_error,
-    reason = "Error is the contract-mandated API error type"
+    clippy::module_name_repetitions,
+    reason = "ApiError is the canonical API error type"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Error {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ThisError)]
+#[error("{}", display(message, *code))]
+pub struct ApiError {
     /// Machine-readable error code.
     pub code: Code,
     /// Human-readable error detail.
     pub message: String,
 }
 
-impl Error {
+impl ApiError {
     /// Creates an error with the given code and message.
     #[must_use = "constructors return the error value to use"]
     pub fn new<S: Into<String>>(code: Code, message: S) -> Self {
@@ -228,14 +230,10 @@ impl Error {
     }
 }
 
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        if self.message.is_empty() {
-            f.write_str(self.code.name())
-        } else {
-            f.write_str(&self.message)
-        }
+const fn display(message: &str, code: Code) -> &str {
+    if message.is_empty() {
+        code.name()
+    } else {
+        message
     }
 }
-
-impl core::error::Error for Error {}

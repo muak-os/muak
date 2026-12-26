@@ -101,6 +101,7 @@ dependencies = [
  "config",
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

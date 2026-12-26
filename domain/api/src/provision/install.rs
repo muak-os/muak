@@ -79,6 +79,6 @@ pub enum Event {
     /// Install failed.
     Failed {
         /// Structured failure error.
-        error: crate::error::Error,
+        error: crate::error::ApiError,
     },
 }

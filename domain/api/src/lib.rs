@@ -5,10 +5,6 @@
 //! clients.
 
 #![warn(missing_docs)]
-#![expect(
-    clippy::pub_use,
-    reason = "the API contract requires re-exporting Code and Error at the crate root"
-)]
 
 pub mod auth;
 pub mod error;
@@ -20,4 +16,5 @@ pub mod service;
 pub mod version;
 pub mod vm;
 
-pub use error::{Code, Error};
+/// Machine-readable API error code.
+pub type Code = error::Code;

@@ -1,4 +1,5 @@
-use api::{Code, Error};
+use api::Code;
+use api::error::ApiError;
 use serde_json::Value;
 
 const CODE_TABLE: [(Code, &str, u16); 15] = [
@@ -21,7 +22,7 @@ const CODE_TABLE: [(Code, &str, u16); 15] = [
 
 #[cfg(test)]
 mod tests {
-    use super::{CODE_TABLE, Code, Error, Value};
+    use super::{ApiError, CODE_TABLE, Code, Value};
 
     #[test]
     fn code_serde_names_match_contract() {
@@ -109,12 +110,12 @@ mod tests {
     #[test]
     fn error_json_shape_is_exact() {
         // ARRANGE
-        let error = Error::new(Code::InvalidRequest, "bad config");
+        let error = ApiError::new(Code::InvalidRequest, "bad config");
         let expected = r#"{"code":"invalid_request","message":"bad config"}"#;
 
         // ACT
         let serialized = serde_json::to_string(&error).expect("serializes error");
-        let parsed: Error = serde_json::from_str(expected).expect("deserializes error");
+        let parsed: ApiError = serde_json::from_str(expected).expect("deserializes error");
 
         // ASSERT
         assert_eq!(serialized, expected);
@@ -125,25 +126,28 @@ mod tests {
     fn error_constructors_set_code_and_message() {
         // ARRANGE
         let cases = [
-            (Error::new(Code::Internal, "msg"), Code::Internal),
-            (Error::invalid_request("msg"), Code::InvalidRequest),
-            (Error::unauthenticated("msg"), Code::Unauthenticated),
-            (Error::permission_denied("msg"), Code::PermissionDenied),
-            (Error::not_found("msg"), Code::NotFound),
-            (Error::method_not_allowed("msg"), Code::MethodNotAllowed),
-            (Error::already_exists("msg"), Code::AlreadyExists),
-            (Error::conflict("msg"), Code::Conflict),
-            (Error::failed_precondition("msg"), Code::FailedPrecondition),
-            (Error::not_installed("msg"), Code::NotInstalled),
-            (Error::request_too_large("msg"), Code::RequestTooLarge),
+            (ApiError::new(Code::Internal, "msg"), Code::Internal),
+            (ApiError::invalid_request("msg"), Code::InvalidRequest),
+            (ApiError::unauthenticated("msg"), Code::Unauthenticated),
+            (ApiError::permission_denied("msg"), Code::PermissionDenied),
+            (ApiError::not_found("msg"), Code::NotFound),
+            (ApiError::method_not_allowed("msg"), Code::MethodNotAllowed),
+            (ApiError::already_exists("msg"), Code::AlreadyExists),
+            (ApiError::conflict("msg"), Code::Conflict),
             (
-                Error::unsupported_media_type("msg"),
+                ApiError::failed_precondition("msg"),
+                Code::FailedPrecondition,
+            ),
+            (ApiError::not_installed("msg"), Code::NotInstalled),
+            (ApiError::request_too_large("msg"), Code::RequestTooLarge),
+            (
+                ApiError::unsupported_media_type("msg"),
                 Code::UnsupportedMediaType,
             ),
-            (Error::unimplemented("msg"), Code::Unimplemented),
-            (Error::unavailable("msg"), Code::Unavailable),
-            (Error::timeout("msg"), Code::Timeout),
-            (Error::internal("msg"), Code::Internal),
+            (ApiError::unimplemented("msg"), Code::Unimplemented),
+            (ApiError::unavailable("msg"), Code::Unavailable),
+            (ApiError::timeout("msg"), Code::Timeout),
+            (ApiError::internal("msg"), Code::Internal),
         ];
 
         // ACT
@@ -158,10 +162,10 @@ mod tests {
     fn error_display_and_core_error_impl() {
         // ARRANGE
         fn assert_core_error<T: core::error::Error>() {}
-        let with_message = Error::not_found("missing item");
+        let with_message = ApiError::not_found("missing item");
 
         // ACT
-        assert_core_error::<Error>();
+        assert_core_error::<ApiError>();
         let rendered = with_message.to_string();
 
         // ASSERT
@@ -175,20 +179,20 @@ mod tests {
 
         // ACT
         for (code, name, _) in expected {
-            let rendered = Error::new(code, "").to_string();
+            let rendered = ApiError::new(code, "").to_string();
             // ASSERT
             assert_eq!(rendered, name, "empty message must render the code name");
         }
     }
 
     #[test]
-    fn crate_root_reexports_error_types() {
+    fn crate_root_code_alias_matches_error_module() {
         // ARRANGE
         let code: Code = Code::NotFound;
-        let error: Error = Error::new(code, "missing");
+        let error = ApiError::new(code, "missing");
 
         // ACT
-        let roundtrip = Error::new(error.code(), error.message());
+        let roundtrip = ApiError::new(error.code(), error.message());
 
         // ASSERT
         assert_eq!(roundtrip, error);

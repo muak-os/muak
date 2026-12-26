@@ -206,7 +206,7 @@ mod tests {
             ),
             (
                 install::Event::Failed {
-                    error: api::Error::internal("boom"),
+                    error: api::error::ApiError::internal("boom"),
                 },
                 json!({
                     "type": "failed",
@@ -385,7 +385,7 @@ mod tests {
             ),
             (
                 update::PrepareEvent::Failed {
-                    error: api::Error::unavailable("down"),
+                    error: api::error::ApiError::unavailable("down"),
                 },
                 json!({
                     "type": "failed",

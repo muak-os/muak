@@ -133,7 +133,6 @@ pub enum Lookup<'a> {
 }
 
 /// Raw percent-encoded path parameters borrowed from the request path.
-/// Raw percent-encoded path parameters borrowed from the request path.
 ///
 /// The frozen route table defines at most one placeholder per route, so a
 /// resolved request currently carries at most one parameter.
