@@ -13,7 +13,6 @@ const FSTYPE: &str = "cgroup2";
 const FLAGS: MountFlags = MountFlags::NOSUID
     .union(MountFlags::NOEXEC)
     .union(MountFlags::NODEV);
-// `nsdelegate` is the only option this kernel accepts: `xattr` is rejected as an unknown parameter.
 const OPTIONS: &CStr = c"nsdelegate";
 
 /// Mount point of the unified hierarchy, and the root of every service cgroup.
