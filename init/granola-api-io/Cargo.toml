@@ -1,0 +1,20 @@
+[package]
+name = "granola-api-io"
+description = "Owned granola read models and asynchronous log source port"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Internal
+granola-api = { workspace = true }
+
+# Asynchronous
+tokio = { workspace = true, features = ["sync"] }
+
+[lints]
+workspace = true

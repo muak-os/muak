@@ -849,6 +849,7 @@ dependencies = [
  "anyhow",
  "granola-api",
  "granola-api-grpc",
+ "granola-api-io",
  "kmsg",
  "rustix",
  "sandbox",
@@ -871,6 +872,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "granola-api",
+ "granola-api-io",
  "kmsg",
  "prost",
  "protox",
@@ -879,6 +881,14 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+]
+
+[[package]]
+name = "granola-api-io"
+version = "0.0.0"
+dependencies = [
+ "granola-api",
+ "tokio",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
+use granola_api_io::{Snapshot, State};
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
-use crate::model::{Snapshot, State};
 use crate::proto::service::service_state_service_server::{
     ServiceStateService, ServiceStateServiceServer,
 };

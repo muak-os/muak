@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow};
-use granola_api_grpc::model::Snapshot;
+use granola_api_io::Snapshot;
 use logger::LogWriter;
 use notify::Listener;
 use reaper::{Reap, Reaper};
@@ -184,7 +184,7 @@ mod tests {
 
     use anyhow::{Result, bail};
     use granola_api::service::Status;
-    use granola_api_grpc::model::State as ApiState;
+    use granola_api_io::State as ApiState;
     use tempfile::TempDir;
     use tokio::sync::Notify;
 

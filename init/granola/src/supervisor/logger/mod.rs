@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use granola_api::log::{Level, Stream};
-use granola_api_grpc::model::{Entry, Source};
+use granola_api_io::{Entry, Source};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 // Maximum log entries kept per service.
