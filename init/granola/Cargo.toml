@@ -11,34 +11,16 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["signal", "fs", "io-util", "net", "sync"] }
-
-# Encoding
-serde = { workspace = true }
-toml = { workspace = true }
+tokio = { workspace = true, features = ["macros"] }
 
 # Error handling
 anyhow = { workspace = true }
 
 # Internal
-granola-api = { workspace = true }
 granola-api-grpc = { workspace = true }
 granola-api-io = { workspace = true }
+granola-unix = { workspace = true }
 kmsg = { workspace = true }
-sandbox = { workspace = true, features = [
-    "caps",
-    "cgroupv2",
-    "limits",
-    "probe",
-    "spawn",
-] }
-
-# System/platform APIs
-rustix = { workspace = true, features = ["fs", "mount", "net", "process"] }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
-tempfile = { workspace = true }
