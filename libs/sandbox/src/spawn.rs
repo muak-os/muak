@@ -77,7 +77,7 @@ impl<'a> Cmd<'a> {
         self
     }
 
-    /// Returns this command with every `(fd, target)` pair duplicated onto `target` in the child before exec.
+    /// Returns this command with each `(fd, target)` pair duplicated onto `target` before exec.
     #[must_use = "the command is the value the caller asked for"]
     pub const fn pass(mut self, pass: &'a [(BorrowedFd<'a>, RawFd)]) -> Self {
         self.pass = pass;
@@ -98,7 +98,7 @@ impl Child {
         self.pidfd.as_fd()
     }
 
-    /// Delivers `signal` to the child.
+    /// Delivers `signal` to the child, which ignores it unless the workload installed a handler.
     ///
     /// # Errors
     ///
@@ -107,7 +107,7 @@ impl Child {
         spawn::kill(self.pid, signal).map_err(SandboxError::Io)
     }
 
-    /// Delivers `SIGKILL` to the child.
+    /// Delivers `SIGKILL`, the only stop that always reaches process one of a PID namespace.
     ///
     /// # Errors
     ///
@@ -131,7 +131,7 @@ impl Child {
 ///
 /// # Errors
 ///
-/// Returns [`SandboxError::Io`] when the pipe or the clone fails, and [`SandboxError::Denied`] when the child reports a failed stage.
+/// Returns [`SandboxError::Io`] on syscall failure or [`SandboxError::Denied`] on a failed stage.
 #[must_use = "the child must be waited on, otherwise it becomes a zombie"]
 pub fn run(
     resolved: &Resolved<'_>,
@@ -146,7 +146,7 @@ pub fn run(
     let files = [raw(cmd.stdin), raw(cmd.stdout), raw(cmd.stderr)];
     let report_fd = write.as_raw_fd();
 
-    let cloned = spawn::clone3(cgroup).map_err(SandboxError::Io)?;
+    let cloned = spawn::clone3(resolved.policy.namespaces, cgroup).map_err(SandboxError::Io)?;
     let (raw_pid, pidfd) = match cloned {
         // SAFETY: this is the child created by the clone above, where the command pointers, passed descriptors and report descriptor are valid and `exec` never returns.
         spawn::Cloned::Child => unsafe {

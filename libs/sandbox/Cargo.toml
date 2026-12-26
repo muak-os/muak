@@ -9,7 +9,7 @@ keywords = ["sandbox", "linux", "namespace", "seccomp", "cgroup"]
 categories = ["security", "os::linux-apis"]
 
 [features]
-default = ["linux", "probe", "spawn"]
+default = ["linux", "probe", "spawn", "namespaces", "mounts"]
 linux = ["dep:rustix"]
 mock = []
 probe = ["linux", "dep:libc"]

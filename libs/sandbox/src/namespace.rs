@@ -6,7 +6,15 @@ use crate::error::Errno;
 use crate::sys::linux;
 
 /// Every namespace kind, in bit order.
-pub(crate) const KINDS: [Set; 5] = [Set::MOUNT, Set::NETWORK, Set::IPC, Set::UTS, Set::CGROUP];
+pub(crate) const KINDS: [Set; 7] = [
+    Set::MOUNT,
+    Set::NETWORK,
+    Set::IPC,
+    Set::UTS,
+    Set::CGROUP,
+    Set::USER,
+    Set::PID,
+];
 
 /// Set of namespace kinds to unshare.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +31,10 @@ impl Set {
     pub const UTS: Self = Self(0x0000_0008);
     /// Cgroup namespace: the child sees its own cgroup as the root of the tree.
     pub const CGROUP: Self = Self(0x0000_0010);
+    /// User namespace: the child gets its own uid and gid mappings.
+    pub const USER: Self = Self(0x0000_0020);
+    /// PID namespace: the child is process one, ignoring unhandled signals and reaping orphans.
+    pub const PID: Self = Self(0x0000_0040);
 
     /// Returns the empty set, which asks for no namespace at all.
     #[must_use = "the empty set is the starting point of a union"]
@@ -58,6 +70,18 @@ impl Set {
     #[must_use = "the bits are the value the caller asked for"]
     pub const fn bits(self) -> u32 {
         self.0
+    }
+
+    /// Returns the kinds the clone call creates, the user namespace that owns the PID namespace.
+    #[must_use = "the subset is what the clone call takes"]
+    pub const fn at_creation(self) -> Self {
+        Self(self.0 & (Self::USER.0 | Self::PID.0))
+    }
+
+    /// Returns the kinds the child unshares itself, so what is left after `at_creation`.
+    #[must_use = "the subset is what the child path unshares"]
+    pub const fn in_child(self) -> Self {
+        Self(self.0 & !(Self::USER.0 | Self::PID.0))
     }
 
     /// Yields one single kind per set bit, in bit order.

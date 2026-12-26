@@ -194,7 +194,6 @@ mod tests {
         unsafe { libc::geteuid() == 0 }
     }
 
-    // Runs `cmd` under `resolved`, skipping the test when the kernel refuses the namespace or mount step.
     fn run_or_skip(resolved: Resolved<'_>, cmd: &Cmd<'_>) -> Option<Child> {
         match spawn::run(&resolved, cmd, None) {
             Ok(child) => Some(child),
@@ -206,7 +205,6 @@ mod tests {
         }
     }
 
-    // Returns whether `error` is the kernel refusing a step the environment did not grant, which is a skip.
     fn refused(error: &SandboxError) -> bool {
         matches!(
             error,
@@ -217,7 +215,6 @@ mod tests {
         )
     }
 
-    // Moves the calling thread into a private mount namespace, so nothing this test mounts reaches the table it started in.
     fn in_private_namespace() -> bool {
         // SAFETY: the mount namespace alone is unshared, so no file descriptor table is unshared under a thread that may still use it.
         let created =
@@ -236,7 +233,6 @@ mod tests {
         }
     }
 
-    // Moves the calling thread into a mount namespace whose `/` is a shared peer group of its own, so a child mount propagates into this table and nowhere else.
     fn in_shared_namespace() -> bool {
         if !in_private_namespace() {
             return false;
@@ -253,31 +249,26 @@ mod tests {
         }
     }
 
-    // Reads the mount table of the calling thread: the namespace a test unshares belongs to that thread, while `/proc/self` points at the thread group leader.
     fn mountinfo() -> String {
         String::from_utf8_lossy(&fs::read("/proc/thread-self/mountinfo").unwrap()).into_owned()
     }
 
-    // Returns the mount point, the fifth field, of a mountinfo line.
     fn mount_point_of(line: &str) -> &str {
         line.split_whitespace().nth(4).unwrap_or_default()
     }
 
-    // Returns the mountinfo line whose mount point is `mount_point`.
     fn line_at<'a>(table: &'a str, mount_point: &str) -> Option<&'a str> {
         table
             .lines()
             .find(|line| mount_point_of(line) == mount_point)
     }
 
-    // Returns whether `point` is `target` or a path below it.
     fn at_or_below(point: &str, target: &str) -> bool {
         point
             .strip_prefix(target)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 
-    // Returns whether the per mount options of a mountinfo line carry every option named, ignoring the superblock options after the separator.
     fn carries_options(line: &str, wanted: &[&str]) -> bool {
         let options: Vec<&str> = line
             .split(" - ")
@@ -314,7 +305,6 @@ mod tests {
         CString::new(path.as_os_str().as_bytes()).unwrap()
     }
 
-    // Detaches the tmpfs a test mounted when the test returns, so a panicking assertion cannot leave it behind.
     struct Teardown<'a>(&'a Path);
 
     impl Drop for Teardown<'_> {

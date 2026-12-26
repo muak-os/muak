@@ -15,12 +15,14 @@ use crate::stage::Stage;
 #[cfg(feature = "limits")]
 use crate::sys::linux::limits;
 use crate::sys::linux::{credentials, spawn};
+#[cfg(feature = "namespaces")]
+use crate::userns;
 
 type Failure = (Stage, Errno);
 
 /// # Safety
 ///
-/// Must be called in the child of a successful `clone3` whose parent built `program`, `argv` and `envp` and left the descriptors open. It never returns.
+/// Must run in a `clone3` child whose parent built its arguments and descriptors; it never returns.
 pub(crate) unsafe fn exec(
     policy: &Policy<'_>,
     program: *const c_char,
@@ -66,8 +68,14 @@ fn apply(policy: &Policy<'_>) -> Result<(), Failure> {
     trap(Stage::Signals, spawn::reset_signals())?;
 
     #[cfg(feature = "namespaces")]
-    if !policy.namespaces.is_empty() {
-        trap(Stage::Namespaces, namespace::apply(policy.namespaces))?;
+    {
+        let unshared = policy.namespaces.in_child();
+        if !unshared.is_empty() {
+            trap(Stage::Namespaces, namespace::apply(unshared))?;
+        }
+        if let Some(map) = policy.userns {
+            trap(Stage::Namespaces, userns::apply(map))?;
+        }
     }
 
     #[cfg(feature = "mounts")]
@@ -155,7 +163,7 @@ mod tests {
     use crate::credentials::{Caps, Id};
     #[cfg(all(feature = "mounts", feature = "namespaces"))]
     use crate::mount::{Entry, Flags, Source};
-    #[cfg(all(feature = "mounts", feature = "namespaces"))]
+    #[cfg(feature = "namespaces")]
     use crate::namespace::Set;
 
     static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -189,7 +197,6 @@ mod tests {
         reported(&report).map(|(stage, _errno)| stage)
     }
 
-    // Runs the child path for `policy` in a forked child and returns what it reported plus what `argv` wrote to standard output. An empty report means the child reached the exec.
     fn run(policy: &Policy<'_>, argv: &[*const c_char]) -> (Vec<u8>, Vec<u8>) {
         let (read, write) = spawn::pipe().unwrap();
         let report_fd = write.as_raw_fd();
@@ -281,11 +288,27 @@ mod tests {
         let uid = unsafe { libc::geteuid() };
         // SAFETY: `getegid` reads process state and dereferences no pointer.
         let gid = unsafe { libc::getegid() };
-        // The kernel validates the count and not the gids, so only an unprivileged run reaches the `setgroups` failure path.
         let groups = [u32::MAX];
         let policy = Policy::new()
             .id(Id::new(uid, gid).groups(&groups))
             .caps(Caps::all());
+        #[cfg(feature = "namespaces")]
+        let policy = policy
+            .namespaces(Set::USER)
+            .userns(userns::Map::root_to(uid, gid));
+        #[cfg(all(feature = "mounts", feature = "namespaces"))]
+        let directory = tempfile::tempdir().unwrap();
+        #[cfg(all(feature = "mounts", feature = "namespaces"))]
+        let target = directory.path().join("missing");
+        #[cfg(all(feature = "mounts", feature = "namespaces"))]
+        let entries = [Entry {
+            source: Source::Tmpfs,
+            target: &target,
+            data: None,
+            flags: Flags::new(),
+        }];
+        #[cfg(all(feature = "mounts", feature = "namespaces"))]
+        let policy = policy.mounts(&entries);
         let (read, write) = spawn::pipe().unwrap();
         let write_fd = write.as_raw_fd();
 
@@ -331,7 +354,9 @@ mod tests {
             return;
         }
         let directory = tempfile::tempdir().unwrap();
-        let target = directory.path().join("absent");
+        let blocker = directory.path().join("absent");
+        std::fs::write(&blocker, b"").unwrap();
+        let target = blocker.join("deeper");
         let entries = [Entry {
             source: Source::Tmpfs,
             target: &target,
@@ -354,7 +379,7 @@ mod tests {
         }
         assert_eq!(
             outcome,
-            Some((Stage::Mounts, Errno::new(libc::ENOENT))),
+            Some((Stage::Mounts, Errno::new(libc::ENOTDIR))),
             "the child did not reach the mount step"
         );
     }

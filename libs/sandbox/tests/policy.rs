@@ -13,6 +13,7 @@ mod tests {
     use sandbox::namespace::Set;
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
+    use sandbox::userns::Map;
 
     #[test]
     fn plain_policy_needs_nothing() {
@@ -152,9 +153,31 @@ mod tests {
     }
 
     #[test]
+    fn the_default_identity_is_refused_under_a_user_namespace_map() {
+        // ARRANGE
+        let policy = Policy::new()
+            .namespaces(Set::USER)
+            .userns(Map::root_to(1000, 1000));
+
+        // ACT
+        let result = policy.resolve(&Capabilities::empty());
+
+        // ASSERT
+        assert!(
+            matches!(
+                result,
+                Err(SandboxError::Unsupported {
+                    mechanism: Mechanism::Namespaces,
+                    detail
+                }) if detail.contains("Id::inherit()")
+            ),
+            "the unfreezable group list must be refused: {result:?}"
+        );
+    }
+
+    #[test]
     fn an_invalid_policy_is_unsupported_before_it_is_not_compiled() {
         // ARRANGE
-        // Resolving the requirements first would report the missing namespace mechanism instead of the policy shape.
         let entries = [Entry {
             source: Source::Tmpfs,
             target: Path::new("/root"),

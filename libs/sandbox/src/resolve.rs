@@ -12,7 +12,6 @@ use crate::namespace;
 use crate::policy::Policy;
 use crate::probe::Capabilities;
 
-// rustix converts a path through a stack buffer below this length and allocates above it, so a longer path is refused.
 #[cfg(feature = "spawn")]
 const PATH_LIMIT: usize = 256;
 
@@ -50,7 +49,7 @@ impl Requirements {
     ///
     /// # Errors
     ///
-    /// Returns [`SandboxError::NotCompiled`] when a needed mechanism is absent from this build, and [`SandboxError::Unsupported`] when the kernel lacks a needed flag.
+    /// Returns [`SandboxError`] naming the first requirement this build or the kernel cannot meet.
     pub fn resolve(self, caps: &Capabilities) -> Result<()> {
         self.0.flags().try_for_each(|flag| check(flag, *caps))
     }
@@ -71,7 +70,7 @@ impl Policy<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`SandboxError::NotCompiled`] when a requested mechanism is absent from this build, and [`SandboxError::Unsupported`] when the kernel lacks a needed facility or the policy asks for a combination this phase cannot honour.
+    /// Returns [`SandboxError`] naming the mechanism this build or the kernel cannot provide.
     pub fn resolve(&self, caps: &Capabilities) -> Result<Resolved<'_>> {
         semantics(self)?;
         hierarchy(self, *caps)?;
@@ -95,10 +94,33 @@ impl Policy<'_> {
     }
 }
 
-// Every rule a policy has to follow on its own, before the machine is consulted, because the caller can only fix the policy.
 #[cfg(feature = "spawn")]
 fn semantics(policy: &Policy<'_>) -> Result<()> {
     let mounted = !policy.mounts.is_empty();
+    if policy.userns.is_none() && policy.namespaces.contains(namespace::Set::USER) {
+        return Err(SandboxError::Unsupported {
+            mechanism: Mechanism::Namespaces,
+            detail: "add a map, a user namespace without one has no identity",
+        });
+    }
+    if policy.userns.is_some() && !policy.namespaces.contains(namespace::Set::USER) {
+        return Err(SandboxError::Unsupported {
+            mechanism: Mechanism::Namespaces,
+            detail: "add USER to the namespace set, a map without it is ignored",
+        });
+    }
+    if policy.userns.is_some() && (policy.id.uid != 0 || policy.id.gid != 0) {
+        return Err(SandboxError::Unsupported {
+            mechanism: Mechanism::Namespaces,
+            detail: "drop the id, a map only covers container root",
+        });
+    }
+    if policy.userns.is_some() && policy.id.groups.is_some() {
+        return Err(SandboxError::Unsupported {
+            mechanism: Mechanism::Namespaces,
+            detail: "use Id::inherit(), a mapped identity cannot change its supplementary groups after the map is written",
+        });
+    }
     if mounted && !policy.namespaces.contains(namespace::Set::MOUNT) {
         return Err(SandboxError::Unsupported {
             mechanism: Mechanism::Mounts,
@@ -125,10 +147,17 @@ fn semantics(policy: &Policy<'_>) -> Result<()> {
             | mount::Source::Sysfs
             | mount::Source::Devpts => Ok(()),
         }
-    })
+    })?;
+
+    if mounted && !Mechanism::Mounts.compiled() {
+        return Err(SandboxError::NotCompiled {
+            mechanism: Mechanism::Mounts,
+        });
+    }
+
+    Ok(())
 }
 
-// Asking for a limit the kernel enforces on the cgroup itself is what makes the unified hierarchy mandatory, and the check runs before the requirement set so the failure names the hierarchy to boot.
 #[cfg(feature = "spawn")]
 const fn hierarchy(policy: &Policy<'_>, caps: Capabilities) -> Result<()> {
     if policy.cgroup.enforces() && !caps.contains(Capabilities::CGROUP_V2) {
@@ -160,7 +189,6 @@ fn usable(mechanism: Mechanism, path: &Path) -> Result<()> {
 }
 
 fn check(flag: Capabilities, caps: Capabilities) -> Result<()> {
-    // A flag without a mechanism is a programming error from the probe vocabulary, reported instead of panicking.
     let Some(mechanism) = flag.mechanism() else {
         return Err(SandboxError::Unsupported {
             mechanism: Mechanism::Probe,
@@ -190,9 +218,11 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::credentials::Id;
     use crate::mount::{Entry, Flags, Source};
     use crate::namespace::Set;
     use crate::policy::Policy;
+    use crate::userns::Map;
 
     fn tmpfs(target: &Path) -> Entry<'_> {
         Entry {
@@ -222,6 +252,94 @@ mod tests {
                 }) if detail.contains("MOUNT")
             ),
             "expected a mount namespace complaint, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_user_namespace_without_a_map_is_refused() {
+        // ARRANGE
+        let policy = Policy::new().namespaces(Set::USER);
+
+        // ACT
+        let result = semantics(&policy);
+
+        // ASSERT
+        assert!(
+            matches!(
+                result,
+                Err(SandboxError::Unsupported {
+                    mechanism: Mechanism::Namespaces,
+                    detail
+                }) if detail.contains("map")
+            ),
+            "expected a missing map complaint, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_map_without_the_user_namespace_is_refused() {
+        // ARRANGE
+        let policy = Policy::new().userns(Map::root_to(1000, 1000));
+
+        // ACT
+        let result = semantics(&policy);
+
+        // ASSERT
+        assert!(
+            matches!(
+                result,
+                Err(SandboxError::Unsupported {
+                    mechanism: Mechanism::Namespaces,
+                    detail
+                }) if detail.contains("USER")
+            ),
+            "expected a user namespace complaint, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_map_on_top_of_another_identity_is_refused() {
+        // ARRANGE
+        let policy = Policy::new()
+            .namespaces(Set::USER)
+            .userns(Map::root_to(1000, 1000))
+            .id(Id::new(1000, 1000));
+
+        // ACT
+        let result = semantics(&policy);
+
+        // ASSERT
+        assert!(
+            matches!(
+                result,
+                Err(SandboxError::Unsupported {
+                    mechanism: Mechanism::Namespaces,
+                    detail
+                }) if detail.contains("root")
+            ),
+            "expected an identity complaint, got {result:?}"
+        );
+    }
+
+    #[cfg(not(feature = "mounts"))]
+    #[test]
+    fn a_mount_list_this_build_cannot_mount_is_not_compiled() {
+        // ARRANGE
+        let entries = [tmpfs(Path::new("/root"))];
+        let policy = Policy::new().namespaces(Set::MOUNT).mounts(&entries);
+
+        // ACT
+        let result = semantics(&policy);
+
+        // ASSERT
+        assert!(
+            matches!(
+                result,
+                Err(SandboxError::NotCompiled {
+                    mechanism: Mechanism::Mounts
+                })
+            ),
+            "a dropped mount list must be reported, got {result:?}"
         );
     }
 
