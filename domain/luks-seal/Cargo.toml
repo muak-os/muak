@@ -10,6 +10,9 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+# Cryptography
+zeroize = { workspace = true }
+
 # Error handling
 thiserror = { workspace = true }
 
@@ -18,9 +21,6 @@ kmsg = { workspace = true }
 luks2 = { workspace = true }
 tpm2 = { workspace = true, features = ["linux"] }
 uki = { workspace = true }
-
-# Utilities
-zeroize = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

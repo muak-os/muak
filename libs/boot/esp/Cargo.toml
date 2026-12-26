@@ -12,7 +12,7 @@ categories = ["filesystem"]
 # Error handling
 thiserror = { workspace = true }
 
-# Filesystem
+# Internal
 fatfs = { workspace = true, features = ["alloc"] }
 
 [lints]

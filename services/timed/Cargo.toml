@@ -10,18 +10,18 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-# Internal crates
-granola-service = { workspace = true }
-config = { workspace = true }
-
-# Async runtime
+# Asynchronous
 tokio = { workspace = true, features = ["rt", "macros", "net", "time", "signal"] }
-
-# System APIs
-rustix = { workspace = true, features = ["fs", "time"] }
 
 # Error handling
 anyhow = { workspace = true }
+
+# Internal
+granola-service = { workspace = true }
+config = { workspace = true }
+
+# System/platform APIs
+rustix = { workspace = true, features = ["fs", "time"] }
 
 [lints]
 workspace = true

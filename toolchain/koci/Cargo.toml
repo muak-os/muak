@@ -27,18 +27,18 @@ tar = { workspace = true, optional = true }
 # Cryptography
 base64ct = { workspace = true, optional = true }
 p384 = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 signature = { workspace = true, optional = true }
 
 # Encoding
 serde = { workspace = true, optional = true }
-sha2 = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 # Error handling
 anyhow = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
-# Filesystem
+# System/platform APIs
 rustix = { workspace = true, optional = true, features = ["fs"] }
 
 # Internal

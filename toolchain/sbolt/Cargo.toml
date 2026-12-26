@@ -12,6 +12,7 @@ categories.workspace = true
 [dependencies]
 # Cryptography
 cms = { workspace = true }
+const-oid = { workspace = true }
 der = { workspace = true }
 getrandom = { workspace = true }
 rsa = { workspace = true }
@@ -20,9 +21,6 @@ signature = { workspace = true }
 spki = { workspace = true }
 x509-cert = { workspace = true }
 zeroize = { workspace = true }
-
-# Encoding
-const-oid = { workspace = true }
 
 # Error handling
 thiserror = { workspace = true }

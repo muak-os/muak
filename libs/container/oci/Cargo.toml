@@ -10,10 +10,10 @@ categories = ["virtualization"]
 
 [dependencies]
 # Cryptography
+base16ct = { workspace = true }
 sha2 = { workspace = true }
 
 # Encoding
-base16ct = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

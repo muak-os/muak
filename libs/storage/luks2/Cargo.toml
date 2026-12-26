@@ -13,13 +13,13 @@ categories = ["cryptography", "filesystem"]
 aes = { workspace = true }
 argon2 = { workspace = true }
 base16ct = { workspace = true }
+base64ct = { workspace = true }
 getrandom = { workspace = true }
 pbkdf2 = { workspace = true }
 sha2 = { workspace = true }
 zeroize = { workspace = true }
 
 # Encoding
-base64ct = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -30,7 +30,7 @@ thiserror = { workspace = true }
 bytewise = { workspace = true }
 blockdev = { workspace = true, features = ["linux"] }
 
-# System
+# System/platform APIs
 rustix = { workspace = true }
 
 # Utilities

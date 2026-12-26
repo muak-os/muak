@@ -16,8 +16,11 @@ https = ["dep:hyper-rustls", "dep:rustls"]
 # Asynchronous
 tokio = { workspace = true, features = ["time"] }
 
-# Encoding
+# Cryptography
 base64ct = { workspace = true }
+rustls = { workspace = true, optional = true }
+
+# Encoding
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -29,7 +32,6 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 http-body-util = { workspace = true }
 hyper-rustls = { workspace = true, optional = true }
-rustls = { workspace = true, optional = true }
 
 # Internal
 oci = { workspace = true }

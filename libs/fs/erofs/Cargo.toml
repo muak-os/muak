@@ -9,14 +9,14 @@ keywords = ["erofs", "filesystem", "mkfs", "image"]
 categories = ["filesystem"]
 
 [dependencies]
+# Compression
+zstd = { workspace = true }
+
 # Error handling
 thiserror = { workspace = true }
 
 # Filesystem
 crc32c = { workspace = true }
-
-# Compression
-zstd = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

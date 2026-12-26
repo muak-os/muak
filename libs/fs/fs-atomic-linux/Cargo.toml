@@ -9,6 +9,7 @@ keywords = ["atomic", "filesystem", "linux", "renameat2"]
 categories = ["filesystem", "os::linux-apis"]
 
 [dependencies]
+# System/platform APIs
 rustix = { workspace = true }
 
 [dev-dependencies]

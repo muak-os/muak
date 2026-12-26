@@ -20,11 +20,11 @@ disk = { workspace = true }
 kmsg = { workspace = true }
 luks2 = { workspace = true }
 
-# Utilities
-uuid = { workspace = true }
-
 # System/platform APIs
 rustix = { workspace = true, features = ["fs", "mount"] }
+
+# Utilities
+uuid = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

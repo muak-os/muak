@@ -13,9 +13,6 @@ categories.workspace = true
 # Asynchronous
 tokio = { workspace = true, features = ["rt", "macros", "time", "signal", "net", "sync"] }
 
-# Terminal
-tui = { workspace = true, features = ["input", "raw", "size"] }
-
 # Error handling
 anyhow = { workspace = true }
 
@@ -26,8 +23,9 @@ kmsg = { workspace = true }
 config = { workspace = true }
 medium = { workspace = true }
 secureboot = { workspace = true }
+tui = { workspace = true, features = ["input", "raw", "size"] }
 
-# System/Platform APIs
+# System/platform APIs
 rustix = { workspace = true }
 
 [dev-dependencies]
