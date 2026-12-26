@@ -110,7 +110,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "config",
- "granola-runtime",
+ "granola-service",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -405,7 +405,7 @@ dependencies = [
  "anyhow",
  "config",
  "firmware",
- "granola-runtime",
+ "granola-service",
  "kmsg",
  "medium",
  "rustix",
@@ -891,7 +891,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "granola-runtime"
+name = "granola-service"
 version = "0.0.0"
 dependencies = [
  "anyhow",
@@ -1491,7 +1491,7 @@ name = "modd"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "granola-runtime",
+ "granola-service",
  "kmod",
  "rustix",
 ]
@@ -1701,7 +1701,7 @@ dependencies = [
  "anyhow",
  "config",
  "fs-atomic-linux",
- "granola-runtime",
+ "granola-service",
  "kmsg",
  "mac",
  "net-loop",
@@ -2089,7 +2089,7 @@ dependencies = [
  "firmware",
  "fs-atomic-linux",
  "gpt",
- "granola-runtime",
+ "granola-service",
  "kmsg",
  "koci",
  "libc",
@@ -2624,7 +2624,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "config",
- "granola-runtime",
+ "granola-service",
  "rustix",
  "tokio",
 ]
@@ -3210,7 +3210,7 @@ dependencies = [
  "btrfs",
  "config",
  "fs-atomic-linux",
- "granola-runtime",
+ "granola-service",
  "kmsg",
  "mac",
  "net-runtime",

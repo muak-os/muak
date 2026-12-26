@@ -2,14 +2,14 @@
 
 use core::time::Duration;
 
-use granola_runtime::notify::Health;
+use granola_service::notify::Health;
 use net_runtime_tokio::Tokio;
 use networkd::config::convert;
 use networkd::service::{DEGRADED_STATUS, Readiness, Service};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(6);
 
-#[granola_runtime::service("networkd")]
+#[granola_service::service("networkd")]
 #[tokio::main]
 async fn main(notifier: NotifyClient) -> Result<()> {
     config::init()?;

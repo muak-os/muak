@@ -38,7 +38,7 @@ fatfs = { workspace = true }
 firmware = { workspace = true, features = ["linux"] }
 fs-atomic-linux = { workspace = true }
 gpt = { workspace = true, default-features = false }
-granola-runtime = { workspace = true }
+granola-service = { workspace = true }
 kmsg = { workspace = true }
 koci = { workspace = true, features = ["pull"] }
 luks-seal = { workspace = true }
