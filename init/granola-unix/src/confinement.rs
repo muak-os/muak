@@ -19,7 +19,6 @@ pub(crate) struct Sandbox {
     cgroup: Option<Cgroup>,
 }
 
-// Kind of confinement a service asks for.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Profile {
@@ -28,7 +27,6 @@ enum Profile {
     None,
 }
 
-// Capabilities a service keeps, named as a word or as a list of names.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 enum Capabilities {
@@ -36,7 +34,6 @@ enum Capabilities {
     List(Vec<String>),
 }
 
-// Whole set a service asks for in one word.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum CapWord {
@@ -44,7 +41,6 @@ enum CapWord {
     None,
 }
 
-// Resource limits a service asks for, each absent value inherited.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Limits {
@@ -57,7 +53,6 @@ struct Limits {
     stack: Option<Amount>,
 }
 
-// Control group limits a service asks for, each absent value left alone.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Cgroup {
@@ -68,7 +63,6 @@ struct Cgroup {
     cpu_period: Option<u64>,
 }
 
-// One limit value, a number, or the word `unlimited`.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(untagged)]
 enum Amount {
@@ -76,7 +70,6 @@ enum Amount {
     Word(LimitWord),
 }
 
-// Limit value that removes the limit.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum LimitWord {
@@ -238,7 +231,6 @@ mod tests {
     const CPU: u8 = 0b1000;
     const ALL: u8 = PIDS | MEMORY_MAX | MEMORY_HIGH | CPU;
 
-    // The table that asks for the settings `mask` selects, with the CPU setting written as the pair it is.
     fn cgroup_table(mask: u8) -> String {
         let mut table = String::from("[cgroup]\n");
         if mask & PIDS != 0 {
@@ -256,7 +248,6 @@ mod tests {
         table
     }
 
-    // The limits `mask` must map to.
     fn expected_limits(mask: u8) -> cgroup::Limits {
         let mut limits = cgroup::Limits::new();
         if mask & PIDS != 0 {

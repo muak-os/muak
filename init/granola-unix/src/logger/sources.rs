@@ -13,7 +13,6 @@ pub(crate) fn capture(name: &str, stdout_fd: OwnedFd, stderr_fd: OwnedFd, logger
     spawn_reader(name.to_owned(), stderr_fd, Stream::Stderr, logger.clone());
 }
 
-// Extracts a kernel-style syslog priority prefix from a log line.
 fn parse_level_prefix(line: &str, default: Level) -> (Level, &str) {
     let Some(rest) = line.strip_prefix('<') else {
         return (default, line);
