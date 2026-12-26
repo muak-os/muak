@@ -4,18 +4,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod error;
 pub mod log;
 pub mod notify;
 pub mod service;
 
-use core::error::Error;
 use core::fmt;
 use core::str::FromStr;
 
-#[cfg(test)]
-extern crate alloc;
-#[cfg(test)]
-extern crate std;
+use crate::error::ParseHealthError;
 
 /// Health status reported by a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,20 +56,10 @@ impl FromStr for Health {
     }
 }
 
-/// Error returned when a health wire string is not recognized.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParseHealthError;
-
-impl fmt::Display for ParseHealthError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("unknown health value")
-    }
-}
-
-impl Error for ParseHealthError {}
-
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
     use alloc::string::ToString as _;
 
     use super::*;
@@ -129,19 +116,5 @@ mod tests {
 
         // ASSERT
         assert_eq!(rejected, Err(ParseHealthError));
-    }
-
-    #[test]
-    fn parse_error_display_and_error_trait() {
-        // ARRANGE
-        let error = ParseHealthError;
-
-        // ACT
-        let rendered = error.to_string();
-        let as_error: &dyn Error = &error;
-
-        // ASSERT
-        assert_eq!(rendered, "unknown health value");
-        assert_eq!(as_error.to_string(), "unknown health value");
     }
 }

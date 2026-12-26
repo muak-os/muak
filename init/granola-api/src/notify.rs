@@ -1,9 +1,9 @@
 //! Shared notify wire protocol between services and the supervisor.
 
-use core::error::Error;
 use core::fmt::{self, Write as _};
 
 use crate::Health;
+use crate::error::{DecodeError, EncodeError};
 
 /// Maximum size of a notify datagram in bytes.
 pub const MAX_DATAGRAM_SIZE: usize = 4096;
@@ -85,46 +85,6 @@ impl<'a> Message<'a> {
         fields.into_message()
     }
 }
-
-/// Error returned when a notify message cannot be encoded into a buffer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EncodeError {
-    /// The destination buffer is smaller than the encoded message.
-    BufferTooSmall,
-}
-
-impl fmt::Display for EncodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::BufferTooSmall => f.write_str("notify buffer is too small"),
-        }
-    }
-}
-
-impl Error for EncodeError {}
-
-/// Error returned when a notify datagram payload cannot be decoded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DecodeError {
-    /// The payload is not valid UTF-8.
-    InvalidUtf8,
-    /// The payload has no `SERVICE_NAME` field.
-    MissingServiceName,
-    /// The payload has no recognized message body.
-    MissingMessage,
-}
-
-impl fmt::Display for DecodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::InvalidUtf8 => f.write_str("notify payload is not valid UTF-8"),
-            Self::MissingServiceName => f.write_str("notify payload is missing SERVICE_NAME"),
-            Self::MissingMessage => f.write_str("notify payload has no recognized message body"),
-        }
-    }
-}
-
-impl Error for DecodeError {}
 
 struct Writer<'b> {
     bytes: &'b mut [u8],
@@ -220,8 +180,6 @@ impl<'a> Fields<'a> {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString as _;
-
     use super::*;
 
     #[test]
@@ -736,45 +694,5 @@ mod tests {
                 kind: Kind::Watchdog,
             })
         );
-    }
-
-    #[test]
-    fn encode_error_display_and_error_trait() {
-        // ARRANGE
-        let error = EncodeError::BufferTooSmall;
-
-        // ACT
-        let rendered = error.to_string();
-        let as_error: &dyn Error = &error;
-
-        // ASSERT
-        assert_eq!(rendered, "notify buffer is too small");
-        assert_eq!(as_error.to_string(), "notify buffer is too small");
-    }
-
-    #[test]
-    fn decode_error_display_and_error_trait() {
-        // ARRANGE
-        let cases = [
-            (
-                DecodeError::InvalidUtf8,
-                "notify payload is not valid UTF-8",
-            ),
-            (
-                DecodeError::MissingServiceName,
-                "notify payload is missing SERVICE_NAME",
-            ),
-            (
-                DecodeError::MissingMessage,
-                "notify payload has no recognized message body",
-            ),
-        ];
-
-        // ACT & ASSERT
-        for (error, expected) in cases {
-            let as_error: &dyn Error = &error;
-            assert_eq!(error.to_string(), expected);
-            assert_eq!(as_error.to_string(), expected);
-        }
     }
 }

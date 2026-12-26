@@ -851,6 +851,9 @@ dependencies = [
 [[package]]
 name = "granola-api"
 version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "granola-api-grpc"

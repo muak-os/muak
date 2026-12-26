@@ -1,8 +1,8 @@
 //! Log entry model and query types used to read service logs.
 
-use core::error::Error;
-use core::fmt;
 use core::num::NonZeroUsize;
+
+use crate::error::ParseLevelError;
 
 /// Severity level for a log entry, using syslog priority values as discriminants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -31,18 +31,6 @@ impl TryFrom<u8> for Level {
         }
     }
 }
-
-/// Error returned when a syslog priority number cannot be mapped to a level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParseLevelError;
-
-impl fmt::Display for ParseLevelError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("unknown log level priority")
-    }
-}
-
-impl Error for ParseLevelError {}
 
 /// Which output stream a log line came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,8 +88,6 @@ pub struct Query<'a> {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString as _;
-
     use super::*;
 
     #[test]
@@ -143,20 +129,6 @@ mod tests {
             assert_eq!(result, Ok(expected));
         }
         assert_eq!(out_of_range, Err(ParseLevelError));
-    }
-
-    #[test]
-    fn parse_level_error_display_and_error_trait() {
-        // ARRANGE
-        let error = ParseLevelError;
-
-        // ACT
-        let rendered = error.to_string();
-        let as_error: &dyn Error = &error;
-
-        // ASSERT
-        assert_eq!(rendered, "unknown log level priority");
-        assert_eq!(as_error.to_string(), "unknown log level priority");
     }
 
     #[test]

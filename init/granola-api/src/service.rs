@@ -61,6 +61,8 @@ pub struct State<'a> {
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
     use alloc::string::ToString as _;
 
     use super::*;

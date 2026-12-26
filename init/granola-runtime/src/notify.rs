@@ -3,7 +3,8 @@
 use std::io;
 use std::os::unix::net::UnixDatagram;
 
-use granola_api::notify::{EncodeError, Kind, MAX_DATAGRAM_SIZE, Message};
+use granola_api::error::EncodeError;
+use granola_api::notify::{Kind, MAX_DATAGRAM_SIZE, Message};
 
 const DEFAULT_SOCKET: &str = "/run/services/granola-notify.sock";
 
@@ -138,6 +139,7 @@ impl Notifier {
 mod tests {
     use std::fs;
 
+    use granola_api::error::ParseHealthError;
     use tempfile::TempDir;
 
     use super::*;
@@ -418,7 +420,7 @@ mod tests {
         for (roundtrip, health) in roundtrips.iter_mut().zip(healths) {
             *roundtrip = health.as_str().parse::<Health>() == Ok(health);
         }
-        let unknown_result: Result<Health, granola_api::ParseHealthError> = unknown.parse();
+        let unknown_result: Result<Health, ParseHealthError> = unknown.parse();
 
         // ASSERT
         assert_eq!(roundtrips, [true, true, true]);
