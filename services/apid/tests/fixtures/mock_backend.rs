@@ -10,13 +10,12 @@ use std::path::{Path, PathBuf};
 use http_body_util::Full;
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http2;
-use hyper::service::service_fn;
-use hyper::{Request, Response};
+use hyper::{Request, Response, service};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time;
 
 /// Mock backend server that listens on a UNIX socket.
 pub(crate) struct MockBackend {
@@ -45,7 +44,7 @@ impl MockBackend {
         let handle = tokio::spawn(accept_loop(listener, shutdown_clone, handler));
 
         // Give the server time to start.
-        sleep(Duration::from_millis(10)).await;
+        time::sleep(Duration::from_millis(10)).await;
 
         Ok(Self {
             socket_path: socket_path_clone,
@@ -91,7 +90,7 @@ where
             break;
         }
 
-        let accept_result = timeout(Duration::from_millis(100), listener.accept()).await;
+        let accept_result = time::timeout(Duration::from_millis(100), listener.accept()).await;
         let Ok(Ok((stream, _))) = accept_result else {
             continue;
         };
@@ -109,7 +108,7 @@ where
     F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
 {
     let io = TokioIo::new(stream);
-    let service = service_fn(move |req| {
+    let service = service::service_fn(move |req| {
         let handler = Arc::clone(&handler);
         async move {
             let response = handler(req);

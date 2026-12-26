@@ -11,15 +11,11 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["macros", "io-util", "fs"] }
+tokio = { workspace = true, features = ["macros", "io-util", "fs", "net", "time"] }
 tokio-stream = { workspace = true }
-tokio-rustls = { workspace = true }
 
 # CLI
 clap = { workspace = true, features = ["env"] }
-
-# Cryptography
-rustls = { workspace = true }
 
 # Encoding
 prost = { workspace = true }
@@ -38,6 +34,7 @@ hyper-util = { workspace = true }
 # Internal
 pki = { workspace = true }
 config = { workspace = true }
+tls = { workspace = true }
 tui = { workspace = true, features = ["live", "prompt", "size"] }
 
 [dev-dependencies]
