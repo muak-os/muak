@@ -125,91 +125,91 @@ impl Error {
         }
     }
 
-    /// Creates an [`Code::InvalidRequest`] error.
+    /// Creates a [`Code::InvalidRequest`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn invalid_request<S: Into<String>>(message: S) -> Self {
         Self::new(Code::InvalidRequest, message)
     }
 
-    /// Creates an [`Code::Unauthenticated`] error.
+    /// Creates a [`Code::Unauthenticated`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn unauthenticated<S: Into<String>>(message: S) -> Self {
         Self::new(Code::Unauthenticated, message)
     }
 
-    /// Creates an [`Code::PermissionDenied`] error.
+    /// Creates a [`Code::PermissionDenied`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn permission_denied<S: Into<String>>(message: S) -> Self {
         Self::new(Code::PermissionDenied, message)
     }
 
-    /// Creates an [`Code::NotFound`] error.
+    /// Creates a [`Code::NotFound`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn not_found<S: Into<String>>(message: S) -> Self {
         Self::new(Code::NotFound, message)
     }
 
-    /// Creates an [`Code::MethodNotAllowed`] error.
+    /// Creates a [`Code::MethodNotAllowed`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn method_not_allowed<S: Into<String>>(message: S) -> Self {
         Self::new(Code::MethodNotAllowed, message)
     }
 
-    /// Creates an [`Code::AlreadyExists`] error.
+    /// Creates a [`Code::AlreadyExists`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn already_exists<S: Into<String>>(message: S) -> Self {
         Self::new(Code::AlreadyExists, message)
     }
 
-    /// Creates an [`Code::Conflict`] error.
+    /// Creates a [`Code::Conflict`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn conflict<S: Into<String>>(message: S) -> Self {
         Self::new(Code::Conflict, message)
     }
 
-    /// Creates an [`Code::FailedPrecondition`] error.
+    /// Creates a [`Code::FailedPrecondition`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn failed_precondition<S: Into<String>>(message: S) -> Self {
         Self::new(Code::FailedPrecondition, message)
     }
 
-    /// Creates an [`Code::NotInstalled`] error.
+    /// Creates a [`Code::NotInstalled`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn not_installed<S: Into<String>>(message: S) -> Self {
         Self::new(Code::NotInstalled, message)
     }
 
-    /// Creates an [`Code::RequestTooLarge`] error.
+    /// Creates a [`Code::RequestTooLarge`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn request_too_large<S: Into<String>>(message: S) -> Self {
         Self::new(Code::RequestTooLarge, message)
     }
 
-    /// Creates an [`Code::UnsupportedMediaType`] error.
+    /// Creates a [`Code::UnsupportedMediaType`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn unsupported_media_type<S: Into<String>>(message: S) -> Self {
         Self::new(Code::UnsupportedMediaType, message)
     }
 
-    /// Creates an [`Code::Unimplemented`] error.
+    /// Creates a [`Code::Unimplemented`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn unimplemented<S: Into<String>>(message: S) -> Self {
         Self::new(Code::Unimplemented, message)
     }
 
-    /// Creates an [`Code::Unavailable`] error.
+    /// Creates a [`Code::Unavailable`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn unavailable<S: Into<String>>(message: S) -> Self {
         Self::new(Code::Unavailable, message)
     }
 
-    /// Creates an [`Code::Timeout`] error.
+    /// Creates a [`Code::Timeout`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn timeout<S: Into<String>>(message: S) -> Self {
         Self::new(Code::Timeout, message)
     }
 
-    /// Creates an [`Code::Internal`] error.
+    /// Creates a [`Code::Internal`] error.
     #[must_use = "constructors return the error value to use"]
     pub fn internal<S: Into<String>>(message: S) -> Self {
         Self::new(Code::Internal, message)

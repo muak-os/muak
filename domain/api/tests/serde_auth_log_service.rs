@@ -1,18 +1,11 @@
+mod common;
+
 #[cfg(test)]
 mod tests {
     use api::{auth, log, security, service, version};
-    use serde::Serialize;
-    use serde::de::DeserializeOwned;
     use serde_json::json;
 
-    fn roundtrip<T>(value: &T)
-    where
-        T: Serialize + DeserializeOwned + PartialEq + core::fmt::Debug,
-    {
-        let json = serde_json::to_string(value).expect("serializes value");
-        let decoded: T = serde_json::from_str(&json).expect("deserializes value");
-        assert_eq!(&decoded, value, "roundtrip must preserve value");
-    }
+    use crate::common::roundtrip;
 
     #[test]
     fn auth_requests_roundtrip_and_reject_unknown_fields() {
@@ -277,12 +270,22 @@ mod tests {
                 serde_json::to_value(value).expect("serializes state"),
                 expected
             );
+            assert_eq!(
+                serde_json::from_value::<security::SecureBootState>(expected)
+                    .expect("deserializes state"),
+                value
+            );
         }
         for (value, expected) in deviations {
             // ASSERT
             assert_eq!(
                 serde_json::to_value(value).expect("serializes deviation"),
                 expected
+            );
+            assert_eq!(
+                serde_json::from_value::<security::SecureBootDeviation>(expected)
+                    .expect("deserializes deviation"),
+                value
             );
         }
         let state_json = serde_json::to_value(&state).expect("serializes security state");
@@ -420,12 +423,20 @@ mod tests {
                 serde_json::to_value(value).expect("serializes health"),
                 expected
             );
+            assert_eq!(
+                serde_json::from_value::<service::Health>(expected).expect("deserializes health"),
+                value
+            );
         }
         for (value, expected) in status {
             // ASSERT
             assert_eq!(
                 serde_json::to_value(value).expect("serializes status"),
                 expected
+            );
+            assert_eq!(
+                serde_json::from_value::<service::Status>(expected).expect("deserializes status"),
+                value
             );
         }
     }

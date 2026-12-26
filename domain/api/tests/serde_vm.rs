@@ -1,18 +1,11 @@
+mod common;
+
 #[cfg(test)]
 mod tests {
     use api::vm;
-    use serde::Serialize;
-    use serde::de::DeserializeOwned;
     use serde_json::json;
 
-    fn roundtrip<T>(value: &T)
-    where
-        T: Serialize + DeserializeOwned + PartialEq + core::fmt::Debug,
-    {
-        let json = serde_json::to_string(value).expect("serializes value");
-        let decoded: T = serde_json::from_str(&json).expect("deserializes value");
-        assert_eq!(&decoded, value, "roundtrip must preserve value");
-    }
+    use crate::common::roundtrip;
 
     fn sample_config() -> vm::Config {
         vm::Config {

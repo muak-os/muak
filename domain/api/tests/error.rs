@@ -159,16 +159,26 @@ mod tests {
         // ARRANGE
         fn assert_core_error<T: core::error::Error>() {}
         let with_message = Error::not_found("missing item");
-        let without_message = Error::new(Code::NotInstalled, "");
 
         // ACT
         assert_core_error::<Error>();
         let rendered = with_message.to_string();
-        let fallback = without_message.to_string();
 
         // ASSERT
         assert_eq!(rendered, "missing item");
-        assert_eq!(fallback, "not_installed");
+    }
+
+    #[test]
+    fn error_display_empty_message_falls_back_to_code_name() {
+        // ARRANGE
+        let expected = CODE_TABLE;
+
+        // ACT
+        for (code, name, _) in expected {
+            let rendered = Error::new(code, "").to_string();
+            // ASSERT
+            assert_eq!(rendered, name, "empty message must render the code name");
+        }
     }
 
     #[test]
