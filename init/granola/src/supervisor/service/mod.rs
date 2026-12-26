@@ -166,7 +166,7 @@ impl State {
     }
 
     fn apply(&mut self, event: transition::Event) -> bool {
-        let Some(status) = transition::target(&self.status, event) else {
+        let Some(status) = transition::target(self.status, event) else {
             return false;
         };
         self.status = status;
@@ -190,9 +190,9 @@ mod tests {
         State::new(service)
     }
 
-    fn state_with(status: &Status) -> State {
+    fn state_with(status: Status) -> State {
         let mut state = make_state();
-        match *status {
+        match status {
             Status::Pending => {}
             Status::Starting => {
                 state.mark_started(42);
@@ -492,7 +492,7 @@ mod tests {
         ];
 
         for status in statuses {
-            let mut state = state_with(&status);
+            let mut state = state_with(status);
 
             // ACT
             let applied = state.mark_healthy();

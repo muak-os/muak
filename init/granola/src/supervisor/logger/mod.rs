@@ -4,7 +4,8 @@ use alloc::collections::VecDeque;
 use std::collections::HashMap;
 use std::time::Instant;
 
-use granola_api::log::{Entry, Level, Source, Stream};
+use granola_api::log::{Level, Stream};
+use granola_api_grpc::model::{Entry, Source};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 // Maximum log entries kept per service.
@@ -267,7 +268,7 @@ mod tests {
         let entries = reader.query(Some("no-such-svc".to_owned()), 0).await;
 
         // ASSERT
-        assert!(entries.is_empty());
+        assert_eq!(entries.len(), 0);
     }
 
     #[tokio::test]

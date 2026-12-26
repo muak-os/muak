@@ -1,6 +1,6 @@
 [package]
 name = "granola-api"
-description = "Transport-neutral API model and ports shared by granola and its clients"
+description = "No std, safe, sans-io, allocation-free models and codecs shared by granola and its clients"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,8 +10,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-# Asynchronous
-tokio = { workspace = true, features = ["sync"] }
+# Error handling
+thiserror = { workspace = true, default-features = false }
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use granola_api::service::{Snapshot, State as ApiState};
+use granola_api_grpc::model::{Snapshot, State as ApiState};
 use tokio::sync::watch;
 
 use super::service::State;
@@ -16,7 +16,7 @@ pub(crate) fn publish(services: &HashMap<String, State>, tx: &watch::Sender<Snap
         .iter()
         .map(|(name, service)| ApiState {
             name: name.clone(),
-            status: service.status().clone(),
+            status: *service.status(),
             restarts: service.restart_count,
             pid: service.pid,
             health: service.last_status.as_ref().map(|status| status.1),

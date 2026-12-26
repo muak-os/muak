@@ -852,7 +852,7 @@ dependencies = [
 name = "granola-api"
 version = "0.0.0"
 dependencies = [
- "tokio",
+ "thiserror",
 ]
 
 [[package]]

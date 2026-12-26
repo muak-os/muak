@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow};
-use granola_api::service::Snapshot;
+use granola_api_grpc::model::Snapshot;
 use logger::LogWriter;
 use notify::Listener;
 use reaper::{Reap, Reaper};
@@ -183,7 +183,8 @@ mod tests {
     use std::sync::Mutex;
 
     use anyhow::{Result, bail};
-    use granola_api::service::{State as ApiState, Status};
+    use granola_api::service::Status;
+    use granola_api_grpc::model::State as ApiState;
     use tempfile::TempDir;
     use tokio::sync::Notify;
 
@@ -693,7 +694,7 @@ mod tests {
         respawn_all(&mut sup, due);
 
         // ASSERT
-        let status = sup.state("svc").map(|state| state.status().clone());
+        let status = sup.state("svc").map(|state| *state.status());
         assert!(
             status == Some(Status::Starting) || status == Some(Status::Pending),
             "unexpected status: {status:?}"

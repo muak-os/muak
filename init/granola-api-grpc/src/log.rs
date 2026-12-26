@@ -1,9 +1,10 @@
-use granola_api::log::{Entry, Level, Source, Stream};
+use granola_api::log::{Level, Stream};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
+use crate::model::{Entry, Source};
 use crate::proto::log::log_service_server::{LogService, LogServiceServer};
 use crate::proto::log::{
     FollowLogsRequest, GetLogsRequest, GetLogsResponse, Level as ProtoLevel,

@@ -1,15 +1,21 @@
-//! Transport-neutral API model types and ports shared by granola and its clients.
+//! No std, safe, sans-io, allocation-free API models shared by granola and its clients.
 
+#![no_std]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod error;
 pub mod log;
 pub mod notify;
 pub mod service;
 
+use core::fmt;
 use core::str::FromStr;
 
+use crate::error::ParseHealthError;
+
 /// Health status reported by a service.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Health {
     /// Every component reports normal operation.
     Healthy,
@@ -31,21 +37,31 @@ impl Health {
     }
 }
 
+impl fmt::Display for Health {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 impl FromStr for Health {
-    type Err = ();
+    type Err = ParseHealthError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "healthy" => Ok(Self::Healthy),
             "degraded" => Ok(Self::Degraded),
             "unhealthy" => Ok(Self::Unhealthy),
-            _ => Err(()),
+            _ => Err(ParseHealthError),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    extern crate alloc;
+
+    use alloc::string::ToString as _;
+
     use super::*;
 
     #[test]
@@ -58,30 +74,47 @@ mod tests {
         ];
 
         // ACT
-        let rendered: Vec<&str> = cases.iter().map(|pair| pair.0.as_str()).collect();
+        let rendered: [&str; 3] = cases.map(|pair| pair.0.as_str());
 
         // ASSERT
-        let expected: Vec<&str> = cases.iter().map(|pair| pair.1).collect();
-        assert_eq!(rendered, expected);
+        assert_eq!(rendered, cases.map(|pair| pair.1));
+    }
+
+    #[test]
+    fn display_matches_as_str() {
+        // ARRANGE
+        let healths = [Health::Healthy, Health::Degraded, Health::Unhealthy];
+
+        // ACT & ASSERT
+        for health in healths {
+            assert_eq!(health.to_string(), health.as_str());
+        }
     }
 
     #[test]
     fn from_str_roundtrips_every_variant() {
         // ARRANGE
         let healths = [Health::Healthy, Health::Degraded, Health::Unhealthy];
+
+        // ACT
+        let parsed: [Result<Health, ParseHealthError>; 3] =
+            healths.map(|health| health.as_str().parse());
+
+        // ASSERT
+        for (health, result) in healths.into_iter().zip(parsed) {
+            assert_eq!(result, Ok(health));
+        }
+    }
+
+    #[test]
+    fn from_str_rejects_unknown_text() {
+        // ARRANGE
         let unknown = "unknown";
 
         // ACT
-        let parsed: Vec<Result<Health, ()>> = healths
-            .iter()
-            .map(|health| health.as_str().parse())
-            .collect();
         let rejected = unknown.parse::<Health>();
 
         // ASSERT
-        for (health, result) in healths.iter().zip(parsed) {
-            assert_eq!(result, Ok(*health));
-        }
-        rejected.expect_err("unknown should not parse");
+        assert_eq!(rejected, Err(ParseHealthError));
     }
 }
