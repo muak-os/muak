@@ -103,7 +103,7 @@ fn apply(services: &mut HashMap<String, State>, notification: Notification<'_>) 
     if matches!(message.kind, Kind::Watchdog) {
         return;
     }
-    let Some(state) = attributed(services, service_name(&message), sender) else {
+    let Some(state) = attributed(services, message.service_name, sender) else {
         return;
     };
     match message.kind {
@@ -177,10 +177,6 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification<'_
     Some(Notification { sender, message })
 }
 
-const fn service_name<'a>(message: &Message<'a>) -> &'a str {
-    message.service_name
-}
-
 fn apply_status_update(state: &mut State, status_text: &str, health: Health) {
     if state
         .last_status
@@ -232,7 +228,7 @@ mod tests {
         let mut is_ready = false;
         let received = listener.drain(|notification| {
             sender = notification.sender;
-            name = service_name(&notification.message).to_owned();
+            name = notification.message.service_name.to_owned();
             is_ready = matches!(notification.message.kind, Kind::Ready { .. });
         });
 
@@ -244,7 +240,7 @@ mod tests {
         let mut last_name = String::new();
         let received = listener.drain(|notification| {
             count = count.saturating_add(1);
-            last_name = service_name(&notification.message).to_owned();
+            last_name = notification.message.service_name.to_owned();
         });
 
         (received, count, last_name)
