@@ -4,7 +4,6 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
-use api::error::{ApiError, Code};
 use api::route::Method;
 use api_http::Client;
 use config::user::ClientConfig;
@@ -14,7 +13,8 @@ use tui::console::Console;
 use tui::style::Role;
 
 use super::REQUEST_TIMEOUT;
-use crate::client::{connect_tls_insecure, connect_tls_pinned};
+use crate::client::connect_tls_insecure;
+use crate::client::connection::{Session, is_transport_error};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -101,18 +101,21 @@ async fn wait_for_approval(
     console: &Console,
 ) -> Result<()> {
     let spinner = console.spinner("Waiting for admin approval... (Ctrl+C to resume later)")?;
+    let session = Session::Pinned {
+        endpoint: endpoint.to_owned(),
+        server_fingerprint: server_fingerprint.to_owned(),
+    };
     let mut client = None;
 
     loop {
-        let status =
-            match check_status(&mut client, endpoint, server_fingerprint, fingerprint).await {
-                Ok(Some(status)) => status,
-                Ok(None) => {
-                    sleep(POLL_INTERVAL).await;
-                    continue;
-                }
-                Err(error) => return Err(error).context("Failed to check CSR status"),
-            };
+        let status = match check_status(&mut client, &session, fingerprint).await {
+            Ok(Some(status)) => status,
+            Ok(None) => {
+                sleep(POLL_INTERVAL).await;
+                continue;
+            }
+            Err(error) => return Err(error).context("Failed to check CSR status"),
+        };
 
         match status {
             CsrState::Pending => {}
@@ -167,14 +170,13 @@ async fn wait_for_approval(
 
 async fn check_status(
     client: &mut Option<Client>,
-    endpoint: &str,
-    server_fingerprint: &str,
+    session: &Session,
     fingerprint: &str,
 ) -> Result<Option<CsrState>> {
     if client.is_none() {
-        match connect_tls_pinned(endpoint, server_fingerprint).await {
+        match session.connect().await {
             Ok(connected) => *client = Some(connected),
-            Err(error) if is_transport(&error) => return Ok(None),
+            Err(error) if is_transport_error(&error) => return Ok(None),
             Err(error) => return Err(error),
         }
     }
@@ -185,20 +187,13 @@ async fn check_status(
 
     match fetch_status(active, fingerprint).await {
         Ok(status) => Ok(Some(status)),
-        Err(error) if is_transport(&error) => {
+        Err(error) if is_transport_error(&error) => {
             *client = None;
 
             Ok(None)
         }
         Err(error) => Err(error),
     }
-}
-
-fn is_transport(error: &anyhow::Error) -> bool {
-    error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<ApiError>())
-        .is_some_and(|error| matches!(error.code(), Code::Unavailable | Code::Timeout))
 }
 
 async fn fetch_status(client: &mut Client, fingerprint: &str) -> Result<CsrState> {
@@ -399,12 +394,20 @@ mod tests {
             .expect("bind closed port");
         let closed_addr = closed.local_addr().expect("closed addr").to_string();
         drop(closed);
+        let closed_session = Session::Pinned {
+            endpoint: closed_addr,
+            server_fingerprint: pin.clone(),
+        };
+        let session = Session::Pinned {
+            endpoint: addr,
+            server_fingerprint: pin,
+        };
         let mut client = None;
 
         // ACT
-        let retry = check_status(&mut client, &closed_addr, &pin, "fp").await;
+        let retry = check_status(&mut client, &closed_session, "fp").await;
         let dropped_after_failure = client.is_none();
-        let connected = check_status(&mut client, &addr, &pin, "fp").await;
+        let connected = check_status(&mut client, &session, "fp").await;
 
         // ASSERT
         assert!(retry.expect("transport failure is retryable").is_none());
@@ -423,10 +426,10 @@ mod tests {
         let invalid = anyhow::Error::new(ApiError::invalid_request("bad"));
 
         // ACT
-        let retry_unavailable = is_transport(&unavailable);
-        let retry_timeout = is_transport(&timed_out);
-        let retry_not_found = is_transport(&not_found);
-        let retry_invalid = is_transport(&invalid);
+        let retry_unavailable = is_transport_error(&unavailable);
+        let retry_timeout = is_transport_error(&timed_out);
+        let retry_not_found = is_transport_error(&not_found);
+        let retry_invalid = is_transport_error(&invalid);
 
         // ASSERT
         assert!(retry_unavailable);

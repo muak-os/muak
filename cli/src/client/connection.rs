@@ -3,10 +3,11 @@
 use core::time::Duration;
 
 use anyhow::Result;
+use api::error::{ApiError, Code};
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 
-use super::{connect, connect_tls_insecure};
+use super::{connect, connect_tls_insecure, connect_tls_pinned};
 use crate::Cli;
 use crate::commands::version;
 
@@ -22,6 +23,11 @@ pub(crate) enum Session {
     Client(api_http::Client),
     /// Reconnects over mTLS from a server context.
     Context(ServerContext),
+    /// Reconnects over pinned TLS during enrollment.
+    Pinned {
+        endpoint: String,
+        server_fingerprint: String,
+    },
 }
 
 impl Session {
@@ -35,8 +41,20 @@ impl Session {
             #[cfg(test)]
             Self::Client(ref client) => Ok(client.clone()),
             Self::Context(ref ctx) => connect(ctx).await,
+            Self::Pinned {
+                ref endpoint,
+                ref server_fingerprint,
+            } => connect_tls_pinned(endpoint, server_fingerprint).await,
         }
     }
+}
+
+/// Returns true when the error chain carries a retryable transport API error.
+pub(crate) fn is_transport_error(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<ApiError>())
+        .is_some_and(|error| matches!(error.code(), Code::Unavailable | Code::Timeout))
 }
 
 /// Resolves an HTTP/2 JSON client connection for CLI commands.
