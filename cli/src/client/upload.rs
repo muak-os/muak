@@ -1,35 +1,37 @@
 //! File upload functionality for VM images and kernels.
 
+use core::time::Duration;
 use std::path::Path;
 
 use anyhow::Result;
-use tokio::fs::File;
-use tokio::io::AsyncReadExt as _;
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
-use tonic::transport::Channel;
+use api::route::Method;
+use api::vm::UploadResponse;
+use api_http::{Body, Client};
 
-use super::vm_service::vm_service_client::VmServiceClient;
-use super::vm_service::{UploadFileMetadata, UploadFileRequest, upload_file_request};
+pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
 
-const CHUNK_SIZE: usize = 1024 * 1024;
-
-/// Uploads a file to the server using streaming.
+/// Uploads a file to the server using a raw HTTP/2 PUT body.
 ///
 /// # Errors
 ///
-/// Returns an error if the file cannot be opened or read, the streaming upload
-/// fails, or the server reports an error.
+/// Returns an error if the file cannot be opened, the upload fails, or the
+/// server returns an error response.
 pub(crate) async fn upload(
-    client: &mut VmServiceClient<Channel>,
+    client: &mut Client,
     file_path: &str,
-    vm_id: Option<&str>,
+    vm_id: &str,
     target_filename: Option<&str>,
 ) -> Result<String> {
-    let file = File::open(file_path).await?;
-    let metadata = file.metadata().await?;
-    let file_size = metadata.len();
+    upload_with_timeout(client, file_path, vm_id, target_filename, UPLOAD_TIMEOUT).await
+}
 
+async fn upload_with_timeout(
+    client: &mut Client,
+    file_path: &str,
+    vm_id: &str,
+    target_filename: Option<&str>,
+    timeout: Duration,
+) -> Result<String> {
     let filename = target_filename.map_or_else(
         || {
             Path::new(file_path)
@@ -40,55 +42,153 @@ pub(crate) async fn upload(
         },
         str::to_owned,
     );
+    let encoded =
+        percent_encoding::utf8_percent_encode(&filename, percent_encoding::NON_ALPHANUMERIC);
+    let path = format!("/v1/vms/{vm_id}/files?filename={encoded}");
+    let body = Body::File(api_http::body::File::open(Path::new(file_path))?);
+    let request =
+        api_http::client::raw_request(Method::Put, &path, "application/octet-stream", body)?;
+    let response: UploadResponse = client.call(request, timeout).await?;
 
-    let vm_id_str = vm_id.unwrap_or("").to_owned();
-
-    let (tx, rx) = mpsc::channel(128);
-
-    tokio::spawn(async move {
-        let metadata_msg = UploadFileRequest {
-            request: Some(upload_file_request::Request::Metadata(UploadFileMetadata {
-                filename,
-                size: i64::try_from(file_size).unwrap_or(i64::MAX),
-                vm_id: vm_id_str,
-            })),
-        };
-
-        if tx.send(metadata_msg).await.is_err() {
-            return;
-        }
-
-        stream_chunks(file, tx).await;
-    });
-
-    let stream = ReceiverStream::new(rx);
-    let request = tonic::Request::new(stream);
-    let response = client.upload_file(request).await?;
-    let resp = response.into_inner();
-
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("Upload failed: {}", resp.error));
-    }
-
-    Ok(resp.path)
+    Ok(response.path)
 }
 
-// Reads the file in chunks and streams them over the channel.
-async fn stream_chunks(mut file: File, tx: mpsc::Sender<UploadFileRequest>) {
-    let mut buffer = vec![0; CHUNK_SIZE];
-    loop {
-        let n = match file.read(&mut buffer).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => n,
-        };
+#[cfg(test)]
+mod tests {
+    use core::future::{Pending, pending};
+    use core::time::Duration;
 
-        let chunk = UploadFileRequest {
-            request: Some(upload_file_request::Request::Chunk(
-                buffer.get(..n).unwrap_or_default().to_vec(),
-            )),
-        };
-        if tx.send(chunk).await.is_err() {
-            break;
+    use api::error::{ApiError, Code};
+    use api_http::Body as ResponseBody;
+    use hyper::body::Incoming;
+    use hyper::{Request, Response, StatusCode};
+    use tempfile::NamedTempFile;
+
+    use super::*;
+    use crate::test_http::MockHttpServer;
+
+    const FILE_BYTES: &[u8] = b"kernel-payload";
+    const EXPECTED_QUERY: &str = "filename=my%20file%2Ebin";
+    const EXPECTED_PATH: &str = "/run/ephemeral/workloadd/vm-1/my file.bin";
+
+    fn upload_file() -> NamedTempFile {
+        let mut file = NamedTempFile::new().expect("temp file");
+        std::io::Write::write_all(&mut file, FILE_BYTES).expect("write temp file");
+        file
+    }
+
+    async fn success_handler(
+        request: Request<Incoming>,
+    ) -> Result<Response<ResponseBody>, ApiError> {
+        if request.method().as_str() != "PUT" || request.uri().path() != "/v1/vms/vm-1/files" {
+            return Err(ApiError::invalid_request("unexpected path or method"));
         }
+        if request.uri().query() != Some(EXPECTED_QUERY) {
+            return Err(ApiError::invalid_request("unexpected filename query"));
+        }
+        let content_type = request
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        if content_type != "application/octet-stream" {
+            return Err(ApiError::unsupported_media_type(
+                "expected application/octet-stream",
+            ));
+        }
+        let body = api_http::upload::read_body(request.into_body(), 1024).await?;
+        if body != FILE_BYTES {
+            return Err(ApiError::invalid_request("unexpected raw upload body"));
+        }
+        api_http::json_response(
+            StatusCode::CREATED,
+            &UploadResponse {
+                path: EXPECTED_PATH.to_owned(),
+            },
+        )
+    }
+
+    async fn error_handler(request: Request<Incoming>) -> Result<Response<ResponseBody>, ApiError> {
+        let _body = api_http::upload::read_body(request.into_body(), 1024).await?;
+        Err(ApiError::not_found("VM directory not found"))
+    }
+
+    fn stalled_handler(
+        _request: Request<Incoming>,
+    ) -> Pending<Result<Response<ResponseBody>, ApiError>> {
+        pending()
+    }
+
+    fn find_api_error(error: &anyhow::Error) -> &ApiError {
+        error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<ApiError>())
+            .expect("context-wrapped API error")
+    }
+
+    #[test]
+    fn upload_timeout_matches_contract() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(UPLOAD_TIMEOUT, Duration::from_secs(3600));
+    }
+
+    #[tokio::test]
+    async fn upload_sends_raw_file_body_with_encoded_query_and_parses_response() {
+        // ARRANGE
+        let file = upload_file();
+        let path = file.path().to_str().expect("temp path").to_owned();
+        let server = MockHttpServer::start(success_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let uploaded = upload(&mut client, &path, "vm-1", Some("my file.bin")).await;
+
+        // ASSERT
+        assert_eq!(uploaded.expect("upload should succeed"), EXPECTED_PATH);
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn upload_propagates_api_errors() {
+        // ARRANGE
+        let file = upload_file();
+        let path = file.path().to_str().expect("temp path").to_owned();
+        let server = MockHttpServer::start(error_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let error = upload(&mut client, &path, "vm-1", Some("kernel"))
+            .await
+            .expect_err("upload must fail");
+
+        // ASSERT
+        let api_error = find_api_error(&error);
+        assert_eq!(api_error.code(), Code::NotFound);
+        assert!(api_error.message().contains("VM directory not found"));
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn upload_timeout_maps_to_api_timeout() {
+        // ARRANGE
+        let file = upload_file();
+        let path = file.path().to_str().expect("temp path").to_owned();
+        let server = MockHttpServer::start(stalled_handler);
+        let mut client = server.connect().await;
+
+        // ACT
+        let error = upload_with_timeout(
+            &mut client,
+            &path,
+            "vm-1",
+            Some("kernel"),
+            Duration::from_millis(20),
+        )
+        .await
+        .expect_err("stalled upload must time out");
+
+        // ASSERT
+        assert_eq!(find_api_error(&error).code(), Code::Timeout);
+        drop(server);
     }
 }

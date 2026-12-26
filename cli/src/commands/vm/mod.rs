@@ -1,14 +1,19 @@
+//! Virtual machine management commands.
+
 mod create;
 mod lifecycle;
 mod list;
 mod logs;
+mod spec;
+
+use core::time::Duration;
 
 use anyhow::Result;
+use api_http::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 
-use crate::client::vm_service::vm_service_client::VmServiceClient;
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -51,11 +56,7 @@ pub enum Action {
 }
 
 /// Routes VM subcommands to their handlers.
-pub(crate) async fn handle(
-    client: &mut VmServiceClient<Channel>,
-    action: Action,
-    console: &Console,
-) -> Result<()> {
+pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::Create {
             name,
@@ -70,7 +71,7 @@ pub(crate) async fn handle(
         } => {
             create::handle(
                 client,
-                create::VmSpec {
+                spec::VmSpec {
                     name,
                     cmdline,
                     kernel,
@@ -92,5 +93,18 @@ pub(crate) async fn handle(
         Action::Delete { vm_id } => lifecycle::handle_delete(client, vm_id, console).await,
         Action::Logs { vm_id, tail } => logs::handle(client, vm_id, tail, console).await,
         Action::List => list::handle(client, console).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+
+    use super::REQUEST_TIMEOUT;
+
+    #[test]
+    fn default_vm_request_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
     }
 }

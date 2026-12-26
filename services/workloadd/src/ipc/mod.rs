@@ -1,190 +1,103 @@
-use tonic::{Request, Response, Status, Streaming};
+//! HTTP/2 JSON handlers for workloadd.
 
-use crate::actor::VmHandle;
-use crate::proto::vm::{
-    self, CreateVmRequest, CreateVmResponse, DeleteVmRequest, DeleteVmResponse, GetVmRequest,
-    GetVmResponse, GetVmSerialLogRequest, GetVmSerialLogResponse, ListVmsRequest, ListVmsResponse,
-    StartVmRequest, StartVmResponse, StopVmRequest, StopVmResponse, UploadFileRequest,
-    UploadFileResponse, upload_file_request,
-};
+mod upload;
+mod vm;
 
-pub(crate) struct VmServiceImpl {
-    handle: VmHandle,
+use api::error::ApiError;
+use api::route::{Lookup, Method, Params, Route, Service};
+use api_http::Body;
+use api_http::query::Query;
+use hyper::body::Incoming;
+use hyper::{Request, Response};
+
+use crate::actor::{Error as ActorError, VmHandle};
+
+/// Handles an incoming VM API request with the production upload limit.
+pub(crate) async fn handle_request(
+    handle: &VmHandle,
+    req: Request<Incoming>,
+) -> Result<Response<Body>, ApiError> {
+    handle_with_limit(handle, req, api_http::MAX_UPLOAD_BODY).await
 }
 
-impl VmServiceImpl {
-    pub(crate) const fn new(handle: VmHandle) -> Self {
-        Self { handle }
+pub(crate) async fn handle_with_limit(
+    handle: &VmHandle,
+    req: Request<Incoming>,
+    upload_limit: u64,
+) -> Result<Response<Body>, ApiError> {
+    let path = req.uri().path().to_owned();
+    let (route, params) = lookup(req.method().as_str(), &path)?;
+    let query = Query::parse(req.uri().query(), allowed_query(route.pattern))?;
+    let vm_id = params
+        .get("vm_id")
+        .map(api_http::query::parse_path_param)
+        .transpose()?;
+    if vm_id.as_deref().is_some_and(is_invalid_vm_id) {
+        return Err(ApiError::invalid_request("invalid vm_id"));
+    }
+
+    match (route.method, route.pattern) {
+        (Method::Post, "/v1/vms") => vm::create(handle, req).await,
+        (Method::Post, "/v1/vms/{vm_id}/start") => vm::start(handle, required(vm_id)?).await,
+        (Method::Post, "/v1/vms/{vm_id}/stop") => vm::stop(handle, required(vm_id)?, req).await,
+        (Method::Delete, "/v1/vms/{vm_id}") => vm::delete(handle, required(vm_id)?).await,
+        (Method::Get, "/v1/vms/{vm_id}") => vm::get(handle, required(vm_id)?).await,
+        (Method::Get, "/v1/vms") => vm::list(handle).await,
+        (Method::Put, "/v1/vms/{vm_id}/files") => {
+            upload::upload_with_limit(handle, required(vm_id)?, &query, req, upload_limit).await
+        }
+        (Method::Get, "/v1/vms/{vm_id}/serial-log") => {
+            vm::serial_log(handle, required(vm_id)?, &query).await
+        }
+        _ => Err(ApiError::not_found("route not found")),
     }
 }
 
-#[tonic::async_trait]
-impl vm::vm_service_server::VmService for VmServiceImpl {
-    async fn create_vm(
-        &self,
-        request: Request<CreateVmRequest>,
-    ) -> Result<Response<CreateVmResponse>, Status> {
-        let req = request.into_inner();
-        let config = req
-            .config
-            .ok_or_else(|| Status::invalid_argument("config is required"))?;
-
-        match self.handle.create(config).await {
-            Ok(vm_id) => Ok(Response::new(CreateVmResponse {
-                vm_id,
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(CreateVmResponse {
-                vm_id: String::new(),
-                error: format!("Failed to create VM: {e}"),
-            })),
-        }
+pub(super) fn map_actor_error(error: ActorError) -> ApiError {
+    match error {
+        ActorError::NotFound(message) => ApiError::not_found(message),
+        ActorError::Conflict(message) => ApiError::conflict(message),
+        ActorError::Precondition(message) => ApiError::failed_precondition(message),
+        ActorError::Internal(error) => ApiError::internal(format!("{error:#}")),
     }
+}
 
-    async fn start_vm(
-        &self,
-        request: Request<StartVmRequest>,
-    ) -> Result<Response<StartVmResponse>, Status> {
-        let req = request.into_inner();
+fn lookup<'a>(method_text: &str, path: &'a str) -> Result<(&'static Route, Params<'a>), ApiError> {
+    let Some(method) = Method::parse(method_text) else {
+        return Err(method_error(path));
+    };
 
-        match self.handle.start(req.vm_id).await {
-            Ok(()) => Ok(Response::new(StartVmResponse {
-                success: true,
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(StartVmResponse {
-                success: false,
-                error: format!("Failed to start VM: {e}"),
-            })),
-        }
+    match api::route::resolve(method, path) {
+        Lookup::Found { route, params } if route.service == Service::Vm => Ok((route, params)),
+        Lookup::Found { .. } | Lookup::NotFound => Err(ApiError::not_found("route not found")),
+        Lookup::MethodNotAllowed => Err(ApiError::method_not_allowed("method not allowed")),
     }
+}
 
-    async fn stop_vm(
-        &self,
-        request: Request<StopVmRequest>,
-    ) -> Result<Response<StopVmResponse>, Status> {
-        let req = request.into_inner();
+fn method_error(path: &str) -> ApiError {
+    let known = [Method::Get, Method::Post, Method::Put, Method::Delete]
+        .into_iter()
+        .any(|candidate| matches!(api::route::resolve(candidate, path), Lookup::Found { .. }));
 
-        match self.handle.stop(req.vm_id, req.force).await {
-            Ok(()) => Ok(Response::new(StopVmResponse {
-                success: true,
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(StopVmResponse {
-                success: false,
-                error: format!("Failed to stop VM: {e}"),
-            })),
-        }
+    if known {
+        ApiError::method_not_allowed("method not allowed")
+    } else {
+        ApiError::not_found("route not found")
     }
+}
 
-    async fn delete_vm(
-        &self,
-        request: Request<DeleteVmRequest>,
-    ) -> Result<Response<DeleteVmResponse>, Status> {
-        let req = request.into_inner();
-
-        match self.handle.delete(req.vm_id).await {
-            Ok(()) => Ok(Response::new(DeleteVmResponse {
-                success: true,
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(DeleteVmResponse {
-                success: false,
-                error: format!("Failed to delete VM: {e}"),
-            })),
-        }
+fn allowed_query(pattern: &str) -> &'static [&'static str] {
+    match pattern {
+        "/v1/vms/{vm_id}/files" => &["filename"],
+        "/v1/vms/{vm_id}/serial-log" => &["tail_lines"],
+        _ => &[],
     }
+}
 
-    async fn get_vm(
-        &self,
-        request: Request<GetVmRequest>,
-    ) -> Result<Response<GetVmResponse>, Status> {
-        let req = request.into_inner();
+fn is_invalid_vm_id(vm_id: &str) -> bool {
+    vm_id == "." || vm_id == ".."
+}
 
-        match self.handle.get(req.vm_id).await {
-            Ok(vm) => Ok(Response::new(GetVmResponse {
-                vm: Some(vm),
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(GetVmResponse {
-                vm: None,
-                error: format!("VM not found: {e}"),
-            })),
-        }
-    }
-
-    async fn list_vms(
-        &self,
-        _request: Request<ListVmsRequest>,
-    ) -> Result<Response<ListVmsResponse>, Status> {
-        let vms = self
-            .handle
-            .list()
-            .await
-            .map_err(|e| Status::internal(format!("Failed to list VMs: {e}")))?;
-
-        Ok(Response::new(ListVmsResponse { vms }))
-    }
-
-    async fn upload_file(
-        &self,
-        request: Request<Streaming<UploadFileRequest>>,
-    ) -> Result<Response<UploadFileResponse>, Status> {
-        let mut stream = request.into_inner();
-
-        let mut filename = String::new();
-        let mut vm_id: Option<String> = None;
-        let mut data = Vec::new();
-
-        while let Some(chunk) = stream.message().await? {
-            match chunk.request {
-                Some(upload_file_request::Request::Metadata(meta)) => {
-                    filename = meta.filename;
-                    if !meta.vm_id.is_empty() {
-                        vm_id = Some(meta.vm_id);
-                    }
-                    if meta.size > 0 {
-                        data.reserve(usize::try_from(meta.size).unwrap_or(0));
-                    }
-                }
-                Some(upload_file_request::Request::Chunk(bytes)) => {
-                    data.extend_from_slice(&bytes);
-                }
-                None => {}
-            }
-        }
-
-        if filename.is_empty() {
-            return Err(Status::invalid_argument("filename is required"));
-        }
-
-        match self.handle.upload_file(filename, data, vm_id).await {
-            Ok(path) => Ok(Response::new(UploadFileResponse {
-                path,
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(UploadFileResponse {
-                path: String::new(),
-                error: format!("Failed to upload file: {e}"),
-            })),
-        }
-    }
-
-    async fn get_vm_serial_log(
-        &self,
-        request: Request<GetVmSerialLogRequest>,
-    ) -> Result<Response<GetVmSerialLogResponse>, Status> {
-        let req = request.into_inner();
-
-        match self.handle.get_serial_log(req.vm_id, req.tail_lines).await {
-            Ok(output) => Ok(Response::new(GetVmSerialLogResponse {
-                output,
-                error: String::new(),
-            })),
-            Err(e) => Ok(Response::new(GetVmSerialLogResponse {
-                output: String::new(),
-                error: format!("Failed to get serial log: {e}"),
-            })),
-        }
-    }
+fn required(value: Option<String>) -> Result<String, ApiError> {
+    value.ok_or_else(|| ApiError::internal("missing path parameter: vm_id"))
 }

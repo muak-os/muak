@@ -12,21 +12,18 @@ categories.workspace = true
 [dependencies]
 # Asynchronous
 tokio = { workspace = true, features = ["macros", "io-util", "fs", "net", "time"] }
-tokio-stream = { workspace = true }
 
 # CLI
 clap = { workspace = true, features = ["env"] }
 
 # Encoding
 percent-encoding = { workspace = true }
-prost = { workspace = true }
 
 # Error handling
 anyhow = { workspace = true }
 
 # gRPC
 tonic = { workspace = true }
-tonic-prost = { workspace = true }
 
 # HTTP
 hyper = { workspace = true }

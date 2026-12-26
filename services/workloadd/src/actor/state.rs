@@ -5,24 +5,19 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Result, bail};
-use btrfs::quota::{DiskUsage, get_usage, set};
+use api::vm::{Config, Disk, Info, State};
+use btrfs::quota::{get_usage, set};
 use btrfs::subvolume::{create, delete, list};
 use mac::generate as generate_mac;
 use net_runtime_tokio::Tokio;
 use tokio::fs::{read_to_string, write};
 use tokio::sync::mpsc;
 
-use super::{VmCommand, tap};
-use crate::disk;
+use super::{Error, VmCommand, tap};
 use crate::disk::image::{create_raw, get_path};
 use crate::hypervisor::{self, DiskConfig, VmStartConfig};
 use crate::persistence::VMS_DIR;
 use crate::persistence::state::{DiskConfigPersisted, VmPersisted, delete_vm, load_vms, save_vm};
-use crate::proto::vm::{
-    DiskConfig as ProtoDiskConfig, DiskUsage as ProtoDiskUsage, Hypervisor as HypervisorType,
-    VmConfig, VmInfo, VmState,
-};
 
 const DEFAULT_DISK_SIZE_MB: u64 = 1024;
 
@@ -38,11 +33,12 @@ pub(super) struct VmActor {
     vms: HashMap<String, VmEntry>,
     pending_restarts: Vec<String>,
     kvm_available: bool,
+    workload_dir: PathBuf,
 }
 
 struct VmEntry {
-    config: VmConfig,
-    state: VmState,
+    config: Config,
+    state: State,
     pid: Option<NonZeroI32>,
     tap_device: Option<TapDevice>,
     created_at: i64,
@@ -50,14 +46,16 @@ struct VmEntry {
 }
 
 impl VmEntry {
-    fn to_info(&self, vm_id: &str) -> VmInfo {
-        let disk_usage = get_usage(vm_id, disk::WORKLOAD_DIR).ok().map(Into::into);
+    fn to_info(&self, vm_id: &str, workload_dir: &Path) -> Info {
+        let disk_usage = get_usage(vm_id, workload_dir.to_str().unwrap_or_default())
+            .ok()
+            .map(|usage| to_disk_usage(&usage));
 
-        VmInfo {
+        Info {
             vm_id: vm_id.to_owned(),
             name: self.config.name.clone(),
-            state: self.state.into(),
-            config: Some(self.config.clone()),
+            state: self.state,
+            config: self.config.clone(),
             pid: self.pid.map_or(0, NonZeroI32::get),
             created_at: self.created_at,
             started_at: self.started_at.unwrap_or(0),
@@ -90,7 +88,7 @@ impl VmEntry {
                     readonly: disk.readonly,
                 })
                 .collect(),
-            hypervisor: self.config.hypervisor,
+            hypervisor: self.config.hypervisor.into(),
             root_disk_size_mb: self.config.root_disk_size_mb,
             state: self.state.into(),
             created_at: self.created_at,
@@ -101,7 +99,7 @@ impl VmEntry {
     }
 
     fn from_persisted(persisted: VmPersisted) -> Self {
-        let config = VmConfig {
+        let config = Config {
             name: persisted.name,
             cpus: persisted.cpus,
             memory_mb: persisted.memory_mb,
@@ -111,12 +109,13 @@ impl VmEntry {
             disks: persisted
                 .disks
                 .into_iter()
-                .map(|disk| ProtoDiskConfig {
+                .map(|disk| Disk {
                     path: disk.path,
                     readonly: disk.readonly,
                 })
                 .collect(),
-            hypervisor: persisted.hypervisor,
+            hypervisor: api::vm::Hypervisor::try_from(persisted.hypervisor)
+                .unwrap_or(api::vm::Hypervisor::Qemu),
             root_disk_size_mb: persisted.root_disk_size_mb,
         };
 
@@ -133,21 +132,11 @@ impl VmEntry {
 
         Self {
             config,
-            state: VmState::try_from(persisted.state).unwrap_or(VmState::Stopped),
+            state: State::try_from(persisted.state).unwrap_or(State::Stopped),
             pid: None,
             tap_device,
             created_at: persisted.created_at,
             started_at: persisted.started_at,
-        }
-    }
-}
-
-impl From<DiskUsage> for ProtoDiskUsage {
-    fn from(usage: DiskUsage) -> Self {
-        Self {
-            used_bytes: usage.used_bytes,
-            quota_bytes: usage.quota_bytes,
-            usage_percent: f32::from(usage.usage_percent),
         }
     }
 }
@@ -158,9 +147,10 @@ impl VmActor {
         bridge_name: String,
         kvm_available: bool,
         auto_restart: bool,
+        workload_dir: PathBuf,
     ) -> Self {
         let (vms, pending_restarts) = Self::load_persisted_state(auto_restart);
-        Self::cleanup_orphaned_disks(&vms);
+        Self::cleanup_orphaned_disks(&vms, &workload_dir);
 
         Self {
             runtime,
@@ -168,6 +158,7 @@ impl VmActor {
             vms,
             pending_restarts,
             kvm_available,
+            workload_dir,
         }
     }
 
@@ -180,7 +171,7 @@ impl VmActor {
         let mut pending_restarts = Vec::new();
 
         for (vm_id, persisted_vm) in persisted {
-            let was_running = VmState::try_from(persisted_vm.state).ok() == Some(VmState::Running);
+            let was_running = State::try_from(persisted_vm.state).ok() == Some(State::Running);
             let mut entry = VmEntry::from_persisted(persisted_vm);
             reset_if_running(
                 &mut entry,
@@ -195,15 +186,16 @@ impl VmActor {
         (vms, pending_restarts)
     }
 
-    fn cleanup_orphaned_disks(vms: &HashMap<String, VmEntry>) {
+    fn cleanup_orphaned_disks(vms: &HashMap<String, VmEntry>, workload_dir: &Path) {
         let metadata_dir = Path::new(VMS_DIR).file_name();
+        let workload_dir = workload_dir.to_str().unwrap_or_default();
 
-        list(disk::WORKLOAD_DIR)
+        list(workload_dir)
             .unwrap_or_default()
             .into_iter()
             .filter(|name| Path::new(name).file_name() != metadata_dir)
             .filter(|vm_id| !vms.contains_key(vm_id))
-            .for_each(|vm_id| delete_orphaned_disk(&vm_id));
+            .for_each(|vm_id| delete_orphaned_disk(&vm_id, workload_dir));
     }
 
     pub(super) async fn run(&mut self, mut cmd_rx: mpsc::Receiver<VmCommand>) {
@@ -244,10 +236,7 @@ impl VmActor {
                 vm_id,
                 reply,
             } => {
-                let _reply = reply.send(
-                    self.handle_upload_file(&filename, &data, vm_id.as_deref())
-                        .await,
-                );
+                let _reply = reply.send(self.handle_upload_file(&filename, &data, &vm_id).await);
             }
             VmCommand::GetSerialLog {
                 vm_id,
@@ -272,7 +261,7 @@ impl VmActor {
         }
     }
 
-    fn handle_create(&mut self, config: VmConfig) -> Result<String> {
+    fn handle_create(&mut self, config: Config) -> Result<String, Error> {
         let vm_id = uuid::Uuid::new_v4().to_string();
 
         println!("Creating VM {} ({})", config.name, vm_id);
@@ -283,10 +272,11 @@ impl VmActor {
             config.root_disk_size_mb
         };
         let size_bytes = size_mb.saturating_mul(1024 * 1024);
+        let workload_dir = self.workload_dir_str();
 
-        create(&vm_id, disk::WORKLOAD_DIR)?;
-        set(&vm_id, size_bytes, disk::WORKLOAD_DIR)?;
-        create_raw(&vm_id, size_bytes)?;
+        create(&vm_id, workload_dir)?;
+        set(&vm_id, size_bytes, workload_dir)?;
+        create_raw(&vm_id, size_bytes, &self.workload_dir)?;
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -299,7 +289,7 @@ impl VmActor {
 
         let entry = VmEntry {
             config,
-            state: VmState::Created,
+            state: State::Created,
             pid: None,
             tap_device: None,
             created_at: now,
@@ -312,30 +302,32 @@ impl VmActor {
         Ok(vm_id)
     }
 
-    async fn handle_start(&mut self, vm_id: &str) -> Result<()> {
+    async fn handle_start(&mut self, vm_id: &str) -> Result<(), Error> {
         if !self.kvm_available {
-            bail!("KVM is not available: /dev/kvm is missing or inaccessible, cannot start VMs");
+            return Err(Error::precondition(
+                "KVM is not available: /dev/kvm is missing or inaccessible, cannot start VMs",
+            ));
         }
 
         let entry = self
             .vms
             .get_mut(vm_id)
-            .ok_or_else(|| anyhow::anyhow!("VM not found: {vm_id}"))?;
+            .ok_or_else(|| Error::not_found(vm_id))?;
 
-        if entry.state == VmState::Running {
-            anyhow::bail!("VM is already running");
+        if entry.state == State::Running {
+            return Err(Error::conflict("VM is already running"));
         }
 
         println!("Starting VM {} ({})", entry.config.name, vm_id);
-        entry.state = VmState::Starting;
+        entry.state = State::Starting;
 
         let tap_name = format!(
             "tap-{}",
             vm_id.get(..8.min(vm_id.len())).unwrap_or_default()
         );
         if let Err(error) = tap::setup(&self.runtime, &tap_name, &self.bridge_name).await {
-            entry.state = VmState::Created;
-            return Err(error);
+            entry.state = State::Created;
+            return Err(error.into());
         }
 
         let tap = TapDevice {
@@ -349,11 +341,8 @@ impl VmActor {
 
         entry.tap_device = Some(tap.clone());
 
-        let hypervisor_type =
-            HypervisorType::try_from(entry.config.hypervisor).unwrap_or(HypervisorType::Qemu);
-        let hypervisor = hypervisor::create(hypervisor_type);
-
-        let vm_data_dir = PathBuf::from(disk::WORKLOAD_DIR).join(vm_id);
+        let hypervisor = hypervisor::create(entry.config.hypervisor);
+        let vm_data_dir = self.workload_dir.join(vm_id);
         let serial_log_path = vm_data_dir.join("serial.log");
 
         let kernel_path = resolve_boot_asset(&vm_data_dir, "kernel")?;
@@ -380,7 +369,7 @@ impl VmActor {
             tap_device: tap.name.clone(),
             mac_address: tap.mac_address.clone(),
             serial_log_path,
-            persistent_disk: Some(get_path(vm_id)),
+            persistent_disk: Some(get_path(vm_id, &self.workload_dir)),
         };
 
         match hypervisor.start(&start_config).await {
@@ -390,7 +379,7 @@ impl VmActor {
                     .map_or(0, |duration| i64::try_from(duration.as_secs()).unwrap_or(0));
 
                 entry.pid = Some(process.pid);
-                entry.state = VmState::Running;
+                entry.state = State::Running;
                 entry.started_at = Some(now);
 
                 save_vm(vm_id, &entry.to_persisted())?;
@@ -401,41 +390,39 @@ impl VmActor {
             Err(e) => {
                 eprintln!("Failed to start VM {}: {}", entry.config.name, e);
                 reset_after_failed_start(entry, vm_id).await?;
-                Err(e)
+                Err(e.into())
             }
         }
     }
 
-    async fn handle_stop(&mut self, vm_id: &str, force: bool) -> Result<()> {
+    async fn handle_stop(&mut self, vm_id: &str, force: bool) -> Result<(), Error> {
         let entry = self
             .vms
             .get_mut(vm_id)
-            .ok_or_else(|| anyhow::anyhow!("VM not found: {vm_id}"))?;
+            .ok_or_else(|| Error::not_found(vm_id))?;
 
-        if entry.state != VmState::Running {
-            anyhow::bail!("VM is not running");
+        if entry.state != State::Running {
+            return Err(Error::conflict("VM is not running"));
         }
 
         println!("Stopping VM {} (force={})", entry.config.name, force);
-        entry.state = VmState::Stopping;
+        entry.state = State::Stopping;
 
         if let Some(pid) = entry.pid {
-            let hypervisor_type =
-                HypervisorType::try_from(entry.config.hypervisor).unwrap_or(HypervisorType::Qemu);
-            let hypervisor = hypervisor::create(hypervisor_type);
+            let hypervisor = hypervisor::create(entry.config.hypervisor);
             hypervisor.stop(pid, force)?;
         }
 
         if let Some(tap) = entry.tap_device.take() {
             let tap_name = tap.name;
-            entry.state = VmState::Stopped;
+            entry.state = State::Stopped;
             entry.pid = None;
             save_vm(vm_id, &entry.to_persisted())?;
             tap::remove(&tap_name).await;
             return Ok(());
         }
 
-        entry.state = VmState::Stopped;
+        entry.state = State::Stopped;
         entry.pid = None;
 
         save_vm(vm_id, &entry.to_persisted())?;
@@ -443,7 +430,7 @@ impl VmActor {
         Ok(())
     }
 
-    async fn handle_delete(&mut self, vm_id: &str) -> Result<()> {
+    async fn handle_delete(&mut self, vm_id: &str) -> Result<(), Error> {
         let tap_name = self.removable_tap(vm_id)?;
 
         println!("Deleting VM {vm_id}");
@@ -452,7 +439,7 @@ impl VmActor {
             tap::remove(&name).await;
         }
 
-        if let Err(e) = delete(vm_id, disk::WORKLOAD_DIR) {
+        if let Err(e) = delete(vm_id, self.workload_dir_str()) {
             eprintln!("Failed to delete disk subvolume: {e}");
         }
 
@@ -465,32 +452,26 @@ impl VmActor {
         Ok(())
     }
 
-    fn removable_tap(&self, vm_id: &str) -> Result<Option<String>> {
-        let entry = self
-            .vms
-            .get(vm_id)
-            .ok_or_else(|| anyhow::anyhow!("VM not found: {vm_id}"))?;
+    fn removable_tap(&self, vm_id: &str) -> Result<Option<String>, Error> {
+        let entry = self.vms.get(vm_id).ok_or_else(|| Error::not_found(vm_id))?;
 
-        if entry.state == VmState::Running {
-            anyhow::bail!("Cannot delete running VM");
+        if entry.state == State::Running {
+            return Err(Error::conflict("Cannot delete running VM"));
         }
 
         Ok(entry.tap_device.as_ref().map(|dev| dev.name.clone()))
     }
 
-    fn handle_get(&self, vm_id: &str) -> Result<VmInfo> {
-        let entry = self
-            .vms
-            .get(vm_id)
-            .ok_or_else(|| anyhow::anyhow!("VM not found: {vm_id}"))?;
+    fn handle_get(&self, vm_id: &str) -> Result<Info, Error> {
+        let entry = self.vms.get(vm_id).ok_or_else(|| Error::not_found(vm_id))?;
 
-        Ok(entry.to_info(vm_id))
+        Ok(entry.to_info(vm_id, &self.workload_dir))
     }
 
-    fn handle_list(&self) -> Vec<VmInfo> {
+    fn handle_list(&self) -> Vec<Info> {
         self.vms
             .iter()
-            .map(|(id, entry)| entry.to_info(id))
+            .map(|(id, entry)| entry.to_info(id, &self.workload_dir))
             .collect()
     }
 
@@ -498,15 +479,13 @@ impl VmActor {
         &self,
         filename: &str,
         data: &[u8],
-        vm_id: Option<&str>,
-    ) -> Result<String> {
-        let vm_id = vm_id.ok_or_else(|| anyhow::anyhow!("vm_id is required for file uploads"))?;
-
+        vm_id: &str,
+    ) -> Result<String, Error> {
         let safe_filename = filename.replace(['/', '\\', '\0'], "_");
 
-        let vm_dir = PathBuf::from(disk::WORKLOAD_DIR).join(vm_id);
+        let vm_dir = self.workload_dir.join(vm_id);
         if !vm_dir.exists() {
-            anyhow::bail!("VM directory not found: {vm_id}. Create the VM first.");
+            return Err(Error::not_found(vm_id));
         }
         let path = vm_dir.join(&safe_filename);
 
@@ -517,14 +496,10 @@ impl VmActor {
         Ok(path.to_string_lossy().to_string())
     }
 
-    async fn handle_get_serial_log(&self, vm_id: &str, tail_lines: i64) -> Result<String> {
-        self.vms
-            .get(vm_id)
-            .ok_or_else(|| anyhow::anyhow!("VM not found: {vm_id}"))?;
+    async fn handle_get_serial_log(&self, vm_id: &str, tail_lines: i64) -> Result<String, Error> {
+        self.vms.get(vm_id).ok_or_else(|| Error::not_found(vm_id))?;
 
-        let log_path = PathBuf::from(disk::WORKLOAD_DIR)
-            .join(vm_id)
-            .join("serial.log");
+        let log_path = self.workload_dir.join(vm_id).join("serial.log");
 
         if !log_path.exists() {
             return Ok(String::new());
@@ -542,11 +517,23 @@ impl VmActor {
             Ok(content)
         }
     }
+
+    fn workload_dir_str(&self) -> &str {
+        self.workload_dir.to_str().unwrap_or_default()
+    }
 }
 
-async fn reset_after_failed_start(entry: &mut VmEntry, vm_id: &str) -> Result<()> {
+fn to_disk_usage(usage: &btrfs::quota::DiskUsage) -> api::vm::DiskUsage {
+    api::vm::DiskUsage {
+        used_bytes: usage.used_bytes,
+        quota_bytes: usage.quota_bytes,
+        usage_percent: f32::from(usage.usage_percent),
+    }
+}
+
+async fn reset_after_failed_start(entry: &mut VmEntry, vm_id: &str) -> Result<(), Error> {
     let stale = entry.tap_device.take().map(|dev| dev.name);
-    entry.state = VmState::Created;
+    entry.state = State::Created;
     save_vm(vm_id, &entry.to_persisted())?;
 
     if let Some(name) = stale {
@@ -566,7 +553,7 @@ fn reset_if_running(
     if !was_running {
         return;
     }
-    entry.state = VmState::Stopped;
+    entry.state = State::Stopped;
     entry.tap_device = None;
     if auto_restart {
         pending_restarts.push(vm_id.to_owned());
@@ -579,19 +566,214 @@ fn reset_if_running(
     }
 }
 
-fn resolve_boot_asset(vm_data_dir: &Path, convention_name: &str) -> Result<PathBuf> {
+fn resolve_boot_asset(vm_data_dir: &Path, convention_name: &str) -> Result<PathBuf, Error> {
     let path = vm_data_dir.join(convention_name);
 
     if path.exists() {
         Ok(path)
     } else {
-        anyhow::bail!("{} not found: {}", convention_name, path.display())
+        Err(Error::precondition(format!(
+            "{} not found: {}",
+            convention_name,
+            path.display()
+        )))
     }
 }
 
-fn delete_orphaned_disk(vm_id: &str) {
+fn delete_orphaned_disk(vm_id: &str, workload_dir: &str) {
     kmsg::warn!(@ "workloadd", "Cleaning up orphaned disk: {}", vm_id);
-    if let Err(e) = delete(vm_id, disk::WORKLOAD_DIR) {
+    if let Err(e) = delete(vm_id, workload_dir) {
         kmsg::error!(@ "workloadd", "Failed to delete orphaned disk {}: {}", vm_id, e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use api::vm::{DiskUsage, Hypervisor};
+
+    use super::*;
+
+    fn sample_config() -> Config {
+        Config {
+            name: "vm-one".to_owned(),
+            cpus: 2,
+            memory_mb: 512,
+            kernel: "kernel".to_owned(),
+            initrd: "initrd".to_owned(),
+            cmdline: "console=ttyS0".to_owned(),
+            disks: vec![Disk {
+                path: "disk0".to_owned(),
+                readonly: true,
+            }],
+            hypervisor: Hypervisor::Firecracker,
+            root_disk_size_mb: 1024,
+        }
+    }
+
+    fn sample_persisted() -> VmPersisted {
+        VmPersisted {
+            name: "vm-one".to_owned(),
+            cpus: 2,
+            memory_mb: 512,
+            kernel: "kernel".to_owned(),
+            initrd: "initrd".to_owned(),
+            cmdline: "console=ttyS0".to_owned(),
+            disks: vec![DiskConfigPersisted {
+                path: "disk0".to_owned(),
+                readonly: true,
+            }],
+            hypervisor: 1_i32,
+            root_disk_size_mb: 1024,
+            state: 3_i32,
+            created_at: 100,
+            started_at: Some(101),
+            tap_device: Some("tap-1".to_owned()),
+            mac_address: Some("02:00:00:00:00:01".to_owned()),
+        }
+    }
+
+    #[test]
+    fn legacy_persisted_integer_enums_load_as_typed_api_values() {
+        // ARRANGE
+        let persisted = sample_persisted();
+
+        // ACT
+        let entry = VmEntry::from_persisted(persisted);
+
+        // ASSERT
+        assert_eq!(entry.state, State::Running);
+        assert_eq!(entry.config.hypervisor, Hypervisor::Firecracker);
+    }
+
+    #[test]
+    fn persisted_roundtrip_keeps_integer_state_and_hypervisor() {
+        // ARRANGE
+        let entry = VmEntry {
+            config: sample_config(),
+            state: State::Running,
+            pid: None,
+            tap_device: None,
+            created_at: 100,
+            started_at: Some(101),
+        };
+
+        // ACT
+        let persisted = entry.to_persisted();
+        let persisted_state = persisted.state;
+        let persisted_hypervisor = persisted.hypervisor;
+        let reloaded = VmEntry::from_persisted(persisted);
+
+        // ASSERT
+        assert_eq!(persisted_state, i32::from(State::Running));
+        assert_eq!(persisted_hypervisor, i32::from(Hypervisor::Firecracker));
+        assert_eq!(reloaded.state, State::Running);
+        assert_eq!(reloaded.config.hypervisor, Hypervisor::Firecracker);
+    }
+
+    #[test]
+    fn unknown_persisted_enums_keep_loading_with_defaults() {
+        // ARRANGE
+        let mut persisted = sample_persisted();
+        persisted.state = 99_i32;
+        persisted.hypervisor = 99_i32;
+
+        // ACT
+        let entry = VmEntry::from_persisted(persisted);
+
+        // ASSERT
+        assert_eq!(entry.state, State::Stopped);
+        assert_eq!(entry.config.hypervisor, Hypervisor::Qemu);
+    }
+
+    fn sample_entry() -> VmEntry {
+        VmEntry {
+            config: sample_config(),
+            state: State::Running,
+            pid: None,
+            tap_device: None,
+            created_at: 100,
+            started_at: Some(101),
+        }
+    }
+
+    #[tokio::test]
+    async fn serial_log_returns_all_lines_for_zero_and_negative_tail() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("temp dir");
+        let vm_dir = dir.path().join("vm-1");
+        std::fs::create_dir_all(&vm_dir).expect("vm dir");
+        std::fs::write(vm_dir.join("serial.log"), "line1\nline2\nline3\n").expect("serial log");
+        let actor = VmActor {
+            runtime: Tokio::new().expect("runtime"),
+            bridge_name: "br0".to_owned(),
+            vms: HashMap::from([("vm-1".to_owned(), sample_entry())]),
+            pending_restarts: Vec::new(),
+            kvm_available: false,
+            workload_dir: dir.path().to_path_buf(),
+        };
+
+        // ACT
+        let zero = actor
+            .handle_get_serial_log("vm-1", 0)
+            .await
+            .expect("zero tail log");
+        let negative = actor
+            .handle_get_serial_log("vm-1", -1)
+            .await
+            .expect("negative tail log");
+
+        // ASSERT
+        assert_eq!(zero, "line1\nline2\nline3\n");
+        assert_eq!(negative, zero);
+    }
+
+    #[test]
+    fn to_disk_usage_converts_percentage_to_float() {
+        // ARRANGE
+        let usage = btrfs::quota::DiskUsage {
+            used_bytes: 512,
+            quota_bytes: 1024,
+            usage_percent: 50_u16,
+        };
+
+        // ACT
+        let converted = to_disk_usage(&usage);
+
+        // ASSERT
+        assert_eq!(
+            converted,
+            DiskUsage {
+                used_bytes: 512,
+                quota_bytes: 1024,
+                usage_percent: 50.0,
+            }
+        );
+    }
+
+    #[test]
+    fn vm_entry_info_uses_typed_state_and_config() {
+        // ARRANGE
+        let config = sample_config();
+        let entry = VmEntry {
+            config: config.clone(),
+            state: State::Running,
+            pid: None,
+            tap_device: None,
+            created_at: 100,
+            started_at: Some(101),
+        };
+
+        // ACT
+        let info = entry.to_info("vm-1", Path::new("/nonexistent-workload-dir"));
+
+        // ASSERT
+        assert_eq!(info.vm_id, "vm-1");
+        assert_eq!(info.name, "vm-one");
+        assert_eq!(info.state, State::Running);
+        assert_eq!(info.config, config);
+        assert_eq!(info.started_at, 101);
+        assert!(info.disk_usage.is_none());
     }
 }

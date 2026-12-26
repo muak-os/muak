@@ -4,35 +4,113 @@ mod commands;
 mod state;
 mod tap;
 
-use anyhow::Result;
-use commands::VmCommand;
+use core::fmt;
+use std::path::{Path, PathBuf};
+
+use api::vm::{Config, Info};
+pub(crate) use commands::VmCommand;
 use net_runtime_tokio::Tokio;
 use state::VmActor;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::proto::vm::{VmConfig, VmInfo};
+/// Internal failure kinds returned by the VM actor.
+#[derive(Debug)]
+pub(crate) enum Error {
+    /// The requested VM does not exist.
+    NotFound(String),
+    /// The requested lifecycle transition conflicts with the VM state.
+    Conflict(String),
+    /// A lifecycle precondition is not satisfied.
+    Precondition(String),
+    /// An unexpected backend operation failed.
+    Internal(anyhow::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::NotFound(ref message)
+            | Self::Conflict(ref message)
+            | Self::Precondition(ref message) => f.write_str(message),
+            Self::Internal(ref error) => write!(f, "{error:#}"),
+        }
+    }
+}
+
+impl From<anyhow::Error> for Error {
+    fn from(error: anyhow::Error) -> Self {
+        Self::Internal(error)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Internal(error.into())
+    }
+}
+
+impl From<oneshot::error::RecvError> for Error {
+    fn from(error: oneshot::error::RecvError) -> Self {
+        Self::Internal(error.into())
+    }
+}
+
+impl From<mpsc::error::SendError<VmCommand>> for Error {
+    fn from(error: mpsc::error::SendError<VmCommand>) -> Self {
+        Self::Internal(error.into())
+    }
+}
+
+impl From<btrfs::error::BtrfsError> for Error {
+    fn from(error: btrfs::error::BtrfsError) -> Self {
+        Self::Internal(error.into())
+    }
+}
+
+impl Error {
+    pub(crate) fn not_found(vm_id: &str) -> Self {
+        Self::NotFound(format!("VM not found: {vm_id}"))
+    }
+
+    pub(crate) fn conflict(message: impl Into<String>) -> Self {
+        Self::Conflict(message.into())
+    }
+
+    pub(crate) fn precondition(message: impl Into<String>) -> Self {
+        Self::Precondition(message.into())
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct VmHandle {
     tx: mpsc::Sender<VmCommand>,
+    workload_dir: PathBuf,
 }
 
 impl VmHandle {
-    pub(crate) async fn create(&self, config: VmConfig) -> Result<String> {
+    pub(crate) const fn new(tx: mpsc::Sender<VmCommand>, workload_dir: PathBuf) -> Self {
+        Self { tx, workload_dir }
+    }
+
+    pub(crate) fn workload_dir(&self) -> &Path {
+        &self.workload_dir
+    }
+
+    pub(crate) async fn create(&self, config: Config) -> Result<String, Error> {
         let (reply, rx) = oneshot::channel();
         self.tx.send(VmCommand::Create { config, reply }).await?;
 
         rx.await?
     }
 
-    pub(crate) async fn start(&self, vm_id: String) -> Result<()> {
+    pub(crate) async fn start(&self, vm_id: String) -> Result<(), Error> {
         let (reply, rx) = oneshot::channel();
         self.tx.send(VmCommand::Start { vm_id, reply }).await?;
 
         rx.await?
     }
 
-    pub(crate) async fn stop(&self, vm_id: String, force: bool) -> Result<()> {
+    pub(crate) async fn stop(&self, vm_id: String, force: bool) -> Result<(), Error> {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(VmCommand::Stop {
@@ -45,21 +123,21 @@ impl VmHandle {
         rx.await?
     }
 
-    pub(crate) async fn delete(&self, vm_id: String) -> Result<()> {
+    pub(crate) async fn delete(&self, vm_id: String) -> Result<(), Error> {
         let (reply, rx) = oneshot::channel();
         self.tx.send(VmCommand::Delete { vm_id, reply }).await?;
 
         rx.await?
     }
 
-    pub(crate) async fn get(&self, vm_id: String) -> Result<VmInfo> {
+    pub(crate) async fn get(&self, vm_id: String) -> Result<Info, Error> {
         let (reply, rx) = oneshot::channel();
         self.tx.send(VmCommand::Get { vm_id, reply }).await?;
 
         rx.await?
     }
 
-    pub(crate) async fn list(&self) -> Result<Vec<VmInfo>> {
+    pub(crate) async fn list(&self) -> Result<Vec<Info>, Error> {
         let (reply, rx) = oneshot::channel();
         self.tx.send(VmCommand::List { reply }).await?;
 
@@ -68,16 +146,16 @@ impl VmHandle {
 
     pub(crate) async fn upload_file(
         &self,
-        filename: String,
+        filename: &str,
         data: Vec<u8>,
-        vm_id: Option<String>,
-    ) -> Result<String> {
+        vm_id: &str,
+    ) -> Result<String, Error> {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(VmCommand::UploadFile {
-                filename,
+                filename: filename.to_owned(),
                 data,
-                vm_id,
+                vm_id: vm_id.to_owned(),
                 reply,
             })
             .await?;
@@ -85,7 +163,11 @@ impl VmHandle {
         rx.await?
     }
 
-    pub(crate) async fn get_serial_log(&self, vm_id: String, tail_lines: i64) -> Result<String> {
+    pub(crate) async fn get_serial_log(
+        &self,
+        vm_id: String,
+        tail_lines: i64,
+    ) -> Result<String, Error> {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(VmCommand::GetSerialLog {
@@ -104,13 +186,21 @@ pub(crate) async fn start_vm(
     bridge_name: String,
     kvm_available: bool,
     auto_restart: bool,
+    workload_dir: PathBuf,
 ) -> VmHandle {
     let (cmd_tx, cmd_rx) = mpsc::channel(32);
+    let handle = VmHandle::new(cmd_tx, workload_dir.clone());
 
     tokio::spawn(async move {
-        let mut actor = VmActor::new(runtime, bridge_name, kvm_available, auto_restart);
+        let mut actor = VmActor::new(
+            runtime,
+            bridge_name,
+            kvm_available,
+            auto_restart,
+            workload_dir,
+        );
         actor.run(cmd_rx).await;
     });
 
-    VmHandle { tx: cmd_tx }
+    handle
 }

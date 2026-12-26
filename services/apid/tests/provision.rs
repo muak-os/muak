@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protected_provision_route_requires_certificate_and_vm_http_stays_404() {
+    async fn protected_provision_route_requires_certificate() {
         // ARRANGE
         let backend = MockBackend::start(echo_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
@@ -360,18 +360,14 @@ mod tests {
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
         let mut anonymous = http_client(&addr).await;
-        let mut authenticated = mtls_client(&addr, &material).await;
 
         // ACT
         let (config_status, config_error) =
             fetch_error(&mut anonymous, Method::Get, "/v1/config").await;
-        let (vm_status, vm_error) = fetch_error(&mut authenticated, Method::Get, "/v1/vms").await;
 
         // ASSERT
         assert_eq!(config_status.as_u16(), Code::Unauthenticated.http_status());
         assert_eq!(config_error.code(), Code::Unauthenticated);
-        assert_eq!(vm_status.as_u16(), Code::NotFound.http_status());
-        assert_eq!(vm_error.code(), Code::NotFound);
         server.abort();
         backend.shutdown().await;
     }

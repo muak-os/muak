@@ -58,10 +58,9 @@ pub(crate) fn check_access_with_state(
     )
 }
 
-fn requirement_for_method(path: &str) -> Result<Requirement, RbacError> {
+const fn requirement_for_method(path: &str) -> Result<Requirement, RbacError> {
     match method_permission(path) {
         MethodRequirement::Unknown => Err(RbacError::UnknownMethod),
-        MethodRequirement::RequiresPermission(required) => Ok(Requirement::Permission(required)),
     }
 }
 
@@ -195,38 +194,48 @@ mod tests {
     ];
 
     #[test]
-    fn legacy_vm_methods_require_permissions() {
+    fn no_legacy_grpc_methods_are_generated() {
+        // ARRANGE
+        let legacy_paths = [
+            "/muak.vm.v1.VmService/CreateVm",
+            "/muak.vm.v1.VmService/UploadFile",
+        ];
+
+        // ACT
+        let unauthenticated = UNAUTHENTICATED_METHODS;
+        let maintenance = MAINTENANCE_METHODS;
+        let known = KNOWN_METHODS;
+        let legacy = legacy_paths.map(method_permission);
+
         // ASSERT
-        assert_eq!(UNAUTHENTICATED_METHODS, Vec::<&str>::new());
-        assert_eq!(MAINTENANCE_METHODS, Vec::<&str>::new());
-        assert_eq!(KNOWN_METHODS.len(), 8);
-        assert!(KNOWN_METHODS.contains(&"/muak.vm.v1.VmService/CreateVm"));
-        assert!(KNOWN_METHODS.contains(&"/muak.vm.v1.VmService/GetVmSerialLog"));
-        assert!(matches!(
-            method_permission("/muak.vm.v1.VmService/CreateVm"),
-            MethodRequirement::RequiresPermission(Permission::VmCreate)
-        ));
-        assert!(matches!(
-            method_permission("/muak.vm.v1.VmService/UploadFile"),
-            MethodRequirement::RequiresPermission(Permission::VmUpload)
-        ));
+        assert_eq!(unauthenticated, Vec::<&str>::new());
+        assert_eq!(maintenance, Vec::<&str>::new());
+        assert_eq!(known, Vec::<&str>::new());
+        assert!(
+            legacy
+                .into_iter()
+                .all(|requirement| requirement == MethodRequirement::Unknown)
+        );
     }
 
     #[test]
     fn removed_legacy_services_are_unknown() {
-        // ASSERT
-        for path in [
+        // ARRANGE
+        let paths = [
+            "/muak.vm.v1.VmService/CreateVm",
             "/muak.provision.v1.ProvisionService/Install",
             "/muak.auth.v1.AuthService/SubmitCsr",
             "/muak.security.v1.SecurityService/GetSecurityState",
             "/muak.version.v1.VersionService/GetVersion",
             "/muak.log.v1.LogService/GetLogs",
-        ] {
-            assert_eq!(
-                method_permission(path),
-                MethodRequirement::Unknown,
-                "{path}"
-            );
+        ];
+
+        // ACT
+        let requirements = paths.map(method_permission);
+
+        // ASSERT
+        for (path, requirement) in paths.iter().zip(requirements) {
+            assert_eq!(requirement, MethodRequirement::Unknown, "{path}");
         }
     }
 
@@ -259,34 +268,39 @@ mod tests {
     #[test]
     fn authenticated_without_cert_denied() {
         // ARRANGE
-        let path = "/muak.vm.v1.VmService/CreateVm";
+        let requirement = requirement(Access::Permission("vm:create")).expect("requirement");
 
         // ACT
-        let result = check_access(path, None);
+        let result = enforce(requirement, None, false);
 
         // ASSERT
         assert!(matches!(result, Err(RbacError::Unauthenticated)));
     }
 
     #[test]
-    fn known_methods_not_empty() {
+    fn known_methods_are_empty_after_vm_proto_removal() {
         // ARRANGE
         let count = KNOWN_METHODS.len();
 
+        // ACT
+        let known = KNOWN_METHODS;
+
         // ASSERT
-        assert_ne!(
-            KNOWN_METHODS,
-            Vec::<&str>::new(),
-            "KNOWN_METHODS must list every permitted RPC"
-        );
-        assert!(count > 0);
+        assert_eq!(count, 0);
+        assert_eq!(known, Vec::<&str>::new());
     }
 
     #[test]
     fn unauthenticated_and_maintenance_lists_are_empty() {
+        // ARRANGE
+        let unauthenticated = UNAUTHENTICATED_METHODS;
+        let maintenance = MAINTENANCE_METHODS;
+
+        // ACT
+        let lists_empty = (unauthenticated.is_empty(), maintenance.is_empty());
+
         // ASSERT
-        assert_eq!(UNAUTHENTICATED_METHODS, Vec::<&str>::new());
-        assert_eq!(MAINTENANCE_METHODS, Vec::<&str>::new());
+        assert_eq!(lists_empty, (true, true));
     }
 
     fn access_permission(access: Access) -> Option<&'static str> {
@@ -528,12 +542,19 @@ mod tests {
 
     #[test]
     fn no_overlap_between_unauthenticated_and_maintenance() {
+        // ARRANGE
+        let unauthenticated = UNAUTHENTICATED_METHODS;
+        let maintenance = MAINTENANCE_METHODS;
+
+        // ACT
+        let conflict = unauthenticated
+            .iter()
+            .find(|method| maintenance.contains(method));
+
         // ASSERT
-        for method in UNAUTHENTICATED_METHODS {
-            assert!(
-                !MAINTENANCE_METHODS.contains(method),
-                "Method {method} should not be in both unauthenticated and maintenance lists",
-            );
-        }
+        assert!(
+            conflict.is_none(),
+            "unauthenticated and maintenance lists must not overlap",
+        );
     }
 }

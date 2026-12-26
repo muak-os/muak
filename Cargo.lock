@@ -1554,15 +1554,12 @@ dependencies = [
  "hyper-util",
  "percent-encoding",
  "pki",
- "prost",
  "protox",
  "tempfile",
  "tls-client",
  "tls-server",
  "tokio",
- "tokio-stream",
  "tonic",
- "tonic-prost",
  "tonic-prost-build",
  "tui",
 ]
@@ -2768,7 +2765,6 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -2865,17 +2861,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "tonic-prost"
-version = "0.14.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b9b1c05c69c6c411668895468406dc13fe15785ca349e50d3817ccc24b21dbc"
-dependencies = [
- "bytes",
- "prost",
- "tonic",
 ]
 
 [[package]]
@@ -3279,26 +3264,24 @@ name = "workloadd"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "api",
+ "api-http",
  "btrfs",
  "config",
  "fs-atomic-linux",
  "granola-service",
+ "hyper",
  "kmsg",
  "mac",
  "net-runtime",
  "net-runtime-tokio",
  "netmodel",
- "prost",
- "protox",
  "rustix",
  "serde",
  "serde_json",
  "tap-linux",
+ "tempfile",
  "tokio",
- "tokio-stream",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
  "uuid",
 ]
 

@@ -5,26 +5,21 @@ extern crate alloc;
 use alloc::sync::Arc;
 
 use api::error::ApiError;
-use api::route::{Lookup, Method, Route, Service};
-use api_http::body::Body;
-use config::auth::State;
+use api::route::{Lookup, Method, Route};
+use api_http::Body;
 use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
 
-use crate::constants::{VM_SERVICE_PREFIX, WORKLOADD_SOCKET};
 use crate::proxy::{self, BackendPool};
 use crate::rbac;
 
 /// Handles an incoming API request over HTTP/2.
 ///
-/// Migrated routes are served as HTTP/2 JSON, while legacy gRPC paths remain
-/// proxied for unmigrated services.
-///
 /// # Errors
 ///
-/// Returns an API error for unmigrated or unknown HTTP routes, failed
-/// authorization, or an unavailable backend.
+/// Returns an API error for unknown HTTP routes, failed authorization, or an
+/// unavailable backend.
 pub async fn handle_request(
     pool: &BackendPool,
     req: Request<Incoming>,
@@ -40,10 +35,10 @@ pub(crate) async fn handle_request_with_auth(
     req: Request<Incoming>,
     client_fingerprint: Option<Arc<str>>,
     maintenance_mode: bool,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<Response<Body>, ApiError> {
     if grpc_request(&req) {
-        handle_grpc(pool, req, client_fingerprint.as_deref(), auth).await
+        Ok(handle_grpc(&req, client_fingerprint.as_deref(), auth))
     } else {
         handle_http(
             pool,
@@ -54,24 +49,6 @@ pub(crate) async fn handle_request_with_auth(
         )
         .await
     }
-}
-
-/// Routes a legacy gRPC request path to the appropriate backend socket.
-pub async fn route_request(path: &str) -> Option<&'static str> {
-    let vm_socket_exists = if path.starts_with(VM_SERVICE_PREFIX) {
-        let exists = tokio::fs::try_exists(WORKLOADD_SOCKET)
-            .await
-            .unwrap_or(false);
-        if !exists {
-            kmsg::warn!("VM service not available in maintenance mode");
-        }
-
-        exists
-    } else {
-        false
-    };
-
-    route_request_with(path, vm_socket_exists)
 }
 
 /// Creates a legacy gRPC error response with the given status code and message.
@@ -95,7 +72,7 @@ async fn handle_http(
     req: Request<Incoming>,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let method = parse_method(req.method().as_str(), path)?;
@@ -106,9 +83,6 @@ async fn handle_http(
         }
         Lookup::NotFound => return Err(ApiError::not_found("route not found")),
     };
-    if matches!(route.service, Service::Vm) {
-        return Err(ApiError::not_found("route not found"));
-    }
     authorize(route, client_fingerprint, maintenance_mode, auth)?;
 
     let socket_path = pool.socket_for(route.service);
@@ -125,38 +99,21 @@ async fn handle_http(
     }
 }
 
-async fn handle_grpc(
-    pool: &BackendPool,
-    req: Request<Incoming>,
+fn handle_grpc(
+    req: &Request<Incoming>,
     client_fingerprint: Option<&str>,
-    auth: Option<&State>,
-) -> Result<Response<Body>, ApiError> {
+    auth: Option<&config::auth::State>,
+) -> Response<Body> {
     let path = req.uri().path();
     if let Err(error) = rbac::check_access_with_state(path, client_fingerprint, auth) {
         kmsg::warn!("Access denied for {}: {error}", path);
 
-        return Ok(grpc_error(error.grpc_status_code(), &error.grpc_message()));
+        return grpc_error(error.grpc_status_code(), &error.grpc_message());
     }
 
-    let Some(socket_path) = route_request_for_pool(pool, path).await else {
-        kmsg::warn!("Unknown service path: {path}");
+    kmsg::warn!("Unknown service path: {path}");
 
-        return Ok(grpc_error(12, "Unknown service"));
-    };
-
-    let outgoing = req.map(Body::Incoming);
-
-    match proxy::forward(pool, outgoing, socket_path).await {
-        Ok(response) => Ok(response),
-        Err(error) => {
-            kmsg::error!("Proxy error to {socket_path}: {}", error.message());
-
-            Ok(grpc_error(
-                14,
-                &format!("Backend unavailable: {}", error.message()),
-            ))
-        }
-    }
+    grpc_error(12, "Unknown service")
 }
 
 fn parse_method(method: &str, path: &str) -> Result<Method, ApiError> {
@@ -177,7 +134,7 @@ fn authorize(
     route: &Route,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&State>,
+    auth: Option<&config::auth::State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
 
@@ -207,32 +164,8 @@ fn grpc_request(req: &Request<Incoming>) -> bool {
     req.uri().path().starts_with("/muak.") || grpc_content_type
 }
 
-async fn route_request_for_pool<'a>(pool: &'a BackendPool, path: &str) -> Option<&'a str> {
-    if !path.starts_with(VM_SERVICE_PREFIX) {
-        return None;
-    }
-
-    let socket_path = pool.socket_for(Service::Vm);
-    let exists = tokio::fs::try_exists(socket_path).await.unwrap_or(false);
-    if !exists {
-        kmsg::warn!("VM service not available in maintenance mode");
-    }
-
-    exists.then_some(socket_path)
-}
-
-fn route_request_with(path: &str, vm_socket_exists: bool) -> Option<&'static str> {
-    if path.starts_with(VM_SERVICE_PREFIX) && vm_socket_exists {
-        return Some(WORKLOADD_SOCKET);
-    }
-
-    None
-}
-
 #[cfg(test)]
 mod tests {
-    use api::error::Code;
-
     use super::*;
 
     fn header_value<'a>(response: &'a Response<Body>, name: &str) -> Option<&'a str> {
@@ -240,37 +173,6 @@ mod tests {
             .headers()
             .get(name)
             .and_then(|value| value.to_str().ok())
-    }
-
-    #[tokio::test]
-    async fn route_request_removed_granola_and_provision_services() {
-        // ARRANGE / ACT / ASSERT
-        assert_removed_path("/muak.process.v1.ProcessService/List").await;
-        assert_removed_path("/muak.service.v1.ServiceStateService/ListServiceStates").await;
-        assert_removed_path("/muak.log.v1.LogService/GetLogs").await;
-        assert_removed_path("/muak.provision.v1.ProvisionService/Install").await;
-        assert_removed_path("/muak.auth.v1.AuthService/SubmitCsr").await;
-        assert_removed_path("/muak.security.v1.SecurityService/GetSecurityState").await;
-        assert_removed_path("/muak.version.v1.VersionService/GetVersion").await;
-    }
-
-    async fn assert_removed_path(path: &str) {
-        assert_eq!(route_request(path).await, None, "path {path}");
-        assert_eq!(route_request_with(path, true), None, "path {path}");
-    }
-
-    #[test]
-    fn route_request_maps_vm_only_when_socket_exists() {
-        // ARRANGE
-        let path = "/muak.vm.v1.VmService/CreateVm";
-
-        // ACT
-        let present = route_request_with(path, true);
-        let absent = route_request_with(path, false);
-
-        // ASSERT
-        assert_eq!(present, Some(WORKLOADD_SOCKET));
-        assert_eq!(absent, None);
     }
 
     #[test]
@@ -288,11 +190,11 @@ mod tests {
         assert_eq!(supported, Ok(Method::Get));
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
-            Some(Code::MethodNotAllowed)
+            Some(api::error::Code::MethodNotAllowed)
         );
         assert_eq!(
             unsupported_unknown.err().map(|error| error.code()),
-            Some(Code::NotFound)
+            Some(api::error::Code::NotFound)
         );
     }
 
@@ -340,12 +242,5 @@ mod tests {
 
         // ASSERT
         assert_eq!(header_value(&response, "grpc-message"), Some(""));
-    }
-
-    #[test]
-    fn only_vm_service_prefix_remains() {
-        // ARRANGE & ACT & ASSERT
-        assert!(VM_SERVICE_PREFIX.ends_with('/'));
-        assert!(VM_SERVICE_PREFIX.starts_with('/'));
     }
 }

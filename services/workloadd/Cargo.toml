@@ -12,21 +12,20 @@ categories.workspace = true
 [dependencies]
 # Asynchronous
 tokio = { workspace = true, features = ["net", "sync", "time", "signal", "fs", "io-util", "process"] }
-tokio-stream = { workspace = true }
 
 # Encoding
 serde = { workspace = true }
 serde_json = { workspace = true }
-prost = { workspace = true }
 
 # Error handling
 anyhow = { workspace = true }
 
-# gRPC
-tonic = { workspace = true }
-tonic-prost = { workspace = true }
+# HTTP
+api-http = { workspace = true }
+hyper = { workspace = true }
 
 # Internal
+api = { workspace = true }
 btrfs = { workspace = true, features = ["linux"] }
 config = { workspace = true }
 fs-atomic-linux = { workspace = true }
@@ -44,9 +43,8 @@ rustix = { workspace = true, features = ["process"] }
 # Utilities
 uuid = { workspace = true }
 
-[build-dependencies]
-tonic-prost-build = { workspace = true }
-protox = { workspace = true }
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

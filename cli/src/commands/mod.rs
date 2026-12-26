@@ -6,7 +6,6 @@ pub mod disks;
 pub mod dmesg;
 pub mod failure;
 pub mod install;
-mod legacy;
 pub mod logs;
 mod offline;
 pub mod power;
@@ -19,14 +18,11 @@ pub mod version;
 pub mod vm;
 
 use ::config::user::ClientConfig;
-use anyhow::Result;
-use api_http::client::Client;
+use anyhow::{Result, bail};
 pub(crate) use failure::Failure;
 use tui::console::Console;
 
-use crate::client::connection::{self, Session};
-use crate::commands::install::Options;
-use crate::commands::vm::Action as VmAction;
+use crate::client::connection::{Session, resolve_http};
 use crate::{Cli, Commands};
 
 /// Routes CLI commands to their handlers.
@@ -35,37 +31,15 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
         return Ok(());
     }
 
-    let timeout_secs = if matches!(
-        &cli.command,
-        Commands::Vm {
-            action: VmAction::Create { .. },
-        }
-    ) {
-        3600
-    } else {
-        30
-    };
     let skip_preflight = cli.skip_version_check || matches!(cli.command, Commands::Version);
-    if uses_http(&cli.command) {
-        let (client, endpoint, context_name) =
-            connection::resolve_http(&cli, skip_preflight, console).await?;
+    let (client, endpoint, context_name) = resolve_http(&cli, skip_preflight, console).await?;
 
-        return handle_http_cmd(cli, client, endpoint, context_name, console).await;
-    }
-
-    let (channel, _endpoint, _context_name) =
-        connection::resolve(&cli, timeout_secs, skip_preflight, console).await?;
-
-    legacy::handle(cli, channel, console).await
-}
-
-const fn uses_http(command: &Commands) -> bool {
-    !matches!(command, Commands::Vm { .. })
+    handle_http_cmd(cli, client, endpoint, context_name, console).await
 }
 
 async fn handle_http_cmd(
     cli: Cli,
-    mut client: Client,
+    mut client: api_http::Client,
     endpoint: String,
     context_name: Option<String>,
     console: &Console,
@@ -95,7 +69,7 @@ async fn handle_http_cmd(
             dry_run,
             allow_system_disk,
         } => {
-            let options = Options {
+            let options = install::Options {
                 force,
                 config,
                 dry_run,
@@ -139,6 +113,7 @@ async fn handle_http_cmd(
         Commands::Reboot => power::reboot(&mut client, console).await,
         Commands::Shutdown { yes } => power::shutdown(&mut client, console, yes).await,
         Commands::Version => version::handle(&mut client, console).await,
-        Commands::Vm { .. } | Commands::Context { .. } => anyhow::bail!("Command not handled"),
+        Commands::Vm { action } => vm::handle(&mut client, action, console).await,
+        Commands::Context { .. } => bail!("Command not handled"),
     }
 }

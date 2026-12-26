@@ -6,12 +6,11 @@ use core::num::NonZeroI32;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
+use api::vm::Hypervisor as HypervisorType;
 use cloud_hypervisor::Driver as CloudHypervisorDriver;
 use firecracker::Driver as FirecrackerDriver;
 use qemu::Driver as QemuDriver;
 use rustix::process::{Pid, Signal, kill_process};
-
-use crate::proto::vm::Hypervisor as HypervisorType;
 
 #[derive(Debug, Clone)]
 pub(crate) struct VmStartConfig {
