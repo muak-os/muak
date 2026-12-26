@@ -847,16 +847,11 @@ name = "granola"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "granola-api",
  "granola-api-grpc",
  "granola-api-io",
+ "granola-unix",
  "kmsg",
- "rustix",
- "sandbox",
- "serde",
- "tempfile",
  "tokio",
- "toml",
 ]
 
 [[package]]
