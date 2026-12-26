@@ -38,7 +38,6 @@ pub(crate) fn at_least(fd: OwnedFd, floor: c_int) -> Result<OwnedFd, Errno> {
     if fd.as_raw_fd() >= floor {
         return Ok(fd);
     }
-    // The duplicated descriptor is owned by the returned value, while `fd` drops and closes the low one the child would otherwise redirect over.
     rustix::io::fcntl_dupfd_cloexec(fd.as_fd(), floor).map_err(Errno::from)
 }
 
