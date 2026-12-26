@@ -5,7 +5,7 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use api::error::{Code, Error};
+    use api::error::{ApiError, Code};
     use http_body::Body as HttpBody;
     use http_body_util::BodyExt as _;
     use http2_json::body::{File, Lines};
@@ -25,7 +25,7 @@ mod tests {
 
     async fn collect_chunks<B>(mut body: B) -> Vec<Vec<u8>>
     where
-        B: HttpBody<Data = Bytes, Error = Error> + Unpin,
+        B: HttpBody<Data = Bytes, Error = ApiError> + Unpin,
     {
         let mut chunks = Vec::new();
         while let Some(frame) = body.frame().await {

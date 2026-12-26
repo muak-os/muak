@@ -2,7 +2,7 @@
 
 use core::fmt::Display;
 
-use api::error::Error;
+use api::error::ApiError;
 use http_body::Body as HttpBody;
 use http_body_util::BodyExt as _;
 use hyper::body::{Bytes, Incoming};
@@ -13,11 +13,11 @@ use hyper::body::{Bytes, Incoming};
 ///
 /// Returns `RequestTooLarge` when the body exceeds `limit`, and
 /// `InvalidRequest` when the body stream fails to read.
-pub async fn read_body(body: Incoming, limit: u64) -> Result<Vec<u8>, Error> {
+pub async fn read_body(body: Incoming, limit: u64) -> Result<Vec<u8>, ApiError> {
     collect(body, limit).await
 }
 
-async fn collect<B>(mut body: B, limit: u64) -> Result<Vec<u8>, Error>
+async fn collect<B>(mut body: B, limit: u64) -> Result<Vec<u8>, ApiError>
 where
     B: HttpBody<Data = Bytes> + Unpin,
     B::Error: Display,
@@ -26,7 +26,7 @@ where
     let mut total = 0_u64;
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|error| {
-            Error::invalid_request(format!("failed to read request body: {error}"))
+            ApiError::invalid_request(format!("failed to read request body: {error}"))
         })?;
         let Ok(data) = frame.into_data() else {
             continue;
@@ -34,7 +34,7 @@ where
         let length = u64::try_from(data.len()).unwrap_or(u64::MAX);
         total = total.saturating_add(length);
         if total > limit {
-            return Err(Error::request_too_large(format!(
+            return Err(ApiError::request_too_large(format!(
                 "request body exceeds limit of {limit} bytes"
             )));
         }

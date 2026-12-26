@@ -1,6 +1,6 @@
 //! JSON request and response helpers.
 
-use api::error::Error;
+use api::error::ApiError;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response, StatusCode};
@@ -16,9 +16,11 @@ use crate::{Body, MAX_JSON_BODY};
 /// Returns `UnsupportedMediaType` when the content type is not
 /// `application/json`, `RequestTooLarge` when the body exceeds
 /// [`MAX_JSON_BODY`], and `InvalidRequest` for body read or decoding failures.
-pub async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, Error> {
+pub async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, ApiError> {
     if !has_json_content_type(&req) {
-        return Err(Error::unsupported_media_type("expected application/json"));
+        return Err(ApiError::unsupported_media_type(
+            "expected application/json",
+        ));
     }
     parse(req.into_body()).await
 }
@@ -28,9 +30,10 @@ pub async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, Erro
 /// # Errors
 ///
 /// Returns an internal error when the body cannot be serialized.
-pub fn response<T: Serialize>(status: StatusCode, body: &T) -> Result<Response<Body>, Error> {
-    let bytes = serde_json::to_vec(body)
-        .map_err(|error| Error::internal(format!("failed to serialize JSON response: {error}")))?;
+pub fn response<T: Serialize>(status: StatusCode, body: &T) -> Result<Response<Body>, ApiError> {
+    let bytes = serde_json::to_vec(body).map_err(|error| {
+        ApiError::internal(format!("failed to serialize JSON response: {error}"))
+    })?;
     let mut response = Response::new(Body::Full(Bytes::from(bytes)));
     *response.status_mut() = status;
     response
@@ -59,7 +62,7 @@ pub fn no_content() -> Response<Body> {
 ///
 /// Returns the decoded HTTP error for non-success statuses, or a decoding or
 /// body error for invalid successful responses.
-pub async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Result<T, Error> {
+pub async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Result<T, ApiError> {
     if resp.status().is_success() {
         parse(resp.into_body()).await
     } else {
@@ -72,7 +75,7 @@ pub async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Result<T, 
 /// # Errors
 ///
 /// Returns the decoded HTTP error for non-success statuses.
-pub async fn expect_empty(resp: Response<Incoming>) -> Result<(), Error> {
+pub async fn expect_empty(resp: Response<Incoming>) -> Result<(), ApiError> {
     if resp.status().is_success() {
         Ok(())
     } else {
@@ -80,11 +83,11 @@ pub async fn expect_empty(resp: Response<Incoming>) -> Result<(), Error> {
     }
 }
 
-async fn parse<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
+async fn parse<T: DeserializeOwned>(body: Incoming) -> Result<T, ApiError> {
     let limit = u64::try_from(MAX_JSON_BODY).unwrap_or(u64::MAX);
     let bytes = crate::upload::read_body(body, limit).await?;
     serde_json::from_slice(&bytes)
-        .map_err(|error| Error::invalid_request(format!("invalid JSON body: {error}")))
+        .map_err(|error| ApiError::invalid_request(format!("invalid JSON body: {error}")))
 }
 
 fn has_json_content_type(req: &Request<Incoming>) -> bool {

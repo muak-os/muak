@@ -3,7 +3,7 @@
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
-use api::error::Error;
+use api::error::ApiError;
 use http_body::{Body as HttpBody, Frame, SizeHint};
 use hyper::body::{Bytes, Incoming};
 use tokio::io::ReadBuf;
@@ -27,7 +27,7 @@ pub enum Body {
 
 impl HttpBody for Body {
     type Data = Bytes;
-    type Error = Error;
+    type Error = ApiError;
 
     fn poll_frame(
         self: Pin<&mut Self>,
@@ -80,7 +80,7 @@ impl Lines {
 
 impl HttpBody for Lines {
     type Data = Bytes;
-    type Error = Error;
+    type Error = ApiError;
 
     fn poll_frame(
         self: Pin<&mut Self>,
@@ -115,9 +115,9 @@ impl File {
     /// # Errors
     ///
     /// Returns an internal error when the file cannot be opened.
-    pub fn open(path: &std::path::Path) -> Result<Self, Error> {
+    pub fn open(path: &std::path::Path) -> Result<Self, ApiError> {
         let std_file = std::fs::File::open(path)
-            .map_err(|error| Error::internal(format!("failed to open upload file: {error}")))?;
+            .map_err(|error| ApiError::internal(format!("failed to open upload file: {error}")))?;
         Ok(Self {
             source: tokio::fs::File::from_std(std_file),
             buffer: vec![0_u8; FILE_CHUNK_SIZE],
@@ -128,7 +128,7 @@ impl File {
 
 impl HttpBody for File {
     type Data = Bytes;
-    type Error = Error;
+    type Error = ApiError;
 
     fn poll_frame(
         self: Pin<&mut Self>,
@@ -149,7 +149,7 @@ impl HttpBody for File {
             Poll::Ready(Ok(())) => length,
             Poll::Ready(Err(error)) => {
                 this.done = true;
-                return Poll::Ready(Some(Err(Error::internal(format!(
+                return Poll::Ready(Some(Err(ApiError::internal(format!(
                     "failed to read upload file: {error}"
                 )))));
             }
@@ -175,7 +175,7 @@ impl HttpBody for File {
     }
 }
 
-fn poll_full(bytes: &mut Bytes) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+fn poll_full(bytes: &mut Bytes) -> Poll<Option<Result<Frame<Bytes>, ApiError>>> {
     if bytes.is_empty() {
         return Poll::Ready(None);
     }
@@ -185,7 +185,7 @@ fn poll_full(bytes: &mut Bytes) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
 fn poll_incoming(
     incoming: &mut Incoming,
     cx: &mut Context<'_>,
-) -> Poll<Option<Result<Frame<Bytes>, Error>>> {
+) -> Poll<Option<Result<Frame<Bytes>, ApiError>>> {
     match Pin::new(incoming).poll_frame(cx) {
         Poll::Ready(Some(Ok(frame))) => Poll::Ready(Some(Ok(frame))),
         Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(incoming_error(&error)))),
@@ -194,8 +194,8 @@ fn poll_incoming(
     }
 }
 
-fn incoming_error(error: &hyper::Error) -> Error {
-    Error::invalid_request(format!("request body read failed: {error}"))
+fn incoming_error(error: &hyper::Error) -> ApiError {
+    ApiError::invalid_request(format!("request body read failed: {error}"))
 }
 
 #[cfg(test)]

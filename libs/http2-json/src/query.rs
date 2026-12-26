@@ -1,6 +1,6 @@
 //! Strict query string and path token decoding.
 
-use api::error::Error;
+use api::error::ApiError;
 
 /// Decoded query parameters parsed with an allow-list of keys.
 #[derive(Debug)]
@@ -15,7 +15,7 @@ impl Query {
     ///
     /// Returns `InvalidRequest` for malformed percent escapes, invalid UTF-8,
     /// unknown keys, or duplicate keys.
-    pub fn parse(raw: Option<&str>, allowed: &[&str]) -> Result<Self, Error> {
+    pub fn parse(raw: Option<&str>, allowed: &[&str]) -> Result<Self, ApiError> {
         let pairs = parse_pairs(raw, allowed)?;
         Ok(Self { pairs })
     }
@@ -35,23 +35,25 @@ impl Query {
 ///
 /// Returns `InvalidRequest` for malformed percent escapes, invalid UTF-8,
 /// empty values, or characters outside `[A-Za-z0-9._:-]`.
-pub fn parse_path_param(raw: &str) -> Result<String, Error> {
+pub fn parse_path_param(raw: &str) -> Result<String, ApiError> {
     let decoded = decode(raw)?;
     if decoded.is_empty() {
-        return Err(Error::invalid_request("path parameter must not be empty"));
+        return Err(ApiError::invalid_request(
+            "path parameter must not be empty",
+        ));
     }
     let valid = decoded.chars().all(|character| {
         character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | ':' | '-')
     });
     if !valid {
-        return Err(Error::invalid_request(
+        return Err(ApiError::invalid_request(
             "path parameter contains invalid characters",
         ));
     }
     Ok(decoded)
 }
 
-fn parse_pairs(raw: Option<&str>, allowed: &[&str]) -> Result<Vec<(String, String)>, Error> {
+fn parse_pairs(raw: Option<&str>, allowed: &[&str]) -> Result<Vec<(String, String)>, ApiError> {
     let Some(raw) = raw else {
         return Ok(Vec::new());
     };
@@ -69,34 +71,34 @@ fn parse_pair(
     segment: &str,
     allowed: &[&str],
     pairs: &[(String, String)],
-) -> Result<(String, String), Error> {
+) -> Result<(String, String), ApiError> {
     let (raw_key, raw_value) = segment.split_once('=').unwrap_or((segment, ""));
     let key = decode(raw_key)?;
     let value = decode(raw_value)?;
     if !allowed.contains(&key.as_str()) {
-        return Err(Error::invalid_request(format!(
+        return Err(ApiError::invalid_request(format!(
             "unknown query parameter: {key}"
         )));
     }
     if pairs.iter().any(|pair| pair.0.as_str() == key) {
-        return Err(Error::invalid_request(format!(
+        return Err(ApiError::invalid_request(format!(
             "duplicate query parameter: {key}"
         )));
     }
     Ok((key, value))
 }
 
-fn decode(value: &str) -> Result<String, Error> {
+fn decode(value: &str) -> Result<String, ApiError> {
     validate_percent(value)?;
     let decoded = percent_encoding::percent_decode_str(value)
         .decode_utf8()
         .map_err(|error| {
-            Error::invalid_request(format!("invalid UTF-8 after percent decoding: {error}"))
+            ApiError::invalid_request(format!("invalid UTF-8 after percent decoding: {error}"))
         })?;
     Ok(decoded.into_owned())
 }
 
-fn validate_percent(value: &str) -> Result<(), Error> {
+fn validate_percent(value: &str) -> Result<(), ApiError> {
     let bytes = value.as_bytes();
     let mut index = 0;
     while let Some(byte) = bytes.get(index) {
@@ -107,7 +109,7 @@ fn validate_percent(value: &str) -> Result<(), Error> {
         let valid =
             is_hex_at(bytes, index.saturating_add(1)) && is_hex_at(bytes, index.saturating_add(2));
         if !valid {
-            return Err(Error::invalid_request("invalid percent escape"));
+            return Err(ApiError::invalid_request("invalid percent escape"));
         }
         index = index.saturating_add(3);
     }

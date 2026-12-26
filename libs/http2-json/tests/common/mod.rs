@@ -6,7 +6,7 @@ use core::future::Future;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use http2_json::{Body, Client, Error};
+use http2_json::{ApiError, Body, Client};
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 use tempfile::TempDir;
@@ -18,14 +18,14 @@ pub(crate) struct TestServer {
     path: PathBuf,
     _dir: TempDir,
     shutdown: Option<oneshot::Sender<()>>,
-    handle: Option<JoinHandle<Result<(), Error>>>,
+    handle: Option<JoinHandle<Result<(), ApiError>>>,
 }
 
 impl TestServer {
     pub(crate) async fn start<H, Fut>(handler: H) -> Self
     where
         H: Fn(Request<Incoming>) -> Fut + Clone + Send + Sync + 'static,
-        Fut: Future<Output = Result<Response<Body>, Error>> + Send + 'static,
+        Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
     {
         Self::start_with(handler, |_message| {}).await
     }
@@ -33,7 +33,7 @@ impl TestServer {
     pub(crate) async fn start_with<H, Fut, E>(handler: H, on_error: E) -> Self
     where
         H: Fn(Request<Incoming>) -> Fut + Clone + Send + Sync + 'static,
-        Fut: Future<Output = Result<Response<Body>, Error>> + Send + 'static,
+        Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
         E: Fn(&str) + Send + Sync + 'static,
     {
         let dir = tempfile::tempdir().expect("temp dir should be created");
@@ -65,7 +65,7 @@ impl TestServer {
         }
     }
 
-    pub(crate) async fn stop(mut self) -> Result<(), Error> {
+    pub(crate) async fn stop(mut self) -> Result<(), ApiError> {
         self.trigger_shutdown();
         self.wait_shutdown().await
     }
@@ -77,7 +77,7 @@ impl TestServer {
         }
     }
 
-    pub(crate) async fn wait_shutdown(mut self) -> Result<(), Error> {
+    pub(crate) async fn wait_shutdown(mut self) -> Result<(), ApiError> {
         let Some(handle) = self.handle.take() else {
             return Ok(());
         };
