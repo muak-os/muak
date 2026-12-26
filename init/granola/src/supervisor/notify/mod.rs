@@ -5,7 +5,7 @@ use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use granola_api::notify::Message;
+use granola_api::notify::{Kind, Message};
 use granola_api::{Health, notify};
 use rustix::cmsg_space;
 use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, sockopt};
@@ -17,7 +17,7 @@ use super::service::State;
 #[derive(Clone, Copy)]
 pub(super) struct Notification<'a> {
     pub(super) sender: i32,
-    pub(super) kind: Message<'a>,
+    pub(super) message: Message<'a>,
 }
 
 pub(super) struct Listener {
@@ -99,26 +99,25 @@ where
 }
 
 fn apply(services: &mut HashMap<String, State>, notification: Notification<'_>) {
-    let Notification { sender, kind } = notification;
-    if matches!(kind, Message::Watchdog { .. }) {
+    let Notification { sender, message } = notification;
+    if matches!(message.kind, Kind::Watchdog) {
         return;
     }
-    let Some(state) = attributed(services, service_name(&kind), sender) else {
+    let Some(state) = attributed(services, service_name(&message), sender) else {
         return;
     };
-    match kind {
-        Message::Ready { .. } => {
+    match message.kind {
+        Kind::Ready { .. } => {
             state.mark_ready();
         }
-        Message::StatusUpdate {
+        Kind::StatusUpdate {
             status_text,
             health,
-            ..
         } => apply_status_update(state, status_text, health),
-        Message::Stopping { .. } => {
+        Kind::Stopping { .. } => {
             state.mark_stopping();
         }
-        Message::Watchdog { .. } => {}
+        Kind::Watchdog => {}
     }
 }
 
@@ -163,31 +162,23 @@ fn decode(buf: &[u8], len: usize, sender: Option<i32>) -> Option<Notification<'_
         kmsg::warn!("Dropping notification without kernel credentials");
         return None;
     };
-    let kind = notify::decode(core::str::from_utf8(buf.get(..len)?).ok()?)?;
-    match kind {
-        Message::Ready { service_name, .. } => {
-            kmsg::info!("Service {service_name} ready");
+    let message = Message::decode(buf.get(..len)?).ok()?;
+    match message.kind {
+        Kind::Ready { .. } => {
+            kmsg::info!("Service {} ready", message.service_name);
         }
-        Message::Stopping {
-            service_name,
-            reason,
-        } => {
-            kmsg::info!("Service {service_name} stopping: {reason}");
+        Kind::Stopping { reason } => {
+            kmsg::info!("Service {} stopping: {reason}", message.service_name);
         }
-        Message::StatusUpdate { .. } => {}
-        Message::Watchdog { .. } => return None,
+        Kind::StatusUpdate { .. } => {}
+        Kind::Watchdog => return None,
     }
 
-    Some(Notification { sender, kind })
+    Some(Notification { sender, message })
 }
 
-const fn service_name<'a>(kind: &Message<'a>) -> &'a str {
-    match *kind {
-        Message::Ready { service_name, .. }
-        | Message::StatusUpdate { service_name, .. }
-        | Message::Stopping { service_name, .. }
-        | Message::Watchdog { service_name } => service_name,
-    }
+const fn service_name<'a>(message: &Message<'a>) -> &'a str {
+    message.service_name
 }
 
 fn apply_status_update(state: &mut State, status_text: &str, health: Health) {
@@ -241,8 +232,8 @@ mod tests {
         let mut is_ready = false;
         let received = listener.drain(|notification| {
             sender = notification.sender;
-            name = service_name(&notification.kind).to_owned();
-            is_ready = matches!(notification.kind, Message::Ready { .. });
+            name = service_name(&notification.message).to_owned();
+            is_ready = matches!(notification.message.kind, Kind::Ready { .. });
         });
 
         (received, sender, name, is_ready)
@@ -253,7 +244,7 @@ mod tests {
         let mut last_name = String::new();
         let received = listener.drain(|notification| {
             count = count.saturating_add(1);
-            last_name = service_name(&notification.kind).to_owned();
+            last_name = service_name(&notification.message).to_owned();
         });
 
         (received, count, last_name)
@@ -277,8 +268,8 @@ mod tests {
             .collect()
     }
 
-    fn notification(sender: i32, kind: Message<'_>) -> Notification<'_> {
-        Notification { sender, kind }
+    fn notification(sender: i32, message: Message<'_>) -> Notification<'_> {
+        Notification { sender, message }
     }
 
     const fn pid_u32(pid: i32) -> u32 {
@@ -297,9 +288,9 @@ mod tests {
         send(
             &sender_socket,
             &socket_path,
-            Message::Ready {
+            Message {
                 service_name: "myservice",
-                pid: claimed_pid,
+                kind: Kind::Ready { pid: claimed_pid },
             },
         );
 
@@ -342,17 +333,17 @@ mod tests {
         send(
             &sender_socket,
             &socket_path,
-            Message::Ready {
+            Message {
                 service_name: "one",
-                pid: 1,
+                kind: Kind::Ready { pid: 1 },
             },
         );
         send(
             &sender_socket,
             &socket_path,
-            Message::Ready {
+            Message {
                 service_name: "two",
-                pid: 1,
+                kind: Kind::Ready { pid: 1 },
             },
         );
 
@@ -376,8 +367,9 @@ mod tests {
         send(
             &sender_socket,
             &socket_path,
-            Message::Watchdog {
+            Message {
                 service_name: "myservice",
+                kind: Kind::Watchdog,
             },
         );
 
@@ -400,9 +392,11 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                Message::Ready {
+                Message {
                     service_name: "svc",
-                    pid: pid_u32(TRACKED_PID),
+                    kind: Kind::Ready {
+                        pid: pid_u32(TRACKED_PID),
+                    },
                 },
             ),
         );
@@ -423,9 +417,9 @@ mod tests {
             &mut services,
             notification(
                 1,
-                Message::Ready {
+                Message {
                     service_name: "ghost",
-                    pid: 1,
+                    kind: Kind::Ready { pid: 1 },
                 },
             ),
         );
@@ -444,16 +438,20 @@ mod tests {
         services.get_mut("svc").expect("svc exists").restart_count = 3;
         let stale = notification(
             TRACKED_PID + 1_i32,
-            Message::Ready {
+            Message {
                 service_name: "svc",
-                pid: pid_u32(TRACKED_PID),
+                kind: Kind::Ready {
+                    pid: pid_u32(TRACKED_PID),
+                },
             },
         );
         let live = notification(
             TRACKED_PID,
-            Message::Ready {
+            Message {
                 service_name: "svc",
-                pid: pid_u32(TRACKED_PID),
+                kind: Kind::Ready {
+                    pid: pid_u32(TRACKED_PID),
+                },
             },
         );
 
@@ -461,7 +459,7 @@ mod tests {
         apply(&mut services, stale);
         let after_stale = services
             .get("svc")
-            .map(|state| (state.status().clone(), state.restart_count));
+            .map(|state| (*state.status(), state.restart_count));
         apply(&mut services, live);
 
         // ASSERT
@@ -481,10 +479,12 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                Message::StatusUpdate {
+                Message {
                     service_name: "svc",
-                    status_text: "Sync failed",
-                    health: Health::Degraded,
+                    kind: Kind::StatusUpdate {
+                        status_text: "Sync failed",
+                        health: Health::Degraded,
+                    },
                 },
             ),
         );
@@ -506,10 +506,12 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                Message::StatusUpdate {
+                Message {
                     service_name: "svc",
-                    status_text: "Synchronized",
-                    health: Health::Healthy,
+                    kind: Kind::StatusUpdate {
+                        status_text: "Synchronized",
+                        health: Health::Healthy,
+                    },
                 },
             ),
         );
@@ -529,18 +531,22 @@ mod tests {
         let mut services = services(&["svc"], Some(TRACKED_PID));
         let status_update = notification(
             TRACKED_PID,
-            Message::StatusUpdate {
+            Message {
                 service_name: "svc",
-                status_text: "Synchronized",
-                health: Health::Healthy,
+                kind: Kind::StatusUpdate {
+                    status_text: "Synchronized",
+                    health: Health::Healthy,
+                },
             },
         );
         let repeated = notification(
             TRACKED_PID,
-            Message::StatusUpdate {
+            Message {
                 service_name: "svc",
-                status_text: "Synchronized",
-                health: Health::Healthy,
+                kind: Kind::StatusUpdate {
+                    status_text: "Synchronized",
+                    health: Health::Healthy,
+                },
             },
         );
 
@@ -563,10 +569,12 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                Message::StatusUpdate {
+                Message {
                     service_name: "svc",
-                    status_text: "Sync failed",
-                    health: Health::Degraded,
+                    kind: Kind::StatusUpdate {
+                        status_text: "Sync failed",
+                        health: Health::Degraded,
+                    },
                 },
             ),
         );
@@ -576,10 +584,12 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                Message::StatusUpdate {
+                Message {
                     service_name: "svc",
-                    status_text: "Synchronized",
-                    health: Health::Healthy,
+                    kind: Kind::StatusUpdate {
+                        status_text: "Synchronized",
+                        health: Health::Healthy,
+                    },
                 },
             ),
         );
@@ -601,9 +611,9 @@ mod tests {
             &mut services,
             notification(
                 TRACKED_PID,
-                Message::Stopping {
+                Message {
                     service_name: "svc",
-                    reason: "shutdown",
+                    kind: Kind::Stopping { reason: "shutdown" },
                 },
             ),
         );

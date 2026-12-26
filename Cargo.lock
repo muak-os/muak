@@ -851,9 +851,6 @@ dependencies = [
 [[package]]
 name = "granola-api"
 version = "0.0.0"
-dependencies = [
- "tokio",
-]
 
 [[package]]
 name = "granola-api-grpc"

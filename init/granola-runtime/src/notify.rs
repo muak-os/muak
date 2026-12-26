@@ -3,7 +3,7 @@
 use std::io;
 use std::os::unix::net::UnixDatagram;
 
-use granola_api::notify::{MAX_DATAGRAM_SIZE, Message};
+use granola_api::notify::{EncodeError, Kind, MAX_DATAGRAM_SIZE, Message};
 
 const DEFAULT_SOCKET: &str = "/run/services/granola-notify.sock";
 
@@ -36,9 +36,11 @@ impl Notifier {
     /// Returns `io::ErrorKind::InvalidInput` if the encoded notification
     /// exceeds `MAX_DATAGRAM_SIZE`.
     pub fn ready(&self) -> Result<(), io::Error> {
-        let notification = Message::Ready {
+        let notification = Message {
             service_name: &self.service_name,
-            pid: std::process::id(),
+            kind: Kind::Ready {
+                pid: std::process::id(),
+            },
         };
 
         self.send(&notification)
@@ -53,10 +55,12 @@ impl Notifier {
     /// Returns `io::ErrorKind::InvalidInput` if the encoded notification
     /// exceeds `MAX_DATAGRAM_SIZE`.
     pub fn status(&self, message: &str, health: Health) -> Result<(), io::Error> {
-        let notification = Message::StatusUpdate {
+        let notification = Message {
             service_name: &self.service_name,
-            status_text: message,
-            health,
+            kind: Kind::StatusUpdate {
+                status_text: message,
+                health,
+            },
         };
 
         self.send(&notification)
@@ -71,9 +75,9 @@ impl Notifier {
     /// Returns `io::ErrorKind::InvalidInput` if the encoded notification
     /// exceeds `MAX_DATAGRAM_SIZE`.
     pub fn stopping(&self, reason: &str) -> Result<(), io::Error> {
-        let notification = Message::Stopping {
+        let notification = Message {
             service_name: &self.service_name,
-            reason,
+            kind: Kind::Stopping { reason },
         };
 
         self.send(&notification)
@@ -88,8 +92,9 @@ impl Notifier {
     /// Returns `io::ErrorKind::InvalidInput` if the encoded notification
     /// exceeds `MAX_DATAGRAM_SIZE`.
     pub fn watchdog(&self) -> Result<(), io::Error> {
-        let notification = Message::Watchdog {
+        let notification = Message {
             service_name: &self.service_name,
+            kind: Kind::Watchdog,
         };
 
         self.send(&notification)
@@ -106,12 +111,14 @@ impl Notifier {
 
     fn send(&self, notification: &Message<'_>) -> Result<(), io::Error> {
         let mut buf = [0_u8; MAX_DATAGRAM_SIZE];
-        let written = notification.encode(&mut buf).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "notification exceeds maximum datagram size",
-            )
-        })?;
+        let written = notification
+            .encode(&mut buf)
+            .map_err(|EncodeError::BufferTooSmall| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "notification exceeds maximum datagram size",
+                )
+            })?;
         let Some(bytes) = buf.get(..written) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -131,7 +138,6 @@ impl Notifier {
 mod tests {
     use std::fs;
 
-    use granola_api::notify::decode;
     use tempfile::TempDir;
 
     use super::*;
@@ -150,9 +156,8 @@ mod tests {
         buf: &'a mut [u8; MAX_DATAGRAM_SIZE],
     ) -> Message<'a> {
         let (len, _) = socket.recv_from(buf).expect("Failed to receive");
-        let text = core::str::from_utf8(buf.get(..len).expect("received length within buffer"))
-            .expect("Invalid UTF-8");
-        decode(text).expect("Invalid notify message")
+        let bytes = buf.get(..len).expect("received length within buffer");
+        Message::decode(bytes).expect("Invalid notify message")
     }
 
     #[test]
@@ -246,9 +251,9 @@ mod tests {
         let message = recv_message(&server, &mut buf);
         assert_eq!(
             message,
-            Message::Ready {
+            Message {
                 service_name: "test-service",
-                pid,
+                kind: Kind::Ready { pid },
             }
         );
     }
@@ -265,10 +270,12 @@ mod tests {
             .expect("Failed to send status");
         assert_eq!(
             recv_message(&server, &mut buf),
-            Message::StatusUpdate {
+            Message {
                 service_name: "test-service",
-                status_text: "Service is healthy",
-                health: Health::Healthy,
+                kind: Kind::StatusUpdate {
+                    status_text: "Service is healthy",
+                    health: Health::Healthy,
+                },
             }
         );
 
@@ -277,10 +284,12 @@ mod tests {
             .expect("Failed to send status");
         assert_eq!(
             recv_message(&server, &mut buf),
-            Message::StatusUpdate {
+            Message {
                 service_name: "test-service",
-                status_text: "Degraded",
-                health: Health::Degraded,
+                kind: Kind::StatusUpdate {
+                    status_text: "Degraded",
+                    health: Health::Degraded,
+                },
             }
         );
 
@@ -289,10 +298,12 @@ mod tests {
             .expect("Failed to send status");
         assert_eq!(
             recv_message(&server, &mut buf),
-            Message::StatusUpdate {
+            Message {
                 service_name: "test-service",
-                status_text: "Down",
-                health: Health::Unhealthy,
+                kind: Kind::StatusUpdate {
+                    status_text: "Down",
+                    health: Health::Unhealthy,
+                },
             }
         );
     }
@@ -310,9 +321,11 @@ mod tests {
         let message = recv_message(&server, &mut buf);
         assert_eq!(
             message,
-            Message::Stopping {
+            Message {
                 service_name: "test-service",
-                reason: "Received SIGTERM",
+                kind: Kind::Stopping {
+                    reason: "Received SIGTERM",
+                },
             }
         );
     }
@@ -330,8 +343,9 @@ mod tests {
         let message = recv_message(&server, &mut buf);
         assert_eq!(
             message,
-            Message::Watchdog {
+            Message {
                 service_name: "test-service",
+                kind: Kind::Watchdog,
             }
         );
     }
@@ -353,23 +367,26 @@ mod tests {
         // ASSERT
         assert_eq!(
             recv_message(&server, &mut buf),
-            Message::Ready {
+            Message {
                 service_name: "test-service",
-                pid,
+                kind: Kind::Ready { pid },
             }
         );
         assert_eq!(
             recv_message(&server, &mut buf),
-            Message::StatusUpdate {
+            Message {
                 service_name: "test-service",
-                status_text: "Running",
-                health: Health::Healthy,
+                kind: Kind::StatusUpdate {
+                    status_text: "Running",
+                    health: Health::Healthy,
+                },
             }
         );
         assert_eq!(
             recv_message(&server, &mut buf),
-            Message::Watchdog {
+            Message {
                 service_name: "test-service",
+                kind: Kind::Watchdog,
             }
         );
     }
@@ -401,7 +418,7 @@ mod tests {
         for (roundtrip, health) in roundtrips.iter_mut().zip(healths) {
             *roundtrip = health.as_str().parse::<Health>() == Ok(health);
         }
-        let unknown_result: Result<Health, ()> = unknown.parse();
+        let unknown_result: Result<Health, granola_api::ParseHealthError> = unknown.parse();
 
         // ASSERT
         assert_eq!(roundtrips, [true, true, true]);
@@ -421,7 +438,13 @@ mod tests {
                 .expect("Failed to create client");
             client.watchdog().expect("Failed to send");
             let message = recv_message(&server, &mut buf);
-            assert_eq!(message, Message::Watchdog { service_name: name });
+            assert_eq!(
+                message,
+                Message {
+                    service_name: name,
+                    kind: Kind::Watchdog,
+                }
+            );
         }
     }
 
@@ -441,10 +464,12 @@ mod tests {
         let message = recv_message(&server, &mut buf);
         assert_eq!(
             message,
-            Message::StatusUpdate {
+            Message {
                 service_name: "test",
-                status_text: &long_msg,
-                health: Health::Healthy,
+                kind: Kind::StatusUpdate {
+                    status_text: &long_msg,
+                    health: Health::Healthy,
+                },
             }
         );
     }

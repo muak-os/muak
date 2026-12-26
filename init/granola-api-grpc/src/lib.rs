@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 mod log;
+pub mod model;
 mod process;
 mod proto;
 mod state;
@@ -10,12 +11,12 @@ mod state;
 use std::path::Path;
 
 use anyhow::Result;
-use granola_api::log::Source;
-use granola_api::service::Snapshot;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::transport::Server;
+
+use crate::model::{Snapshot, Source};
 
 /// Serves the granola gRPC API on `socket_path` until the server stops.
 ///

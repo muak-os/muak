@@ -72,12 +72,12 @@ pub(super) enum Event {
     RestartAttempt,
 }
 
-pub(super) fn target(current: &Status, event: Event) -> Option<Status> {
+pub(super) fn target(current: Status, event: Event) -> Option<Status> {
     let rule = RULES.iter().find(|rule| rule.0 == event)?;
-    if !rule.1.contains(current) {
+    if !rule.1.contains(&current) {
         return None;
     }
-    Some(rule.2.clone())
+    Some(rule.2)
 }
 
 #[cfg(test)]
@@ -170,14 +170,13 @@ mod tests {
             (Event::RestartAttempt, Status::Failed, Some(Status::Pending)),
         ];
 
-        for &(event, ref status, ref expected) in cases {
+        for &(event, status, expected) in cases {
             // ACT
             let result = target(status, event);
 
             // ASSERT
             assert_eq!(
-                result.as_ref(),
-                expected.as_ref(),
+                result, expected,
                 "unexpected transition for {event:?} from {status:?}"
             );
         }

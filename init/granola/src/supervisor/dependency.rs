@@ -35,9 +35,9 @@ mod tests {
         }
     }
 
-    fn make_state(service: Service, status: &Status) -> State {
+    fn make_state(service: Service, status: Status) -> State {
         let mut state = State::new(service);
-        match *status {
+        match status {
             Status::Pending => {}
             Status::Starting => {
                 state.mark_started(0);
@@ -78,7 +78,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
 
         // ACT
@@ -95,7 +95,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Pending),
+            make_state(make_service("a", &[]), Status::Pending),
         );
 
         // ACT
@@ -125,11 +125,11 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
         map.insert(
             "b".to_owned(),
-            make_state(make_service("b", &[]), &Status::Pending),
+            make_state(make_service("b", &[]), Status::Pending),
         );
 
         // ACT
@@ -157,7 +157,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Pending),
+            make_state(make_service("a", &[]), Status::Pending),
         );
 
         // ACT
@@ -173,7 +173,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
 
         // ACT
@@ -189,11 +189,11 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Pending),
+            make_state(make_service("a", &[]), Status::Pending),
         );
         map.insert(
             "b".to_owned(),
-            make_state(make_service("b", &["a"]), &Status::Pending),
+            make_state(make_service("b", &["a"]), Status::Pending),
         );
 
         // ACT
@@ -210,11 +210,11 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(
             "a".to_owned(),
-            make_state(make_service("a", &[]), &Status::Ready),
+            make_state(make_service("a", &[]), Status::Ready),
         );
         map.insert(
             "b".to_owned(),
-            make_state(make_service("b", &["a"]), &Status::Pending),
+            make_state(make_service("b", &["a"]), Status::Pending),
         );
 
         // ACT
