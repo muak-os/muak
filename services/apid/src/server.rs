@@ -8,10 +8,7 @@ use core::net::SocketAddr;
 use hyper::server::conn::http2;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
-use pki::cert;
-use rustls::pki_types::CertificateDer;
-use tokio::net::TcpStream;
-use tokio_rustls::server::TlsStream;
+use tls_server::server::Stream;
 
 use crate::handler;
 use crate::proxy::BackendPool;
@@ -19,14 +16,12 @@ use crate::proxy::BackendPool;
 /// Serves a TLS-wrapped connection.
 pub async fn serve_tls_connection(
     pool: Arc<BackendPool>,
-    tls_stream: TlsStream<TcpStream>,
+    tls_stream: Stream,
     peer_addr: SocketAddr,
-    client_cert: Option<CertificateDer<'static>>,
     maintenance_mode: bool,
 ) {
+    let client_fingerprint: Option<Arc<str>> = tls_stream.client_fingerprint().map(Arc::from);
     let io = TokioIo::new(tls_stream);
-    let client_fingerprint =
-        client_cert.map(|cert| Arc::from(cert::compute_fingerprint_der(&cert)));
 
     let service = service_fn(move |req| {
         let fingerprint = client_fingerprint.clone();

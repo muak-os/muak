@@ -12,11 +12,6 @@ categories.workspace = true
 [dependencies]
 # Asynchronous
 tokio = { workspace = true, features = ["net", "sync", "time", "signal", "fs", "io-util"] }
-tokio-rustls = { workspace = true }
-
-# Cryptography
-rustls = { workspace = true }
-x509-cert = { workspace = true }
 
 # Error handling
 anyhow = { workspace = true }
@@ -30,11 +25,13 @@ http-body-util = { workspace = true }
 # Internal
 granola-service = { workspace = true }
 kmsg = { workspace = true }
-pki = { workspace = true }
 config = { workspace = true }
+pki = { workspace = true }
+tls-server = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tls-client = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

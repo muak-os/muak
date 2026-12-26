@@ -1,0 +1,30 @@
+[package]
+name = "tls-client"
+description = "Reusable TLS client connector with mTLS, TOFU, and certificate pinning"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net"] }
+tokio-rustls = { workspace = true }
+
+# Cryptography
+pki = { workspace = true }
+rustls = { workspace = true }
+
+# Error handling
+anyhow = { workspace = true }
+
+[dev-dependencies]
+tls-server = { workspace = true }
+tempfile = { workspace = true }
+x509-cert = { workspace = true }
+
+[lints]
+workspace = true
