@@ -15,8 +15,6 @@ use hyper::{Request, Response};
 use crate::proxy::{self, BackendPool};
 use crate::rbac;
 
-const LEGACY_CLIENT_FINGERPRINT: &str = "x-client-fingerprint";
-
 /// Handles an incoming API request over HTTP/2.
 ///
 /// # Errors
@@ -60,13 +58,12 @@ pub(crate) async fn handle_request_with_auth(
 }
 
 fn apply_identity(headers: &mut HeaderMap, client_fingerprint: Option<&str>) {
-    let _removed = headers.remove(api_http::header::CLIENT_FINGERPRINT);
-    let _removed = headers.remove(LEGACY_CLIENT_FINGERPRINT);
+    let _removed = headers.remove(api_http::CLIENT_FINGERPRINT);
 
     if let Some(fingerprint) = client_fingerprint
         && let Ok(value) = HeaderValue::from_str(fingerprint)
     {
-        let _replaced = headers.insert(api_http::header::CLIENT_FINGERPRINT, value);
+        let _replaced = headers.insert(api_http::CLIENT_FINGERPRINT, value);
     }
 }
 
@@ -106,14 +103,10 @@ mod tests {
         // ARRANGE
         let mut headers = HeaderMap::new();
         let non_utf8 = HeaderValue::from_bytes(b"\xffspoof").expect("non-UTF8 header value");
-        headers.insert(api_http::header::CLIENT_FINGERPRINT, non_utf8);
+        headers.insert(api_http::CLIENT_FINGERPRINT, non_utf8);
         headers.append(
-            api_http::header::CLIENT_FINGERPRINT,
+            api_http::CLIENT_FINGERPRINT,
             HeaderValue::from_static("spoofed-again"),
-        );
-        headers.insert(
-            LEGACY_CLIENT_FINGERPRINT,
-            HeaderValue::from_static("legacy-spoofed"),
         );
 
         // ACT
@@ -121,12 +114,11 @@ mod tests {
 
         // ASSERT
         let values: Vec<&HeaderValue> = headers
-            .get_all(api_http::header::CLIENT_FINGERPRINT)
+            .get_all(api_http::CLIENT_FINGERPRINT)
             .iter()
             .collect();
         assert_eq!(values.len(), 1);
         assert_eq!(values[0], "authenticated");
-        assert!(headers.get(LEGACY_CLIENT_FINGERPRINT).is_none());
     }
 
     #[test]
@@ -134,20 +126,15 @@ mod tests {
         // ARRANGE
         let mut headers = HeaderMap::new();
         headers.insert(
-            api_http::header::CLIENT_FINGERPRINT,
+            api_http::CLIENT_FINGERPRINT,
             HeaderValue::from_static("spoofed"),
-        );
-        headers.insert(
-            LEGACY_CLIENT_FINGERPRINT,
-            HeaderValue::from_static("legacy-spoofed"),
         );
 
         // ACT
         apply_identity(&mut headers, Some("invalid\nfingerprint"));
 
         // ASSERT
-        assert!(headers.get(api_http::header::CLIENT_FINGERPRINT).is_none());
-        assert!(headers.get(LEGACY_CLIENT_FINGERPRINT).is_none());
+        assert!(headers.get(api_http::CLIENT_FINGERPRINT).is_none());
     }
 
     #[test]

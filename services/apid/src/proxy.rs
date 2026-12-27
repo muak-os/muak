@@ -190,7 +190,7 @@ pub(crate) fn strip_hop_by_hop(headers: &mut HeaderMap) {
     }
     let _removed = headers.remove(HOST);
     for name in nominated {
-        if name.as_str() != api_http::header::CLIENT_FINGERPRINT {
+        if name.as_str() != api_http::CLIENT_FINGERPRINT {
             let _removed = headers.remove(name);
         }
     }

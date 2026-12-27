@@ -90,12 +90,12 @@ mod tests {
             .unwrap_or("none");
         let fingerprint = parts
             .headers
-            .get(api_http::header::CLIENT_FINGERPRINT)
+            .get(api_http::CLIENT_FINGERPRINT)
             .and_then(|value| value.to_str().ok())
             .unwrap_or("none");
         let fingerprint_count = parts
             .headers
-            .get_all(api_http::header::CLIENT_FINGERPRINT)
+            .get_all(api_http::CLIENT_FINGERPRINT)
             .iter()
             .count();
         let body = format!(
@@ -293,7 +293,7 @@ mod tests {
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request");
         let headers = request.headers_mut();
         headers.insert(
-            api_http::header::CLIENT_FINGERPRINT,
+            api_http::CLIENT_FINGERPRINT,
             HeaderValue::from_static("authenticated"),
         );
         headers.insert(

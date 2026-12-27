@@ -75,19 +75,14 @@ mod tests {
         let (parts, _body) = request.into_parts();
         let shared = parts
             .headers
-            .get(api_http::header::CLIENT_FINGERPRINT)
+            .get(api_http::CLIENT_FINGERPRINT)
             .cloned()
             .unwrap_or_else(|| HeaderValue::from_static("none"));
         let shared_count = parts
             .headers
-            .get_all(api_http::header::CLIENT_FINGERPRINT)
+            .get_all(api_http::CLIENT_FINGERPRINT)
             .iter()
             .count();
-        let legacy = parts
-            .headers
-            .get("x-client-fingerprint")
-            .cloned()
-            .unwrap_or_else(|| HeaderValue::from_static("none"));
         let mut response = Response::new(Body::Empty);
         let headers = response.headers_mut();
         headers.insert("x-backend-shared", shared);
@@ -95,7 +90,6 @@ mod tests {
             "x-backend-shared-count",
             HeaderValue::from_str(&shared_count.to_string()).expect("count header"),
         );
-        headers.insert("x-backend-legacy", legacy);
 
         core::future::ready(Ok(response))
     }
@@ -235,16 +229,12 @@ mod tests {
         let mut request =
             api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
         request.headers_mut().append(
-            api_http::header::CLIENT_FINGERPRINT,
+            api_http::CLIENT_FINGERPRINT,
             HeaderValue::from_static("spoofed"),
         );
         request.headers_mut().append(
-            api_http::header::CLIENT_FINGERPRINT,
+            api_http::CLIENT_FINGERPRINT,
             HeaderValue::from_static("spoofed-again"),
-        );
-        request.headers_mut().append(
-            "x-client-fingerprint",
-            HeaderValue::from_static("legacy-spoofed"),
         );
 
         // ACT
@@ -269,13 +259,6 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("1")
         );
-        assert_eq!(
-            response
-                .headers()
-                .get("x-backend-legacy")
-                .and_then(|value| value.to_str().ok()),
-            Some("none")
-        );
         server.abort();
         backend.shutdown().await;
     }
@@ -299,12 +282,8 @@ mod tests {
         let mut request =
             api_http::client::empty_request(Method::Get, "/v1/version").expect("version request");
         request.headers_mut().append(
-            api_http::header::CLIENT_FINGERPRINT,
+            api_http::CLIENT_FINGERPRINT,
             HeaderValue::from_static("spoofed"),
-        );
-        request.headers_mut().append(
-            "x-client-fingerprint",
-            HeaderValue::from_static("legacy-spoofed"),
         );
 
         // ACT
@@ -328,13 +307,6 @@ mod tests {
                 .get("x-backend-shared-count")
                 .and_then(|value| value.to_str().ok()),
             Some("0")
-        );
-        assert_eq!(
-            response
-                .headers()
-                .get("x-backend-legacy")
-                .and_then(|value| value.to_str().ok()),
-            Some("none")
         );
         server.abort();
         backend.shutdown().await;
