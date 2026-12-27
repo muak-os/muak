@@ -7,9 +7,11 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use api::provision::config::Document;
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use clap::Subcommand;
 use tui::console::Console;
+
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -39,12 +41,12 @@ pub enum Action {
 /// # Errors
 ///
 /// Returns an error when a request fails or output cannot be written.
-pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::Generate => generate(client, console).await,
-        Action::Get { from, output } => get(client, from, output, console).await,
-        Action::History { limit } => audit::history(client, limit, console).await,
-        Action::Diff { from, to } => audit::diff(client, from, to, console).await,
+        Action::Generate => generate(connection, console).await,
+        Action::Get { from, output } => get(connection, from, output, console).await,
+        Action::History { limit } => audit::history(connection, limit, console).await,
+        Action::Diff { from, to } => audit::diff(connection, from, to, console).await,
     }
 }
 
@@ -53,14 +55,16 @@ pub async fn handle(client: &mut Client, action: Action, console: &Console) -> R
 /// # Errors
 ///
 /// Returns an error when the request cannot be built or fails.
-pub async fn fetch_snapshot(client: &mut Client, update_id: &str) -> Result<String> {
+pub async fn fetch_snapshot(connection: &mut Connection, update_id: &str) -> Result<String> {
+    let client = connection.connect().await?;
     let Document { config } =
         provision::config_snapshot(client, update_id, REQUEST_TIMEOUT).await?;
 
     Ok(config)
 }
 
-async fn generate(client: &mut Client, console: &Console) -> Result<()> {
+async fn generate(connection: &mut Connection, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let Document { config } = provision::default_config(client, REQUEST_TIMEOUT).await?;
 
     console.write(&config)?;
@@ -69,14 +73,14 @@ async fn generate(client: &mut Client, console: &Console) -> Result<()> {
 }
 
 async fn get(
-    client: &mut Client,
+    connection: &mut Connection,
     from: Option<String>,
     output: Option<PathBuf>,
     console: &Console,
 ) -> Result<()> {
     let config = match from.as_deref() {
-        Some(update_id) => fetch_snapshot(client, update_id).await?,
-        None => fetch_current(client).await?,
+        Some(update_id) => fetch_snapshot(connection, update_id).await?,
+        None => fetch_current(connection).await?,
     };
 
     match output {
@@ -91,7 +95,8 @@ async fn get(
     Ok(())
 }
 
-async fn fetch_current(client: &mut Client) -> Result<String> {
+async fn fetch_current(connection: &mut Connection) -> Result<String> {
+    let client = connection.connect().await?;
     let Document { config } = provision::config(client, REQUEST_TIMEOUT).await?;
 
     Ok(config)

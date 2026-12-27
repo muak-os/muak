@@ -12,7 +12,7 @@ mod tests {
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
-    use muakctl::client::connection::Session;
+    use muakctl::client::connection::Connection;
     use muakctl::commands::update::trigger::{Outcome, trigger};
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
@@ -77,7 +77,7 @@ mod tests {
         }
     }
 
-    async fn pair_session() -> (Session, JoinHandle<()>) {
+    async fn pair_connection() -> (Connection, JoinHandle<()>) {
         let (client_stream, server_stream) = UnixStream::pair().expect("unix pair");
         let server = tokio::spawn(async move {
             let _result = api_http::server::serve_connection(server_stream, stalled_handler).await;
@@ -86,7 +86,7 @@ mod tests {
             .await
             .expect("client handshake");
 
-        (Session::Client(client), server)
+        (Connection::client(client), server)
     }
 
     async fn abort_after(server: JoinHandle<()>) {
@@ -105,10 +105,10 @@ mod tests {
     async fn timeout_before_response_assumes_reboot() {
         // ARRANGE
         let server = MockHttpServer::start(stalled_handler);
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
 
         // ACT
-        let outcome = trigger(&session, "update-1", SHORT_TIMEOUT).await;
+        let outcome = trigger(&mut connection, "update-1", SHORT_TIMEOUT).await;
 
         // ASSERT
         assert!(matches!(outcome, Outcome::AssumeReboot(_)));
@@ -118,11 +118,11 @@ mod tests {
     #[tokio::test]
     async fn transport_close_before_response_assumes_reboot() {
         // ARRANGE
-        let (session, server) = pair_session().await;
+        let (mut connection, server) = pair_connection().await;
 
         // ACT
         let task = tokio::spawn(abort_after(server));
-        let outcome = trigger(&session, "update-1", SHORT_TIMEOUT).await;
+        let outcome = trigger(&mut connection, "update-1", SHORT_TIMEOUT).await;
         let _joined = task.await;
 
         // ASSERT
@@ -131,8 +131,8 @@ mod tests {
 
     async fn assert_http_error(error: ApiError, expected_code: Code) {
         let server = MockHttpServer::start(error_handler(error));
-        let session = Session::Client(server.connect().await);
-        let outcome = trigger(&session, "update-1", Duration::from_secs(1)).await;
+        let mut connection = server.connect().await;
+        let outcome = trigger(&mut connection, "update-1", Duration::from_secs(1)).await;
         assert_eq!(outcome_error_code(&outcome), Some(expected_code));
         server.shutdown().await;
     }
@@ -149,10 +149,10 @@ mod tests {
     async fn body_stall_after_error_headers_stays_failed() {
         // ARRANGE
         let server = MockHttpServer::start(body_stall_handler);
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
 
         // ACT
-        let outcome = trigger(&session, "update-1", SHORT_TIMEOUT).await;
+        let outcome = trigger(&mut connection, "update-1", SHORT_TIMEOUT).await;
 
         // ASSERT
         assert_eq!(outcome_error_code(&outcome), Some(Code::Internal));
@@ -163,10 +163,10 @@ mod tests {
     async fn no_content_is_success() {
         // ARRANGE
         let server = MockHttpServer::start(success_handler);
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
 
         // ACT
-        let outcome = trigger(&session, "update-1", Duration::from_secs(1)).await;
+        let outcome = trigger(&mut connection, "update-1", Duration::from_secs(1)).await;
 
         // ASSERT
         assert_eq!(outcome, Outcome::Success);

@@ -1,11 +1,12 @@
 use anyhow::Result;
 use api::vm::{Info, List};
-use api_http::client::{Client, vm};
+use api_http::client::vm;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 
 use super::REQUEST_TIMEOUT;
+use crate::client::connection::Connection;
 use crate::format::{display, time};
 
 /// Lists all VMs.
@@ -13,7 +14,8 @@ use crate::format::{display, time};
 /// # Errors
 ///
 /// Returns an error when the API request or output rendering fails.
-pub async fn handle(client: &mut Client, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let List { vms } = vm::list(client, REQUEST_TIMEOUT).await?;
 
     if vms.is_empty() {

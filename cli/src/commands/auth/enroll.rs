@@ -2,15 +2,15 @@
 
 use core::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
-use api_http::client::{Client, auth};
+use api_http::client::auth;
 use config::user::ClientConfig;
 use tui::console::Console;
 use tui::style::Role;
 
 use super::REQUEST_TIMEOUT;
-use crate::client::connection::{self, Session};
+use crate::client::connection::{self, Connection};
 use crate::client::connector;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -20,7 +20,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(3);
 /// # Errors
 ///
 /// Returns an error when the CSR cannot be encoded or the request fails.
-pub async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<SubmitCsrResponse> {
+pub async fn submit_csr(connection: &mut Connection, csr_pem: String) -> Result<SubmitCsrResponse> {
+    let client = connection.connect().await?;
+
     Ok(auth::submit_csr(client, &SubmitCsrRequest { csr_pem }, REQUEST_TIMEOUT).await?)
 }
 
@@ -29,38 +31,34 @@ pub async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<SubmitCs
 /// # Errors
 ///
 /// Returns an error when the request cannot be built or fails.
-pub async fn fetch_status(client: &mut Client, fingerprint: &str) -> Result<CsrState> {
+pub async fn fetch_status(connection: &mut Connection, fingerprint: &str) -> Result<CsrState> {
+    let client = connection.connect().await?;
     let status = auth::csr_status(client, fingerprint, REQUEST_TIMEOUT).await?;
 
     Ok(status)
 }
 
-/// Checks the CSR status, reconnecting the session and retrying transport failures.
+/// Checks the CSR status, reconnecting the connection and retrying transport failures.
 ///
 /// # Errors
 ///
 /// Returns an error when the connection or status request fails for non-transport reasons.
 pub async fn check_status(
-    client: &mut Option<Client>,
-    session: &Session,
+    connection: &mut Connection,
     fingerprint: &str,
 ) -> Result<Option<CsrState>> {
-    if client.is_none() {
-        match session.connect().await {
-            Ok(connected) => *client = Some(connected),
-            Err(error) if connection::is_transport_error(&error) => return Ok(None),
-            Err(error) => return Err(error),
-        }
-    }
-
-    let Some(active) = client.as_mut() else {
-        return Ok(None);
+    let result = match connection.connect().await {
+        Ok(client) => auth::csr_status(client, fingerprint, REQUEST_TIMEOUT)
+            .await
+            .map_err(AnyhowError::from),
+        Err(error) if connection::is_transport_error(&error) => return Ok(None),
+        Err(error) => return Err(error),
     };
 
-    match fetch_status(active, fingerprint).await {
+    match result {
         Ok(status) => Ok(Some(status)),
         Err(error) if connection::is_transport_error(&error) => {
-            *client = None;
+            connection.disconnect();
 
             Ok(None)
         }
@@ -73,16 +71,17 @@ pub async fn check_status(
 /// # Errors
 ///
 /// Returns an error when the request cannot be built or fails.
-pub async fn ack(client: &mut Client, fingerprint: &str) -> Result<()> {
+pub async fn ack(connection: &mut Connection, fingerprint: &str) -> Result<()> {
+    let client = connection.connect().await?;
     auth::ack_enrollment(client, fingerprint, REQUEST_TIMEOUT).await?;
 
     Ok(())
 }
 
 /// Acknowledges a completed enrollment when a client connection is available.
-pub async fn ack_if_connected(client: &mut Option<Client>, fingerprint: &str) {
-    if let Some(active) = client.as_mut() {
-        let _ack_result = ack(active, fingerprint).await;
+pub async fn ack_if_connected(connection: &mut Connection, fingerprint: &str) {
+    if connection.is_connected() {
+        let _ack_result = ack(connection, fingerprint).await;
     }
 }
 
@@ -119,8 +118,9 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
             let fingerprint = pki::csr::compute_fingerprint(&csr_pem)?;
 
             console.line(Role::Info, "Submitting certificate request...")?;
-            let (mut client, server_fp) = connector::connect_tls_insecure(endpoint).await?;
-            let _submitted = submit_csr(&mut client, csr_pem)
+            let (client, server_fp) = connector::connect_tls_insecure(endpoint).await?;
+            let mut connection = Connection::client(client);
+            let _submitted = submit_csr(&mut connection, csr_pem)
                 .await
                 .context("Failed to submit CSR")?;
 
@@ -159,14 +159,10 @@ async fn wait_for_approval(
     console: &Console,
 ) -> Result<()> {
     let spinner = console.spinner("Waiting for admin approval... (Ctrl+C to resume later)")?;
-    let session = Session::Pinned {
-        endpoint: endpoint.to_owned(),
-        server_fingerprint: server_fingerprint.to_owned(),
-    };
-    let mut client = None;
+    let mut connection = Connection::pinned(endpoint.to_owned(), server_fingerprint.to_owned());
 
     loop {
-        let status = match check_status(&mut client, &session, fingerprint).await {
+        let status = match check_status(&mut connection, fingerprint).await {
             Ok(Some(status)) => status,
             Ok(None) => {
                 tokio::time::sleep(POLL_INTERVAL).await;
@@ -194,7 +190,7 @@ async fn wait_for_approval(
                 );
                 config.save()?;
 
-                ack_if_connected(&mut client, fingerprint).await;
+                ack_if_connected(&mut connection, fingerprint).await;
 
                 console.line(
                     Role::Accent,

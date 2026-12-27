@@ -4,16 +4,16 @@ pub mod reboot;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Error as AnyhowError, Result};
-use api::error::{ApiError, Code};
+use anyhow::{Context as _, Result};
+use api::error::ApiError;
 use api::provision::install::{Event, Plan, PlanRequest, Request as InstallRequest};
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 use tui::live::steps::Steps;
 
 use super::Failure;
-use crate::client::connection::Session;
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -42,13 +42,14 @@ pub struct Options {
 ///
 /// Returns an error when the plan, stream, context save, or reboot wait fails.
 pub async fn handle(
-    client: &mut Client,
+    connection: &mut Connection,
     options: Options,
     server_endpoint: &str,
+    client_config: &mut ClientConfig,
     console: &Console,
 ) -> Result<()> {
     let config = read_config(&options.config)?;
-    let plan = request_plan(client, &config, &options).await?;
+    let plan = request_plan(connection, &config, &options).await?;
 
     plan::print(&plan, console)?;
 
@@ -58,7 +59,16 @@ pub async fn handle(
         return Ok(());
     }
 
-    install(client, &plan, config, &options, server_endpoint, console).await
+    install(
+        connection,
+        &plan,
+        config,
+        &options,
+        server_endpoint,
+        client_config,
+        console,
+    )
+    .await
 }
 
 fn read_config(path: &Path) -> Result<String> {
@@ -83,48 +93,32 @@ fn read_config(path: &Path) -> Result<String> {
     Ok(raw)
 }
 
-async fn request_plan(client: &mut Client, config: &str, options: &Options) -> Result<Plan> {
+async fn request_plan(
+    connection: &mut Connection,
+    config: &str,
+    options: &Options,
+) -> Result<Plan> {
     let body = PlanRequest {
         config: config.to_owned(),
         force: options.force,
         allow_system_disk: options.allow_system_disk,
     };
+    let client = connection.connect().await?;
+
     provision::plan_install(client, &body, REQUEST_TIMEOUT)
         .await
-        .map_err(plan_error)
-}
-
-fn plan_error(error: ApiError) -> AnyhowError {
-    match error.code() {
-        Code::FailedPrecondition => {
-            Failure::preflight(format!("Install preflight failed: {}", error.message())).into()
-        }
-        Code::InvalidRequest => Failure::usage(error.message().to_owned()).into(),
-        Code::Unauthenticated
-        | Code::PermissionDenied
-        | Code::NotFound
-        | Code::MethodNotAllowed
-        | Code::AlreadyExists
-        | Code::Conflict
-        | Code::NotInstalled
-        | Code::RequestTooLarge
-        | Code::UnsupportedMediaType
-        | Code::Unimplemented
-        | Code::Unavailable
-        | Code::Timeout
-        | Code::Internal => AnyhowError::new(error),
-    }
+        .map_err(plan::classify)
 }
 
 async fn install(
-    client: &mut Client,
+    connection: &mut Connection,
     plan: &Plan,
     config: String,
     options: &Options,
     server_endpoint: &str,
+    client_config: &mut ClientConfig,
     console: &Console,
 ) -> Result<()> {
-    let mut client_config = ClientConfig::load()?;
     let (key_pem, csr_pem) = pki::csr::generate("muak-admin", "Muak")?;
 
     let body = InstallRequest {
@@ -141,7 +135,7 @@ async fn install(
     let steps = console.steps()?;
 
     let result =
-        tokio::time::timeout(REQUEST_TIMEOUT, consume_install(client, &body, &steps)).await;
+        tokio::time::timeout(REQUEST_TIMEOUT, consume_install(connection, &body, &steps)).await;
     let result = match result {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
@@ -156,8 +150,7 @@ async fn install(
         }
     };
 
-    let msg = format!("Successfully installed Muak to {target_disk}");
-    steps.complete(&msg);
+    steps.complete(format!("Successfully installed Muak to {target_disk}"));
 
     let context_name = if result.server_name.is_empty() {
         "default"
@@ -176,25 +169,29 @@ async fn install(
     client_config.set_current(&actual_name)?;
     client_config.save()?;
 
-    let session = Session::Context(ctx);
-    let reboot_result = reboot::wait(&session, &steps).await;
+    let mut reboot_connection = Connection::context(ctx);
+    let reboot_result = reboot::wait(&mut reboot_connection, &steps).await;
     steps.finish()?;
     reboot_result?;
 
-    let msg = format!("Context '{actual_name}' added and set as current.");
-    console.success(&msg)?;
+    console.success(&format!(
+        "Context '{actual_name}' added and set as current."
+    ))?;
 
     Ok(())
 }
 
 async fn consume_install(
-    client: &mut Client,
+    connection: &mut Connection,
     body: &InstallRequest,
     steps: &Steps,
 ) -> Result<Completion> {
-    let response = provision::install(client, body)
-        .await
-        .context("Failed to send install request")?;
+    let response = {
+        let client = connection.connect().await?;
+        provision::install(client, body)
+            .await
+            .context("Failed to send install request")?
+    };
     let mut lines = api_http::ndjson::expect(response).await?;
     let mut result: Option<Completion> = None;
 
@@ -235,28 +232,10 @@ mod tests {
 
     use super::*;
 
-    fn failure_code(error: &AnyhowError) -> Option<i32> {
-        error.downcast_ref::<Failure>().map(Failure::code)
-    }
-
     #[test]
     fn install_timeout_is_ten_minutes() {
         // ARRANGE / ACT / ASSERT
         assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(600));
-    }
-
-    #[test]
-    fn plan_error_maps_preflight_usage_and_other_errors() {
-        // ARRANGE
-        let preflight = plan_error(ApiError::failed_precondition("Use --allow-system-disk"));
-        let usage = plan_error(ApiError::invalid_request("bad config"));
-        let other = plan_error(ApiError::internal("boom"));
-
-        // ASSERT
-        assert_eq!(failure_code(&preflight), Some(3_i32));
-        assert!(preflight.to_string().contains("Install preflight failed"));
-        assert_eq!(failure_code(&usage), Some(2_i32));
-        assert!(other.downcast_ref::<ApiError>().is_some());
     }
 
     #[test]

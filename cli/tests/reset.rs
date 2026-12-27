@@ -13,6 +13,7 @@ mod tests {
     use config::user::{ClientConfig, ServerContext};
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl::client::connection::Connection;
     use muakctl::commands::reset::{config_installed, handle};
     use tui::console::Console;
     use tui::output::Flags;
@@ -160,6 +161,31 @@ mod tests {
             Some(Code::Internal)
         );
         server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn late_connect_failure_keeps_reset_request_context() {
+        // ARRANGE
+        let context = ServerContext {
+            endpoint: "127.0.0.1:1".to_owned(),
+            ca: None,
+            crt: None,
+            key: None,
+        };
+        let mut connection = Connection::context(context);
+        let console = Console::detect(Flags::default());
+
+        // ACT
+        let error = handle(&mut connection, false, true, None, &console)
+            .await
+            .expect_err("connect failure must error");
+
+        // ASSERT
+        assert!(
+            error
+                .to_string()
+                .contains("Failed to send factory reset request")
+        );
     }
 
     #[tokio::test]

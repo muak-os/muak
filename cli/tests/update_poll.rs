@@ -16,7 +16,6 @@ mod tests {
     use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
-    use muakctl::client::connection::Session;
     use muakctl::commands::update::poll::{
         Outcome, status as poll_status, wait_for_completion_with,
     };
@@ -118,8 +117,9 @@ mod tests {
     async fn outcome_for(status: Status, reason: Option<&'static str>) -> Outcome {
         let steps = quiet_steps();
         let server = MockHttpServer::start(state_handler(status, reason));
-        let session = Session::Client(server.connect().await);
-        let outcome = poll_status(&session, "update-1", &steps, Duration::from_secs(1)).await;
+        let mut connection = server.connect().await;
+        let outcome =
+            poll_status(&mut connection, "update-1", &steps, Duration::from_secs(1)).await;
         let _finished = steps.finish();
         server.shutdown().await;
 
@@ -149,10 +149,16 @@ mod tests {
         // ARRANGE
         let steps = quiet_steps();
         let server = MockHttpServer::start(stalled_handler);
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
 
         // ACT
-        let outcome = poll_status(&session, "update-1", &steps, Duration::from_millis(50)).await;
+        let outcome = poll_status(
+            &mut connection,
+            "update-1",
+            &steps,
+            Duration::from_millis(50),
+        )
+        .await;
 
         // ASSERT
         assert!(matches!(
@@ -177,12 +183,12 @@ mod tests {
             },
         ];
         let server = MockHttpServer::start(sequence_handler(states));
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
         let steps = quiet_steps();
 
         // ACT
         let result = wait_for_completion_with(
-            &session,
+            &mut connection,
             "update-1",
             steps,
             Duration::from_secs(1),
@@ -199,12 +205,12 @@ mod tests {
     async fn wait_for_completion_fails_on_rollback() {
         // ARRANGE
         let server = MockHttpServer::start(state_handler(Status::RolledBack, Some("boot failed")));
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
         let steps = quiet_steps();
 
         // ACT
         let error = wait_for_completion_with(
-            &session,
+            &mut connection,
             "update-1",
             steps,
             Duration::from_secs(1),
@@ -222,12 +228,12 @@ mod tests {
     async fn wait_for_completion_times_out_while_unknown() {
         // ARRANGE
         let server = MockHttpServer::start(state_handler(Status::Unknown, None));
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
         let steps = quiet_steps();
 
         // ACT
         let error = wait_for_completion_with(
-            &session,
+            &mut connection,
             "update-1",
             steps,
             Duration::from_millis(40),

@@ -1,16 +1,22 @@
 use anyhow::Result;
 use api::vm::StopRequest;
-use api_http::client::{Client, vm};
+use api_http::client::vm;
 use tui::console::Console;
 
 use super::REQUEST_TIMEOUT;
+use crate::client::connection::Connection;
 
 /// Starts a VM.
 ///
 /// # Errors
 ///
 /// Returns an error when the API request fails.
-pub async fn handle_start(client: &mut Client, vm_id: String, console: &Console) -> Result<()> {
+pub async fn handle_start(
+    connection: &mut Connection,
+    vm_id: String,
+    console: &Console,
+) -> Result<()> {
+    let client = connection.connect().await?;
     vm::start(client, &vm_id, REQUEST_TIMEOUT).await?;
     console.success(&format!("Started VM: {vm_id}"))?;
 
@@ -23,12 +29,13 @@ pub async fn handle_start(client: &mut Client, vm_id: String, console: &Console)
 ///
 /// Returns an error when the API request fails.
 pub async fn handle_stop(
-    client: &mut Client,
+    connection: &mut Connection,
     vm_id: String,
     force: bool,
     console: &Console,
 ) -> Result<()> {
     let request = StopRequest { force };
+    let client = connection.connect().await?;
     vm::stop(client, &vm_id, &request, REQUEST_TIMEOUT).await?;
     console.success(&format!("Stopped VM: {vm_id}"))?;
 
@@ -40,7 +47,12 @@ pub async fn handle_stop(
 /// # Errors
 ///
 /// Returns an error when the API request fails.
-pub async fn handle_delete(client: &mut Client, vm_id: String, console: &Console) -> Result<()> {
+pub async fn handle_delete(
+    connection: &mut Connection,
+    vm_id: String,
+    console: &Console,
+) -> Result<()> {
+    let client = connection.connect().await?;
     vm::delete(client, &vm_id, REQUEST_TIMEOUT).await?;
     console.success(&format!("Deleted VM: {vm_id}"))?;
 

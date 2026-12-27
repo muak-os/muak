@@ -6,11 +6,13 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::provision::disks::{Info as DiskInfo, List, Partition as PartitionInfo};
-use api_http::client::{Client, disks};
+use api_http::client::disks;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
+
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -49,20 +51,21 @@ pub enum Action {
 ///
 /// Returns an error when a request fails or output cannot be written.
 pub async fn handle(
-    client: &mut Client,
+    connection: &mut Connection,
     action: Option<Action>,
     wide: bool,
     console: &Console,
 ) -> Result<()> {
     match dispatch(action) {
-        Action::List => list(client, wide, console).await,
-        Action::Show { id } => show::detail(client, &id, console).await,
-        Action::Wipe(args) => wipe::handle(client, args, console).await,
+        Action::List => list(connection, wide, console).await,
+        Action::Show { id } => show::detail(connection, &id, console).await,
+        Action::Wipe(args) => wipe::handle(connection, args, console).await,
     }
 }
 
 /// Fetches the disk inventory from the provisioning service.
-pub(crate) async fn fetch(client: &mut Client) -> Result<Vec<DiskInfo>> {
+pub(crate) async fn fetch(connection: &mut Connection) -> Result<Vec<DiskInfo>> {
+    let client = connection.connect().await?;
     let List { disks } = disks::list(client, REQUEST_TIMEOUT).await?;
 
     Ok(disks)
@@ -100,8 +103,8 @@ fn dispatch(action: Option<Action>) -> Action {
     action.unwrap_or(Action::List)
 }
 
-async fn list(client: &mut Client, wide: bool, console: &Console) -> Result<()> {
-    let disks = fetch(client).await?;
+async fn list(connection: &mut Connection, wide: bool, console: &Console) -> Result<()> {
+    let disks = fetch(connection).await?;
 
     if disks.is_empty() {
         console.line(Role::Warn, "No disks found")?;

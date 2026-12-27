@@ -1,12 +1,16 @@
-//! Rendering of the resolved install plan.
+//! Rendering and error classification of the resolved install plan.
 
 use std::io::Result as IoResult;
 
+use anyhow::Error as AnyhowError;
+use api::error::{ApiError, Code};
 use api::provision::disks::Info as DiskInfo;
 use api::provision::install::{Plan, PlannedPartition};
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
+
+use crate::commands::Failure;
 
 const DISK_COLUMNS: [&str; 7] = ["ROLE", "DEVICE", "SIZE", "SERIAL", "WWID", "MODEL", "WIPE"];
 const PARTITION_COLUMNS: [&str; 4] = ["DISK", "ROLE", "NAME", "SIZE"];
@@ -30,6 +34,29 @@ pub(crate) fn print(plan: &Plan, console: &Console) -> IoResult<()> {
 /// Returns the device path of the system disk, for operator messages.
 pub(crate) fn system_path(plan: &Plan) -> &str {
     system_disk(plan).map_or("unknown disk", |disk| &disk.path)
+}
+
+/// Maps install plan API errors to command failures and exit codes.
+pub(super) fn classify(error: ApiError) -> AnyhowError {
+    match error.code() {
+        Code::FailedPrecondition => {
+            Failure::preflight(format!("Install preflight failed: {}", error.message())).into()
+        }
+        Code::InvalidRequest => Failure::usage(error.message().to_owned()).into(),
+        Code::Unauthenticated
+        | Code::PermissionDenied
+        | Code::NotFound
+        | Code::MethodNotAllowed
+        | Code::AlreadyExists
+        | Code::Conflict
+        | Code::NotInstalled
+        | Code::RequestTooLarge
+        | Code::UnsupportedMediaType
+        | Code::Unimplemented
+        | Code::Unavailable
+        | Code::Timeout
+        | Code::Internal => AnyhowError::new(error),
+    }
 }
 
 const fn system_disk(plan: &Plan) -> Option<&DiskInfo> {
@@ -224,5 +251,25 @@ mod tests {
 
         // ASSERT
         assert_eq!(path, "/dev/sda");
+    }
+
+    #[test]
+    fn classify_maps_preflight_usage_and_other_errors() {
+        // ARRANGE
+        let preflight = classify(ApiError::failed_precondition("Use --allow-system-disk"));
+        let usage = classify(ApiError::invalid_request("bad config"));
+        let other = classify(ApiError::internal("boom"));
+
+        // ACT / ASSERT
+        assert_eq!(
+            preflight.downcast_ref::<Failure>().map(Failure::code),
+            Some(3_i32)
+        );
+        assert!(preflight.to_string().contains("Install preflight failed"));
+        assert_eq!(
+            usage.downcast_ref::<Failure>().map(Failure::code),
+            Some(2_i32)
+        );
+        assert!(other.downcast_ref::<ApiError>().is_some());
     }
 }

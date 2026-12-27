@@ -2,16 +2,17 @@
 
 use anyhow::{Error as AnyhowError, Result};
 use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
-use api_http::client::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 
+use crate::client::connection::Connection;
+
 const PARTITION_COLUMNS: [&str; 5] = ["DEVICE", "GPT NAME", "FS", "SIZE", "MOUNT"];
 
 /// Shows the detail view of the disk matching `id`.
-pub(crate) async fn detail(client: &mut Client, id: &str, console: &Console) -> Result<()> {
-    let disks = super::fetch(client).await?;
+pub(crate) async fn detail(connection: &mut Connection, id: &str, console: &Console) -> Result<()> {
+    let disks = super::fetch(connection).await?;
     let disk = find(&disks, id).ok_or_else(|| not_found(&disks, id))?;
 
     console.table(&fields_table(disk))?;

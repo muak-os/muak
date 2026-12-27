@@ -2,11 +2,12 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::vm::{Config, CreateRequest, CreateResponse};
-use api_http::client::{Client, vm};
+use api_http::client::vm;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
 use super::{REQUEST_TIMEOUT, spec};
+use crate::client::connection::Connection;
 use crate::client::upload;
 
 pub(super) const CREATE_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -39,7 +40,7 @@ pub struct VmSpec {
 ///
 /// Returns an error when validation fails, the API request fails, or file
 /// upload fails.
-pub async fn handle(client: &mut Client, args: VmSpec, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, args: VmSpec, console: &Console) -> Result<()> {
     let kernel = spec::validate_kernel(args.kernel.as_deref())?;
     spec::validate_initrd(args.initrd.as_deref())?;
     spec::validate_disks(&args.disk)?;
@@ -50,10 +51,10 @@ pub async fn handle(client: &mut Client, args: VmSpec, console: &Console) -> Res
 
     let steps = console.steps()?;
 
-    let vm_id = provision(client, config, &args.name, &steps).await?;
+    let vm_id = provision(connection, config, &args.name, &steps).await?;
 
     if let Err(e) = upload_vm_files(
-        client,
+        connection,
         &vm_id,
         &kernel,
         args.initrd.as_deref(),
@@ -64,15 +65,15 @@ pub async fn handle(client: &mut Client, args: VmSpec, console: &Console) -> Res
     {
         steps.fail(format!("Upload failed: {e}"));
         let _finish_result = steps.finish();
-        cleanup_vm(client, &vm_id, console).await;
+        cleanup_vm(connection, &vm_id, console).await;
 
         return Err(e);
     }
 
-    if let Err(e) = start_vm(client, &vm_id, &steps).await {
+    if let Err(e) = start_vm(connection, &vm_id, &steps).await {
         steps.fail(format!("Start failed: {e}"));
         let _finish_result = steps.finish();
-        cleanup_vm(client, &vm_id, console).await;
+        cleanup_vm(connection, &vm_id, console).await;
 
         return Err(e);
     }
@@ -84,13 +85,14 @@ pub async fn handle(client: &mut Client, args: VmSpec, console: &Console) -> Res
 
 // Creates VM on the server and returns VM ID.
 async fn provision(
-    client: &mut Client,
+    connection: &mut Connection,
     config: Config,
     name: &str,
     steps: &Steps,
 ) -> Result<String> {
     steps.start(format!("Creating VM '{name}'..."));
 
+    let client = connection.connect().await?;
     let response: CreateResponse =
         match vm::create(client, &CreateRequest { config }, CREATE_TIMEOUT).await {
             Ok(response) => response,
@@ -111,34 +113,34 @@ async fn provision(
 
 // Uploads kernel, initrd, and disk files to the VM.
 async fn upload_vm_files(
-    client: &mut Client,
+    connection: &mut Connection,
     vm_id: &str,
     kernel: &str,
     initrd: Option<&str>,
     disks: &[String],
     steps: &Steps,
 ) -> Result<()> {
-    upload_kernel(client, vm_id, kernel, steps).await?;
+    upload_kernel(connection, vm_id, kernel, steps).await?;
 
     if let Some(initrd_path) = initrd {
-        upload_initrd(client, vm_id, initrd_path, steps).await?;
+        upload_initrd(connection, vm_id, initrd_path, steps).await?;
     }
 
-    upload_disks(client, vm_id, disks, steps).await?;
+    upload_disks(connection, vm_id, disks, steps).await?;
 
     Ok(())
 }
 
 // Uploads kernel file to the VM.
 async fn upload_kernel(
-    client: &mut Client,
+    connection: &mut Connection,
     vm_id: &str,
     kernel: &str,
     steps: &Steps,
 ) -> Result<()> {
     steps.start(format!("Uploading kernel: {kernel}"));
 
-    match upload::upload(client, kernel, vm_id, Some("kernel")).await {
+    match upload::upload(connection, kernel, vm_id, Some("kernel")).await {
         Ok(remote_path) => {
             steps.complete(format!("Uploaded kernel to: {remote_path}"));
 
@@ -154,14 +156,14 @@ async fn upload_kernel(
 
 // Uploads initrd file to the VM.
 async fn upload_initrd(
-    client: &mut Client,
+    connection: &mut Connection,
     vm_id: &str,
     initrd_path: &str,
     steps: &Steps,
 ) -> Result<()> {
     steps.start(format!("Uploading initrd: {initrd_path}"));
 
-    match upload::upload(client, initrd_path, vm_id, Some("initrd")).await {
+    match upload::upload(connection, initrd_path, vm_id, Some("initrd")).await {
         Ok(remote_path) => {
             steps.complete(format!("Uploaded initrd to: {remote_path}"));
 
@@ -177,7 +179,7 @@ async fn upload_initrd(
 
 // Uploads all disk files to the VM.
 async fn upload_disks(
-    client: &mut Client,
+    connection: &mut Connection,
     vm_id: &str,
     disks: &[String],
     steps: &Steps,
@@ -186,7 +188,7 @@ async fn upload_disks(
         let target_name = format!("disk{i}");
         steps.start(format!("Uploading disk: {disk_path}"));
 
-        match upload::upload(client, disk_path, vm_id, Some(&target_name)).await {
+        match upload::upload(connection, disk_path, vm_id, Some(&target_name)).await {
             Ok(remote_path) => {
                 steps.complete(format!("Uploaded disk to: {remote_path}"));
             }
@@ -202,9 +204,10 @@ async fn upload_disks(
 }
 
 // Starts the VM after files are uploaded.
-async fn start_vm(client: &mut Client, vm_id: &str, steps: &Steps) -> Result<()> {
+async fn start_vm(connection: &mut Connection, vm_id: &str, steps: &Steps) -> Result<()> {
     steps.start(format!("Starting VM {vm_id}..."));
 
+    let client = connection.connect().await?;
     match vm::start(client, vm_id, CREATE_TIMEOUT).await {
         Ok(()) => {
             steps.complete(format!("Started VM: {vm_id}"));
@@ -221,7 +224,13 @@ async fn start_vm(client: &mut Client, vm_id: &str, steps: &Steps) -> Result<()>
 }
 
 // Cleans up VM on failure.
-async fn cleanup_vm(client: &mut Client, vm_id: &str, console: &Console) {
+async fn cleanup_vm(connection: &mut Connection, vm_id: &str, console: &Console) {
+    let Ok(client) = connection.connect().await else {
+        drop(console.warn("Failed to clean up VM: connection unavailable"));
+
+        return;
+    };
+
     if let Err(error) = vm::delete(client, vm_id, REQUEST_TIMEOUT).await {
         drop(console.warn(&format!("Failed to clean up VM: {error}")));
     }

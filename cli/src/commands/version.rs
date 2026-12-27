@@ -3,15 +3,19 @@
 use core::time::Duration;
 
 use anyhow::Result;
-use api_http::client::{Client, system};
+use api_http::client::system;
 use config::version::CompatibilityStatus;
 use tui::console::Console;
 use tui::style::Role;
 
+use crate::client::connection::Connection;
+
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Fetches the server version string over HTTP/2 JSON.
-pub async fn fetch_server(client: &mut Client) -> Option<String> {
+pub async fn fetch_server(connection: &mut Connection) -> Option<String> {
+    let client = connection.connect().await.ok()?;
+
     system::version(client, REQUEST_TIMEOUT)
         .await
         .ok()
@@ -23,7 +27,7 @@ pub async fn fetch_server(client: &mut Client) -> Option<String> {
 /// # Errors
 ///
 /// Returns an error when output cannot be written.
-pub async fn handle(client: &mut Client, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, console: &Console) -> Result<()> {
     let client_ver = env!("CARGO_PKG_VERSION");
     console.write(&format!(
         "{} {}\n",
@@ -31,7 +35,7 @@ pub async fn handle(client: &mut Client, console: &Console) -> Result<()> {
         client_ver
     ))?;
 
-    match fetch_server(client).await {
+    match fetch_server(connection).await {
         None => {
             console
                 .warn("server does not support version reporting (consider updating the server)")?;

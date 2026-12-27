@@ -2,11 +2,12 @@
 
 use anyhow::{Context as _, Result};
 use api::provision::config::{History, HistoryEntry};
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::{Cell, Table};
 
+use crate::client::connection::Connection;
 use crate::commands::config::REQUEST_TIMEOUT;
 use crate::format::time;
 
@@ -15,7 +16,8 @@ use crate::format::time;
 /// # Errors
 ///
 /// Returns an error when the request fails or output cannot be written.
-pub async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
+pub async fn history(connection: &mut Connection, limit: u32, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let History { entries } = provision::config_history(client, limit, REQUEST_TIMEOUT).await?;
 
     if entries.is_empty() {
@@ -43,20 +45,20 @@ pub async fn history(client: &mut Client, limit: u32, console: &Console) -> Resu
 }
 
 pub(crate) async fn diff(
-    client: &mut Client,
+    connection: &mut Connection,
     from: Option<String>,
     to: Option<String>,
     console: &Console,
 ) -> Result<()> {
     let (from, to) = match (from, to) {
         (Some(from_id), Some(to_id)) => {
-            let before = super::fetch_snapshot(client, &from_id).await?;
-            let after = super::fetch_snapshot(client, &to_id).await?;
+            let before = super::fetch_snapshot(connection, &from_id).await?;
+            let after = super::fetch_snapshot(connection, &to_id).await?;
 
             (before, after)
         }
         (None, Some(to_id)) => {
-            let entries = fetch_history(client).await?;
+            let entries = fetch_history(connection).await?;
             let predecessor = entries
                 .iter()
                 .skip_while(|entry| entry.update_id != to_id)
@@ -64,8 +66,8 @@ pub(crate) async fn diff(
                 .map(|entry| entry.update_id.as_str());
 
             if let Some(prev) = predecessor {
-                let before = super::fetch_snapshot(client, prev).await?;
-                let after = super::fetch_snapshot(client, &to_id).await?;
+                let before = super::fetch_snapshot(connection, prev).await?;
+                let after = super::fetch_snapshot(connection, &to_id).await?;
 
                 (before, after)
             } else {
@@ -103,7 +105,8 @@ pub(crate) async fn diff(
     Ok(())
 }
 
-async fn fetch_history(client: &mut Client) -> Result<Vec<HistoryEntry>> {
+async fn fetch_history(connection: &mut Connection) -> Result<Vec<HistoryEntry>> {
+    let client = connection.connect().await?;
     let History { entries } = provision::config_history(client, 0, REQUEST_TIMEOUT).await?;
 
     Ok(entries)

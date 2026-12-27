@@ -6,7 +6,7 @@ use api::error::{ApiError, Code};
 use api_http::client::provision;
 use tokio::time::Instant;
 
-use crate::client::connection::Session;
+use crate::client::connection::Connection;
 
 /// Default timeout covering apply request headers and response body.
 pub(crate) const APPLY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -23,7 +23,7 @@ pub enum Outcome {
 }
 
 /// Sends the apply request and classifies the result by response receipt.
-pub async fn trigger(session: &Session, update_id: &str, timeout: Duration) -> Outcome {
+pub async fn trigger(connection: &mut Connection, update_id: &str, timeout: Duration) -> Outcome {
     let start = Instant::now();
     let remaining = || timeout.saturating_sub(start.elapsed());
     let request = match provision::apply_update_request(update_id) {
@@ -31,7 +31,7 @@ pub async fn trigger(session: &Session, update_id: &str, timeout: Duration) -> O
         Err(error) => return Outcome::Failed(error),
     };
 
-    let mut client = match tokio::time::timeout(remaining(), session.connect()).await {
+    let client = match tokio::time::timeout(remaining(), connection.connect()).await {
         Err(_elapsed) => return Outcome::AssumeReboot("timed out".to_owned()),
         Ok(Err(error)) => return Outcome::AssumeReboot(format!("{error:#}")),
         Ok(Ok(client)) => client,

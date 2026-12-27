@@ -17,13 +17,14 @@ pub mod update;
 pub mod version;
 pub mod vm;
 
+use std::path::PathBuf;
+
 use ::config::user::ClientConfig;
 use anyhow::Result;
-use api_http::client::Client;
 pub(crate) use failure::Failure;
 use tui::console::Console;
 
-use crate::client::connection::{self, Session};
+use crate::client::connection::{self, ResolvedHttp};
 use crate::commands::install::Options;
 use crate::{Cli, Commands};
 
@@ -34,38 +35,54 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     }
 
     let skip_preflight = cli.skip_version_check || matches!(cli.command, Commands::Version);
-    let (client, endpoint, context_name) =
-        connection::resolve_http(&cli, skip_preflight, console).await?;
+    let resolved = connection::resolve_http(&cli, skip_preflight, console).await?;
 
-    handle_http_cmd(cli, client, endpoint, context_name, console).await
+    handle_http_cmd(cli, resolved, console).await
 }
 
-async fn handle_http_cmd(
-    cli: Cli,
-    mut client: Client,
-    endpoint: String,
-    context_name: Option<String>,
-    console: &Console,
-) -> Result<()> {
+async fn handle_http_cmd(cli: Cli, mut resolved: ResolvedHttp, console: &Console) -> Result<()> {
     match cli.command {
         Commands::Logs {
             service,
             tail,
             follow,
             level,
-        } => logs::handle(&mut client, service, tail, follow, level, console).await,
-        Commands::Dmesg { follow } => dmesg::handle(&mut client, follow, console).await,
+        } => {
+            logs::handle(
+                &mut resolved.connection,
+                service,
+                tail,
+                follow,
+                level,
+                console,
+            )
+            .await
+        }
+        Commands::Dmesg { follow } => {
+            dmesg::handle(&mut resolved.connection, follow, console).await
+        }
         Commands::Service { action, name } => {
-            service::handle(&mut client, service::action(action, name), console).await
+            service::handle(
+                &mut resolved.connection,
+                service::action(action, name),
+                console,
+            )
+            .await
         }
         Commands::Auth { action } => {
             let action = action.ok_or_else(|| anyhow::anyhow!("Auth action missing"))?;
 
-            auth::handle(&mut client, action, console).await
+            auth::handle(&mut resolved.connection, action, console).await
         }
-        Commands::Config { action } => config::handle(&mut client, action, console).await,
-        Commands::Rollback { action } => rollback::handle(&mut client, action, console).await,
-        Commands::Security { action } => security::handle(&mut client, action, console).await,
+        Commands::Config { action } => {
+            config::handle(&mut resolved.connection, action, console).await
+        }
+        Commands::Rollback { action } => {
+            rollback::handle(&mut resolved.connection, action, console).await
+        }
+        Commands::Security { action } => {
+            security::handle(&mut resolved.connection, action, console).await
+        }
         Commands::Install {
             force,
             config,
@@ -79,44 +96,76 @@ async fn handle_http_cmd(
                 allow_system_disk,
             };
 
-            install::handle(&mut client, options, &endpoint, console).await
+            handle_install(&mut resolved, options, console).await
         }
         Commands::Update {
             version,
             config: config_path,
             force,
             offline,
-        } => {
-            let ctx_name = context_name.ok_or_else(|| {
-                anyhow::anyhow!(
-                    "'update' requires an installed system and cannot be used in maintenance mode!"
-                )
-            })?;
-            let config = ClientConfig::load()?;
-            let mut ctx = config
-                .get_context(&ctx_name)
-                .ok_or_else(|| anyhow::anyhow!("Context '{ctx_name}' not found."))?
-                .clone();
-            ctx.endpoint = endpoint;
-
-            update::handle(
-                &Session::Context(ctx),
-                version,
-                config_path,
-                force,
-                offline,
+        } => handle_update(&mut resolved, version, config_path, force, offline, console).await,
+        Commands::Disks { action, wide } => {
+            disks::handle(&mut resolved.connection, action, wide, console).await
+        }
+        Commands::Reset { dry_run, yes } => {
+            reset::handle(
+                &mut resolved.connection,
+                dry_run,
+                yes,
+                resolved.context_name,
                 console,
             )
             .await
         }
-        Commands::Disks { action, wide } => disks::handle(&mut client, action, wide, console).await,
-        Commands::Reset { dry_run, yes } => {
-            reset::handle(&mut client, dry_run, yes, context_name, console).await
-        }
-        Commands::Reboot => power::reboot(&mut client, console).await,
-        Commands::Shutdown { yes } => power::shutdown(&mut client, console, yes).await,
-        Commands::Version => version::handle(&mut client, console).await,
-        Commands::Vm { action } => vm::handle(&mut client, action, console).await,
+        Commands::Reboot => power::reboot(&mut resolved.connection, console).await,
+        Commands::Shutdown { yes } => power::shutdown(&mut resolved.connection, console, yes).await,
+        Commands::Version => version::handle(&mut resolved.connection, console).await,
+        Commands::Vm { action } => vm::handle(&mut resolved.connection, action, console).await,
         Commands::Context { .. } => anyhow::bail!("Command not handled"),
     }
+}
+
+async fn handle_install(
+    resolved: &mut ResolvedHttp,
+    options: Options,
+    console: &Console,
+) -> Result<()> {
+    let mut config = match resolved.config.take() {
+        Some(config) => config,
+        None => ClientConfig::load()?,
+    };
+
+    install::handle(
+        &mut resolved.connection,
+        options,
+        &resolved.endpoint,
+        &mut config,
+        console,
+    )
+    .await
+}
+
+async fn handle_update(
+    resolved: &mut ResolvedHttp,
+    version: Option<String>,
+    config_path: Option<PathBuf>,
+    force: bool,
+    offline: bool,
+    console: &Console,
+) -> Result<()> {
+    if resolved.context_name.is_none() {
+        anyhow::bail!(
+            "'update' requires an installed system and cannot be used in maintenance mode!"
+        );
+    }
+
+    update::handle(
+        &mut resolved.connection,
+        version,
+        config_path,
+        force,
+        offline,
+        console,
+    )
+    .await
 }

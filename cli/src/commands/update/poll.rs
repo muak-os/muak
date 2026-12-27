@@ -8,7 +8,7 @@ use api::provision::update::Status;
 use api_http::client::provision;
 use tui::live::steps::Steps;
 
-use crate::client::connection::Session;
+use crate::client::connection::Connection;
 
 const UNKNOWN_WARN_THRESHOLD: u32 = 30;
 const POLL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -77,7 +77,7 @@ impl PollFeedback {
 ///
 /// Returns an error when the update fails or the deadline expires.
 pub async fn wait_for_completion_with(
-    session: &Session,
+    connection: &mut Connection,
     update_id: &str,
     steps: Steps,
     deadline: Duration,
@@ -102,7 +102,7 @@ pub async fn wait_for_completion_with(
             ));
         }
 
-        match status(session, update_id, &steps, POLL_TIMEOUT).await {
+        match status(connection, update_id, &steps, POLL_TIMEOUT).await {
             Outcome::Done => {
                 steps.finish()?;
 
@@ -125,25 +125,34 @@ pub async fn wait_for_completion_with(
 
 /// Polls the update status once and classifies the result.
 pub async fn status(
-    session: &Session,
+    connection: &mut Connection,
     update_id: &str,
     steps: &Steps,
     timeout_duration: Duration,
 ) -> Outcome {
     let exchange = async {
-        let mut client = session
+        let client = connection
             .connect()
             .await
             .map_err(|error| format!("connect failed: {error:#}"))?;
 
-        provision::update_status(&mut client, update_id, timeout_duration)
+        provision::update_status(client, update_id, timeout_duration)
             .await
             .map_err(|error| format!("status request failed: {error}"))
     };
-    let state = match tokio::time::timeout(timeout_duration, exchange).await {
+    let result = tokio::time::timeout(timeout_duration, exchange).await;
+    let state = match result {
         Ok(Ok(state)) => state,
-        Ok(Err(error)) => return Outcome::Unreachable(error),
-        Err(_elapsed) => return Outcome::Unreachable("status poll timed out".to_owned()),
+        Ok(Err(error)) => {
+            connection.disconnect();
+
+            return Outcome::Unreachable(error);
+        }
+        Err(_elapsed) => {
+            connection.disconnect();
+
+            return Outcome::Unreachable("status poll timed out".to_owned());
+        }
     };
 
     match state.status {
@@ -167,12 +176,12 @@ pub async fn status(
 
 /// Waits for an update to finish with the default deadline and poll interval.
 pub(crate) async fn wait_for_completion(
-    session: &Session,
+    connection: &mut Connection,
     update_id: &str,
     steps: Steps,
 ) -> Result<()> {
     wait_for_completion_with(
-        session,
+        connection,
         update_id,
         steps,
         Duration::from_mins(5),

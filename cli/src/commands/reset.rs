@@ -3,12 +3,13 @@ use core::time::Duration;
 use anyhow::{Context as _, Result};
 use api::error::Code;
 use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use config::user::ClientConfig;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 
+use crate::client::connection::Connection;
 use crate::commands::{consent, disks};
 
 const CONFIRM_PHRASE: &str = "FACTORY RESET";
@@ -41,7 +42,7 @@ impl Plan<'_> {
 ///
 /// Returns an error when the reset request fails or output cannot be written.
 pub async fn handle(
-    client: &mut Client,
+    connection: &mut Connection,
     dry_run: bool,
     yes: bool,
     context_name: Option<String>,
@@ -58,8 +59,8 @@ pub async fn handle(
     )?;
 
     if dry_run {
-        let installed = config_installed(client).await?;
-        let disks = disks::fetch(client).await?;
+        let installed = config_installed(connection).await?;
+        let disks = disks::fetch(connection).await?;
 
         return print_plan(&plan(&disks, installed, context_name.as_deref()), console);
     }
@@ -70,7 +71,16 @@ pub async fn handle(
 
     steps.start("Initiating factory reset...");
 
-    if let Err(error) = provision::reset(client, REQUEST_TIMEOUT).await {
+    let reset_result = async {
+        let client = connection.connect().await?;
+
+        provision::reset(client, REQUEST_TIMEOUT)
+            .await
+            .map_err(anyhow::Error::from)
+    }
+    .await;
+
+    if let Err(error) = reset_result {
         steps.fail("Factory reset failed");
         let _finish_result = steps.finish();
 
@@ -99,7 +109,8 @@ pub async fn handle(
 /// # Errors
 ///
 /// Returns an error when the config request fails for reasons other than not installed.
-pub async fn config_installed(client: &mut Client) -> Result<bool> {
+pub async fn config_installed(connection: &mut Connection) -> Result<bool> {
+    let client = connection.connect().await?;
     match provision::config(client, REQUEST_TIMEOUT).await {
         Ok(_document) => Ok(true),
         Err(error) if error.code() == Code::NotInstalled => Ok(false),

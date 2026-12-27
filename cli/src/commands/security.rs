@@ -2,10 +2,12 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::security::{SecureBootDeviation, SecureBootState, State};
-use api_http::client::{Client, system};
+use api_http::client::system;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
+
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -19,9 +21,10 @@ pub enum Action {
 /// # Errors
 ///
 /// Returns an error when the request fails or output cannot be written.
-pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::State => {
+            let client = connection.connect().await?;
             let state: State = system::security(client, REQUEST_TIMEOUT).await?;
 
             console.line(Role::Header, "Security State")?;

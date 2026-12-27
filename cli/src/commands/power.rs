@@ -3,9 +3,10 @@
 use core::time::Duration;
 
 use anyhow::{Context as _, Result};
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use tui::console::Console;
 
+use crate::client::connection::Connection;
 use crate::commands::consent;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -15,11 +16,12 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// # Errors
 ///
 /// Returns an error when the request fails or output cannot be written.
-pub async fn reboot(client: &mut Client, console: &Console) -> Result<()> {
+pub async fn reboot(connection: &mut Connection, console: &Console) -> Result<()> {
     let steps = console.steps()?;
 
     steps.start("Requesting reboot...");
 
+    let client = connection.connect().await?;
     match provision::reboot(client, REQUEST_TIMEOUT).await {
         Ok(()) => steps.complete("Reboot scheduled, the system will restart shortly"),
         Err(error) => {
@@ -40,13 +42,14 @@ pub async fn reboot(client: &mut Client, console: &Console) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error when the request fails, consent is declined, or output cannot be written.
-pub async fn shutdown(client: &mut Client, console: &Console, yes: bool) -> Result<()> {
+pub async fn shutdown(connection: &mut Connection, console: &Console, yes: bool) -> Result<()> {
     consent::confirm("Shutdown the system?", yes)?;
 
     let steps = console.steps()?;
 
     steps.start("Requesting shutdown...");
 
+    let client = connection.connect().await?;
     match provision::shutdown(client, REQUEST_TIMEOUT).await {
         Ok(()) => steps.complete("Shutdown scheduled, the system will power off shortly"),
         Err(error) => {

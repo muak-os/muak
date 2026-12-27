@@ -12,7 +12,7 @@ mod tests {
     use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
-    use muakctl::client::connection::{Session, is_transport_error};
+    use muakctl::client::connection::{Connection, is_transport_error};
     use muakctl::commands::auth::enroll::{ack, ack_if_connected, check_status, fetch_status};
     use tls_server::server::Acceptor;
     use tokio::net::{TcpListener, TcpStream};
@@ -54,8 +54,8 @@ mod tests {
 
     async fn assert_status_decodes(state: CsrState) {
         let server = MockHttpServer::start(state_handler(state.clone()));
-        let mut client = server.connect().await;
-        let actual = fetch_status(&mut client, "fp")
+        let mut connection = server.connect().await;
+        let actual = fetch_status(&mut connection, "fp")
             .await
             .expect("csr state fetch");
         assert_eq!(actual, state);
@@ -80,10 +80,10 @@ mod tests {
     async fn ack_uses_no_content_and_best_effort_callers_ignore_errors() {
         // ARRANGE
         let server = MockHttpServer::start(ack_handler);
-        let mut client = server.connect().await;
+        let mut connection = server.connect().await;
 
         // ACT
-        let result = ack(&mut client, "fp").await;
+        let result = ack(&mut connection, "fp").await;
 
         // ASSERT
         result.expect("ack should succeed");
@@ -94,12 +94,11 @@ mod tests {
     async fn ack_if_connected_ignores_ack_failures() {
         // ARRANGE
         let server = MockHttpServer::start(ack_failure_handler);
-        let client = server.connect().await;
-        let mut connected = Some(client);
+        let mut connection = server.connect().await;
 
         // ACT
-        ack_if_connected(&mut connected, "fp").await;
-        let still_connected = connected.is_some();
+        ack_if_connected(&mut connection, "fp").await;
+        let still_connected = connection.is_connected();
 
         // ASSERT
         assert!(still_connected);
@@ -192,26 +191,19 @@ mod tests {
             .expect("bind closed port");
         let closed_addr = closed.local_addr().expect("closed addr").to_string();
         drop(closed);
-        let closed_session = Session::Pinned {
-            endpoint: closed_addr,
-            server_fingerprint: pin.clone(),
-        };
-        let session = Session::Pinned {
-            endpoint: addr,
-            server_fingerprint: pin,
-        };
-        let mut client = None;
+        let mut closed_connection = Connection::pinned(closed_addr, pin.clone());
+        let mut connection = Connection::pinned(addr, pin);
 
         // ACT
-        let retry = check_status(&mut client, &closed_session, "fp").await;
-        let dropped_after_failure = client.is_none();
-        let connected = check_status(&mut client, &session, "fp").await;
+        let retry = check_status(&mut closed_connection, "fp").await;
+        let dropped_after_failure = !closed_connection.is_connected();
+        let connected = check_status(&mut connection, "fp").await;
 
         // ASSERT
         assert!(retry.expect("transport failure is retryable").is_none());
         assert!(dropped_after_failure);
         assert_eq!(connected.expect("status fetch"), Some(CsrState::Pending));
-        assert!(client.is_some());
+        assert!(connection.is_connected());
         server.abort();
     }
 }
