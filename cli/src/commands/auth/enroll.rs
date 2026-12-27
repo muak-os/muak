@@ -318,8 +318,8 @@ mod tests {
     #[tokio::test]
     async fn ack_if_connected_ignores_ack_failures() {
         // ARRANGE
-        let server = MockHttpServer::start(ack_failure_handler);
-        let client = server.connect().await;
+        let server = MockHttpServer::start(ack_failure_handler).expect("start mock server");
+        let client = server.connect().await.expect("connect mock server");
         let mut connected = Some(client);
 
         // ACT
