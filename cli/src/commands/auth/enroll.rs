@@ -6,7 +6,7 @@ use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
 use api::error::{ApiError, Code};
 use api::route::Method;
-use api_http::Client;
+use api_http::client::Client;
 use config::user::ClientConfig;
 use tui::console::Console;
 use tui::style::Role;
@@ -232,7 +232,7 @@ mod tests {
 
     use api::auth::CsrState;
     use api::error::{ApiError, Code};
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -249,7 +249,7 @@ mod tests {
             let (parts, _body) = request.into_parts();
             let method = parts.method.as_str();
             let ready_state =
-                || core::future::ready(api_http::json_response(StatusCode::OK, &state));
+                || core::future::ready(api_http::json::response(StatusCode::OK, &state));
 
             match (method, parts.uri.path()) {
                 ("GET", "/v1/auth/csrs/fp") => ready_state(),
@@ -264,7 +264,7 @@ mod tests {
 
         match (method, parts.uri.path()) {
             ("POST", "/v1/auth/enrollments/fp/ack") => {
-                core::future::ready(Ok(api_http::no_content()))
+                core::future::ready(Ok(api_http::json::no_content()))
             }
             (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }

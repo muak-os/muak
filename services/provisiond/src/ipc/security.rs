@@ -3,7 +3,7 @@
 use ::secureboot::{Mismatch, State as FirmwareState, Status as FirmwareStatus};
 use api::error::ApiError;
 use api::security::{SecureBootDeviation, SecureBootState, State};
-use api_http::Body;
+use api_http::body::Body;
 use firmware::variable::Store;
 use hyper::{Response, StatusCode};
 
@@ -19,7 +19,7 @@ pub(super) fn get() -> Result<Response<Body>, ApiError> {
         .secureboot;
     let ours = platform_key_matches(&store);
 
-    api_http::json_response(StatusCode::OK, &to_state(state, config_enabled, ours))
+    api_http::json::response(StatusCode::OK, &to_state(state, config_enabled, ours))
 }
 
 fn platform_key_matches<S: Store>(store: &S) -> bool {

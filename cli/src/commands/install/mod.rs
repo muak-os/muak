@@ -8,7 +8,7 @@ use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::{ApiError, Code};
 use api::provision::install::{Event, Plan, PlanRequest, Request as InstallRequest};
 use api::route::Method;
-use api_http::Client;
+use api_http::client::Client;
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 use tui::live::steps::Steps;
@@ -193,7 +193,7 @@ async fn consume_install(
         .send(request)
         .await
         .context("Failed to send install request")?;
-    let mut lines = api_http::expect_ndjson(response).await?;
+    let mut lines = api_http::ndjson::expect(response).await?;
     let mut result: Option<Completion> = None;
 
     while let Some(event) = lines.next::<Event>().await? {
@@ -232,7 +232,7 @@ mod tests {
     use core::future::Ready;
 
     use api::provision::install::{Plan, PlanRequest, PlannedPartition, Request as InstallRequest};
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -266,7 +266,7 @@ mod tests {
             let _sent = tx.send(Bytes::from_static(events)).await;
         });
 
-        api_http::ndjson_response(rx)
+        api_http::ndjson::response(rx)
     }
 
     fn install_handler(
@@ -277,7 +277,7 @@ mod tests {
             let key = (parts.method.as_str(), parts.uri.path());
 
             match key {
-                ("POST", "/v1/install/plan") => core::future::ready(api_http::json_response(
+                ("POST", "/v1/install/plan") => core::future::ready(api_http::json::response(
                     StatusCode::OK,
                     &Plan {
                         system_disk: None,

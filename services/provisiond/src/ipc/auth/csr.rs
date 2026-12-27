@@ -5,7 +5,7 @@ use api::auth::{
     SubmitCsrResponse,
 };
 use api::error::ApiError;
-use api_http::Body;
+use api_http::body::Body;
 use config::permission::Permission;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
@@ -13,7 +13,7 @@ use hyper::{Request, Response, StatusCode};
 use crate::enrollment;
 
 pub(crate) async fn submit(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-    let request: SubmitCsrRequest = api_http::read_json(req).await?;
+    let request: SubmitCsrRequest = api_http::json::read(req).await?;
     let fingerprint = csr_fingerprint(&request.csr_pem)?;
 
     let authorized = enrollment::users::is_authorized(&fingerprint)
@@ -30,7 +30,7 @@ pub(crate) async fn submit(req: Request<Incoming>) -> Result<Response<Body>, Api
             fingerprint.get(..16).unwrap_or_default()
         );
 
-        return api_http::json_response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint });
+        return api_http::json::response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint });
     }
 
     match enrollment::pending::store(&fingerprint, &request.csr_pem).await {
@@ -50,7 +50,7 @@ pub(crate) async fn submit(req: Request<Incoming>) -> Result<Response<Body>, Api
         fingerprint.get(..16).unwrap_or_default()
     );
 
-    api_http::json_response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint })
+    api_http::json::response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint })
 }
 
 pub(crate) fn status(fingerprint: &str) -> Result<Response<Body>, ApiError> {
@@ -70,7 +70,7 @@ pub(crate) fn status(fingerprint: &str) -> Result<Response<Body>, ApiError> {
         server_name,
     );
 
-    api_http::json_response(StatusCode::OK, &state)
+    api_http::json::response(StatusCode::OK, &state)
 }
 
 pub(crate) async fn list() -> Result<Response<Body>, ApiError> {
@@ -86,14 +86,14 @@ pub(crate) async fn list() -> Result<Response<Body>, ApiError> {
         })
         .collect();
 
-    api_http::json_response(StatusCode::OK, &PendingCsrs { csrs })
+    api_http::json::response(StatusCode::OK, &PendingCsrs { csrs })
 }
 
 pub(crate) async fn approve(
     fingerprint: &str,
     req: Request<Incoming>,
 ) -> Result<Response<Body>, ApiError> {
-    let request: ApproveCsrRequest = api_http::read_json(req).await?;
+    let request: ApproveCsrRequest = api_http::json::read(req).await?;
 
     approve_request(fingerprint, &request).await
 }
@@ -138,7 +138,7 @@ async fn approve_request(
         cert_fingerprint.get(..16).unwrap_or_default()
     );
 
-    api_http::json_response(StatusCode::OK, &ApproveCsrResponse { cert_pem })
+    api_http::json::response(StatusCode::OK, &ApproveCsrResponse { cert_pem })
 }
 
 fn csr_fingerprint(csr_pem: &str) -> Result<String, ApiError> {

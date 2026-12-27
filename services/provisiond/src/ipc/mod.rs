@@ -12,7 +12,7 @@ use std::path::Path;
 
 use api::error::ApiError;
 use api::route::{Lookup, Method, Params, Route, Service};
-use api_http::Body;
+use api_http::body::Body;
 use api_http::query::Query;
 use config::system::CONFIG_PATH;
 use hyper::body::Incoming;

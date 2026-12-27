@@ -181,7 +181,7 @@ mod tests {
     use core::sync::atomic::{AtomicUsize, Ordering};
 
     use api::error::ApiError;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -208,7 +208,7 @@ mod tests {
     }
 
     fn state_response(status: Status, reason: Option<&str>) -> Response<Body> {
-        api_http::json_response(
+        api_http::json::response(
             StatusCode::OK,
             &State {
                 status,
@@ -248,7 +248,7 @@ mod tests {
             .or_else(|| states.first())
             .expect("at least one state");
 
-        api_http::json_response(StatusCode::OK, state).expect("state response")
+        api_http::json::response(StatusCode::OK, state).expect("state response")
     }
 
     fn sequence_reply(

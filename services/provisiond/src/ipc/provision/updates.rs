@@ -3,7 +3,7 @@
 use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api::provision::update::{PrepareEvent, PrepareRequest, State, Status};
-use api_http::Body;
+use api_http::body::Body;
 use config::document::BuildSpec;
 use config::system::{CONFIG_PATH, Config};
 use hyper::body::Incoming;
@@ -22,7 +22,7 @@ pub(crate) async fn prepare(
     }
 
     let author = super::super::extract_author(&req);
-    let request: PrepareRequest = api_http::read_json(req).await?;
+    let request: PrepareRequest = api_http::json::read(req).await?;
     let force = request.force;
     let strategy = update::strategy(request.offline);
     let installed_config =
@@ -95,7 +95,7 @@ pub(crate) async fn status(update_id: String) -> Result<Response<Body>, ApiError
         update::signal_cli_contact();
     }
 
-    api_http::json_response(StatusCode::OK, &map_status(status))
+    api_http::json::response(StatusCode::OK, &map_status(status))
 }
 
 fn map_status(status: UpdateState) -> State {
@@ -123,7 +123,7 @@ fn apply_result(
     result: Result<Result<(), AnyhowError>, JoinError>,
 ) -> Result<Response<Body>, ApiError> {
     match result {
-        Ok(Ok(())) => Ok(api_http::no_content()),
+        Ok(Ok(())) => Ok(api_http::json::no_content()),
         Ok(Err(error)) => Err(ApiError::internal(format!("{error:#}"))),
         Err(error) => Err(ApiError::internal(format!("Task panicked: {error}"))),
     }

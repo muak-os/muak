@@ -2,7 +2,7 @@
 
 use anyhow::Result as AnyhowResult;
 use api::error::ApiError;
-use api_http::Body;
+use api_http::body::Body;
 use hyper::Response;
 
 use crate::enrollment;
@@ -33,7 +33,7 @@ pub(crate) async fn ack(fingerprint: &str) -> Result<Response<Body>, ApiError> {
 
 fn finish(result: AnyhowResult<()>, context: &str) -> Result<Response<Body>, ApiError> {
     result
-        .map(|()| api_http::no_content())
+        .map(|()| api_http::json::no_content())
         .map_err(|error| ApiError::internal(format!("{context}: {error}")))
 }
 

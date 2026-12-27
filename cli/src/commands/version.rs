@@ -5,7 +5,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::route::Method;
 use api::version::Info;
-use api_http::Client;
+use api_http::client::Client;
 use config::version::CompatibilityStatus;
 use tui::console::Console;
 use tui::style::Role;
@@ -92,7 +92,7 @@ mod tests {
     use core::future::Ready;
 
     use api::error::{ApiError, Code};
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -106,7 +106,7 @@ mod tests {
             return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Info {
                 version: "v1.2.3".to_owned(),

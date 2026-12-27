@@ -20,7 +20,7 @@ pub mod vm;
 
 use ::config::user::ClientConfig;
 use anyhow::Result;
-use api_http::Client;
+use api_http::client::Client;
 pub(crate) use failure::Failure;
 use tui::console::Console;
 

@@ -9,7 +9,7 @@ use api::provision::disks::{
     Info as DiskInfo, Method as WipeMethod, PreflightCheck, WipePreview, WipeRequest, WipeResult,
 };
 use api::route::Method as HttpMethod;
-use api_http::Client;
+use api_http::client::Client;
 use clap::{Args as ClapArgs, ValueEnum};
 use tui::console::Console;
 use tui::style::Role;
@@ -176,7 +176,7 @@ mod tests {
     use core::future::Ready;
     use core::time::Duration;
 
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -235,7 +235,7 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json::response(
                 StatusCode::OK,
                 &preview_preview(true),
             )),
@@ -249,7 +249,7 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json::response(
                 StatusCode::OK,
                 &preview_preview(false),
             )),
@@ -264,11 +264,11 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json::response(
                 StatusCode::OK,
                 &preview_preview(false),
             )),
-            ("POST", "/v1/disk-wipes") => core::future::ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes") => core::future::ready(api_http::json::response(
                 StatusCode::OK,
                 &WipeResult {
                     message: "Wiped /dev/nvme0n1".to_owned(),

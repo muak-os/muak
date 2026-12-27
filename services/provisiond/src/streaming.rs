@@ -3,7 +3,7 @@
 use core::future::Future;
 
 use anyhow::Result as AnyhowResult;
-use api_http::Body;
+use api_http::body::Body;
 use hyper::Response;
 use hyper::body::Bytes;
 use serde::Serialize;
@@ -30,7 +30,7 @@ where
         let _joined = pump.await;
     });
 
-    api_http::ndjson_response(line_rx)
+    api_http::ndjson::response(line_rx)
 }
 
 /// Returns a stream that emits one pre-serialized event and then ends.
@@ -40,7 +40,7 @@ pub(crate) fn single<T: Serialize>(event: &T) -> Response<Body> {
         let _sent = line_tx.try_send(line);
     }
 
-    api_http::ndjson_response(line_rx)
+    api_http::ndjson::response(line_rx)
 }
 
 /// Sends a progress event via `tx`, ignoring a dropped receiver.
@@ -210,7 +210,7 @@ mod tests {
             .expect("client handshake");
         let request = api_http::client::empty_request(Method::Get, "/v1/stream").expect("request");
         let response = client.send(request).await.expect("stream response");
-        let mut lines = api_http::expect_ndjson(response).await.expect("ndjson");
+        let mut lines = api_http::ndjson::expect(response).await.expect("ndjson");
         let first = lines.next::<T>().await.expect("decode first");
         let second = lines.next::<T>().await.expect("decode second");
         let end = lines.next::<T>().await.expect("decode end");

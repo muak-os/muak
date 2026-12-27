@@ -11,7 +11,8 @@ use api::error::ApiError;
 use api::provision::config::Document;
 use api::provision::update::PrepareEvent;
 use api::route::Method;
-use api_http::{Body, Client};
+use api_http::body::Body;
+use api_http::client::Client;
 use config::system::Config;
 use hyper::Request;
 use tui::console::Console;
@@ -124,7 +125,7 @@ async fn consume_prepare(
         .send(request)
         .await
         .context("Failed to send prepare_update request")?;
-    let mut lines = api_http::expect_ndjson(response).await?;
+    let mut lines = api_http::ndjson::expect(response).await?;
     let mut outcome: Option<PrepareOutcome> = None;
 
     while let Some(event) = lines.next::<PrepareEvent>().await? {
@@ -182,7 +183,7 @@ mod tests {
     use std::path::Path;
 
     use api::error::{ApiError, Code};
-    use api_http::Body;
+    use api_http::body::Body;
     use config::system::Config;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
@@ -205,7 +206,7 @@ mod tests {
             config: installed_document(),
         };
 
-        api_http::json_response(StatusCode::OK, &body).expect("config response")
+        api_http::json::response(StatusCode::OK, &body).expect("config response")
     }
 
     fn prepare_ndjson(events: &'static [u8]) -> Response<Body> {
@@ -214,7 +215,7 @@ mod tests {
             let _sent = tx.send(Bytes::from_static(events)).await;
         });
 
-        api_http::ndjson_response(rx)
+        api_http::ndjson::response(rx)
     }
 
     fn prepare_handler(

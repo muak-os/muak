@@ -2,7 +2,7 @@
 
 use anyhow::Error as AnyhowError;
 use api::error::ApiError;
-use api_http::Body;
+use api_http::body::Body;
 use hyper::Response;
 use tokio::task::JoinError;
 
@@ -19,20 +19,20 @@ pub(crate) async fn factory_reset() -> Result<Response<Body>, ApiError> {
 pub(crate) fn reboot() -> Response<Body> {
     power::reboot(1);
 
-    api_http::no_content()
+    api_http::json::no_content()
 }
 
 pub(crate) fn shutdown() -> Response<Body> {
     power::poweroff(1);
 
-    api_http::no_content()
+    api_http::json::no_content()
 }
 
 fn reset_response(
     result: Result<Result<(), AnyhowError>, JoinError>,
 ) -> Result<Response<Body>, ApiError> {
     match result {
-        Ok(Ok(())) => Ok(api_http::no_content()),
+        Ok(Ok(())) => Ok(api_http::json::no_content()),
         Ok(Err(error)) => Err(ApiError::internal(format!("{error:#}"))),
         Err(error) => Err(ApiError::internal(format!("Task panicked: {error}"))),
     }

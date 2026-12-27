@@ -3,7 +3,7 @@
 use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api::provision::disks::{List, Method, WipePreview, WipeRequest, WipeResult};
-use api_http::Body;
+use api_http::body::Body;
 use blockdev::model::Disk;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
@@ -20,11 +20,11 @@ pub(crate) async fn list() -> Result<Response<Body>, ApiError> {
         .map_err(|error| list_error(&error))?;
     let disks = disks.iter().map(inventory::to_disk_info).collect();
 
-    api_http::json_response(StatusCode::OK, &List { disks })
+    api_http::json::response(StatusCode::OK, &List { disks })
 }
 
 pub(crate) async fn preview(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-    let request: WipeRequest = api_http::read_json(req).await?;
+    let request: WipeRequest = api_http::json::read(req).await?;
     let method = wipe_method(request.method);
     let disks = disk::list_disks()
         .await
@@ -33,11 +33,11 @@ pub(crate) async fn preview(req: Request<Incoming>) -> Result<Response<Body>, Ap
 
     let preview = preview_verdict(&verdict, method, request.drop_partition);
 
-    api_http::json_response(StatusCode::OK, &preview)
+    api_http::json::response(StatusCode::OK, &preview)
 }
 
 pub(crate) async fn execute(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-    let request: WipeRequest = api_http::read_json(req).await?;
+    let request: WipeRequest = api_http::json::read(req).await?;
     let method = wipe_method(request.method);
     let disks = disk::list_disks()
         .await
@@ -88,7 +88,7 @@ fn finish_wipe(
         Err(error) => return Err(ApiError::internal(format!("Task panicked: {error}"))),
     };
 
-    api_http::json_response(StatusCode::OK, &WipeResult { message })
+    api_http::json::response(StatusCode::OK, &WipeResult { message })
 }
 
 fn list_error(error: &AnyhowError) -> ApiError {

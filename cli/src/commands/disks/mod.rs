@@ -7,7 +7,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::provision::disks::{Info as DiskInfo, List, Partition as PartitionInfo};
 use api::route::Method;
-use api_http::Client;
+use api_http::client::Client;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -239,7 +239,7 @@ mod tests {
     use core::future::Ready;
 
     use api::error::ApiError;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -528,7 +528,7 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("GET", "/v1/disks") => core::future::ready(api_http::json_response(
+            ("GET", "/v1/disks") => core::future::ready(api_http::json::response(
                 StatusCode::OK,
                 &List {
                     disks: vec![disk("sda")],

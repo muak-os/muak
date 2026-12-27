@@ -2,14 +2,14 @@
 
 use api::error::ApiError;
 use api::version::Info;
-use api_http::Body;
+use api_http::body::Body;
 use hyper::{Response, StatusCode};
 use medium::error::MediumError;
 
 pub(super) fn get() -> Result<Response<Body>, ApiError> {
     let info = info_from(medium::version())?;
 
-    api_http::json_response(StatusCode::OK, &info)
+    api_http::json::response(StatusCode::OK, &info)
 }
 
 fn info_from(result: Result<String, MediumError>) -> Result<Info, ApiError> {

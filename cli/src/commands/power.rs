@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::route::Method;
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 
 use crate::commands::consent;
@@ -64,7 +64,7 @@ mod tests {
     use core::future::Ready;
 
     use api::error::ApiError;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response};
     use muakctl_test_common::http::MockHttpServer;
@@ -80,7 +80,7 @@ mod tests {
             return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        core::future::ready(Ok(api_http::no_content()))
+        core::future::ready(Ok(api_http::json::no_content()))
     }
 
     #[test]

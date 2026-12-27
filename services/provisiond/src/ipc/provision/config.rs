@@ -2,7 +2,7 @@
 
 use api::error::ApiError;
 use api::provision::config::{Document, History, HistoryEntry, Rollback, RollbackEntry};
-use api_http::Body;
+use api_http::body::Body;
 use api_http::query::Query;
 use hyper::{Response, StatusCode};
 use tokio::task::JoinError;
@@ -20,7 +20,7 @@ pub(crate) fn get(installed: bool) -> Result<Response<Body>, ApiError> {
     let serialized = config::system::serialize(config)
         .map_err(|error| ApiError::internal(format!("Failed to serialize config: {error}")))?;
 
-    api_http::json_response(StatusCode::OK, &Document { config: serialized })
+    api_http::json::response(StatusCode::OK, &Document { config: serialized })
 }
 
 pub(crate) async fn default() -> Result<Response<Body>, ApiError> {
@@ -28,7 +28,7 @@ pub(crate) async fn default() -> Result<Response<Body>, ApiError> {
         .await
         .map_err(|error| ApiError::internal(format!("{error:#}")))?;
 
-    api_http::json_response(StatusCode::OK, &Document { config })
+    api_http::json::response(StatusCode::OK, &Document { config })
 }
 
 pub(crate) async fn history(query: &Query) -> Result<Response<Body>, ApiError> {
@@ -45,7 +45,7 @@ pub(crate) async fn history(query: &Query) -> Result<Response<Body>, ApiError> {
         })
         .collect();
 
-    api_http::json_response(StatusCode::OK, &History { entries })
+    api_http::json::response(StatusCode::OK, &History { entries })
 }
 
 pub(crate) async fn snapshot(update_id: String) -> Result<Response<Body>, ApiError> {
@@ -68,7 +68,7 @@ pub(crate) async fn rollback(query: &Query) -> Result<Response<Body>, ApiError> 
         })
         .collect();
 
-    api_http::json_response(StatusCode::OK, &Rollback { entries })
+    api_http::json::response(StatusCode::OK, &Rollback { entries })
 }
 
 fn parse_limit(query: &Query) -> Result<usize, ApiError> {
@@ -104,7 +104,7 @@ fn snapshot_response(
         Err(error) => return Err(ApiError::internal(format!("Task panicked: {error}"))),
     };
 
-    api_http::json_response(StatusCode::OK, &Document { config })
+    api_http::json::response(StatusCode::OK, &Document { config })
 }
 
 #[cfg(test)]

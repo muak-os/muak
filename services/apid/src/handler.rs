@@ -6,7 +6,7 @@ use alloc::sync::Arc;
 
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route, Service};
-use api_http::Body;
+use api_http::body::Body;
 use config::auth::State;
 use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HeaderValue};

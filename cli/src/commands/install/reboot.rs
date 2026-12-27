@@ -7,7 +7,7 @@ use anyhow::Result;
 use api::error::ApiError;
 use api::provision::config::Document;
 use api::route::Method;
-use api_http::Client;
+use api_http::client::Client;
 use tui::live::steps::Steps;
 
 use crate::client::connection::Session;
@@ -56,7 +56,7 @@ async fn fetch_config(client: &mut Client) -> Result<Document, ApiError> {
     let response = tokio::time::timeout(POLL_TIMEOUT, async {
         let response = client.send(request).await?;
 
-        api_http::expect_json::<Document>(response).await
+        api_http::json::expect::<Document>(response).await
     })
     .await
     .map_err(|_elapsed| ApiError::timeout("config poll timed out"))??;
@@ -70,7 +70,7 @@ mod tests {
     use core::time::Duration;
 
     use api::error::ApiError;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -85,7 +85,7 @@ mod tests {
             return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Document {
                 config: "host = {}".to_owned(),

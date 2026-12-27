@@ -2,7 +2,7 @@
 
 use api::auth::{User, Users};
 use api::error::ApiError;
-use api_http::Body;
+use api_http::body::Body;
 use config::auth::State;
 use hyper::{Response, StatusCode};
 
@@ -23,7 +23,7 @@ pub(crate) fn list(installed: bool) -> Result<Response<Body>, ApiError> {
         Err(error) => return Err(ApiError::internal(error.to_string())),
     };
 
-    api_http::json_response(StatusCode::OK, &users_from(&auth))
+    api_http::json::response(StatusCode::OK, &users_from(&auth))
 }
 
 fn users_from(auth: &State) -> Users {

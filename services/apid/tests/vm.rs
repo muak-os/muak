@@ -12,7 +12,8 @@ mod tests {
 
     use api::error::ApiError;
     use api::route::Method;
-    use api_http::{Body, Client};
+    use api_http::body::Body;
+    use api_http::client::Client;
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;

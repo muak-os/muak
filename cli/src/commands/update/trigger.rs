@@ -47,7 +47,7 @@ pub(crate) async fn trigger(
     };
 
     let status = response.status();
-    let body = tokio::time::timeout(remaining(), api_http::expect_empty(response)).await;
+    let body = tokio::time::timeout(remaining(), api_http::json::expect_empty(response)).await;
 
     if status.is_success() {
         return match body {
@@ -93,8 +93,7 @@ mod tests {
     use core::future::{Pending, Ready};
     use core::time::Duration;
 
-    use api_http::Body;
-    use api_http::body::Lines;
+    use api_http::body::{Body, Lines};
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
@@ -127,7 +126,7 @@ mod tests {
 
         match key {
             ("POST", "/v1/updates/update-1/apply") => {
-                core::future::ready(Ok(api_http::no_content()))
+                core::future::ready(Ok(api_http::json::no_content()))
             }
             (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }

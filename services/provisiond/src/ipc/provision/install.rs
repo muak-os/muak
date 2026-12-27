@@ -3,7 +3,7 @@
 use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api::provision::install::{Event, PlanRequest, Request as InstallRequest};
-use api_http::Body;
+use api_http::body::Body;
 use config::system::Config;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
@@ -12,18 +12,18 @@ use crate::install::pki::InstallResult;
 use crate::{install, power, streaming};
 
 pub(crate) async fn plan(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-    let request: PlanRequest = api_http::read_json(req).await?;
+    let request: PlanRequest = api_http::json::read(req).await?;
     let config = parse_config(&request.config)?;
 
     let plan = install::plan::resolve(&config, request.force, request.allow_system_disk)
         .await
         .map_err(|error| plan_error(&error))?;
 
-    api_http::json_response(StatusCode::OK, &super::super::plan::to_api(&plan))
+    api_http::json::response(StatusCode::OK, &super::super::plan::to_api(&plan))
 }
 
 pub(crate) async fn run(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-    let request: InstallRequest = api_http::read_json(req).await?;
+    let request: InstallRequest = api_http::json::read(req).await?;
 
     if request.csr.is_empty() {
         return Err(ApiError::invalid_request("CSR is required"));

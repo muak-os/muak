@@ -15,7 +15,8 @@ mod tests {
     use api::provision::install::Event;
     use api::route::{ALL, Method, Route, Service};
     use api::version::Info;
-    use api_http::{Body, Client};
+    use api_http::body::Body;
+    use api_http::client::Client;
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;
@@ -161,7 +162,7 @@ mod tests {
             )));
         }
 
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Info {
                 version: "v1.2.3".to_owned(),
@@ -182,7 +183,7 @@ mod tests {
             let _second = tx.send(Bytes::from_static(INSTALL_LINE_TWO)).await;
         });
 
-        core::future::ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson::response(rx)))
     }
 
     async fn fetch_error(
@@ -196,7 +197,7 @@ mod tests {
             .expect("send timed out")
             .expect("send request");
         let status = response.status();
-        let error = api_http::expect_json::<Info>(response)
+        let error = api_http::json::expect::<Info>(response)
             .await
             .expect_err("expected JSON error response");
 
@@ -291,7 +292,7 @@ mod tests {
             .await
             .expect("send timed out")
             .expect("send install request");
-        let mut lines = api_http::expect_ndjson(response).await.expect("ndjson");
+        let mut lines = api_http::ndjson::expect(response).await.expect("ndjson");
         let first = lines
             .next::<Event>()
             .await

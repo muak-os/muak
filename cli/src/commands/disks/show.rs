@@ -2,7 +2,7 @@
 
 use anyhow::{Error as AnyhowError, Result};
 use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
