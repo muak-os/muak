@@ -179,10 +179,10 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn disk() -> DiskInfo {
         DiskInfo {
@@ -357,8 +357,8 @@ mod tests {
     #[tokio::test]
     async fn failed_preview_check_exits_as_preflight() {
         // ARRANGE
-        let server = MockHttpServer::start(preview_fail_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(preview_fail_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -374,8 +374,8 @@ mod tests {
     #[tokio::test]
     async fn execute_failures_map_to_incomplete_after_consent() {
         // ARRANGE
-        let server = MockHttpServer::start(execute_error_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(execute_error_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -391,8 +391,8 @@ mod tests {
     #[tokio::test]
     async fn execute_success_prints_result_message() {
         // ARRANGE
-        let server = MockHttpServer::start(execute_ok_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(execute_ok_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT

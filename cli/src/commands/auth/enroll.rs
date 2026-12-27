@@ -235,12 +235,12 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tls_server::server::Acceptor;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn state_handler(
         state: CsrState,
@@ -277,8 +277,9 @@ mod tests {
     }
 
     async fn assert_status_decodes(state: CsrState) {
-        let server = MockHttpServer::start(state_handler(state.clone()));
-        let mut client = server.connect().await;
+        let server =
+            MockHttpServer::start(state_handler(state.clone())).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let actual = fetch_status(&mut client, "fp")
             .await
             .expect("csr state fetch");
@@ -303,8 +304,8 @@ mod tests {
     #[tokio::test]
     async fn ack_uses_no_content_and_best_effort_callers_ignore_errors() {
         // ARRANGE
-        let server = MockHttpServer::start(ack_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(ack_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let result = ack(&mut client, "fp").await;

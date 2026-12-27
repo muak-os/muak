@@ -95,10 +95,10 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn version_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
@@ -128,8 +128,8 @@ mod tests {
     #[tokio::test]
     async fn version_command_reads_typed_info() {
         // ARRANGE
-        let server = MockHttpServer::start(version_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(version_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -145,8 +145,8 @@ mod tests {
     #[tokio::test]
     async fn version_command_tolerates_fetch_errors() {
         // ARRANGE
-        let server = MockHttpServer::start(failing_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(failing_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let version = fetch_server(&mut client).await;

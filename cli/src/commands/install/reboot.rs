@@ -73,11 +73,11 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::console::Console;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn config_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
@@ -107,8 +107,8 @@ mod tests {
     #[tokio::test]
     async fn fetch_config_expects_typed_document() {
         // ARRANGE
-        let server = MockHttpServer::start(config_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(config_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let document = fetch_config(&mut client).await.expect("config document");
@@ -121,8 +121,8 @@ mod tests {
     #[tokio::test]
     async fn fetch_config_times_out_on_stalled_server() {
         // ARRANGE
-        let server = MockHttpServer::start(stalled_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(stalled_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let result =
@@ -136,8 +136,8 @@ mod tests {
     #[tokio::test]
     async fn wait_completes_when_config_returns() {
         // ARRANGE
-        let server = MockHttpServer::start(config_handler);
-        let client = server.connect().await;
+        let server = MockHttpServer::start(config_handler).expect("start mock server");
+        let client = server.connect().await.expect("connect mock server");
         let session = Session::Client(client);
         let console = Console::detect(Flags::default());
         let steps = console.steps().expect("steps");

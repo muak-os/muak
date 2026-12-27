@@ -95,13 +95,13 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::glyphs::Glyphs;
     use tui::output::{Flags, Mode, Output};
     use tui::size::Size;
     use tui::style::Theme;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn console() -> Console {
         let output = Output {
@@ -193,8 +193,8 @@ mod tests {
     #[tokio::test]
     async fn security_command_reads_typed_state() {
         // ARRANGE
-        let server = MockHttpServer::start(state_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(state_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let result = handle(

@@ -235,12 +235,12 @@ mod tests {
     use api_http::Body;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tempfile::TempDir;
     use tokio::sync::mpsc;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn failure_code(error: &AnyhowError) -> Option<i32> {
         error.downcast_ref::<Failure>().map(Failure::code)
@@ -313,8 +313,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let events =
             b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"disk error\"}}\n";
-        let server = MockHttpServer::start(install_handler(events));
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(install_handler(events)).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -332,8 +332,8 @@ mod tests {
         // ARRANGE
         let dir = tempfile::tempdir().expect("tempdir");
         let events = b"{\"type\":\"message\",\"message\":\"working\"}\n";
-        let server = MockHttpServer::start(install_handler(events));
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(install_handler(events)).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT

@@ -98,12 +98,12 @@ mod tests {
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     const SHORT_TIMEOUT: Duration = Duration::from_millis(80);
 
@@ -195,8 +195,8 @@ mod tests {
     #[tokio::test]
     async fn timeout_before_response_assumes_reboot() {
         // ARRANGE
-        let server = MockHttpServer::start(stalled_handler);
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(stalled_handler).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
 
         // ACT
         let outcome = trigger(&session, "update-1", SHORT_TIMEOUT).await;
@@ -221,8 +221,8 @@ mod tests {
     }
 
     async fn assert_http_error(error: ApiError, expected_code: Code) {
-        let server = MockHttpServer::start(error_handler(error));
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(error_handler(error)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let outcome = trigger(&session, "update-1", Duration::from_secs(1)).await;
         assert_eq!(outcome_error_code(&outcome), Some(expected_code));
         server.shutdown().await;
@@ -239,8 +239,8 @@ mod tests {
     #[tokio::test]
     async fn body_stall_after_error_headers_stays_failed() {
         // ARRANGE
-        let server = MockHttpServer::start(body_stall_handler);
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(body_stall_handler).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
 
         // ACT
         let outcome = trigger(&session, "update-1", SHORT_TIMEOUT).await;
@@ -253,8 +253,8 @@ mod tests {
     #[tokio::test]
     async fn no_content_is_success() {
         // ARRANGE
-        let server = MockHttpServer::start(success_handler);
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(success_handler).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
 
         // ACT
         let outcome = trigger(&session, "update-1", Duration::from_secs(1)).await;

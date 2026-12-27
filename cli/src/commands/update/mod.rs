@@ -186,12 +186,12 @@ mod tests {
     use config::system::Config;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tokio::sync::mpsc;
     use tui::output::Flags;
 
     use super::*;
     use crate::commands::Failure;
-    use crate::test_http::MockHttpServer;
 
     fn installed_document() -> String {
         let mut config = Config::default();
@@ -271,8 +271,8 @@ mod tests {
     async fn prepare_failed_terminal_is_normal_error_not_incomplete() {
         // ARRANGE
         let events = b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"prepare boom\"}}\n";
-        let server = MockHttpServer::start(prepare_handler(events));
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -300,8 +300,8 @@ mod tests {
     async fn prepare_stream_without_terminal_is_normal_error() {
         // ARRANGE
         let events = b"{\"type\":\"message\",\"message\":\"pulling\"}\n";
-        let server = MockHttpServer::start(prepare_handler(events));
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -326,8 +326,8 @@ mod tests {
     async fn prepare_already_current_succeeds_without_trigger() {
         // ARRANGE
         let events = b"{\"type\":\"already_current\",\"message\":\"up to date\"}\n";
-        let server = MockHttpServer::start(prepare_handler(events));
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let console = Console::detect(Flags::default());
 
         // ACT

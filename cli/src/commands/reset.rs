@@ -160,13 +160,13 @@ mod tests {
     use config::user::ServerContext;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
     use tui::screen::ansi::Ansi;
     use tui::size::Size;
     use tui::style::Theme;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -345,10 +345,13 @@ mod tests {
     #[tokio::test]
     async fn dry_run_detects_installed_from_config_response() {
         // ARRANGE
-        let installed_server = MockHttpServer::start(reset_handler);
-        let mut installed_client = installed_server.connect().await;
-        let missing_server = MockHttpServer::start(uninstalled_handler);
-        let mut missing_client = missing_server.connect().await;
+        let installed_server = MockHttpServer::start(reset_handler).expect("start mock server");
+        let mut installed_client = installed_server
+            .connect()
+            .await
+            .expect("connect mock server");
+        let missing_server = MockHttpServer::start(uninstalled_handler).expect("start mock server");
+        let mut missing_client = missing_server.connect().await.expect("connect mock server");
 
         // ACT
         let installed = config_installed(&mut installed_client).await;
@@ -364,8 +367,8 @@ mod tests {
     #[tokio::test]
     async fn reset_dry_run_and_actual_reset_use_http_endpoints() {
         // ARRANGE
-        let server = MockHttpServer::start(reset_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(reset_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -392,8 +395,8 @@ mod tests {
     #[tokio::test]
     async fn reset_failure_returns_a_contextualized_error() {
         // ARRANGE
-        let server = MockHttpServer::start(reset_failure_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(reset_failure_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -438,8 +441,8 @@ mod tests {
             },
         );
         config.save().expect("save config");
-        let server = MockHttpServer::start(reset_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(reset_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT

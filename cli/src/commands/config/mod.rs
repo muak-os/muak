@@ -100,10 +100,10 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn config_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
@@ -131,8 +131,8 @@ mod tests {
     #[tokio::test]
     async fn config_commands_fetch_documents() {
         // ARRANGE
-        let server = MockHttpServer::start(config_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(config_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT

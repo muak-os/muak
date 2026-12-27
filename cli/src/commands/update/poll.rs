@@ -184,6 +184,7 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::glyphs::Glyphs;
     use tui::output::{Mode, Output};
     use tui::screen::ansi::Ansi;
@@ -191,7 +192,6 @@ mod tests {
     use tui::style::Theme;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn quiet_steps() -> Steps {
         Steps::new(
@@ -287,8 +287,9 @@ mod tests {
 
     async fn outcome_for(status: Status, reason: Option<&'static str>) -> PollOutcome {
         let steps = quiet_steps();
-        let server = MockHttpServer::start(state_handler(status, reason));
-        let session = Session::Client(server.connect().await);
+        let server =
+            MockHttpServer::start(state_handler(status, reason)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let outcome = poll_status(&session, "update-1", &steps, Duration::from_secs(1)).await;
         let _finished = steps.finish();
         server.shutdown().await;
@@ -318,8 +319,8 @@ mod tests {
     async fn poll_status_timeout_is_unreachable() {
         // ARRANGE
         let steps = quiet_steps();
-        let server = MockHttpServer::start(stalled_handler);
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(stalled_handler).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
 
         // ACT
         let outcome = poll_status(&session, "update-1", &steps, Duration::from_millis(50)).await;
@@ -346,8 +347,8 @@ mod tests {
                 reason: None,
             },
         ];
-        let server = MockHttpServer::start(sequence_handler(states));
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(sequence_handler(states)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let steps = quiet_steps();
 
         // ACT
@@ -368,8 +369,9 @@ mod tests {
     #[tokio::test]
     async fn wait_for_completion_fails_on_rollback() {
         // ARRANGE
-        let server = MockHttpServer::start(state_handler(Status::RolledBack, Some("boot failed")));
-        let session = Session::Client(server.connect().await);
+        let server = MockHttpServer::start(state_handler(Status::RolledBack, Some("boot failed")))
+            .expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let steps = quiet_steps();
 
         // ACT
@@ -391,8 +393,9 @@ mod tests {
     #[tokio::test]
     async fn wait_for_completion_times_out_while_unknown() {
         // ARRANGE
-        let server = MockHttpServer::start(state_handler(Status::Unknown, None));
-        let session = Session::Client(server.connect().await);
+        let server =
+            MockHttpServer::start(state_handler(Status::Unknown, None)).expect("start mock server");
+        let session = Session::Client(server.connect().await.expect("connect mock server"));
         let steps = quiet_steps();
 
         // ACT
