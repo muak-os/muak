@@ -4,7 +4,7 @@ mod consent;
 pub mod context;
 pub mod disks;
 pub mod dmesg;
-mod failure;
+pub mod failure;
 pub mod install;
 mod legacy;
 pub mod logs;

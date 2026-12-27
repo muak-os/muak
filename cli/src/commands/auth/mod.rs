@@ -1,6 +1,6 @@
 //! Authentication commands for certificate management (admin only).
 
-pub(crate) mod enroll;
+pub mod enroll;
 
 use core::time::Duration;
 
@@ -29,7 +29,11 @@ pub enum Action {
 }
 
 /// Handles authentication commands.
-pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when a request fails or output cannot be written.
+pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::Requests => requests(client, console).await,
         Action::Approve {
@@ -236,103 +240,13 @@ fn short_fingerprint(fp: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use core::future::Ready;
+    use core::time::Duration;
 
-    use api::auth::{PendingCsr, SubmitCsrResponse, User};
-    use api::error::ApiError;
-    use api_http::body::Body;
-    use hyper::body::Incoming;
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tui::output::Flags;
-
-    use super::*;
-
-    fn map_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        let (parts, _body) = request.into_parts();
-
-        match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/auth/csrs") => core::future::ready(api_http::json::response(
-                StatusCode::CREATED,
-                &SubmitCsrResponse {
-                    fingerprint: "fp".to_owned(),
-                },
-            )),
-            ("GET", "/v1/auth/csrs") => core::future::ready(api_http::json::response(
-                StatusCode::OK,
-                &PendingCsrs {
-                    csrs: vec![PendingCsr {
-                        fingerprint: "abcdef1234567890".to_owned(),
-                        submitted_at: "1".to_owned(),
-                    }],
-                },
-            )),
-            ("POST", "/v1/auth/csrs/abcdef1234567890/approve") => {
-                core::future::ready(api_http::json::response(
-                    StatusCode::OK,
-                    &ApproveCsrResponse {
-                        cert_pem: "cert".to_owned(),
-                    },
-                ))
-            }
-            ("GET", "/v1/auth/users") => core::future::ready(api_http::json::response(
-                StatusCode::OK,
-                &Users {
-                    users: vec![User {
-                        fingerprint: "abcdef1234567890".to_owned(),
-                        permissions: vec!["admin".to_owned()],
-                    }],
-                    revoked_fingerprints: vec![],
-                },
-            )),
-            ("DELETE", "/v1/auth/users/abcdef1234567890") => {
-                core::future::ready(Ok(api_http::json::no_content()))
-            }
-            _ => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
-        }
-    }
+    use super::REQUEST_TIMEOUT;
 
     #[test]
     fn auth_timeout_is_thirty_seconds() {
         // ARRANGE / ACT / ASSERT
         assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
-    }
-
-    #[tokio::test]
-    async fn auth_commands_use_typed_http_endpoints() {
-        // ARRANGE
-        let server = MockHttpServer::start(map_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let submitted = enroll::submit_csr(&mut client, "csr".to_owned()).await;
-        let requests = handle(&mut client, Action::Requests, &console).await;
-        let approve = handle(
-            &mut client,
-            Action::Approve {
-                fingerprint: "abcdef".to_owned(),
-                permissions: "admin".to_owned(),
-            },
-            &console,
-        )
-        .await;
-        let list = handle(&mut client, Action::List, &console).await;
-        let revoke = handle(
-            &mut client,
-            Action::Revoke {
-                fingerprint: "abcdef".to_owned(),
-            },
-            &console,
-        )
-        .await;
-
-        // ASSERT
-        assert_eq!(submitted.expect("submit").fingerprint, "fp");
-        requests.expect("requests");
-        approve.expect("approve");
-        list.expect("list");
-        revoke.expect("revoke");
-        server.shutdown().await;
     }
 }

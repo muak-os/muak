@@ -1,5 +1,5 @@
 mod plan;
-mod reboot;
+pub mod reboot;
 
 use core::time::Duration;
 use std::path::{Path, PathBuf};
@@ -26,15 +26,23 @@ struct Completion {
 }
 
 /// Options selecting what the install command does.
-pub(crate) struct Options {
+pub struct Options {
+    /// Whether to force installation despite soft preflight warnings.
     pub force: bool,
+    /// Path to the install configuration file.
     pub config: PathBuf,
+    /// Validate and print the plan without installing.
     pub dry_run: bool,
+    /// Allow installing onto the disk that hosts the running system.
     pub allow_system_disk: bool,
 }
 
 /// Plans the install and runs it.
-pub(crate) async fn handle(
+///
+/// # Errors
+///
+/// Returns an error when the plan, stream, context save, or reboot wait fails.
+pub async fn handle(
     client: &mut Client,
     options: Options,
     server_endpoint: &str,
@@ -229,16 +237,7 @@ async fn consume_install(
 
 #[cfg(test)]
 mod tests {
-    use core::future::Ready;
-
-    use api::provision::install::{Plan, PlanRequest, PlannedPartition, Request as InstallRequest};
-    use api_http::body::Body;
-    use hyper::body::{Bytes, Incoming};
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tempfile::TempDir;
-    use tokio::sync::mpsc;
-    use tui::output::Flags;
+    use api::provision::install::Request as InstallRequest;
 
     use super::*;
 
@@ -258,92 +257,6 @@ mod tests {
         assert!(preflight.to_string().contains("Install preflight failed"));
         assert_eq!(failure_code(&usage), Some(2_i32));
         assert!(other.downcast_ref::<ApiError>().is_some());
-    }
-
-    fn ndjson_events(events: &'static [u8]) -> Response<Body> {
-        let (tx, rx) = mpsc::channel(1);
-        let _task = tokio::spawn(async move {
-            let _sent = tx.send(Bytes::from_static(events)).await;
-        });
-
-        api_http::ndjson::response(rx)
-    }
-
-    fn install_handler(
-        events: &'static [u8],
-    ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
-        move |request: Request<Incoming>| {
-            let (parts, _body) = request.into_parts();
-            let key = (parts.method.as_str(), parts.uri.path());
-
-            match key {
-                ("POST", "/v1/install/plan") => core::future::ready(api_http::json::response(
-                    StatusCode::OK,
-                    &Plan {
-                        system_disk: None,
-                        wipe: false,
-                        partitions: Vec::<PlannedPartition>::new(),
-                    },
-                )),
-                ("POST", "/v1/install") => core::future::ready(Ok(ndjson_events(events))),
-                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
-            }
-        }
-    }
-
-    fn install_args(dir: &TempDir) -> Options {
-        let path = dir.path().join("config.toml");
-        let raw = format!(
-            "{}\n[disk]\ndevice = \"/dev/sda\"\n",
-            config::system::serialize_default().replace("version = \"\"", "version = \"v1.0.0\"")
-        );
-        std::fs::write(&path, raw).expect("write config");
-
-        Options {
-            force: false,
-            config: path,
-            dry_run: false,
-            allow_system_disk: false,
-        }
-    }
-
-    #[tokio::test]
-    async fn install_failed_event_is_incomplete_exit_five() {
-        // ARRANGE
-        let dir = tempfile::tempdir().expect("tempdir");
-        let events =
-            b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"disk error\"}}\n";
-        let server = MockHttpServer::start(install_handler(events)).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let error = handle(&mut client, install_args(&dir), "127.0.0.1:1", &console)
-            .await
-            .expect_err("failed install must exit incomplete");
-
-        // ASSERT
-        assert_eq!(failure_code(&error), Some(5_i32));
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn install_stream_without_terminal_is_incomplete_exit_five() {
-        // ARRANGE
-        let dir = tempfile::tempdir().expect("tempdir");
-        let events = b"{\"type\":\"message\",\"message\":\"working\"}\n";
-        let server = MockHttpServer::start(install_handler(events)).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let error = handle(&mut client, install_args(&dir), "127.0.0.1:1", &console)
-            .await
-            .expect_err("missing terminal must exit incomplete");
-
-        // ASSERT
-        assert_eq!(failure_code(&error), Some(5_i32));
-        server.shutdown().await;
     }
 
     #[test]

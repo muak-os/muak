@@ -3,7 +3,7 @@
     reason = "generated protobuf modules are included inline"
 )]
 
-pub(crate) mod connection;
+pub mod connection;
 pub mod connector;
 pub(crate) mod upload;
 
@@ -20,7 +20,9 @@ pub(crate) mod upload;
     clippy::excessive_nesting,
     clippy::impl_trait_in_params,
     clippy::missing_const_for_fn,
+    clippy::missing_errors_doc,
     clippy::module_name_repetitions,
+    clippy::must_use_candidate,
     clippy::must_use_without_reason,
     clippy::pattern_type_mismatch,
     clippy::std_instead_of_core,
@@ -31,6 +33,6 @@ pub(crate) mod upload;
     unused_qualifications,
     reason = "generated protobuf code"
 )]
-pub(crate) mod vm_service {
+pub mod vm_service {
     tonic::include_proto!("muak.vm.v1");
 }

@@ -16,7 +16,12 @@ use crate::client::connector;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
-pub(crate) async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<SubmitCsrResponse> {
+/// Submits a certificate signing request to the server.
+///
+/// # Errors
+///
+/// Returns an error when the CSR cannot be encoded or the request fails.
+pub async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<SubmitCsrResponse> {
     let request = api_http::client::json_request(
         Method::Post,
         "/v1/auth/csrs",
@@ -24,6 +29,66 @@ pub(crate) async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<S
     )?;
 
     Ok(client.call(request, REQUEST_TIMEOUT).await?)
+}
+
+/// Fetches the enrollment status for a CSR fingerprint.
+///
+/// # Errors
+///
+/// Returns an error when the request cannot be built or fails.
+pub async fn fetch_status(client: &mut Client, fingerprint: &str) -> Result<CsrState> {
+    let path = format!("/v1/auth/csrs/{fingerprint}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let status = client.call(request, REQUEST_TIMEOUT).await?;
+
+    Ok(status)
+}
+
+/// Checks the CSR status, reconnecting pinned TLS and retrying transport failures.
+///
+/// # Errors
+///
+/// Returns an error when the connection or status request fails for non-transport reasons.
+pub async fn check_status(
+    client: &mut Option<Client>,
+    endpoint: &str,
+    server_fingerprint: &str,
+    fingerprint: &str,
+) -> Result<Option<CsrState>> {
+    if client.is_none() {
+        match connector::connect_http_pinned(endpoint, server_fingerprint).await {
+            Ok(connected) => *client = Some(connected),
+            Err(error) if is_transport(&error) => return Ok(None),
+            Err(error) => return Err(error),
+        }
+    }
+
+    let Some(active) = client.as_mut() else {
+        return Ok(None);
+    };
+
+    match fetch_status(active, fingerprint).await {
+        Ok(status) => Ok(Some(status)),
+        Err(error) if is_transport(&error) => {
+            *client = None;
+
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Acknowledges a completed enrollment for a CSR fingerprint.
+///
+/// # Errors
+///
+/// Returns an error when the request cannot be built or fails.
+pub async fn ack(client: &mut Client, fingerprint: &str) -> Result<()> {
+    let path = format!("/v1/auth/enrollments/{fingerprint}/ack");
+    let request = api_http::client::empty_request(Method::Post, &path)?;
+    client.call_empty(request, REQUEST_TIMEOUT).await?;
+
+    Ok(())
 }
 
 /// Enrolls with a server by generating a CSR and polling for approval.
@@ -163,48 +228,11 @@ async fn wait_for_approval(
     }
 }
 
-async fn check_status(
-    client: &mut Option<Client>,
-    endpoint: &str,
-    server_fingerprint: &str,
-    fingerprint: &str,
-) -> Result<Option<CsrState>> {
-    if client.is_none() {
-        match connector::connect_http_pinned(endpoint, server_fingerprint).await {
-            Ok(connected) => *client = Some(connected),
-            Err(error) if is_transport(&error) => return Ok(None),
-            Err(error) => return Err(error),
-        }
-    }
-
-    let Some(active) = client.as_mut() else {
-        return Ok(None);
-    };
-
-    match fetch_status(active, fingerprint).await {
-        Ok(status) => Ok(Some(status)),
-        Err(error) if is_transport(&error) => {
-            *client = None;
-
-            Ok(None)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 fn is_transport(error: &AnyhowError) -> bool {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<ApiError>())
         .is_some_and(|error| matches!(error.code(), Code::Unavailable | Code::Timeout))
-}
-
-async fn fetch_status(client: &mut Client, fingerprint: &str) -> Result<CsrState> {
-    let path = format!("/v1/auth/csrs/{fingerprint}");
-    let request = api_http::client::empty_request(Method::Get, &path)?;
-    let status = client.call(request, REQUEST_TIMEOUT).await?;
-
-    Ok(status)
 }
 
 async fn ack_if_connected(client: &mut Option<Client>, fingerprint: &str) {
@@ -213,106 +241,24 @@ async fn ack_if_connected(client: &mut Option<Client>, fingerprint: &str) {
     }
 }
 
-async fn ack(client: &mut Client, fingerprint: &str) -> Result<()> {
-    let path = format!("/v1/auth/enrollments/{fingerprint}/ack");
-    let request = api_http::client::empty_request(Method::Post, &path)?;
-    client.call_empty(request, REQUEST_TIMEOUT).await?;
-
-    Ok(())
-}
-
 fn short_fingerprint(fp: &str) -> &str {
     fp.get(..16).unwrap_or(fp)
 }
 
 #[cfg(test)]
 mod tests {
-    use core::future::Ready;
     use core::time::Duration;
 
+    use anyhow::Error as AnyhowError;
     use api::auth::CsrState;
     use api::error::{ApiError, Code};
-    use api_http::body::Body;
-    use hyper::body::Incoming;
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tls_server::server::Acceptor;
-    use tokio::net::{TcpListener, TcpStream};
-    use tokio::task::JoinHandle;
 
-    use super::*;
-
-    fn state_handler(
-        state: CsrState,
-    ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
-        move |request: Request<Incoming>| {
-            let (parts, _body) = request.into_parts();
-            let method = parts.method.as_str();
-            let ready_state =
-                || core::future::ready(api_http::json::response(StatusCode::OK, &state));
-
-            match (method, parts.uri.path()) {
-                ("GET", "/v1/auth/csrs/fp") => ready_state(),
-                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
-            }
-        }
-    }
-
-    fn ack_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        let (parts, _body) = request.into_parts();
-        let method = parts.method.as_str();
-
-        match (method, parts.uri.path()) {
-            ("POST", "/v1/auth/enrollments/fp/ack") => {
-                core::future::ready(Ok(api_http::json::no_content()))
-            }
-            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
-        }
-    }
+    use super::{REQUEST_TIMEOUT, is_transport};
 
     #[test]
     fn enrollment_poll_timeout_is_thirty_seconds() {
         // ARRANGE / ACT / ASSERT
         assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
-    }
-
-    async fn assert_status_decodes(state: CsrState) {
-        let server =
-            MockHttpServer::start(state_handler(state.clone())).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let actual = fetch_status(&mut client, "fp")
-            .await
-            .expect("csr state fetch");
-        assert_eq!(actual, state);
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn fetch_status_decodes_every_csr_state() {
-        // ARRANGE / ACT / ASSERT
-        assert_status_decodes(CsrState::Pending).await;
-        assert_status_decodes(CsrState::Approved {
-            cert_pem: "cert".to_owned(),
-            ca_pem: "ca".to_owned(),
-            server_name: "muak".to_owned(),
-        })
-        .await;
-        assert_status_decodes(CsrState::Rejected).await;
-        assert_status_decodes(CsrState::NotFound).await;
-    }
-
-    #[tokio::test]
-    async fn ack_uses_no_content_and_best_effort_callers_ignore_errors() {
-        // ARRANGE
-        let server = MockHttpServer::start(ack_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-
-        // ACT
-        let result = ack(&mut client, "fp").await;
-
-        // ASSERT
-        result.expect("ack should succeed");
-        server.shutdown().await;
     }
 
     #[test]
@@ -324,75 +270,6 @@ mod tests {
         // ACT / ASSERT
         assert_ne!(rejected, missing);
         assert_eq!(Code::NotFound.http_status(), 404);
-    }
-
-    async fn serve_pending(stream: TcpStream, acceptor: Acceptor) {
-        let Ok(tls) = acceptor.accept(stream).await else {
-            return;
-        };
-        let _served =
-            api_http::server::serve_connection(tls, state_handler(CsrState::Pending)).await;
-    }
-
-    async fn accept_pending_loop(listener: TcpListener, acceptor: Acceptor) {
-        while let Ok((stream, _peer)) = listener.accept().await {
-            let acceptor = acceptor.clone();
-            let _task = tokio::spawn(serve_pending(stream, acceptor));
-        }
-    }
-
-    fn accept_pending(listener: TcpListener, acceptor: Acceptor) -> JoinHandle<()> {
-        tokio::spawn(accept_pending_loop(listener, acceptor))
-    }
-
-    fn pending_acceptor() -> (Acceptor, String) {
-        let (ca_signer, ca_cert) = pki::cert::generate_ca("Test CA", "Muak").expect("generate CA");
-        let ca_pem = pki::pem::encode_cert(&ca_cert).expect("encode CA");
-        let (server_signer, server_cert) =
-            pki::cert::generate_server("muak-server", "Muak", &ca_signer, &ca_cert)
-                .expect("generate server cert");
-        let server_cert_pem = pki::pem::encode_cert(&server_cert).expect("encode server cert");
-        let server_key_pem =
-            pki::pem::encode_pkcs8(server_signer.pkcs8_der()).expect("encode server key");
-        let acceptor = Acceptor::from_pem(
-            ca_pem.as_bytes(),
-            server_cert_pem.as_bytes(),
-            server_key_pem.as_bytes(),
-            &[b"h2"],
-        )
-        .expect("acceptor");
-        let pin = pki::cert::compute_fingerprint(&server_cert).expect("server pin");
-
-        (acceptor, pin)
-    }
-
-    #[tokio::test]
-    async fn check_status_reconnects_pinned_tls_after_connect_failure() {
-        // ARRANGE
-        let (acceptor, pin) = pending_acceptor();
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind listener");
-        let addr = listener.local_addr().expect("local addr").to_string();
-        let server = accept_pending(listener, acceptor);
-        let closed = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind closed port");
-        let closed_addr = closed.local_addr().expect("closed addr").to_string();
-        drop(closed);
-        let mut client = None;
-
-        // ACT
-        let retry = check_status(&mut client, &closed_addr, &pin, "fp").await;
-        let dropped_after_failure = client.is_none();
-        let connected = check_status(&mut client, &addr, &pin, "fp").await;
-
-        // ASSERT
-        assert!(retry.expect("transport failure is retryable").is_none());
-        assert!(dropped_after_failure);
-        assert_eq!(connected.expect("status fetch"), Some(CsrState::Pending));
-        assert!(client.is_some());
-        server.abort();
     }
 
     #[test]

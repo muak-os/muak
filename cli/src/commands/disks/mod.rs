@@ -45,7 +45,11 @@ pub enum Action {
 }
 
 /// Handles the disk command group, defaulting to the list view.
-pub(crate) async fn handle(
+///
+/// # Errors
+///
+/// Returns an error when a request fails or output cannot be written.
+pub async fn handle(
     client: &mut Client,
     action: Option<Action>,
     wide: bool,
@@ -73,6 +77,25 @@ pub(crate) fn text(value: &str) -> String {
     } else {
         value.to_owned()
     }
+}
+
+/// Builds a two-column FIELD/VALUE table.
+pub(crate) fn field_table(rows: Vec<(&'static str, String)>) -> Table {
+    rows.into_iter().fold(
+        Table::new().header(&FIELD_COLUMNS),
+        |table, (name, value)| table.row(&[name, value.as_str()]),
+    )
+}
+
+/// Returns the table headers for the list view.
+pub(crate) fn headers(wide: bool) -> Vec<&'static str> {
+    let mut names = COLUMNS.to_vec();
+    if wide {
+        names.extend_from_slice(&WIDE_COLUMNS);
+    }
+    names.extend_from_slice(&PARTITION_COLUMNS);
+
+    names
 }
 
 fn dispatch(action: Option<Action>) -> Action {
@@ -215,36 +238,8 @@ fn mount(part: &PartitionInfo) -> String {
     }
 }
 
-/// Builds a two-column FIELD/VALUE table.
-pub(crate) fn field_table(rows: Vec<(&'static str, String)>) -> Table {
-    rows.into_iter().fold(
-        Table::new().header(&FIELD_COLUMNS),
-        |table, (name, value)| table.row(&[name, value.as_str()]),
-    )
-}
-
-/// Returns the table headers for the list view.
-pub(crate) fn headers(wide: bool) -> Vec<&'static str> {
-    let mut names = COLUMNS.to_vec();
-    if wide {
-        names.extend_from_slice(&WIDE_COLUMNS);
-    }
-    names.extend_from_slice(&PARTITION_COLUMNS);
-
-    names
-}
-
 #[cfg(test)]
 mod tests {
-    use core::future::Ready;
-
-    use api::error::ApiError;
-    use api_http::body::Body;
-    use hyper::body::Incoming;
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tui::output::Flags;
-
     use super::*;
 
     const GIB: u64 = 1024 * 1024 * 1024;
@@ -522,44 +517,5 @@ mod tests {
 
         // ASSERT
         assert!(matches!(dispatched, Action::Show { id } if id == "sda"));
-    }
-
-    fn list_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        let (parts, _body) = request.into_parts();
-
-        match (parts.method.as_str(), parts.uri.path()) {
-            ("GET", "/v1/disks") => core::future::ready(api_http::json::response(
-                StatusCode::OK,
-                &List {
-                    disks: vec![disk("sda")],
-                },
-            )),
-            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
-        }
-    }
-
-    #[tokio::test]
-    async fn disk_list_and_show_use_http_inventory() {
-        // ARRANGE
-        let server = MockHttpServer::start(list_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let list_result = handle(&mut client, None, false, &console).await;
-        let show_result = handle(
-            &mut client,
-            Some(Action::Show {
-                id: "sda".to_owned(),
-            }),
-            false,
-            &console,
-        )
-        .await;
-
-        // ASSERT
-        list_result.expect("list should succeed");
-        show_result.expect("show should succeed");
-        server.shutdown().await;
     }
 }

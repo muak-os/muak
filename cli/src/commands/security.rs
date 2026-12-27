@@ -16,7 +16,11 @@ pub enum Action {
 }
 
 /// Handles security subcommands.
-pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when the request fails or output cannot be written.
+pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::State => {
             let request = api_http::client::empty_request(Method::Get, "/v1/security")?;
@@ -89,15 +93,8 @@ const fn deviation_warning(deviation: SecureBootDeviation) -> Option<&'static st
 
 #[cfg(test)]
 mod tests {
-    use core::future::Ready;
-
-    use api::error::ApiError;
-    use api_http::body::Body;
-    use hyper::body::Incoming;
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
     use tui::glyphs::Glyphs;
-    use tui::output::{Flags, Mode, Output};
+    use tui::output::{Mode, Output};
     use tui::size::Size;
     use tui::style::Theme;
 
@@ -126,18 +123,6 @@ mod tests {
             config_enabled,
             deviation,
         }
-    }
-
-    fn state_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        let (parts, _body) = request.into_parts();
-        if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/security" {
-            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
-        }
-
-        core::future::ready(api_http::json::response(
-            StatusCode::OK,
-            &response(SecureBootState::Enabled, true, SecureBootDeviation::None),
-        ))
     }
 
     #[test]
@@ -188,24 +173,5 @@ mod tests {
             lines.first().map(String::as_str),
             Some("  Secure Boot: Pending (firmware reboot required)")
         );
-    }
-
-    #[tokio::test]
-    async fn security_command_reads_typed_state() {
-        // ARRANGE
-        let server = MockHttpServer::start(state_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-
-        // ACT
-        let result = handle(
-            &mut client,
-            Action::State,
-            &Console::detect(Flags::default()),
-        )
-        .await;
-
-        // ASSERT
-        result.expect("security state should succeed");
-        server.shutdown().await;
     }
 }
