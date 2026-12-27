@@ -31,6 +31,51 @@ where
     serve_connection_with_shutdown(io, handler, core::future::pending()).await
 }
 
+/// Serves one HTTP/2 connection until completion or graceful shutdown.
+///
+/// # Errors
+///
+/// Returns an internal error when the HTTP/2 connection fails.
+pub async fn serve_connection_with_shutdown<T, H, Fut, S>(
+    io: T,
+    handler: H,
+    shutdown: S,
+) -> Result<(), ApiError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    H: Fn(Request<Incoming>) -> Fut + Clone + Send + 'static,
+    Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
+    S: Future<Output = ()>,
+{
+    let service = hyper::service::service_fn(move |request| {
+        let handler = handler.clone();
+
+        async move {
+            let response = match handler(request).await {
+                Ok(response) => response,
+                Err(error) => error::response(&error),
+            };
+
+            Ok::<_, Infallible>(response)
+        }
+    });
+
+    let connection =
+        http2::Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(io), service);
+    tokio::pin!(connection);
+    tokio::pin!(shutdown);
+    let result = tokio::select! {
+        result = &mut connection => result,
+        () = &mut shutdown => {
+            connection.as_mut().graceful_shutdown();
+
+            connection.await
+        }
+    };
+
+    result.map_err(|error| ApiError::internal(format!("HTTP/2 connection failed: {error}")))
+}
+
 /// Accepts Unix socket connections until shutdown and drains them on exit.
 ///
 /// Accept errors are reported to `on_error` and the accept loop continues.
@@ -89,46 +134,6 @@ where
     }
 
     Ok(())
-}
-
-async fn serve_connection_with_shutdown<T, H, Fut, S>(
-    io: T,
-    handler: H,
-    shutdown: S,
-) -> Result<(), ApiError>
-where
-    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    H: Fn(Request<Incoming>) -> Fut + Clone + Send + 'static,
-    Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
-    S: Future<Output = ()>,
-{
-    let service = hyper::service::service_fn(move |request| {
-        let handler = handler.clone();
-
-        async move {
-            let response = match handler(request).await {
-                Ok(response) => response,
-                Err(error) => error::response(&error),
-            };
-
-            Ok::<_, Infallible>(response)
-        }
-    });
-
-    let connection =
-        http2::Builder::new(TokioExecutor::new()).serve_connection(TokioIo::new(io), service);
-    tokio::pin!(connection);
-    tokio::pin!(shutdown);
-    let result = tokio::select! {
-        result = &mut connection => result,
-        () = &mut shutdown => {
-            connection.as_mut().graceful_shutdown();
-
-            connection.await
-        }
-    };
-
-    result.map_err(|error| ApiError::internal(format!("HTTP/2 connection failed: {error}")))
 }
 
 async fn run_connection<H, Fut>(

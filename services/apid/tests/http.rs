@@ -2,6 +2,8 @@
 
 extern crate alloc;
 
+mod fixtures;
+
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
@@ -10,16 +12,22 @@ mod tests {
     use api::error::{ApiError, Code};
     use api::log::Entries;
     use api::route::Method;
+    use api_http::body::Body;
     use api_http::client::Client;
+    use apid::constants::{Backend, SocketPaths};
     use apid::proxy::BackendPool;
     use http_body_util::BodyExt as _;
-    use hyper::StatusCode;
+    use hyper::body::Incoming;
     use hyper::header::CONTENT_TYPE;
+    use hyper::{Request, Response, StatusCode};
     use tempfile::TempDir;
     use tls_client::client::Connector;
     use tls_client::tofu::State;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
+    use tokio::sync::{Notify, mpsc, oneshot};
+
+    use crate::fixtures::mock_backend::MockBackend;
 
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
@@ -46,8 +54,54 @@ mod tests {
         let dir = TempDir::new().expect("temp dir");
         let socket_path = dir.path().join("unavailable.sock");
         let socket_text = socket_path.to_str().expect("socket path");
+        let sockets = SocketPaths::default().with_socket(Backend::Granola, socket_text);
 
-        (Arc::new(BackendPool::with_granola_socket(socket_text)), dir)
+        (Arc::new(BackendPool::with_sockets(sockets)), dir)
+    }
+
+    async fn slow_backend(
+        started: mpsc::Sender<()>,
+        release: Arc<Notify>,
+        _request: Request<Incoming>,
+    ) -> Result<Response<Body>, ApiError> {
+        let _sent = started.send(()).await;
+        release.notified().await;
+
+        api_http::json::response(StatusCode::OK, &Entries { entries: vec![] })
+    }
+
+    fn slow_backend_fixture(started: mpsc::Sender<()>, release: &Arc<Notify>) -> MockBackend {
+        let handler_release = Arc::clone(release);
+        MockBackend::start(move |request| {
+            slow_backend(started.clone(), Arc::clone(&handler_release), request)
+        })
+        .expect("mock backend")
+    }
+
+    async fn serve_until_shutdown(
+        listener: TcpListener,
+        acceptor: Acceptor,
+        pool: Arc<BackendPool>,
+        shutdown: oneshot::Receiver<()>,
+    ) {
+        apid::run_with_pool(
+            &listener,
+            &acceptor,
+            async move {
+                let _received = shutdown.await;
+            },
+            true,
+            pool,
+            None,
+        )
+        .await;
+    }
+
+    async fn logs_call(mut client: Client) -> Result<Entries, ApiError> {
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("build request");
+
+        client.call::<Entries>(request, TIMEOUT).await
     }
 
     async fn http_client(addr: &str) -> Client {
@@ -192,6 +246,52 @@ mod tests {
             r#"{"code":"unauthenticated","message":"client certificate required"}"#
         );
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn shutdown_drains_in_flight_request_before_returning() {
+        // ARRANGE
+        let (started_tx, mut started_rx) = mpsc::channel(1);
+        let release = Arc::new(Notify::new());
+        let backend = slow_backend_fixture(started_tx, &release);
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let sockets = SocketPaths::default().with_socket(Backend::Granola, socket_path);
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
+        let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let server = tokio::spawn(serve_until_shutdown(listener, acceptor, pool, shutdown_rx));
+        let client = http_client(&addr).await;
+        let call = tokio::spawn(logs_call(client));
+        tokio::time::timeout(TIMEOUT, started_rx.recv())
+            .await
+            .expect("handler should start")
+            .expect("started signal should be sent");
+
+        // ACT
+        let _sent = shutdown_tx.send(());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !server.is_finished(),
+            "server must wait for the in-flight request"
+        );
+        release.notify_one();
+        let reply = tokio::time::timeout(TIMEOUT, call)
+            .await
+            .expect("in-flight request must complete")
+            .expect("call task")
+            .expect("in-flight request result");
+        tokio::time::timeout(TIMEOUT, server)
+            .await
+            .expect("server should return after shutdown")
+            .expect("server task");
+
+        // ASSERT
+        assert_eq!(reply, Entries { entries: vec![] });
+        backend.shutdown().await;
     }
 
     #[tokio::test]

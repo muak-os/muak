@@ -18,6 +18,7 @@ mod tests {
     use api::version::Info;
     use api_http::body::Body;
     use api_http::client::Client;
+    use apid::constants::{Backend, SocketPaths};
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;
@@ -243,6 +244,12 @@ mod tests {
         let _handle = tasks.spawn(async move { proxy_route(&mut client, route).await });
     }
 
+    fn provision_pool(socket_path: &str) -> Arc<BackendPool> {
+        let sockets = SocketPaths::default().with_socket(Backend::Provisiond, socket_path);
+
+        Arc::new(BackendPool::with_sockets(sockets))
+    }
+
     fn spawn_route_checks(client: &Client, routes: &[&'static Route]) -> JoinSet<Option<String>> {
         let mut tasks = JoinSet::new();
         for route in routes {
@@ -257,7 +264,7 @@ mod tests {
         // ARRANGE
         let backend = MockBackend::start(echo_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_provisiond_socket(socket_path));
+        let pool = provision_pool(socket_path);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
@@ -280,7 +287,7 @@ mod tests {
         // ARRANGE
         let backend = MockBackend::start(install_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_provisiond_socket(socket_path));
+        let pool = provision_pool(socket_path);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
@@ -331,7 +338,7 @@ mod tests {
         // ARRANGE
         let backend = MockBackend::start(version_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_provisiond_socket(socket_path));
+        let pool = provision_pool(socket_path);
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind listener");
@@ -356,7 +363,7 @@ mod tests {
         // ARRANGE
         let backend = MockBackend::start(echo_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_provisiond_socket(socket_path));
+        let pool = provision_pool(socket_path);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;

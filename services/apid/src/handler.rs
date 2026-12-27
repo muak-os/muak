@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::header::{HeaderMap, HeaderValue};
 use hyper::{Request, Response};
 
+use crate::constants::Backend;
 use crate::proxy::{self, BackendPool};
 use crate::rbac;
 
@@ -41,16 +42,20 @@ pub(crate) async fn handle_request_with_auth(
     let route = resolve_route(req.method().as_str(), req.uri().path())?;
     authorize(route, client_fingerprint.as_deref(), maintenance_mode, auth)?;
 
-    let socket_path = pool.socket_for(route.service);
+    let backend = Backend::for_service(route.service);
     let (mut parts, body) = req.into_parts();
     proxy::strip_hop_by_hop(&mut parts.headers);
     apply_identity(&mut parts.headers, client_fingerprint.as_deref());
     let outgoing = Request::from_parts(parts, Body::Incoming(body));
 
-    match proxy::forward(pool, outgoing, socket_path).await {
+    match proxy::forward(pool, outgoing, backend).await {
         Ok(response) => Ok(response),
         Err(error) => {
-            kmsg::error!("Proxy error to {socket_path}: {}", error.message());
+            kmsg::error!(
+                "Proxy error to {}: {}",
+                pool.socket(backend),
+                error.message()
+            );
 
             Err(error)
         }

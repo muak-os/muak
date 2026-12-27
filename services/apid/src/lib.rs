@@ -17,22 +17,23 @@ mod tls;
 
 use alloc::sync::Arc;
 use core::future::Future;
-use core::net::SocketAddr;
 use core::time::Duration;
 
 use anyhow::Result;
 use config::auth::State;
 use tls_server::server::Acceptor;
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tokio::task::{JoinError, JoinSet};
 
 use crate::proxy::BackendPool;
-
-// How often the accept loop re-checks for a shutdown request while idle.
-const ACCEPT_POLL: Duration = Duration::from_millis(100);
+use crate::server::Gateway;
 
 /// Default listen port used when the system config is unavailable.
 pub const DEFAULT_PORT: u16 = 50051;
+
+// Maximum time shutdown waits for in-flight connections before aborting them.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Arguments parsed from command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,33 +131,70 @@ pub async fn run_with_pool<S>(
 ) where
     S: Future<Output = ()> + Send + 'static,
 {
-    let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
-    tokio::spawn(async move {
-        shutdown.await;
-        let _send = shutdown_tx.send(());
-    });
+    serve(
+        listener,
+        tls_acceptor,
+        shutdown,
+        maintenance_mode,
+        pool,
+        auth,
+        DRAIN_TIMEOUT,
+    )
+    .await;
+}
+
+async fn serve<S>(
+    listener: &TcpListener,
+    tls_acceptor: &Acceptor,
+    shutdown: S,
+    maintenance_mode: bool,
+    pool: Arc<BackendPool>,
+    auth: Option<State>,
+    drain_timeout: Duration,
+) where
+    S: Future<Output = ()> + Send + 'static,
+{
+    let gateway = Arc::new(Gateway::new(pool, maintenance_mode, auth));
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let mut connections = JoinSet::new();
+    tokio::pin!(shutdown);
 
     loop {
-        match tokio::time::timeout(ACCEPT_POLL, listener.accept()).await {
-            Ok(Ok((stream, peer_addr))) => {
-                let acceptor = tls_acceptor.clone();
-                let pool = Arc::clone(&pool);
-                let auth = auth.clone();
-                tokio::spawn(handle_tls_connection(
-                    pool,
-                    acceptor,
-                    stream,
-                    peer_addr,
-                    maintenance_mode,
-                    auth,
-                ));
+        tokio::select! {
+            biased;
+            () = &mut shutdown => break,
+            Some(result) = connections.join_next(), if !connections.is_empty() => {
+                report_connection(result);
             }
-            Ok(Err(e)) => {
-                kmsg::error!("Accept error: {e}");
-            }
-            Err(_elapsed) if shutdown_rx.try_recv().is_ok() => break,
-            Err(_elapsed) => {}
+            accepted = listener.accept() => match accepted {
+                Ok((stream, peer_addr)) => {
+                    connections.spawn(server::handle_connection(
+                        Arc::clone(&gateway),
+                        tls_acceptor.clone(),
+                        stream,
+                        peer_addr,
+                        shutdown_rx.clone(),
+                    ));
+                }
+                Err(error) => kmsg::error!("Accept error: {error}"),
+            },
         }
+    }
+
+    let _sent = shutdown_tx.send(true);
+    drop(shutdown_tx);
+    if tokio::time::timeout(drain_timeout, drain_connections(&mut connections))
+        .await
+        .is_err()
+    {
+        connections.abort_all();
+        drain_connections(&mut connections).await;
+    }
+}
+
+async fn drain_connections(connections: &mut JoinSet<()>) {
+    while let Some(result) = connections.join_next().await {
+        report_connection(result);
     }
 }
 
@@ -169,30 +207,32 @@ fn resolve_listen_addr(configured_port: Option<u16>) -> String {
     format!("0.0.0.0:{port}")
 }
 
-// Handles the TLS handshake and connection for a single client.
-async fn handle_tls_connection(
-    pool: Arc<BackendPool>,
-    acceptor: Acceptor,
-    stream: TcpStream,
-    peer_addr: SocketAddr,
-    maintenance_mode: bool,
-    auth: Option<State>,
-) {
-    match acceptor.accept(stream).await {
-        Ok(tls_stream) => {
-            server::serve_tls_connection(pool, tls_stream, peer_addr, maintenance_mode, auth).await;
-        }
-        Err(e) => {
-            kmsg::warn!("TLS handshake failed from {peer_addr}: {e}");
-        }
+// Logs unexpected connection task failures, ignoring cancelled tasks.
+fn report_connection(result: Result<(), JoinError>) {
+    match result {
+        Ok(()) => {}
+        Err(error) if error.is_cancelled() => {}
+        Err(error) => kmsg::error!("Connection task failed: {error}"),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use api::error::ApiError;
+    use api::log::Entries;
+    use api::route::Method;
+    use api_http::client::Client;
     use config::system::Config;
+    use tls_client::client::Connector;
+    use tls_client::tofu::State as TofuState;
+    use tokio::net::UnixListener;
+    use tokio::sync::{mpsc, oneshot};
 
     use super::*;
+    use crate::constants::{Backend, SocketPaths};
+
+    const ALPN_H2: &[u8] = b"h2";
+    const ALPN: &[&[u8]] = &[ALPN_H2];
 
     fn parse_maintenance(args: &[&str]) -> bool {
         let owned: Vec<String> = args.iter().map(ToString::to_string).collect();
@@ -294,5 +334,103 @@ mod tests {
         // ACT & ASSERT
         assert_eq!(args1, args2);
         assert_ne!(args1, args3);
+    }
+
+    async fn stall_backend(listener: UnixListener, started: mpsc::Sender<()>) {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        let _sent = started.send(()).await;
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        drop(stream);
+    }
+
+    async fn until_shutdown(shutdown: oneshot::Receiver<()>) {
+        let _received = shutdown.await;
+    }
+
+    async fn serve_with_deadline(
+        listener: TcpListener,
+        acceptor: Acceptor,
+        pool: Arc<BackendPool>,
+        shutdown: oneshot::Receiver<()>,
+        drain_timeout: Duration,
+    ) {
+        serve(
+            &listener,
+            &acceptor,
+            until_shutdown(shutdown),
+            true,
+            pool,
+            None,
+            drain_timeout,
+        )
+        .await;
+    }
+
+    async fn logs_request(mut client: Client) -> Result<Entries, ApiError> {
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("build request");
+
+        client
+            .call::<Entries>(request, Duration::from_secs(30))
+            .await
+    }
+
+    #[tokio::test]
+    async fn shutdown_aborts_stalled_connection_after_drain_deadline() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("temp dir");
+        let backend_path = dir.path().join("stalled.sock");
+        let backend = UnixListener::bind(&backend_path).expect("bind backend");
+        let (started_tx, mut started_rx) = mpsc::channel(1);
+        let backend_task = tokio::spawn(stall_backend(backend, started_tx));
+        let sockets = SocketPaths::default().with_socket(
+            Backend::Granola,
+            backend_path.to_str().expect("socket path"),
+        );
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let acceptor = setup_tls(true).expect("ephemeral TLS config");
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let drain_timeout = Duration::from_millis(100);
+        let server = tokio::spawn(serve_with_deadline(
+            listener,
+            acceptor,
+            pool,
+            shutdown_rx,
+            drain_timeout,
+        ));
+        let connector = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
+        let tls_stream = connector.connect().await.expect("TLS connect");
+        let client = api_http::client::handshake(tls_stream, Duration::from_secs(2))
+            .await
+            .expect("HTTP/2 handshake");
+        let call = tokio::spawn(logs_request(client));
+        tokio::time::timeout(Duration::from_secs(2), started_rx.recv())
+            .await
+            .expect("backend connection should start")
+            .expect("started signal should be sent");
+
+        // ACT
+        let started = std::time::Instant::now();
+        let _sent = shutdown_tx.send(());
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .expect("shutdown must not hang past the drain deadline")
+            .expect("server task");
+        let elapsed = started.elapsed();
+
+        // ASSERT
+        assert!(
+            elapsed >= drain_timeout,
+            "shutdown should wait for the drain deadline before aborting, elapsed: {elapsed:?}"
+        );
+        call.abort();
+        backend_task.abort();
     }
 }
