@@ -1,16 +1,18 @@
+use anyhow::Error as AnyhowError;
+use api::error::{ApiError, Code};
 use tui::console::Console;
 
 // Handles and displays errors with user-friendly messages.
-pub(super) fn handle_error(error: &anyhow::Error, console: &Console) {
+pub(super) fn handle_error(error: &AnyhowError, console: &Console) {
     let message = status_message(error);
     drop(console.error(&message));
 }
 
 // Resolves the user-facing error message from the error chain.
-fn status_message(error: &anyhow::Error) -> String {
+fn status_message(error: &AnyhowError) -> String {
     if let Some(api_error) = error
         .chain()
-        .find_map(|cause| cause.downcast_ref::<api::error::ApiError>())
+        .find_map(|cause| cause.downcast_ref::<ApiError>())
     {
         return api_status_message(api_error);
     }
@@ -19,9 +21,7 @@ fn status_message(error: &anyhow::Error) -> String {
 }
 
 // Maps a typed API error to a user-facing message.
-fn api_status_message(error: &api::error::ApiError) -> String {
-    use api::error::Code;
-
+fn api_status_message(error: &ApiError) -> String {
     match error.code() {
         Code::NotInstalled => {
             "Server not installed. Run 'muakctl install --config <path>' to set up.".to_owned()
@@ -50,9 +50,8 @@ fn api_status_message(error: &api::error::ApiError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
-
-    use super::status_message;
 
     #[test]
     fn context_wrapped_api_errors_map_every_code() {
@@ -94,8 +93,8 @@ mod tests {
         // ACT & ASSERT
         for (code, message, expected) in cases {
             let error = ApiError::new(code, message);
-            let wrapped = anyhow::Error::new(error).context("outer context");
-            assert_eq!(status_message(&wrapped), expected, "code {code:?}");
+            let wrapped = AnyhowError::new(error).context("outer context");
+            assert_eq!(super::status_message(&wrapped), expected, "code {code:?}");
         }
     }
 
@@ -105,7 +104,7 @@ mod tests {
         let error = anyhow::anyhow!("plain failure").context("outer context");
 
         // ACT
-        let message = status_message(&error);
+        let message = super::status_message(&error);
 
         // ASSERT
         assert_eq!(message, "outer context: plain failure");

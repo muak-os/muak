@@ -7,6 +7,7 @@ use alloc::sync::Arc;
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route};
 use api_http::Body;
+use config::auth::State;
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 
@@ -34,7 +35,7 @@ pub(crate) async fn handle_request_with_auth(
     req: Request<Incoming>,
     client_fingerprint: Option<Arc<str>>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let method = parse_method(req.method().as_str(), path)?;
@@ -79,7 +80,7 @@ fn authorize(
     route: &Route,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
 
@@ -94,6 +95,8 @@ fn authorize(
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
+
     use super::*;
 
     #[test]
@@ -111,11 +114,11 @@ mod tests {
         assert_eq!(supported, Ok(Method::Get));
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
-            Some(api::error::Code::MethodNotAllowed)
+            Some(Code::MethodNotAllowed)
         );
         assert_eq!(
             unsupported_unknown.err().map(|error| error.code()),
-            Some(api::error::Code::NotFound)
+            Some(Code::NotFound)
         );
     }
 }

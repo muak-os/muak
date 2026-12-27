@@ -59,7 +59,7 @@ mod tests {
     fn backend_error_handler(
         _request: Request<Incoming>,
     ) -> Ready<Result<Response<Body>, ApiError>> {
-        ready(Err(ApiError::failed_precondition("disk blocked")))
+        core::future::ready(Err(ApiError::failed_precondition("disk blocked")))
     }
 
     fn ndjson_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
@@ -344,9 +344,9 @@ mod tests {
         let pool = BackendPool::from_socket(&socket_path);
 
         // ACT
-        let response = proxy::forward(
+        let response = apid::proxy::forward(
             &pool,
-            client::empty_request(Method::Post, "/v1/install/plan").expect("request"),
+            api_http::client::empty_request(Method::Post, "/v1/install/plan").expect("request"),
             &socket_path,
         )
         .await

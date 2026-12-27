@@ -127,8 +127,8 @@ mod tests {
         method: Method,
         path: &str,
     ) -> (StatusCode, Option<String>, String) {
-        let request = client::empty_request(method, path).expect("build request");
-        let response = timeout(TIMEOUT, client.send(request))
+        let request = api_http::client::empty_request(method, path).expect("build request");
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send request");

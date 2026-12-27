@@ -1,6 +1,6 @@
 //! Host-level settings (name, ports, etc.).
 
-use core::fmt;
+use core::fmt::{Display, Formatter, Result as FmtResult};
 use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -36,8 +36,8 @@ impl Clock {
     }
 }
 
-impl fmt::Display for Clock {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Clock {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(self.as_str())
     }
 }

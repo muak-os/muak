@@ -2,12 +2,15 @@
 
 use core::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Error as AnyhowError, Result};
 use api::error::{ApiError, Code};
+use api::route::Method;
+use api::version::Info;
+use api_http::Client;
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 
-use super::{connect, connect_tls_insecure, connect_tls_pinned};
+use super::connector;
 use crate::Cli;
 use crate::commands::version;
 
@@ -20,7 +23,7 @@ const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) enum Session {
     /// Reuses a fixed client, used by tests and single-connection commands.
     #[cfg(test)]
-    Client(api_http::Client),
+    Client(Client),
     /// Reconnects over mTLS from a server context.
     Context(ServerContext),
     /// Reconnects over pinned TLS during enrollment.
@@ -36,21 +39,21 @@ impl Session {
     /// # Errors
     ///
     /// Returns an error when the TLS connection or HTTP/2 handshake fails.
-    pub(crate) async fn connect(&self) -> Result<api_http::Client> {
+    pub(crate) async fn connect(&self) -> Result<Client> {
         match *self {
             #[cfg(test)]
             Self::Client(ref client) => Ok(client.clone()),
-            Self::Context(ref ctx) => connect(ctx).await,
+            Self::Context(ref ctx) => connector::connect(ctx).await,
             Self::Pinned {
                 ref endpoint,
                 ref server_fingerprint,
-            } => connect_tls_pinned(endpoint, server_fingerprint).await,
+            } => connector::connect_tls_pinned(endpoint, server_fingerprint).await,
         }
     }
 }
 
 /// Returns true when the error chain carries a retryable transport API error.
-pub(crate) fn is_transport_error(error: &anyhow::Error) -> bool {
+pub(crate) fn is_transport_error(error: &AnyhowError) -> bool {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<ApiError>())
@@ -67,12 +70,12 @@ pub(crate) async fn resolve_http(
     cli: &Cli,
     skip_preflight: bool,
     console: &Console,
-) -> Result<(api_http::Client, String, Option<String>)> {
+) -> Result<(Client, String, Option<String>)> {
     if cli.insecure {
         let endpoint = cli.endpoint.as_ref().ok_or_else(|| {
             anyhow::anyhow!("--insecure requires --endpoint to specify the server address.")
         })?;
-        let (client, _fingerprint) = connect_tls_insecure(endpoint).await?;
+        let (client, _fingerprint) = connector::connect_tls_insecure(endpoint).await?;
         if !skip_preflight {
             run_http_version_preflight(client.clone(), console).await;
         }
@@ -82,7 +85,7 @@ pub(crate) async fn resolve_http(
 
     let config = ClientConfig::load()?;
     let (context, ctx, endpoint) = resolve_context(cli, &config)?;
-    let client = connect(&ctx).await?;
+    let client = connector::connect(&ctx).await?;
     if !skip_preflight {
         run_http_version_preflight(client.clone(), console).await;
     }
@@ -116,27 +119,25 @@ fn resolve_context(cli: &Cli, config: &ClientConfig) -> Result<(String, ServerCo
 }
 
 /// Checks CLI vs server version over HTTP/2 JSON, ignoring fetch errors.
-pub(crate) async fn run_http_version_preflight(mut client: api_http::Client, console: &Console) {
-    let request = match api_http::client::empty_request(api::route::Method::Get, "/v1/version") {
+pub(crate) async fn run_http_version_preflight(mut client: Client, console: &Console) {
+    let request = match api_http::client::empty_request(Method::Get, "/v1/version") {
         Ok(request) => request,
         Err(_error) => return,
     };
 
-    if let Ok(info) = client
-        .call::<api::version::Info>(request, PREFLIGHT_TIMEOUT)
-        .await
-    {
+    if let Ok(info) = client.call::<Info>(request, PREFLIGHT_TIMEOUT).await {
         version::print_compat_warning(console, env!("CARGO_PKG_VERSION"), &info.version);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
     use anyhow::Result;
     use api::error::{ApiError, Code};
+    use api::version::Info;
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
@@ -147,19 +148,19 @@ mod tests {
     fn version_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         if parts.uri.path() != "/v1/version" {
-            return ready(Err(ApiError::invalid_request("unexpected URI")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected URI")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
-            &api::version::Info {
+            &Info {
                 version: "0.0.0-other".to_owned(),
             },
         ))
     }
 
     fn failing_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        ready(Err(ApiError::unavailable("offline")))
+        core::future::ready(Err(ApiError::unavailable("offline")))
     }
 
     #[tokio::test]

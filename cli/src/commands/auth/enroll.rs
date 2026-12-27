@@ -7,14 +7,12 @@ use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
 use api::route::Method;
 use api_http::Client;
 use config::user::ClientConfig;
-use pki::csr;
-use tokio::time::sleep;
 use tui::console::Console;
 use tui::style::Role;
 
 use super::REQUEST_TIMEOUT;
-use crate::client::connect_tls_insecure;
-use crate::client::connection::{Session, is_transport_error};
+use crate::client::connection::{self, Session};
+use crate::client::connector;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -57,11 +55,11 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
             )
         } else {
             console.line(Role::Info, "Generating key pair...")?;
-            let (key_pem, csr_pem) = csr::generate("muak-client", "Muak")?;
-            let fingerprint = csr::compute_fingerprint(&csr_pem)?;
+            let (key_pem, csr_pem) = pki::csr::generate("muak-client", "Muak")?;
+            let fingerprint = pki::csr::compute_fingerprint(&csr_pem)?;
 
             console.line(Role::Info, "Submitting certificate request...")?;
-            let (mut client, server_fp) = connect_tls_insecure(endpoint).await?;
+            let (mut client, server_fp) = connector::connect_tls_insecure(endpoint).await?;
             let _submitted = submit_csr(&mut client, csr_pem)
                 .await
                 .context("Failed to submit CSR")?;
@@ -111,7 +109,7 @@ async fn wait_for_approval(
         let status = match check_status(&mut client, &session, fingerprint).await {
             Ok(Some(status)) => status,
             Ok(None) => {
-                sleep(POLL_INTERVAL).await;
+                tokio::time::sleep(POLL_INTERVAL).await;
                 continue;
             }
             Err(error) => return Err(error).context("Failed to check CSR status"),
@@ -164,7 +162,7 @@ async fn wait_for_approval(
             }
         }
 
-        sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
@@ -176,7 +174,7 @@ async fn check_status(
     if client.is_none() {
         match session.connect().await {
             Ok(connected) => *client = Some(connected),
-            Err(error) if is_transport_error(&error) => return Ok(None),
+            Err(error) if connection::is_transport_error(&error) => return Ok(None),
             Err(error) => return Err(error),
         }
     }
@@ -187,7 +185,7 @@ async fn check_status(
 
     match fetch_status(active, fingerprint).await {
         Ok(status) => Ok(Some(status)),
-        Err(error) if is_transport_error(&error) => {
+        Err(error) if connection::is_transport_error(&error) => {
             *client = None;
 
             Ok(None)
@@ -224,9 +222,10 @@ fn short_fingerprint(fp: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
+    use anyhow::Error as AnyhowError;
     use api::auth::CsrState;
     use api::error::{ApiError, Code};
     use api_http::Body;
@@ -234,7 +233,7 @@ mod tests {
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
     use tls_server::server::Acceptor;
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
 
     use super::*;
@@ -245,11 +244,12 @@ mod tests {
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
             let method = parts.method.as_str();
-            let ready_state = || ready(api_http::json_response(StatusCode::OK, &state));
+            let ready_state =
+                || core::future::ready(api_http::json_response(StatusCode::OK, &state));
 
             match (method, parts.uri.path()) {
                 ("GET", "/v1/auth/csrs/fp") => ready_state(),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
             }
         }
     }
@@ -259,13 +259,15 @@ mod tests {
         let method = parts.method.as_str();
 
         match (method, parts.uri.path()) {
-            ("POST", "/v1/auth/enrollments/fp/ack") => ready(Ok(api_http::no_content())),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("POST", "/v1/auth/enrollments/fp/ack") => {
+                core::future::ready(Ok(api_http::no_content()))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
     fn ack_failure_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        ready(Err(ApiError::unavailable("ack unavailable")))
+        core::future::ready(Err(ApiError::unavailable("ack unavailable")))
     }
 
     #[test]
@@ -340,7 +342,7 @@ mod tests {
         assert_eq!(Code::NotFound.http_status(), 404);
     }
 
-    async fn serve_pending(stream: tokio::net::TcpStream, acceptor: Acceptor) {
+    async fn serve_pending(stream: TcpStream, acceptor: Acceptor) {
         let Ok(tls) = acceptor.accept(stream).await else {
             return;
         };
@@ -420,16 +422,16 @@ mod tests {
     #[test]
     fn transport_classification_only_retries_unavailable_and_timeout() {
         // ARRANGE
-        let unavailable = anyhow::Error::new(ApiError::unavailable("down"));
-        let timed_out = anyhow::Error::new(ApiError::timeout("slow"));
-        let not_found = anyhow::Error::new(ApiError::not_found("missing"));
-        let invalid = anyhow::Error::new(ApiError::invalid_request("bad"));
+        let unavailable = AnyhowError::new(ApiError::unavailable("down"));
+        let timed_out = AnyhowError::new(ApiError::timeout("slow"));
+        let not_found = AnyhowError::new(ApiError::not_found("missing"));
+        let invalid = AnyhowError::new(ApiError::invalid_request("bad"));
 
         // ACT
-        let retry_unavailable = is_transport_error(&unavailable);
-        let retry_timeout = is_transport_error(&timed_out);
-        let retry_not_found = is_transport_error(&not_found);
-        let retry_invalid = is_transport_error(&invalid);
+        let retry_unavailable = connection::is_transport_error(&unavailable);
+        let retry_timeout = connection::is_transport_error(&timed_out);
+        let retry_not_found = connection::is_transport_error(&not_found);
+        let retry_invalid = connection::is_transport_error(&invalid);
 
         // ASSERT
         assert!(retry_unavailable);
