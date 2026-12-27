@@ -19,10 +19,10 @@ thiserror = { workspace = true }
 
 # HTTP
 hyper = { workspace = true }
-api-http = { workspace = true }
 
 # Internal
 api = { workspace = true }
+api-http = { workspace = true }
 granola-service = { workspace = true }
 kmsg = { workspace = true }
 config = { workspace = true }

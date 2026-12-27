@@ -18,15 +18,13 @@ anyhow = { workspace = true }
 
 # HTTP
 hyper = { workspace = true }
-api-http = { workspace = true }
-
-# Logging
-kmsg = { workspace = true }
 
 # Internal
 api = { workspace = true }
+api-http = { workspace = true }
 granola-api = { workspace = true }
 granola-api-io = { workspace = true }
+kmsg = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
