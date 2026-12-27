@@ -195,7 +195,6 @@ kmsg = { path = "libs/kernel/kmsg" }
 ## Asynchronous
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros"] }
-tokio-stream = { version = "0.1", default-features = false, features = ["sync", "net"] }
 tokio-rustls = { version = "0.26", default-features = false }
 
 ## CLI
@@ -231,7 +230,6 @@ zeroize = "1.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 percent-encoding = "2.3"
-prost = "0.14"
 toml = "1.2"
 
 ## Error handling
@@ -245,7 +243,6 @@ tempfile = { version = "3.27", default-features = false }
 
 ## gRPC
 tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "router", "tls-ring"] }
-tonic-prost = "0.14"
 tonic-prost-build = { version = "0.14", default-features = false, features = ["transport"] }
 protox = "0.9"
 

@@ -16,9 +16,6 @@ pub const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
 /// Path to the provisiond service UNIX socket.
 pub const PROVISIOND_SOCKET: &str = "/run/services/provisiond.sock";
 
-/// gRPC VM service prefix used by the legacy proxy.
-pub const VM_SERVICE_PREFIX: &str = "/muak.vm.v1.VmService/";
-
 /// Returns the backend socket that serves an API route service.
 #[must_use = "callers need the backend socket for the matched service"]
 pub const fn backend_socket(service: Service) -> &'static str {

@@ -89,18 +89,6 @@ mod tests {
         Ok(Response::new(Body::Full(Bytes::from(echoed))))
     }
 
-    fn grpc_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        let mut response = Response::new(Body::Full(Bytes::from_static(b"grpc-body")));
-        response
-            .headers_mut()
-            .insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
-        response
-            .headers_mut()
-            .insert("grpc-status", HeaderValue::from_static("0"));
-
-        core::future::ready(Ok(response))
-    }
-
     async fn barrier_handler(
         barrier: Arc<Barrier>,
         _request: Request<Incoming>,
@@ -257,45 +245,6 @@ mod tests {
             body.as_ref(),
             b"/v1/vms/vm-1/files?filename=foo%20bar|application/octet-stream|upload-bytes"
         );
-        backend.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn proxy_legacy_grpc_passthrough_still_works() {
-        // ARRANGE
-        let backend = MockBackend::start(grpc_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
-        let request = api_http::client::raw_request(
-            Method::Post,
-            "/muak.vm.v1.VmService/CreateVm",
-            "application/grpc",
-            Body::Empty,
-        )
-        .expect("request");
-
-        // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
-            .await
-            .expect("legacy proxy success");
-
-        // ASSERT
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok()),
-            Some("application/grpc")
-        );
-        assert_eq!(
-            response
-                .headers()
-                .get("grpc-status")
-                .and_then(|value| value.to_str().ok()),
-            Some("0")
-        );
-        assert_eq!(body_bytes(response).await.as_ref(), b"grpc-body");
         backend.shutdown().await;
     }
 

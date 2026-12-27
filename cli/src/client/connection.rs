@@ -1,4 +1,4 @@
-//! Connection resolution and version preflight for legacy and HTTP commands.
+//! Connection resolution and version preflight for HTTP commands.
 
 use core::time::Duration;
 
@@ -7,7 +7,6 @@ use api::route::Method;
 use api::version::Info;
 use api_http::client::Client;
 use config::user::{ClientConfig, ServerContext};
-use tonic::transport::Channel;
 use tui::console::Console;
 
 use super::connector;
@@ -21,7 +20,7 @@ const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A reconnectable HTTP/2 client source for long-running commands.
 #[derive(Clone)]
 pub enum Session {
-    /// Reuses a fixed client, used by tests and single-connection commands.
+    /// Reuses a fixed client, used by tests.
     Client(Client),
     /// Reconnects over mTLS from a server context.
     Context(ServerContext),
@@ -41,57 +40,7 @@ impl Session {
     }
 }
 
-/// Checks CLI vs server version over HTTP/2 JSON, ignoring fetch errors.
-pub async fn run_http_version_preflight(mut client: Client, console: &Console) {
-    let request = match api_http::client::empty_request(Method::Get, "/v1/version") {
-        Ok(request) => request,
-        Err(_error) => return,
-    };
-
-    if let Ok(info) = client.call::<Info>(request, PREFLIGHT_TIMEOUT).await {
-        version::print_compat_warning(console, env!("CARGO_PKG_VERSION"), &info.version);
-    }
-}
-
-/// Resolves a legacy tonic connection from CLI flags, context, and config.
-///
-/// # Errors
-///
-/// Returns an error when the endpoint/context is missing or the connection
-/// fails.
-pub(crate) async fn resolve(
-    cli: &Cli,
-    timeout_secs: u64,
-    skip_preflight: bool,
-    console: &Console,
-) -> Result<(Channel, String, Option<String>)> {
-    if cli.insecure {
-        let endpoint = cli.endpoint.as_ref().ok_or_else(|| {
-            anyhow::anyhow!("--insecure requires --endpoint to specify the server address.")
-        })?;
-        let channel = connector::connect_tls_insecure(endpoint, timeout_secs)
-            .await?
-            .0;
-        if !skip_preflight
-            && let Ok((client, _fingerprint)) = connector::connect_http_insecure(endpoint).await
-        {
-            run_http_version_preflight(client, console).await;
-        }
-
-        return Ok((channel, endpoint.clone(), None));
-    }
-
-    let config = ClientConfig::load()?;
-    let (context, ctx, endpoint) = resolve_context(cli, &config)?;
-    let channel = connector::connect(&ctx, timeout_secs).await?;
-    if !skip_preflight && let Ok(client) = connector::connect_http(&ctx).await {
-        run_http_version_preflight(client, console).await;
-    }
-
-    Ok((channel, endpoint, Some(context)))
-}
-
-/// Resolves an HTTP/2 JSON client connection for migrated commands.
+/// Resolves an HTTP/2 JSON client connection for CLI commands.
 ///
 /// # Errors
 ///
@@ -147,6 +96,18 @@ fn resolve_context(cli: &Cli, config: &ClientConfig) -> Result<(String, ServerCo
     effective.endpoint.clone_from(&endpoint);
 
     Ok((context, effective, endpoint))
+}
+
+/// Checks CLI vs server version over HTTP/2 JSON, ignoring fetch errors.
+pub async fn run_http_version_preflight(mut client: Client, console: &Console) {
+    let request = match api_http::client::empty_request(Method::Get, "/v1/version") {
+        Ok(request) => request,
+        Err(_error) => return,
+    };
+
+    if let Ok(info) = client.call::<Info>(request, PREFLIGHT_TIMEOUT).await {
+        version::print_compat_warning(console, env!("CARGO_PKG_VERSION"), &info.version);
+    }
 }
 
 #[cfg(test)]

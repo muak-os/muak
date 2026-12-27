@@ -114,7 +114,7 @@ mod tests {
         // ASSERT
         assert_error(process_status, &process, Code::NotFound);
         assert_error(version_status, &version, Code::Unavailable);
-        assert_error(vm_status, &vm, Code::NotFound);
+        assert_error(vm_status, &vm, Code::Unauthenticated);
         assert_error(method_status, &method_error, Code::MethodNotAllowed);
         assert_error(auth_status, &auth_error, Code::Unauthenticated);
         assert_error(logs_status, &logs_error, Code::Unavailable);

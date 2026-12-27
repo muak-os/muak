@@ -1,72 +1,67 @@
 use anyhow::Result;
-use tonic::transport::Channel;
+use api::route::Method;
+use api::vm::StopRequest;
+use api_http::client::Client;
 use tui::console::Console;
 
-use crate::client::vm_service::vm_service_client::VmServiceClient;
-use crate::client::vm_service::{DeleteVmRequest, StartVmRequest, StopVmRequest};
+use super::REQUEST_TIMEOUT;
 
 /// Starts a VM.
-pub(super) async fn handle_start(
-    client: &mut VmServiceClient<Channel>,
-    vm_id: String,
-    console: &Console,
-) -> Result<()> {
-    let request = tonic::Request::new(StartVmRequest {
-        vm_id: vm_id.clone(),
-    });
+///
+/// # Errors
+///
+/// Returns an error when the API request fails.
+pub async fn handle_start(client: &mut Client, vm_id: String, console: &Console) -> Result<()> {
+    let path = format!("/v1/vms/{vm_id}/start");
+    let request = api_http::client::empty_request(Method::Post, &path)?;
+    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    console.success(&format!("Started VM: {vm_id}"))?;
 
-    let response = client.start_vm(request).await?;
-    let resp = response.into_inner();
-
-    if resp.success {
-        console.success(&format!("Started VM: {vm_id}"))?;
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!("Failed to start VM: {}", resp.error))
-    }
+    Ok(())
 }
 
 /// Stops a VM.
-pub(super) async fn handle_stop(
-    client: &mut VmServiceClient<Channel>,
+///
+/// # Errors
+///
+/// Returns an error when the API request fails.
+pub async fn handle_stop(
+    client: &mut Client,
     vm_id: String,
     force: bool,
     console: &Console,
 ) -> Result<()> {
-    let request = tonic::Request::new(StopVmRequest {
-        vm_id: vm_id.clone(),
-        force,
-    });
+    let path = format!("/v1/vms/{vm_id}/stop");
+    let request = api_http::client::json_request(Method::Post, &path, &StopRequest { force })?;
+    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    console.success(&format!("Stopped VM: {vm_id}"))?;
 
-    let response = client.stop_vm(request).await?;
-    let resp = response.into_inner();
-
-    if resp.success {
-        console.success(&format!("Stopped VM: {vm_id}"))?;
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!("Failed to stop VM: {}", resp.error))
-    }
+    Ok(())
 }
 
 /// Deletes a VM.
-pub(super) async fn handle_delete(
-    client: &mut VmServiceClient<Channel>,
-    vm_id: String,
-    console: &Console,
-) -> Result<()> {
-    let request = tonic::Request::new(DeleteVmRequest {
-        vm_id: vm_id.clone(),
-    });
+///
+/// # Errors
+///
+/// Returns an error when the API request fails.
+pub async fn handle_delete(client: &mut Client, vm_id: String, console: &Console) -> Result<()> {
+    let path = format!("/v1/vms/{vm_id}");
+    let request = api_http::client::empty_request(Method::Delete, &path)?;
+    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    console.success(&format!("Deleted VM: {vm_id}"))?;
 
-    let response = client.delete_vm(request).await?;
-    let resp = response.into_inner();
+    Ok(())
+}
 
-    if resp.success {
-        console.success(&format!("Deleted VM: {vm_id}"))?;
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
 
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!("Failed to delete VM: {}", resp.error))
+    use super::REQUEST_TIMEOUT;
+
+    #[test]
+    fn lifecycle_uses_default_timeout() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
     }
 }

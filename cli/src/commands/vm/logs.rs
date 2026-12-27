@@ -1,32 +1,26 @@
 use anyhow::Result;
-use tonic::transport::Channel;
+use api::route::Method;
+use api::vm::SerialLog;
+use api_http::client::Client;
 use tui::console::Console;
 
-use crate::client::vm_service::GetVmSerialLogRequest;
-use crate::client::vm_service::vm_service_client::VmServiceClient;
+use super::REQUEST_TIMEOUT;
 
 /// Gets VM serial logs.
-pub(super) async fn handle(
-    client: &mut VmServiceClient<Channel>,
+///
+/// # Errors
+///
+/// Returns an error when the API request fails or output cannot be written.
+pub async fn handle(
+    client: &mut Client,
     vm_id: String,
     tail: i64,
     console: &Console,
 ) -> Result<()> {
-    let request = tonic::Request::new(GetVmSerialLogRequest {
-        vm_id: vm_id.clone(),
-        tail_lines: tail,
-    });
+    let path = format!("/v1/vms/{vm_id}/serial-log?tail_lines={tail}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let SerialLog { output } = client.call(request, REQUEST_TIMEOUT).await?;
+    console.write(&output)?;
 
-    let response = client.get_vm_serial_log(request).await?;
-    let resp = response.into_inner();
-
-    if resp.error.is_empty() {
-        console.write(&resp.output)?;
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!(
-            "Failed to get VM serial log: {}",
-            resp.error
-        ))
-    }
+    Ok(())
 }

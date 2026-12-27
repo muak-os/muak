@@ -1,35 +1,45 @@
 //! File upload functionality for VM images and kernels.
 
+use core::time::Duration;
 use std::path::Path;
 
 use anyhow::Result;
-use tokio::fs::File;
-use tokio::io::AsyncReadExt as _;
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
-use tonic::transport::Channel;
+use api::route::Method;
+use api::vm::UploadResponse;
+use api_http::body::{Body, File};
+use api_http::client::Client;
+use percent_encoding::NON_ALPHANUMERIC;
 
-use super::vm_service::vm_service_client::VmServiceClient;
-use super::vm_service::{UploadFileMetadata, UploadFileRequest, upload_file_request};
+pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
 
-const CHUNK_SIZE: usize = 1024 * 1024;
-
-/// Uploads a file to the server using streaming.
+/// Uploads a file to the server using a raw HTTP/2 PUT body.
 ///
 /// # Errors
 ///
-/// Returns an error if the file cannot be opened or read, the streaming upload
-/// fails, or the server reports an error.
-pub(crate) async fn upload(
-    client: &mut VmServiceClient<Channel>,
+/// Returns an error if the file cannot be opened, the upload fails, or the
+/// server returns an error response.
+pub async fn upload(
+    client: &mut Client,
     file_path: &str,
-    vm_id: Option<&str>,
+    vm_id: &str,
     target_filename: Option<&str>,
 ) -> Result<String> {
-    let file = File::open(file_path).await?;
-    let metadata = file.metadata().await?;
-    let file_size = metadata.len();
+    send_with_timeout(client, file_path, vm_id, target_filename, UPLOAD_TIMEOUT).await
+}
 
+/// Uploads a file with an explicit request timeout.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be opened, the upload fails, or the
+/// server returns an error response.
+pub async fn send_with_timeout(
+    client: &mut Client,
+    file_path: &str,
+    vm_id: &str,
+    target_filename: Option<&str>,
+    timeout: Duration,
+) -> Result<String> {
     let filename = target_filename.map_or_else(
         || {
             Path::new(file_path)
@@ -40,55 +50,23 @@ pub(crate) async fn upload(
         },
         str::to_owned,
     );
+    let encoded = percent_encoding::utf8_percent_encode(&filename, NON_ALPHANUMERIC);
+    let path = format!("/v1/vms/{vm_id}/files?filename={encoded}");
+    let body = Body::File(File::open(Path::new(file_path))?);
+    let request =
+        api_http::client::raw_request(Method::Put, &path, "application/octet-stream", body)?;
+    let response: UploadResponse = client.call(request, timeout).await?;
 
-    let vm_id_str = vm_id.unwrap_or("").to_owned();
-
-    let (tx, rx) = mpsc::channel(128);
-
-    tokio::spawn(async move {
-        let metadata_msg = UploadFileRequest {
-            request: Some(upload_file_request::Request::Metadata(UploadFileMetadata {
-                filename,
-                size: i64::try_from(file_size).unwrap_or(i64::MAX),
-                vm_id: vm_id_str,
-            })),
-        };
-
-        if tx.send(metadata_msg).await.is_err() {
-            return;
-        }
-
-        stream_chunks(file, tx).await;
-    });
-
-    let stream = ReceiverStream::new(rx);
-    let request = tonic::Request::new(stream);
-    let response = client.upload_file(request).await?;
-    let resp = response.into_inner();
-
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("Upload failed: {}", resp.error));
-    }
-
-    Ok(resp.path)
+    Ok(response.path)
 }
 
-// Reads the file in chunks and streams them over the channel.
-async fn stream_chunks(mut file: File, tx: mpsc::Sender<UploadFileRequest>) {
-    let mut buffer = vec![0; CHUNK_SIZE];
-    loop {
-        let n = match file.read(&mut buffer).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => n,
-        };
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
 
-        let chunk = UploadFileRequest {
-            request: Some(upload_file_request::Request::Chunk(
-                buffer.get(..n).unwrap_or_default().to_vec(),
-            )),
-        };
-        if tx.send(chunk).await.is_err() {
-            break;
-        }
+    #[test]
+    fn upload_timeout_matches_contract() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(super::UPLOAD_TIMEOUT, Duration::from_secs(3600));
     }
 }

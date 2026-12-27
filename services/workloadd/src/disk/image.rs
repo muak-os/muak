@@ -1,13 +1,11 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Seek as _, SeekFrom, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use super::WORKLOAD_DIR;
-
-pub(crate) fn create_raw(vm_id: &str, size_bytes: u64) -> Result<PathBuf> {
-    let path = get_path(vm_id);
+pub(crate) fn create_raw(vm_id: &str, size_bytes: u64, root: &Path) -> Result<PathBuf> {
+    let path = get_path(vm_id, root);
 
     let file = OpenOptions::new()
         .write(true)
@@ -26,8 +24,8 @@ pub(crate) fn create_raw(vm_id: &str, size_bytes: u64) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub(crate) fn get_path(vm_id: &str) -> PathBuf {
-    PathBuf::from(WORKLOAD_DIR).join(vm_id).join("disk.raw")
+pub(crate) fn get_path(vm_id: &str, root: &Path) -> PathBuf {
+    root.join(vm_id).join("disk.raw")
 }
 
 fn create_sparse_file(mut file: File, size_bytes: u64) -> Result<()> {

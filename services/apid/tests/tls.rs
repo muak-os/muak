@@ -1,24 +1,31 @@
-//! Integration tests for apid TLS configuration and gRPC transport.
+//! Integration tests for apid TLS configuration and HTTP/2 JSON transport.
+
+extern crate alloc;
 
 mod common;
 
 #[cfg(test)]
 mod tests {
-    use http_body_util::Empty;
-    use hyper::Request;
-    use hyper::body::Bytes;
-    use hyper::client::conn::http2;
-    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use alloc::sync::Arc;
+    use core::time::Duration;
+
+    use api::error::Code;
+    use api::route::Method;
+    use api::vm::List;
+    use api_http::client::Client;
+    use apid::proxy::BackendPool;
+    use config::auth::{State, User};
+    use config::permission::Permission;
     use tls_client::client::{Connector, Stream};
-    use tls_client::tofu::State;
+    use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
 
     use crate::common::{self, Material};
 
-    const PROTECTED_PATH: &str = "/muak.vm.v1.VmService/CreateVm";
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
+    const TIMEOUT: Duration = Duration::from_secs(2);
 
     async fn accept_fingerprint(listener: TcpListener, acceptor: Acceptor) -> Option<String> {
         let (stream, _peer) = listener.accept().await.ok()?;
@@ -39,66 +46,59 @@ mod tests {
         .expect("mTLS client connector")
     }
 
-    async fn serve(listener: TcpListener, acceptor: Acceptor) {
-        apid::run(&listener, &acceptor, core::future::pending::<()>(), false).await;
+    async fn serve(
+        listener: TcpListener,
+        acceptor: Acceptor,
+        pool: Arc<BackendPool>,
+        auth: Option<State>,
+    ) {
+        apid::run_with_pool(
+            &listener,
+            &acceptor,
+            core::future::pending::<()>(),
+            false,
+            pool,
+            auth,
+        )
+        .await;
     }
 
-    async fn grpc_status(stream: Stream, path: &str) -> String {
+    async fn handshake_over_tls(stream: Stream) -> Client {
         assert_eq!(stream.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
-        let io = TokioIo::new(stream);
-        let (mut sender, connection) = http2::handshake(TokioExecutor::new(), io)
-            .await
-            .expect("HTTP/2 client handshake");
-        let connection_task = tokio::spawn(async move {
-            let _connection = connection.await;
-        });
-        let request = Request::builder()
-            .method("POST")
-            .uri(format!("http://localhost{path}"))
-            .header("content-type", "application/grpc")
-            .body(Empty::<Bytes>::new())
-            .expect("build gRPC request");
-        let response = sender
-            .send_request(request)
-            .await
-            .expect("send gRPC request");
-        assert_eq!(response.status(), 200);
-        assert_eq!(
-            response
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok()),
-            Some("application/grpc")
-        );
-        let status = response
-            .headers()
-            .get("grpc-status")
-            .and_then(|value| value.to_str().ok())
-            .expect("grpc-status header")
-            .to_owned();
-        connection_task.abort();
 
-        status
+        api_http::client::handshake(stream, TIMEOUT)
+            .await
+            .expect("HTTP/2 handshake")
     }
 
     #[tokio::test]
-    async fn ephemeral_setup_serves_grpc_over_tls() {
+    async fn ephemeral_setup_serves_json_over_tls() {
         // ARRANGE
         let acceptor = apid::setup_tls(true).expect("generate ephemeral TLS config");
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
-        let server = tokio::spawn(serve(listener, acceptor));
-        let connector =
-            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU client connector");
+        let server = tokio::spawn(serve(
+            listener,
+            acceptor,
+            Arc::new(BackendPool::new()),
+            None,
+        ));
+        let connector = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
+        let request = api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
 
         // ACT
         let stream = connector.connect().await.expect("TLS connect");
-        let status = grpc_status(stream, PROTECTED_PATH).await;
+        let mut client = handshake_over_tls(stream).await;
+        let error = client
+            .call::<List>(request, TIMEOUT)
+            .await
+            .expect_err("anonymous request must be unauthenticated");
 
         // ASSERT
-        assert_eq!(status, "16");
+        assert_eq!(error.code(), Code::Unauthenticated);
         server.abort();
     }
 
@@ -111,7 +111,19 @@ mod tests {
             .await
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
-        let server = tokio::spawn(serve(listener, acceptor.clone()));
+        let dir = tempfile::tempdir().expect("temp dir");
+        let missing_socket = dir.path().join("missing-workloadd.sock");
+        let pool = Arc::new(BackendPool::with_workloadd_socket(
+            missing_socket.to_str().expect("socket path"),
+        ));
+        let auth = State {
+            users: vec![User {
+                fingerprint: material.client_fingerprint.clone(),
+                permissions: vec![Permission::VmRead],
+            }],
+            revoked: Vec::new(),
+        };
+        let server = tokio::spawn(serve(listener, acceptor.clone(), pool, Some(auth)));
         let probe_listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind probe listener");
@@ -123,25 +135,39 @@ mod tests {
         let probe = tokio::spawn(accept_fingerprint(probe_listener, probe_acceptor));
         let probe_connector = mtls_connector(&probe_addr, &material);
         let mtls = mtls_connector(&addr, &material);
-        let anonymous =
-            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU client connector");
+        let anonymous = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
+        let authenticated_request =
+            api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
+        let anonymous_request =
+            api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
 
         // ACT
         let probe_stream = probe_connector.connect().await.expect("probe mTLS connect");
         let probe_fingerprint = probe.await.expect("probe task");
         drop(probe_stream);
         let authenticated_stream = mtls.connect().await.expect("mTLS connect");
-        let authenticated_status = grpc_status(authenticated_stream, PROTECTED_PATH).await;
+        let mut authenticated_client = handshake_over_tls(authenticated_stream).await;
+        let authenticated_status = authenticated_client
+            .call::<List>(authenticated_request, TIMEOUT)
+            .await
+            .expect_err("missing backend must be unavailable")
+            .code();
         let anonymous_stream = anonymous.connect().await.expect("anonymous connect");
-        let anonymous_status = grpc_status(anonymous_stream, PROTECTED_PATH).await;
+        let mut anonymous_client = handshake_over_tls(anonymous_stream).await;
+        let anonymous_status = anonymous_client
+            .call::<List>(anonymous_request, TIMEOUT)
+            .await
+            .expect_err("anonymous request must be unauthenticated")
+            .code();
 
         // ASSERT
         assert_eq!(
             probe_fingerprint.as_deref(),
             Some(material.client_fingerprint.as_str())
         );
-        assert_eq!(authenticated_status, "7");
-        assert_eq!(anonymous_status, "16");
+        assert_eq!(authenticated_status, Code::Unavailable);
+        assert_eq!(anonymous_status, Code::Unauthenticated);
         server.abort();
     }
 }

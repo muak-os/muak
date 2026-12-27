@@ -16,13 +16,9 @@ mod tests {
         connect, connect_http, connect_http_insecure, connect_http_pinned, connect_tls_insecure,
         connect_tls_pinned,
     };
-    use muakctl::client::vm_service::ListVmsRequest;
-    use muakctl::client::vm_service::vm_service_client::VmServiceClient;
     use tls_server::server::{Acceptor, Stream};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
-    use tonic::body::Body;
-    use tonic::{Code, Request as TonicRequest};
 
     use crate::common::{loaded_acceptor, material};
 
@@ -31,11 +27,8 @@ mod tests {
             Ok::<_, Infallible>(
                 Response::builder()
                     .status(200)
-                    .header("content-type", "application/grpc")
-                    .header("grpc-status", "12")
-                    .header("grpc-message", "Unimplemented")
-                    .body(Body::empty())
-                    .expect("build gRPC response"),
+                    .body(api_http::body::Body::Empty)
+                    .expect("build response"),
             )
         });
         let io = TokioIo::new(stream);
@@ -165,12 +158,7 @@ mod tests {
             fingerprint.as_deref(),
             Some(material.client_fingerprint.as_str())
         );
-        let mut client = VmServiceClient::new(channel);
-        let status = client
-            .list_vms(TonicRequest::new(ListVmsRequest {}))
-            .await
-            .expect_err("mock server returns unimplemented");
-        assert_eq!(status.code(), Code::Unimplemented);
+        drop(channel);
     }
 
     #[tokio::test]

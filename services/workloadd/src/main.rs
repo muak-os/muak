@@ -12,47 +12,20 @@ mod hypervisor;
 mod ipc;
 mod persistence;
 
-#[expect(
-    clippy::absolute_paths,
-    clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
-    clippy::arbitrary_source_item_ordering,
-    clippy::as_conversions,
-    clippy::clone_on_ref_ptr,
-    clippy::default_trait_access,
-    clippy::doc_markdown,
-    clippy::doc_paragraphs_missing_punctuation,
-    clippy::empty_structs_with_brackets,
-    clippy::excessive_nesting,
-    clippy::impl_trait_in_params,
-    clippy::inline_modules,
-    clippy::missing_const_for_fn,
-    clippy::module_name_repetitions,
-    clippy::must_use_candidate,
-    clippy::must_use_without_reason,
-    clippy::pattern_type_mismatch,
-    clippy::std_instead_of_core,
-    clippy::too_many_lines,
-    unused_qualifications,
-    reason = "generated protobuf code"
-)]
-pub mod proto {
-    pub mod vm {
-        tonic::include_proto!("muak.vm.v1");
-    }
-}
+use std::fs::OpenOptions;
+use std::path::PathBuf;
 
-use actor::start_vm;
 use anyhow::{Context as _, Result};
 use config::system::network::InterfaceKind;
 use granola_service::notify::Health;
-use granola_service::{signal, socket};
-use ipc::VmServiceImpl;
-use rustix::process::{WaitOptions, wait};
-use tokio::fs::create_dir_all;
-use tokio::signal::unix::{SignalKind, signal};
-use tokio_stream::wrappers::UnixListenerStream;
-use tonic::transport::Server;
+use hyper::Request;
+use hyper::body::Incoming;
+use net_runtime_tokio::Tokio;
+use rustix::process::WaitOptions;
+use tokio::signal::unix::{self, SignalKind};
+
+use crate::disk::WORKLOAD_DIR;
+use crate::persistence::VMS_DIR;
 
 #[granola_service::service("workloadd")]
 #[tokio::main]
@@ -62,7 +35,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     notifier.status("Initializing workload daemon", Health::Healthy)?;
 
-    let kvm_available = std::fs::OpenOptions::new()
+    let kvm_available = OpenOptions::new()
         .read(true)
         .write(true)
         .open("/dev/kvm")
@@ -72,9 +45,9 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         notifier.status("KVM not available", Health::Degraded)?;
     }
 
-    create_dir_all(persistence::VMS_DIR).await?;
+    tokio::fs::create_dir_all(VMS_DIR).await?;
 
-    let runtime = net_runtime_tokio::Tokio::new()?;
+    let runtime = Tokio::new()?;
 
     let bridge_name = config::system::network()
         .context("Failed to load network configuration")?
@@ -88,19 +61,31 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         .context("Failed to load VM configuration")?
         .auto_restart;
 
-    let vm_handle = start_vm(runtime, bridge_name, kvm_available, auto_restart).await;
+    let vm_handle = actor::start_vm(
+        runtime,
+        bridge_name,
+        kvm_available,
+        auto_restart,
+        PathBuf::from(WORKLOAD_DIR),
+    );
 
-    let stream = UnixListenerStream::new(socket::listener()?);
+    let listener = granola_service::socket::listener()?;
 
     notifier.ready()?;
 
-    let service = VmServiceImpl::new(vm_handle);
+    let request_handle = vm_handle.clone();
+    let server = api_http::server::serve_unix(
+        listener,
+        move |request: Request<Incoming>| {
+            let handle = request_handle.clone();
 
-    let mut sigchld = signal(SignalKind::child())?;
+            async move { ipc::handle_request(&handle, request).await }
+        },
+        granola_service::signal::shutdown(),
+        |message| kmsg::error!("{message}"),
+    );
 
-    let server = Server::builder()
-        .add_service(proto::vm::vm_service_server::VmServiceServer::new(service))
-        .serve_with_incoming_shutdown(stream, signal::shutdown());
+    let mut sigchld = unix::signal(SignalKind::child())?;
 
     let sigchld_handle = tokio::spawn(async move {
         while sigchld.recv().await.is_some() {
@@ -111,7 +96,8 @@ async fn main(notifier: NotifyClient) -> Result<()> {
     let scrub_handle = tokio::spawn(disk::scrub::timer());
 
     if let Err(e) = server.await {
-        kmsg::error!("Server error: {e}");
+        kmsg::error!("Server error: {}", e.message());
+
         return Err(e.into());
     }
 
@@ -132,7 +118,7 @@ fn set_child_subreaper() -> Result<()> {
 
 fn reap_children() {
     loop {
-        match wait(WaitOptions::NOHANG) {
+        match rustix::process::wait(WaitOptions::NOHANG) {
             Ok(Some((pid, status))) if status.exited() => {
                 let exit_status = status.exit_status().unwrap_or(0_i32);
                 println!(
