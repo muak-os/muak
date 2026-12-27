@@ -1,5 +1,13 @@
 //! HTTP/2 client connections and request builders.
 
+pub mod auth;
+pub mod disks;
+pub mod logs;
+pub mod provision;
+mod request;
+pub mod system;
+pub mod vm;
+
 use core::time::Duration;
 use std::path::Path;
 

@@ -1,48 +1,49 @@
 //! Static route table, access metadata, and transport-neutral path matcher.
 
 use Access::{MaintenanceOr, Permission, Public};
-use Method::{Delete, Get, Post, Put};
 use Service::{Auth, Log, Provision, Security, ServiceState, Version, Vm};
+
+use crate::endpoint::Endpoint;
 
 /// Complete static route table for API version `/v1`.
 #[rustfmt::skip]
 pub const ALL: &[Route] = &[
-    route(Get, "/v1/version", Version, Public),
-    route(Post, "/v1/auth/csrs", Auth, Public),
-    route(Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
-    route(Get, "/v1/auth/csrs", Auth, Permission("auth:manage")),
-    route(Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Permission("auth:manage")),
-    route(Delete, "/v1/auth/users/{fingerprint}", Auth, Permission("auth:manage")),
-    route(Get, "/v1/auth/users", Auth, Permission("auth:manage")),
-    route(Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
-    route(Get, "/v1/logs", Log, MaintenanceOr("system:read")),
-    route(Get, "/v1/logs/follow", Log, MaintenanceOr("system:read")),
-    route(Get, "/v1/security", Security, Permission("security:read")),
-    route(Get, "/v1/services", ServiceState, Permission("system:read")),
-    route(Post, "/v1/install/plan", Provision, MaintenanceOr("admin")),
-    route(Post, "/v1/install", Provision, MaintenanceOr("admin")),
-    route(Post, "/v1/updates/prepare", Provision, Permission("system:update")),
-    route(Post, "/v1/updates/{update_id}/apply", Provision, Permission("system:update")),
-    route(Get, "/v1/updates/{update_id}", Provision, Permission("system:read")),
-    route(Get, "/v1/disks", Provision, MaintenanceOr("system:read")),
-    route(Post, "/v1/disk-wipes/preview", Provision, MaintenanceOr("admin")),
-    route(Post, "/v1/disk-wipes", Provision, MaintenanceOr("admin")),
-    route(Get, "/v1/config", Provision, Permission("system:read")),
-    route(Get, "/v1/config/default", Provision, MaintenanceOr("system:read")),
-    route(Get, "/v1/config/history", Provision, Permission("system:read")),
-    route(Get, "/v1/config/snapshots/{update_id}", Provision, Permission("system:read")),
-    route(Get, "/v1/rollback/history", Provision, Permission("system:read")),
-    route(Post, "/v1/reset", Provision, Permission("admin")),
-    route(Post, "/v1/power/reboot", Provision, MaintenanceOr("admin")),
-    route(Post, "/v1/power/shutdown", Provision, Permission("admin")),
-    route(Post, "/v1/vms", Vm, Permission("vm:create")),
-    route(Post, "/v1/vms/{vm_id}/start", Vm, Permission("vm:start")),
-    route(Post, "/v1/vms/{vm_id}/stop", Vm, Permission("vm:stop")),
-    route(Delete, "/v1/vms/{vm_id}", Vm, Permission("vm:delete")),
-    route(Get, "/v1/vms/{vm_id}", Vm, Permission("vm:read")),
-    route(Get, "/v1/vms", Vm, Permission("vm:read")),
-    route(Put, "/v1/vms/{vm_id}/files", Vm, Permission("vm:upload")),
-    route(Get, "/v1/vms/{vm_id}/serial-log", Vm, Permission("vm:read")),
+    route(Endpoint::Version, Version, Public),
+    route(Endpoint::AuthCsrSubmit, Auth, Public),
+    route(Endpoint::AuthCsrStatus, Auth, Public),
+    route(Endpoint::AuthCsrList, Auth, Permission("auth:manage")),
+    route(Endpoint::AuthCsrApprove, Auth, Permission("auth:manage")),
+    route(Endpoint::AuthUserRevoke, Auth, Permission("auth:manage")),
+    route(Endpoint::AuthUserList, Auth, Permission("auth:manage")),
+    route(Endpoint::AuthEnrollmentAck, Auth, Public),
+    route(Endpoint::Logs, Log, MaintenanceOr("system:read")),
+    route(Endpoint::LogsFollow, Log, MaintenanceOr("system:read")),
+    route(Endpoint::Security, Security, Permission("security:read")),
+    route(Endpoint::Services, ServiceState, Permission("system:read")),
+    route(Endpoint::InstallPlan, Provision, MaintenanceOr("admin")),
+    route(Endpoint::Install, Provision, MaintenanceOr("admin")),
+    route(Endpoint::UpdatePrepare, Provision, Permission("system:update")),
+    route(Endpoint::UpdateApply, Provision, Permission("system:update")),
+    route(Endpoint::UpdateStatus, Provision, Permission("system:read")),
+    route(Endpoint::Disks, Provision, MaintenanceOr("system:read")),
+    route(Endpoint::DiskWipePreview, Provision, MaintenanceOr("admin")),
+    route(Endpoint::DiskWipe, Provision, MaintenanceOr("admin")),
+    route(Endpoint::Config, Provision, Permission("system:read")),
+    route(Endpoint::ConfigDefault, Provision, MaintenanceOr("system:read")),
+    route(Endpoint::ConfigHistory, Provision, Permission("system:read")),
+    route(Endpoint::ConfigSnapshot, Provision, Permission("system:read")),
+    route(Endpoint::RollbackHistory, Provision, Permission("system:read")),
+    route(Endpoint::Reset, Provision, Permission("admin")),
+    route(Endpoint::PowerReboot, Provision, MaintenanceOr("admin")),
+    route(Endpoint::PowerShutdown, Provision, Permission("admin")),
+    route(Endpoint::VmCreate, Vm, Permission("vm:create")),
+    route(Endpoint::VmStart, Vm, Permission("vm:start")),
+    route(Endpoint::VmStop, Vm, Permission("vm:stop")),
+    route(Endpoint::VmDelete, Vm, Permission("vm:delete")),
+    route(Endpoint::VmGet, Vm, Permission("vm:read")),
+    route(Endpoint::VmList, Vm, Permission("vm:read")),
+    route(Endpoint::VmUpload, Vm, Permission("vm:upload")),
+    route(Endpoint::VmSerialLog, Vm, Permission("vm:read")),
 ];
 
 /// HTTP method accepted by an API route.
@@ -106,6 +107,8 @@ pub enum Access {
 /// Metadata describing one API route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Route {
+    /// Typed endpoint identity served by the route.
+    pub endpoint: Endpoint,
     /// Accepted HTTP method.
     pub method: Method,
     /// Exact path pattern with optional `{name}` placeholder segments.
@@ -157,23 +160,47 @@ pub fn resolve(method: Method, path: &str) -> Lookup<'_> {
             return Lookup::Found { route, params };
         }
     }
-    if ALL
-        .iter()
-        .any(|route| match_pattern(route.pattern, path).is_some())
-    {
+    if path_exists(path) {
         Lookup::MethodNotAllowed
     } else {
         Lookup::NotFound
     }
 }
 
-const fn route(method: Method, pattern: &'static str, service: Service, access: Access) -> Route {
+/// Resolves a raw method name and path, preserving `NotFound` and
+/// `MethodNotAllowed` semantics for unsupported method names.
+#[must_use = "callers must handle the route lookup result"]
+pub fn resolve_request<'a>(method_text: &str, path: &'a str) -> Lookup<'a> {
+    if let Some(method) = Method::parse(method_text) {
+        return resolve(method, path);
+    }
+    if path_exists(path) {
+        Lookup::MethodNotAllowed
+    } else {
+        Lookup::NotFound
+    }
+}
+
+/// Returns the placeholder name when a path segment is a `{name}` token.
+#[must_use = "callers need the placeholder name to match or build paths"]
+pub fn placeholder(segment: &str) -> Option<&str> {
+    let rest = segment.strip_prefix('{')?;
+    rest.strip_suffix('}')
+}
+
+const fn route(endpoint: Endpoint, service: Service, access: Access) -> Route {
     Route {
-        method,
-        pattern,
+        endpoint,
+        method: endpoint.method(),
+        pattern: endpoint.pattern(),
         service,
         access,
     }
+}
+
+fn path_exists(path: &str) -> bool {
+    ALL.iter()
+        .any(|route| match_pattern(route.pattern, path).is_some())
 }
 
 fn match_pattern<'a>(pattern: &'static str, path: &'a str) -> Option<Params<'a>> {
@@ -190,7 +217,7 @@ fn match_pattern<'a>(pattern: &'static str, path: &'a str) -> Option<Params<'a>>
             (Some(pattern_segment), Some(path_segment)) => (pattern_segment, path_segment),
             _ => return None,
         };
-        if let Some(name) = placeholder_name(pattern_segment) {
+        if let Some(name) = placeholder(pattern_segment) {
             params = Params {
                 name: Some(name),
                 value: non_empty(path_segment)?,
@@ -203,11 +230,6 @@ fn match_pattern<'a>(pattern: &'static str, path: &'a str) -> Option<Params<'a>>
     }
 }
 
-fn placeholder_name(segment: &'static str) -> Option<&'static str> {
-    let rest = segment.strip_prefix('{')?;
-    rest.strip_suffix('}')
-}
-
 fn non_empty(segment: &str) -> Option<&str> {
     (!segment.is_empty()).then_some(segment)
 }
@@ -217,6 +239,7 @@ mod tests {
     use config::permission::Permission;
 
     use super::{ALL, Access, Lookup, Method, Route, Service};
+    use crate::endpoint::Endpoint;
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
         "admin",
@@ -240,12 +263,14 @@ mod tests {
     ];
 
     const fn route_entry(
+        endpoint: Endpoint,
         method: Method,
         pattern: &'static str,
         service: Service,
         access: Access,
     ) -> Route {
         Route {
+            endpoint,
             method,
             pattern,
             service,
@@ -256,59 +281,65 @@ mod tests {
     #[rustfmt::skip]
     fn expected_routes() -> Vec<Route> {
         use Access::Public;
+        use Endpoint::{
+            AuthCsrApprove, AuthCsrList, AuthCsrStatus, AuthCsrSubmit, AuthEnrollmentAck,
+            AuthUserList, AuthUserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
+            Disks, DiskWipe, DiskWipePreview, Install, InstallPlan, Logs, LogsFollow, PowerReboot,
+            PowerShutdown, Reset, RollbackHistory, Security, Services, UpdateApply, UpdatePrepare,
+            UpdateStatus, Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop,
+            VmUpload,
+        };
         use Method::{Delete, Get, Post, Put};
-        use Service::{Auth, Log, Provision, Security, ServiceState, Version, Vm};
+        use Service::{
+            Auth, Log, Provision, Security as SecurityService, ServiceState,
+            Version as VersionService, Vm,
+        };
 
         vec![
-            route_entry(Get, "/v1/version", Version, Public),
-            route_entry(Post, "/v1/auth/csrs", Auth, Public),
-            route_entry(Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
-            route_entry(Get, "/v1/auth/csrs", Auth, Access::Permission("auth:manage")),
-            route_entry(Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Access::Permission("auth:manage")),
-            route_entry(Delete, "/v1/auth/users/{fingerprint}", Auth, Access::Permission("auth:manage")),
-            route_entry(Get, "/v1/auth/users", Auth, Access::Permission("auth:manage")),
-            route_entry(Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
-            route_entry(Get, "/v1/logs", Log, Access::MaintenanceOr("system:read")),
-            route_entry(Get, "/v1/logs/follow", Log, Access::MaintenanceOr("system:read")),
-            route_entry(Get, "/v1/security", Security, Access::Permission("security:read")),
-            route_entry(Get, "/v1/services", ServiceState, Access::Permission("system:read")),
-            route_entry(Post, "/v1/install/plan", Provision, Access::MaintenanceOr("admin")),
-            route_entry(Post, "/v1/install", Provision, Access::MaintenanceOr("admin")),
-            route_entry(Post, "/v1/updates/prepare", Provision, Access::Permission("system:update")),
-            route_entry(Post, "/v1/updates/{update_id}/apply", Provision, Access::Permission("system:update")),
-            route_entry(Get, "/v1/updates/{update_id}", Provision, Access::Permission("system:read")),
-            route_entry(Get, "/v1/disks", Provision, Access::MaintenanceOr("system:read")),
-            route_entry(Post, "/v1/disk-wipes/preview", Provision, Access::MaintenanceOr("admin")),
-            route_entry(Post, "/v1/disk-wipes", Provision, Access::MaintenanceOr("admin")),
-            route_entry(Get, "/v1/config", Provision, Access::Permission("system:read")),
-            route_entry(Get, "/v1/config/default", Provision, Access::MaintenanceOr("system:read")),
-            route_entry(Get, "/v1/config/history", Provision, Access::Permission("system:read")),
-            route_entry(Get, "/v1/config/snapshots/{update_id}", Provision, Access::Permission("system:read")),
-            route_entry(Get, "/v1/rollback/history", Provision, Access::Permission("system:read")),
-            route_entry(Post, "/v1/reset", Provision, Access::Permission("admin")),
-            route_entry(Post, "/v1/power/reboot", Provision, Access::MaintenanceOr("admin")),
-            route_entry(Post, "/v1/power/shutdown", Provision, Access::Permission("admin")),
-            route_entry(Post, "/v1/vms", Vm, Access::Permission("vm:create")),
-            route_entry(Post, "/v1/vms/{vm_id}/start", Vm, Access::Permission("vm:start")),
-            route_entry(Post, "/v1/vms/{vm_id}/stop", Vm, Access::Permission("vm:stop")),
-            route_entry(Delete, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:delete")),
-            route_entry(Get, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:read")),
-            route_entry(Get, "/v1/vms", Vm, Access::Permission("vm:read")),
-            route_entry(Put, "/v1/vms/{vm_id}/files", Vm, Access::Permission("vm:upload")),
-            route_entry(Get, "/v1/vms/{vm_id}/serial-log", Vm, Access::Permission("vm:read")),
+            route_entry(Version, Get, "/v1/version", VersionService, Public),
+            route_entry(AuthCsrSubmit, Post, "/v1/auth/csrs", Auth, Public),
+            route_entry(AuthCsrStatus, Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
+            route_entry(AuthCsrList, Get, "/v1/auth/csrs", Auth, Access::Permission("auth:manage")),
+            route_entry(AuthCsrApprove, Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Access::Permission("auth:manage")),
+            route_entry(AuthUserRevoke, Delete, "/v1/auth/users/{fingerprint}", Auth, Access::Permission("auth:manage")),
+            route_entry(AuthUserList, Get, "/v1/auth/users", Auth, Access::Permission("auth:manage")),
+            route_entry(AuthEnrollmentAck, Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
+            route_entry(Logs, Get, "/v1/logs", Log, Access::MaintenanceOr("system:read")),
+            route_entry(LogsFollow, Get, "/v1/logs/follow", Log, Access::MaintenanceOr("system:read")),
+            route_entry(Security, Get, "/v1/security", SecurityService, Access::Permission("security:read")),
+            route_entry(Services, Get, "/v1/services", ServiceState, Access::Permission("system:read")),
+            route_entry(InstallPlan, Post, "/v1/install/plan", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Install, Post, "/v1/install", Provision, Access::MaintenanceOr("admin")),
+            route_entry(UpdatePrepare, Post, "/v1/updates/prepare", Provision, Access::Permission("system:update")),
+            route_entry(UpdateApply, Post, "/v1/updates/{update_id}/apply", Provision, Access::Permission("system:update")),
+            route_entry(UpdateStatus, Get, "/v1/updates/{update_id}", Provision, Access::Permission("system:read")),
+            route_entry(Disks, Get, "/v1/disks", Provision, Access::MaintenanceOr("system:read")),
+            route_entry(DiskWipePreview, Post, "/v1/disk-wipes/preview", Provision, Access::MaintenanceOr("admin")),
+            route_entry(DiskWipe, Post, "/v1/disk-wipes", Provision, Access::MaintenanceOr("admin")),
+            route_entry(Config, Get, "/v1/config", Provision, Access::Permission("system:read")),
+            route_entry(ConfigDefault, Get, "/v1/config/default", Provision, Access::MaintenanceOr("system:read")),
+            route_entry(ConfigHistory, Get, "/v1/config/history", Provision, Access::Permission("system:read")),
+            route_entry(ConfigSnapshot, Get, "/v1/config/snapshots/{update_id}", Provision, Access::Permission("system:read")),
+            route_entry(RollbackHistory, Get, "/v1/rollback/history", Provision, Access::Permission("system:read")),
+            route_entry(Reset, Post, "/v1/reset", Provision, Access::Permission("admin")),
+            route_entry(PowerReboot, Post, "/v1/power/reboot", Provision, Access::MaintenanceOr("admin")),
+            route_entry(PowerShutdown, Post, "/v1/power/shutdown", Provision, Access::Permission("admin")),
+            route_entry(VmCreate, Post, "/v1/vms", Vm, Access::Permission("vm:create")),
+            route_entry(VmStart, Post, "/v1/vms/{vm_id}/start", Vm, Access::Permission("vm:start")),
+            route_entry(VmStop, Post, "/v1/vms/{vm_id}/stop", Vm, Access::Permission("vm:stop")),
+            route_entry(VmDelete, Delete, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:delete")),
+            route_entry(VmGet, Get, "/v1/vms/{vm_id}", Vm, Access::Permission("vm:read")),
+            route_entry(VmList, Get, "/v1/vms", Vm, Access::Permission("vm:read")),
+            route_entry(VmUpload, Put, "/v1/vms/{vm_id}/files", Vm, Access::Permission("vm:upload")),
+            route_entry(VmSerialLog, Get, "/v1/vms/{vm_id}/serial-log", Vm, Access::Permission("vm:read")),
         ]
     }
 
-    fn placeholder_name(segment: &str) -> Option<&str> {
-        let rest = segment.strip_prefix('{')?;
-        rest.strip_suffix('}')
-    }
-
     fn concrete_path(pattern: &str) -> (String, Option<&str>) {
-        let placeholder = pattern.split('/').find_map(placeholder_name);
+        let placeholder = pattern.split('/').find_map(super::placeholder);
         let path = pattern
             .split('/')
-            .map(|segment| match placeholder_name(segment) {
+            .map(|segment| match super::placeholder(segment) {
                 Some(_) => "sample-value".to_owned(),
                 None => segment.to_owned(),
             })

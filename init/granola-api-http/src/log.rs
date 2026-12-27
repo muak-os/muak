@@ -1,5 +1,6 @@
 //! Log query and live follow HTTP handlers.
 
+use api::endpoint::Endpoint;
 use api::error::ApiError;
 use api::log::{Entries as ApiEntries, Entry as ApiEntry, Level as ApiLevel, Stream as ApiStream};
 use api_http::body::Body;
@@ -17,7 +18,7 @@ pub(crate) async fn list<R: Source>(
     reader: &R,
     raw_query: Option<&str>,
 ) -> Result<Response<Body>, ApiError> {
-    let query = Query::parse(raw_query, &["service", "tail"])?;
+    let query = Query::parse(raw_query, Endpoint::Logs.allowed_query())?;
     let service = query
         .get("service")
         .filter(|value| !value.is_empty())
@@ -37,7 +38,7 @@ pub(crate) async fn follow<R: Source>(
     reader: &R,
     raw_query: Option<&str>,
 ) -> Result<Response<Body>, ApiError> {
-    let query = Query::parse(raw_query, &["service"])?;
+    let query = Query::parse(raw_query, Endpoint::LogsFollow.allowed_query())?;
     let service = query
         .get("service")
         .filter(|value| !value.is_empty())

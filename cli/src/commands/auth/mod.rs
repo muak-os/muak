@@ -6,8 +6,7 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::auth::{ApproveCsrRequest, ApproveCsrResponse, PendingCsrs, Users};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, auth};
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -46,9 +45,7 @@ pub async fn handle(client: &mut Client, action: Action, console: &Console) -> R
 }
 
 async fn requests(client: &mut Client, console: &Console) -> Result<()> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/auth/csrs")?;
-    let PendingCsrs { csrs } = client
-        .call(request, REQUEST_TIMEOUT)
+    let PendingCsrs { csrs } = auth::list_pending_csrs(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list pending CSRs")?;
 
@@ -92,9 +89,7 @@ async fn approve(
         .map(|perm| perm.trim().to_owned())
         .collect();
 
-    let request = api_http::client::empty_request(Method::Get, "/v1/auth/csrs")?;
-    let PendingCsrs { csrs } = client
-        .call(request, REQUEST_TIMEOUT)
+    let PendingCsrs { csrs } = auth::list_pending_csrs(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list pending CSRs")?;
     let Some(full_fingerprint) =
@@ -110,16 +105,14 @@ async fn approve(
     ))?;
     console.line(Role::Info, &format!("Permissions: {perms:?}"))?;
 
-    let path = format!("/v1/auth/csrs/{full_fingerprint}/approve");
-    let request = api_http::client::json_request(
-        Method::Post,
-        &path,
+    let _: ApproveCsrResponse = auth::approve_csr(
+        client,
+        &full_fingerprint,
         &ApproveCsrRequest { permissions: perms },
-    )?;
-    let _: ApproveCsrResponse = client
-        .call(request, REQUEST_TIMEOUT)
-        .await
-        .context("Failed to approve CSR")?;
+        REQUEST_TIMEOUT,
+    )
+    .await
+    .context("Failed to approve CSR")?;
 
     console.write("\n")?;
     console.success("Certificate issued!")?;
@@ -128,9 +121,7 @@ async fn approve(
 }
 
 async fn revoke(client: &mut Client, fingerprint: &str, console: &Console) -> Result<()> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/auth/users")?;
-    let Users { users, .. } = client
-        .call(request, REQUEST_TIMEOUT)
+    let Users { users, .. } = auth::list_users(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list users")?;
     let Some(full_fingerprint) =
@@ -145,10 +136,7 @@ async fn revoke(client: &mut Client, fingerprint: &str, console: &Console) -> Re
         console.paint(&short_fp, Role::Highlight)
     ))?;
 
-    let path = format!("/v1/auth/users/{full_fingerprint}");
-    let request = api_http::client::empty_request(Method::Delete, &path)?;
-    client
-        .call_empty(request, REQUEST_TIMEOUT)
+    auth::revoke_user(client, &full_fingerprint, REQUEST_TIMEOUT)
         .await
         .context("Failed to revoke certificate")?;
 
@@ -158,9 +146,7 @@ async fn revoke(client: &mut Client, fingerprint: &str, console: &Console) -> Re
 }
 
 async fn list(client: &mut Client, console: &Console) -> Result<()> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/auth/users")?;
-    let inner: Users = client
-        .call(request, REQUEST_TIMEOUT)
+    let inner: Users = auth::list_users(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list users")?;
 

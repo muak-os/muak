@@ -2,10 +2,8 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::error::Code;
-use api::provision::config::Document;
 use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use config::user::ClientConfig;
 use tui::console::Console;
 use tui::style::Role;
@@ -72,9 +70,7 @@ pub async fn handle(
 
     steps.start("Initiating factory reset...");
 
-    let request = api_http::client::empty_request(Method::Post, "/v1/reset")?;
-
-    if let Err(error) = client.call_empty(request, REQUEST_TIMEOUT).await {
+    if let Err(error) = provision::reset(client, REQUEST_TIMEOUT).await {
         steps.fail("Factory reset failed");
         let _finish_result = steps.finish();
 
@@ -104,9 +100,7 @@ pub async fn handle(
 ///
 /// Returns an error when the config request fails for reasons other than not installed.
 pub async fn config_installed(client: &mut Client) -> Result<bool> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
-
-    match client.call::<Document>(request, REQUEST_TIMEOUT).await {
+    match provision::config(client, REQUEST_TIMEOUT).await {
         Ok(_document) => Ok(true),
         Err(error) if error.code() == Code::NotInstalled => Ok(false),
         Err(error) => Err(error.into()),

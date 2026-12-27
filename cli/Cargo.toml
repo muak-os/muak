@@ -16,9 +16,6 @@ tokio = { workspace = true, features = ["macros", "io-util", "fs", "net", "time"
 # CLI
 clap = { workspace = true, features = ["env"] }
 
-# Encoding
-percent-encoding = { workspace = true }
-
 # Error handling
 anyhow = { workspace = true }
 

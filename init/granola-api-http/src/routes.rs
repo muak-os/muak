@@ -1,5 +1,6 @@
 //! Route resolution and dispatch for the granola HTTP API.
 
+use api::endpoint::Endpoint;
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route, Service};
 use api_http::body::Body;
@@ -29,11 +30,14 @@ impl<R: Source> Router<R> {
         let method = Method::parse(request.method().as_str());
         let route = select(method, request.uri().path())?;
 
-        match route.pattern {
-            "/v1/logs" => log::list(&self.reader, request.uri().query()).await,
-            "/v1/logs/follow" => log::follow(&self.reader, request.uri().query()).await,
-            "/v1/services" => service::list(&self.status, request.uri().query()),
-            _ => Err(ApiError::not_found("route not found")),
+        if route.endpoint == Endpoint::Logs {
+            log::list(&self.reader, request.uri().query()).await
+        } else if route.endpoint == Endpoint::LogsFollow {
+            log::follow(&self.reader, request.uri().query()).await
+        } else if route.endpoint == Endpoint::Services {
+            service::list(&self.status, request.uri().query())
+        } else {
+            Err(ApiError::not_found("route not found"))
         }
     }
 }
@@ -69,4 +73,42 @@ fn granola_path_known(path: &str) -> bool {
 
 const fn is_granola(route: &Route) -> bool {
     matches!(route.service, Service::Log | Service::ServiceState)
+}
+
+#[cfg(test)]
+mod tests {
+    use api::error::Code;
+
+    use super::*;
+
+    #[test]
+    fn select_dispatches_granola_endpoints_and_preserves_404_and_405() {
+        // ARRANGE
+        let get = Some(Method::Get);
+        let post = Some(Method::Post);
+        let logs_path = "/v1/logs";
+
+        // ACT
+        let logs = select(get, logs_path);
+        let services = select(get, "/v1/services");
+        let foreign = select(get, "/v1/version");
+        let wrong_method = select(post, logs_path);
+        let unsupported = select(None, logs_path);
+
+        // ASSERT
+        assert_eq!(logs.map(|route| route.endpoint), Ok(Endpoint::Logs));
+        assert_eq!(services.map(|route| route.endpoint), Ok(Endpoint::Services));
+        assert_eq!(
+            foreign.err().map(|error| error.code()),
+            Some(Code::NotFound)
+        );
+        assert_eq!(
+            wrong_method.err().map(|error| error.code()),
+            Some(Code::MethodNotAllowed)
+        );
+        assert_eq!(
+            unsupported.err().map(|error| error.code()),
+            Some(Code::NotFound)
+        );
+    }
 }

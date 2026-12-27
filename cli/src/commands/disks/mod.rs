@@ -6,8 +6,7 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::provision::disks::{Info as DiskInfo, List, Partition as PartitionInfo};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, disks};
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -64,8 +63,7 @@ pub async fn handle(
 
 /// Fetches the disk inventory from the provisioning service.
 pub(crate) async fn fetch(client: &mut Client) -> Result<Vec<DiskInfo>> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/disks")?;
-    let List { disks } = client.call(request, REQUEST_TIMEOUT).await?;
+    let List { disks } = disks::list(client, REQUEST_TIMEOUT).await?;
 
     Ok(disks)
 }

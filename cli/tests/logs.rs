@@ -130,15 +130,10 @@ mod tests {
         let console = Console::detect(Flags::default());
 
         // ACT
-        let error = follow_with_timeout(
-            &mut client,
-            "/v1/logs/follow",
-            None,
-            &console,
-            Duration::from_millis(20),
-        )
-        .await
-        .expect_err("stalled follow must time out");
+        let error =
+            follow_with_timeout(&mut client, None, None, &console, Duration::from_millis(20))
+                .await
+                .expect_err("stalled follow must time out");
         drop(server);
 
         // ASSERT

@@ -10,8 +10,9 @@ pub(crate) mod version;
 
 use std::path::Path;
 
+use api::endpoint::Endpoint;
 use api::error::ApiError;
-use api::route::{Lookup, Method, Params, Route, Service};
+use api::route::{Lookup, Service};
 use api_http::body::Body;
 use api_http::query::Query;
 use config::system::CONFIG_PATH;
@@ -39,11 +40,16 @@ pub(crate) async fn handle_with_installed(
     installed: bool,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path().to_owned();
-    let (route, params) = lookup(req.method().as_str(), &path)?;
-    if !is_own_service(route.service) {
-        return Err(ApiError::not_found("route not found"));
-    }
-    let query = query_for(route.pattern, req.uri().query())?;
+    let (route, params) = match api::route::resolve_request(req.method().as_str(), &path) {
+        Lookup::Found { route, params } if is_own_service(route.service) => (route, params),
+        Lookup::Found { .. } | Lookup::NotFound => {
+            return Err(ApiError::not_found("route not found"));
+        }
+        Lookup::MethodNotAllowed => {
+            return Err(ApiError::method_not_allowed("method not allowed"));
+        }
+    };
+    let query = Query::parse(req.uri().query(), route.endpoint.allowed_query())?;
     let fingerprint = params
         .get("fingerprint")
         .map(api_http::query::parse_path_param)
@@ -53,47 +59,51 @@ pub(crate) async fn handle_with_installed(
         .map(api_http::query::parse_path_param)
         .transpose()?;
 
-    match (route.method, route.pattern) {
-        (Method::Post, "/v1/auth/csrs") => auth::csr::submit(req).await,
-        (Method::Get, "/v1/auth/csrs/{fingerprint}") => {
-            auth::csr::status(&required(fingerprint, "fingerprint")?)
-        }
-        (Method::Get, "/v1/auth/csrs") => auth::csr::list().await,
-        (Method::Post, "/v1/auth/csrs/{fingerprint}/approve") => {
+    match route.endpoint {
+        Endpoint::AuthCsrSubmit => auth::csr::submit(req).await,
+        Endpoint::AuthCsrStatus => auth::csr::status(&required(fingerprint, "fingerprint")?),
+        Endpoint::AuthCsrList => auth::csr::list().await,
+        Endpoint::AuthCsrApprove => {
             auth::csr::approve(&required(fingerprint, "fingerprint")?, req).await
         }
-        (Method::Delete, "/v1/auth/users/{fingerprint}") => {
-            auth::cert::revoke(&required(fingerprint, "fingerprint")?)
-        }
-        (Method::Get, "/v1/auth/users") => auth::users::list(installed),
-        (Method::Post, "/v1/auth/enrollments/{fingerprint}/ack") => {
+        Endpoint::AuthUserRevoke => auth::cert::revoke(&required(fingerprint, "fingerprint")?),
+        Endpoint::AuthUserList => auth::users::list(installed),
+        Endpoint::AuthEnrollmentAck => {
             auth::cert::ack(&required(fingerprint, "fingerprint")?).await
         }
-        (Method::Get, "/v1/security") => security::get(),
-        (Method::Get, "/v1/version") => version::get(),
-        (Method::Post, "/v1/install/plan") => provision::install::plan(req).await,
-        (Method::Post, "/v1/install") => provision::install::run(req).await,
-        (Method::Post, "/v1/updates/prepare") => provision::updates::prepare(req, installed).await,
-        (Method::Post, "/v1/updates/{update_id}/apply") => {
-            provision::updates::apply(required(update_id, "update_id")?).await
-        }
-        (Method::Get, "/v1/updates/{update_id}") => {
+        Endpoint::Security => security::get(),
+        Endpoint::Version => version::get(),
+        Endpoint::InstallPlan => provision::install::plan(req).await,
+        Endpoint::Install => provision::install::run(req).await,
+        Endpoint::UpdatePrepare => provision::updates::prepare(req, installed).await,
+        Endpoint::UpdateApply => provision::updates::apply(required(update_id, "update_id")?).await,
+        Endpoint::UpdateStatus => {
             provision::updates::status(required(update_id, "update_id")?).await
         }
-        (Method::Get, "/v1/disks") => provision::disks::list().await,
-        (Method::Post, "/v1/disk-wipes/preview") => provision::disks::preview(req).await,
-        (Method::Post, "/v1/disk-wipes") => provision::disks::execute(req).await,
-        (Method::Get, "/v1/config") => provision::config::get(installed),
-        (Method::Get, "/v1/config/default") => provision::config::default().await,
-        (Method::Get, "/v1/config/history") => provision::config::history(&query).await,
-        (Method::Get, "/v1/config/snapshots/{update_id}") => {
+        Endpoint::Disks => provision::disks::list().await,
+        Endpoint::DiskWipePreview => provision::disks::preview(req).await,
+        Endpoint::DiskWipe => provision::disks::execute(req).await,
+        Endpoint::Config => provision::config::get(installed),
+        Endpoint::ConfigDefault => provision::config::default().await,
+        Endpoint::ConfigHistory => provision::config::history(&query).await,
+        Endpoint::ConfigSnapshot => {
             provision::config::snapshot(required(update_id, "update_id")?).await
         }
-        (Method::Get, "/v1/rollback/history") => provision::config::rollback(&query).await,
-        (Method::Post, "/v1/reset") => provision::power::factory_reset().await,
-        (Method::Post, "/v1/power/reboot") => Ok(provision::power::reboot()),
-        (Method::Post, "/v1/power/shutdown") => Ok(provision::power::shutdown()),
-        _ => Err(ApiError::not_found("route not found")),
+        Endpoint::RollbackHistory => provision::config::rollback(&query).await,
+        Endpoint::Reset => provision::power::factory_reset().await,
+        Endpoint::PowerReboot => Ok(provision::power::reboot()),
+        Endpoint::PowerShutdown => Ok(provision::power::shutdown()),
+        Endpoint::Logs
+        | Endpoint::LogsFollow
+        | Endpoint::Services
+        | Endpoint::VmCreate
+        | Endpoint::VmStart
+        | Endpoint::VmStop
+        | Endpoint::VmDelete
+        | Endpoint::VmGet
+        | Endpoint::VmList
+        | Endpoint::VmUpload
+        | Endpoint::VmSerialLog => Err(ApiError::not_found("route not found")),
     }
 }
 
@@ -114,39 +124,6 @@ pub(crate) fn extract_author<T>(req: &Request<T>) -> String {
         .to_owned()
 }
 
-fn lookup<'a>(method_text: &str, path: &'a str) -> Result<(&'static Route, Params<'a>), ApiError> {
-    let Some(method) = Method::parse(method_text) else {
-        return Err(method_error(path));
-    };
-
-    match api::route::resolve(method, path) {
-        Lookup::Found { route, params } => Ok((route, params)),
-        Lookup::MethodNotAllowed => Err(ApiError::method_not_allowed("method not allowed")),
-        Lookup::NotFound => Err(ApiError::not_found("route not found")),
-    }
-}
-
-fn method_error(path: &str) -> ApiError {
-    let known = [Method::Get, Method::Post, Method::Put, Method::Delete]
-        .into_iter()
-        .any(|candidate| matches!(api::route::resolve(candidate, path), Lookup::Found { .. }));
-
-    if known {
-        ApiError::method_not_allowed("method not allowed")
-    } else {
-        ApiError::not_found("route not found")
-    }
-}
-
-fn query_for(pattern: &str, raw: Option<&str>) -> Result<Query, ApiError> {
-    let allowed: &[&str] = match pattern {
-        "/v1/config/history" | "/v1/rollback/history" => &["limit"],
-        _ => &[],
-    };
-
-    Query::parse(raw, allowed)
-}
-
 const fn is_own_service(service: Service) -> bool {
     matches!(
         service,
@@ -163,11 +140,12 @@ mod tests {
     use core::time::Duration;
 
     use api::auth::{CsrState, PendingCsrs, SubmitCsrRequest};
+    use api::endpoint::Endpoint;
     use api::error::Code;
     use api::provision::config::{History, Rollback};
     use api::provision::install::{PlanRequest, Request as InstallRequest};
     use api::provision::update::PrepareRequest;
-    use api::route::{Method, Service};
+    use api::route::{Lookup, Method, Service};
     use hyper::StatusCode;
     use hyper::body::Bytes;
     use tokio::net::UnixStream;
@@ -175,49 +153,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lookup_rejects_unknown_and_unsupported_methods() {
+    fn resolve_request_rejects_unknown_and_unsupported_methods() {
         // ARRANGE / ACT
-        let post_version = lookup("POST", "/v1/version");
-        let unknown = lookup("GET", "/v1/unknown");
-        let patch_known = lookup("PATCH", "/v1/version");
-        let patch_unknown = lookup("PATCH", "/v1/unknown");
+        let post_version = api::route::resolve_request("POST", "/v1/version");
+        let unknown = api::route::resolve_request("GET", "/v1/unknown");
+        let patch_known = api::route::resolve_request("PATCH", "/v1/version");
+        let patch_unknown = api::route::resolve_request("PATCH", "/v1/unknown");
 
         // ASSERT
-        assert_eq!(
-            post_version.err().map(|error| error.code()),
-            Some(Code::MethodNotAllowed)
-        );
-        assert_eq!(
-            unknown.err().map(|error| error.code()),
-            Some(Code::NotFound)
-        );
-        assert_eq!(
-            patch_known.err().map(|error| error.code()),
-            Some(Code::MethodNotAllowed)
-        );
-        assert_eq!(
-            patch_unknown.err().map(|error| error.code()),
-            Some(Code::NotFound)
-        );
+        assert_eq!(post_version, Lookup::MethodNotAllowed);
+        assert_eq!(unknown, Lookup::NotFound);
+        assert_eq!(patch_known, Lookup::MethodNotAllowed);
+        assert_eq!(patch_unknown, Lookup::NotFound);
     }
 
     #[test]
-    fn lookup_finds_own_routes_and_params() {
+    fn resolve_request_finds_own_routes_and_params() {
         // ARRANGE / ACT
-        let (route, params) = lookup("GET", "/v1/updates/update-1").expect("update route");
+        let Lookup::Found { route, params } =
+            api::route::resolve_request("GET", "/v1/updates/update-1")
+        else {
+            panic!("expected update route");
+        };
 
         // ASSERT
+        assert_eq!(route.endpoint, Endpoint::UpdateStatus);
         assert_eq!(route.method, Method::Get);
         assert_eq!(route.service, Service::Provision);
         assert_eq!(params.get("update_id"), Some("update-1"));
     }
 
     #[test]
-    fn query_for_enforces_strict_allowed_keys() {
+    fn endpoint_query_metadata_enforces_strict_allowed_keys() {
         // ARRANGE / ACT
-        let limit = query_for("/v1/config/history", Some("limit=5"));
-        let unknown = query_for("/v1/config/history", Some("other=1"));
-        let unexpected = query_for("/v1/version", Some("service=kernel"));
+        let limit = Query::parse(Some("limit=5"), Endpoint::ConfigHistory.allowed_query());
+        let unknown = Query::parse(Some("other=1"), Endpoint::ConfigHistory.allowed_query());
+        let unexpected = Query::parse(Some("service=kernel"), Endpoint::Version.allowed_query());
 
         // ASSERT
         assert_eq!(limit.expect("limit query").get("limit"), Some("5"));

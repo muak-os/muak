@@ -7,8 +7,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use api::provision::config::Document;
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use clap::Subcommand;
 use tui::console::Console;
 
@@ -55,16 +54,14 @@ pub async fn handle(client: &mut Client, action: Action, console: &Console) -> R
 ///
 /// Returns an error when the request cannot be built or fails.
 pub async fn fetch_snapshot(client: &mut Client, update_id: &str) -> Result<String> {
-    let path = format!("/v1/config/snapshots/{update_id}");
-    let request = api_http::client::empty_request(Method::Get, &path)?;
-    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+    let Document { config } =
+        provision::config_snapshot(client, update_id, REQUEST_TIMEOUT).await?;
 
     Ok(config)
 }
 
 async fn generate(client: &mut Client, console: &Console) -> Result<()> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/config/default")?;
-    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+    let Document { config } = provision::default_config(client, REQUEST_TIMEOUT).await?;
 
     console.write(&config)?;
 
@@ -95,8 +92,7 @@ async fn get(
 }
 
 async fn fetch_current(client: &mut Client) -> Result<String> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
-    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+    let Document { config } = provision::config(client, REQUEST_TIMEOUT).await?;
 
     Ok(config)
 }

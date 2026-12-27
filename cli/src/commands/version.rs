@@ -3,9 +3,7 @@
 use core::time::Duration;
 
 use anyhow::Result;
-use api::route::Method;
-use api::version::Info;
-use api_http::client::Client;
+use api_http::client::{Client, system};
 use config::version::CompatibilityStatus;
 use tui::console::Console;
 use tui::style::Role;
@@ -14,10 +12,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Fetches the server version string over HTTP/2 JSON.
 pub async fn fetch_server(client: &mut Client) -> Option<String> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/version").ok()?;
-
-    client
-        .call::<Info>(request, REQUEST_TIMEOUT)
+    system::version(client, REQUEST_TIMEOUT)
         .await
         .ok()
         .map(|info| info.version)

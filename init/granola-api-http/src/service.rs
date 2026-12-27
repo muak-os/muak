@@ -1,5 +1,6 @@
 //! Service snapshot HTTP handler.
 
+use api::endpoint::Endpoint;
 use api::error::ApiError;
 use api::service::{Health as ApiHealth, List as ApiList, State as ApiState, Status as ApiStatus};
 use api_http::body::Body;
@@ -14,7 +15,7 @@ pub(crate) fn list(
     status: &watch::Receiver<Snapshot>,
     raw_query: Option<&str>,
 ) -> Result<Response<Body>, ApiError> {
-    drop(Query::parse(raw_query, &[])?);
+    drop(Query::parse(raw_query, Endpoint::Services.allowed_query())?);
     let snapshot = status.borrow().clone();
     let mapped = snapshot.into_iter().map(state).collect();
 

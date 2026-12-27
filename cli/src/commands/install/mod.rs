@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::{ApiError, Code};
 use api::provision::install::{Event, Plan, PlanRequest, Request as InstallRequest};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 use tui::live::steps::Steps;
@@ -90,10 +89,7 @@ async fn request_plan(client: &mut Client, config: &str, options: &Options) -> R
         force: options.force,
         allow_system_disk: options.allow_system_disk,
     };
-    let request = api_http::client::json_request(Method::Post, "/v1/install/plan", &body)?;
-
-    client
-        .call(request, REQUEST_TIMEOUT)
+    provision::plan_install(client, &body, REQUEST_TIMEOUT)
         .await
         .map_err(plan_error)
 }
@@ -196,9 +192,7 @@ async fn consume_install(
     body: &InstallRequest,
     steps: &Steps,
 ) -> Result<Completion> {
-    let request = api_http::client::json_request(Method::Post, "/v1/install", body)?;
-    let response = client
-        .send(request)
+    let response = provision::install(client, body)
         .await
         .context("Failed to send install request")?;
     let mut lines = api_http::ndjson::expect(response).await?;

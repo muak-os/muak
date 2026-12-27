@@ -1,7 +1,6 @@
 use anyhow::Result;
-use api::route::Method;
 use api::vm::StopRequest;
-use api_http::client::Client;
+use api_http::client::{Client, vm};
 use tui::console::Console;
 
 use super::REQUEST_TIMEOUT;
@@ -12,9 +11,7 @@ use super::REQUEST_TIMEOUT;
 ///
 /// Returns an error when the API request fails.
 pub async fn handle_start(client: &mut Client, vm_id: String, console: &Console) -> Result<()> {
-    let path = format!("/v1/vms/{vm_id}/start");
-    let request = api_http::client::empty_request(Method::Post, &path)?;
-    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    vm::start(client, &vm_id, REQUEST_TIMEOUT).await?;
     console.success(&format!("Started VM: {vm_id}"))?;
 
     Ok(())
@@ -31,9 +28,8 @@ pub async fn handle_stop(
     force: bool,
     console: &Console,
 ) -> Result<()> {
-    let path = format!("/v1/vms/{vm_id}/stop");
-    let request = api_http::client::json_request(Method::Post, &path, &StopRequest { force })?;
-    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    let request = StopRequest { force };
+    vm::stop(client, &vm_id, &request, REQUEST_TIMEOUT).await?;
     console.success(&format!("Stopped VM: {vm_id}"))?;
 
     Ok(())
@@ -45,9 +41,7 @@ pub async fn handle_stop(
 ///
 /// Returns an error when the API request fails.
 pub async fn handle_delete(client: &mut Client, vm_id: String, console: &Console) -> Result<()> {
-    let path = format!("/v1/vms/{vm_id}");
-    let request = api_http::client::empty_request(Method::Delete, &path)?;
-    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    vm::delete(client, &vm_id, REQUEST_TIMEOUT).await?;
     console.success(&format!("Deleted VM: {vm_id}"))?;
 
     Ok(())

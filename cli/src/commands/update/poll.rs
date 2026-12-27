@@ -4,8 +4,8 @@ use core::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
-use api::provision::update::{State, Status};
-use api::route::Method;
+use api::provision::update::Status;
+use api_http::client::provision;
 use tui::live::steps::Steps;
 
 use crate::client::connection::Session;
@@ -130,17 +130,13 @@ pub async fn status(
     steps: &Steps,
     timeout_duration: Duration,
 ) -> Outcome {
-    let path = format!("/v1/updates/{update_id}");
     let exchange = async {
         let mut client = session
             .connect()
             .await
             .map_err(|error| format!("connect failed: {error:#}"))?;
-        let request = api_http::client::empty_request(Method::Get, &path)
-            .map_err(|error| format!("status request failed: {error}"))?;
 
-        client
-            .call::<State>(request, timeout_duration)
+        provision::update_status(&mut client, update_id, timeout_duration)
             .await
             .map_err(|error| format!("status request failed: {error}"))
     };

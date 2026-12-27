@@ -13,6 +13,7 @@ mod tests {
 
     use api::error::{ApiError, Code};
     use api::provision::install::Event;
+    use api::route;
     use api::route::{ALL, Method, Route, Service};
     use api::version::Info;
     use api_http::body::Body;
@@ -113,7 +114,7 @@ mod tests {
     }
 
     fn concrete_segment(segment: &str) -> &str {
-        if segment.starts_with('{') && segment.ends_with('}') {
+        if route::placeholder(segment).is_some() {
             "sample"
         } else {
             segment

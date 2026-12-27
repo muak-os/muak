@@ -8,8 +8,7 @@ use api::error::{ApiError, Code};
 use api::provision::disks::{
     Info as DiskInfo, Method as WipeMethod, PreflightCheck, WipePreview, WipeRequest, WipeResult,
 };
-use api::route::Method as HttpMethod;
-use api_http::client::Client;
+use api_http::client::{Client, disks};
 use clap::{Args as ClapArgs, ValueEnum};
 use tui::console::Console;
 use tui::style::Role;
@@ -107,23 +106,17 @@ async fn request_preview(
     args: &Args,
     dry_run: bool,
 ) -> CoreResult<WipePreview, ApiError> {
-    let request_body = WipeRequest {
+    let body = WipeRequest {
         disk: args.id.clone(),
         method: wipe_method(args.method),
         drop_partition: args.drop_partition,
         allow_system_disk: args.allow_system_disk,
     };
-    let path = if dry_run {
-        "/v1/disk-wipes/preview"
-    } else {
-        "/v1/disk-wipes"
-    };
-    let request = api_http::client::json_request(HttpMethod::Post, path, &request_body)?;
 
     if dry_run {
-        Ok(client.call(request, REQUEST_TIMEOUT).await?)
+        Ok(disks::preview_wipe(client, &body, REQUEST_TIMEOUT).await?)
     } else {
-        let response: WipeResult = client.call(request, REQUEST_TIMEOUT).await?;
+        let response: WipeResult = disks::wipe(client, &body, REQUEST_TIMEOUT).await?;
 
         Ok(WipePreview {
             message: response.message,
