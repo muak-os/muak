@@ -10,14 +10,14 @@ use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::provision::config::Document;
 use api::provision::update::{PrepareEvent, PrepareRequest};
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use config::system::Config;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
 use self::progress::Progress;
 use self::trigger::Outcome;
-use crate::client::connection::Session;
+use crate::client::connection::Connection;
 
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -32,7 +32,7 @@ enum PrepareOutcome {
 ///
 /// Returns an error when connecting, preparing, triggering, or polling fails.
 pub async fn handle(
-    session: &Session,
+    connection: &mut Connection,
     version: Option<String>,
     config_path: Option<PathBuf>,
     force: bool,
@@ -41,10 +41,10 @@ pub async fn handle(
 ) -> Result<()> {
     ensure_target(version.as_deref(), config_path.as_deref())?;
 
-    let mut client = tokio::time::timeout(UPDATE_TIMEOUT, session.connect())
+    tokio::time::timeout(UPDATE_TIMEOUT, connection.connect())
         .await
         .map_err(|_elapsed| AnyhowError::new(ApiError::timeout("connection timed out")))??;
-    let installed = fetch_installed_config(&mut client).await?;
+    let installed = fetch_installed_config(connection).await?;
     let payload = request::request_payload(version, config_path.as_deref(), &installed)?;
     if let Some(warning) = payload.warning.as_deref() {
         console.warn(warning)?;
@@ -57,7 +57,7 @@ pub async fn handle(
 
     let outcome_result = tokio::time::timeout(
         UPDATE_TIMEOUT,
-        consume_prepare(&mut client, &prepare, &steps, &reporter),
+        consume_prepare(connection, &prepare, &steps, &reporter),
     )
     .await;
     let outcome = match outcome_result {
@@ -91,7 +91,7 @@ pub async fn handle(
 
     steps.start("Triggering update...");
 
-    match trigger::trigger(session, &update_id, trigger::APPLY_TIMEOUT).await {
+    match trigger::trigger(connection, &update_id, trigger::APPLY_TIMEOUT).await {
         Outcome::Success => {}
         Outcome::AssumeReboot(detail) => steps.start(trigger::reboot_notice(&detail)),
         Outcome::Failed(error) => {
@@ -105,7 +105,7 @@ pub async fn handle(
 
     steps.start("Waiting for system to come back online...");
 
-    poll::wait_for_completion(session, &update_id, steps).await?;
+    poll::wait_for_completion(connection, &update_id, steps).await?;
 
     console.success(&format!("Update {update_id} committed successfully!"))?;
 
@@ -121,14 +121,17 @@ pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Res
 }
 
 async fn consume_prepare(
-    client: &mut Client,
+    connection: &mut Connection,
     prepare: &PrepareRequest,
     steps: &Steps,
     reporter: &Progress,
 ) -> Result<PrepareOutcome> {
-    let response = provision::prepare_update(client, prepare)
-        .await
-        .context("Failed to send prepare_update request")?;
+    let response = {
+        let client = connection.connect().await?;
+        provision::prepare_update(client, prepare)
+            .await
+            .context("Failed to send prepare_update request")?
+    };
     let mut lines = api_http::ndjson::expect(response).await?;
     let mut outcome: Option<PrepareOutcome> = None;
 
@@ -163,7 +166,8 @@ async fn consume_prepare(
     })
 }
 
-async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
+async fn fetch_installed_config(connection: &mut Connection) -> Result<Config> {
+    let client = connection.connect().await?;
     let Document { config } = provision::config(client, UPDATE_TIMEOUT)
         .await
         .context("Failed to fetch installed config from server")?;

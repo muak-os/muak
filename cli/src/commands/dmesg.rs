@@ -1,9 +1,9 @@
 //! `dmesg` command implementation over the HTTP/2 JSON API.
 
 use anyhow::Result;
-use api_http::client::Client;
 use tui::console::Console;
 
+use crate::client::connection::Connection;
 use crate::commands::logs;
 
 /// Streams kernel logs.
@@ -11,9 +11,9 @@ use crate::commands::logs;
 /// # Errors
 ///
 /// Returns an error when the log request fails or output cannot be written.
-pub async fn handle(client: &mut Client, follow: bool, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, follow: bool, console: &Console) -> Result<()> {
     logs::handle(
-        client,
+        connection,
         Some("kernel".to_owned()),
         None,
         follow,

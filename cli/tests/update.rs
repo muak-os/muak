@@ -12,7 +12,6 @@ mod tests {
     use config::system::Config;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
-    use muakctl::client::connection::Session;
     use muakctl::commands::failure::Failure;
     use muakctl::commands::update::handle;
     use tokio::sync::mpsc;
@@ -65,12 +64,12 @@ mod tests {
         // ARRANGE
         let events = b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"prepare boom\"}}\n";
         let server = MockHttpServer::start(prepare_handler(events));
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
         let console = Console::detect(Flags::default());
 
         // ACT
         let error = handle(
-            &session,
+            &mut connection,
             Some("v2.0.0".to_owned()),
             None,
             false,
@@ -94,12 +93,12 @@ mod tests {
         // ARRANGE
         let events = b"{\"type\":\"message\",\"message\":\"pulling\"}\n";
         let server = MockHttpServer::start(prepare_handler(events));
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
         let console = Console::detect(Flags::default());
 
         // ACT
         let error = handle(
-            &session,
+            &mut connection,
             Some("v2.0.0".to_owned()),
             None,
             false,
@@ -120,12 +119,12 @@ mod tests {
         // ARRANGE
         let events = b"{\"type\":\"already_current\",\"message\":\"up to date\"}\n";
         let server = MockHttpServer::start(prepare_handler(events));
-        let session = Session::Client(server.connect().await);
+        let mut connection = server.connect().await;
         let console = Console::detect(Flags::default());
 
         // ACT
         let result = handle(
-            &session,
+            &mut connection,
             Some("v2.0.0".to_owned()),
             None,
             false,

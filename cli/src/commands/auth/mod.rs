@@ -6,10 +6,12 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::auth::{ApproveCsrRequest, ApproveCsrResponse, PendingCsrs, Users};
-use api_http::client::{Client, auth};
+use api_http::client::auth;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
+
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -32,19 +34,20 @@ pub enum Action {
 /// # Errors
 ///
 /// Returns an error when a request fails or output cannot be written.
-pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::Requests => requests(client, console).await,
+        Action::Requests => requests(connection, console).await,
         Action::Approve {
             fingerprint,
             permissions,
-        } => approve(client, &fingerprint, &permissions, console).await,
-        Action::Revoke { fingerprint } => revoke(client, &fingerprint, console).await,
-        Action::List => list(client, console).await,
+        } => approve(connection, &fingerprint, &permissions, console).await,
+        Action::Revoke { fingerprint } => revoke(connection, &fingerprint, console).await,
+        Action::List => list(connection, console).await,
     }
 }
 
-async fn requests(client: &mut Client, console: &Console) -> Result<()> {
+async fn requests(connection: &mut Connection, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let PendingCsrs { csrs } = auth::list_pending_csrs(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list pending CSRs")?;
@@ -79,7 +82,7 @@ async fn requests(client: &mut Client, console: &Console) -> Result<()> {
 }
 
 async fn approve(
-    client: &mut Client,
+    connection: &mut Connection,
     fingerprint: &str,
     permissions: &str,
     console: &Console,
@@ -89,6 +92,7 @@ async fn approve(
         .map(|perm| perm.trim().to_owned())
         .collect();
 
+    let client = connection.connect().await?;
     let PendingCsrs { csrs } = auth::list_pending_csrs(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list pending CSRs")?;
@@ -120,7 +124,8 @@ async fn approve(
     Ok(())
 }
 
-async fn revoke(client: &mut Client, fingerprint: &str, console: &Console) -> Result<()> {
+async fn revoke(connection: &mut Connection, fingerprint: &str, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let Users { users, .. } = auth::list_users(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list users")?;
@@ -145,7 +150,8 @@ async fn revoke(client: &mut Client, fingerprint: &str, console: &Console) -> Re
     Ok(())
 }
 
-async fn list(client: &mut Client, console: &Console) -> Result<()> {
+async fn list(connection: &mut Connection, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let inner: Users = auth::list_users(client, REQUEST_TIMEOUT)
         .await
         .context("Failed to list users")?;

@@ -11,6 +11,7 @@ use api_http::body::Body;
 use api_http::client::Client;
 use hyper::body::Incoming;
 use hyper::{Request, Response};
+use muakctl::client::connection::Connection;
 use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio::sync::oneshot;
@@ -49,15 +50,17 @@ impl MockHttpServer {
         }
     }
 
-    /// Connects an HTTP/2 client once the mock server is listening.
+    /// Connects a CLI connection once the mock server is listening.
     ///
     /// # Panics
     ///
     /// Panics when the mock server does not accept connections.
-    pub async fn connect(&self) -> Client {
-        connect_retry(&self.path)
+    pub async fn connect(&self) -> Connection {
+        let client = connect_retry(&self.path)
             .await
-            .unwrap_or_else(|| panic!("mock server did not bind {}", self.path.display()))
+            .unwrap_or_else(|| panic!("mock server did not bind {}", self.path.display()));
+
+        Connection::client(client)
     }
 
     /// Shuts down the mock server and awaits its listener task.

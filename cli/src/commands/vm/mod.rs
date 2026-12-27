@@ -9,11 +9,11 @@ mod spec;
 use core::time::Duration;
 
 use anyhow::Result;
-use api_http::client::Client;
 use clap::Subcommand;
 use tui::console::Console;
 
 use self::create::VmSpec;
+use crate::client::connection::Connection;
 
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -58,7 +58,11 @@ pub enum Action {
 }
 
 /// Routes VM subcommands to their handlers.
-pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+pub(crate) async fn handle(
+    connection: &mut Connection,
+    action: Action,
+    console: &Console,
+) -> Result<()> {
     match action {
         Action::Create {
             name,
@@ -72,7 +76,7 @@ pub(crate) async fn handle(client: &mut Client, action: Action, console: &Consol
             disk_size,
         } => {
             create::handle(
-                client,
+                connection,
                 VmSpec {
                     name,
                     cmdline,
@@ -88,13 +92,13 @@ pub(crate) async fn handle(client: &mut Client, action: Action, console: &Consol
             )
             .await
         }
-        Action::Start { vm_id } => lifecycle::handle_start(client, vm_id, console).await,
+        Action::Start { vm_id } => lifecycle::handle_start(connection, vm_id, console).await,
         Action::Stop { vm_id, force } => {
-            lifecycle::handle_stop(client, vm_id, force, console).await
+            lifecycle::handle_stop(connection, vm_id, force, console).await
         }
-        Action::Delete { vm_id } => lifecycle::handle_delete(client, vm_id, console).await,
-        Action::Logs { vm_id, tail } => logs::handle(client, vm_id, tail, console).await,
-        Action::List => list::handle(client, console).await,
+        Action::Delete { vm_id } => lifecycle::handle_delete(connection, vm_id, console).await,
+        Action::Logs { vm_id, tail } => logs::handle(connection, vm_id, tail, console).await,
+        Action::List => list::handle(connection, console).await,
     }
 }
 

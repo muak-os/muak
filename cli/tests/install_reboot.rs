@@ -12,7 +12,6 @@ mod tests {
     use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
-    use muakctl::client::connection::Session;
     use muakctl::commands::install::reboot::{fetch_config, wait};
     use tui::console::Console;
     use tui::output::Flags;
@@ -70,13 +69,12 @@ mod tests {
     async fn wait_completes_when_config_returns() {
         // ARRANGE
         let server = MockHttpServer::start(config_handler);
-        let client = server.connect().await;
-        let session = Session::Client(client);
+        let mut connection = server.connect().await;
         let console = Console::detect(Flags::default());
         let steps = console.steps().expect("steps");
 
         // ACT
-        let result = wait(&session, &steps).await;
+        let result = wait(&mut connection, &steps).await;
 
         // ASSERT
         result.expect("wait should complete");

@@ -4,12 +4,11 @@ use core::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
-use api::error::ApiError;
 use api::provision::config::Document;
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use tui::live::steps::Steps;
 
-use crate::client::connection::Session;
+use crate::client::connection::Connection;
 
 const POLL_TIMEOUT: Duration = Duration::from_secs(10);
 const WAIT_TIMEOUT: Duration = Duration::from_mins(5);
@@ -20,7 +19,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// # Errors
 ///
 /// Returns an error when the wait times out or output cannot be written.
-pub async fn wait(session: &Session, steps: &Steps) -> Result<()> {
+pub async fn wait(connection: &mut Connection, steps: &Steps) -> Result<()> {
     steps.start("Rebooting system...");
     steps.start("Waiting for system to come back online...");
 
@@ -36,7 +35,7 @@ pub async fn wait(session: &Session, steps: &Steps) -> Result<()> {
             ));
         }
 
-        if poll_config(session).await {
+        if poll_config(connection).await {
             steps.complete("System is back online. Installation verified successfully!");
 
             return Ok(());
@@ -51,16 +50,21 @@ pub async fn wait(session: &Session, steps: &Steps) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error when the request cannot be built, times out, or fails.
-pub async fn fetch_config(client: &mut Client) -> Result<Document, ApiError> {
-    provision::config(client, POLL_TIMEOUT).await
+pub async fn fetch_config(connection: &mut Connection) -> Result<Document> {
+    let client = connection.connect().await?;
+
+    provision::config(client, POLL_TIMEOUT)
+        .await
+        .map_err(Into::into)
 }
 
-async fn poll_config(session: &Session) -> bool {
-    let Ok(mut client) = session.connect().await else {
-        return false;
-    };
+async fn poll_config(connection: &mut Connection) -> bool {
+    if fetch_config(connection).await.is_ok() {
+        return true;
+    }
+    connection.disconnect();
 
-    fetch_config(&mut client).await.is_ok()
+    false
 }
 
 #[cfg(test)]

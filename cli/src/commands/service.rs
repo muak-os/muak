@@ -4,11 +4,13 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::service::{List, State};
-use api_http::client::{Client, system};
+use api_http::client::system;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
+
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const COLUMNS: [&str; 6] = ["SERVICE", "STATE", "HEALTH", "PID", "RESTARTS", "MESSAGE"];
@@ -31,10 +33,10 @@ pub enum Action {
 /// # Errors
 ///
 /// Returns an error when the request fails or output cannot be written.
-pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::List => list(client, console).await,
-        Action::Status { name } => status(client, &name, console).await,
+        Action::List => list(connection, console).await,
+        Action::Status { name } => status(connection, &name, console).await,
     }
 }
 
@@ -48,20 +50,24 @@ pub(crate) fn action(action: Option<Action>, name: Option<String>) -> Action {
 /// # Errors
 ///
 /// Returns an error when the request fails or the timeout expires.
-pub async fn fetch_with_timeout(client: &mut Client, timeout: Duration) -> Result<Vec<State>> {
+pub async fn fetch_with_timeout(
+    connection: &mut Connection,
+    timeout: Duration,
+) -> Result<Vec<State>> {
+    let client = connection.connect().await?;
     let List { states } = system::services(client, timeout).await?;
 
     Ok(states)
 }
 
-async fn list(client: &mut Client, console: &Console) -> Result<()> {
-    let states = fetch(client).await?;
+async fn list(connection: &mut Connection, console: &Console) -> Result<()> {
+    let states = fetch(connection).await?;
 
     print(&states, console)
 }
 
-async fn status(client: &mut Client, name: &str, console: &Console) -> Result<()> {
-    let states = fetch(client).await?;
+async fn status(connection: &mut Connection, name: &str, console: &Console) -> Result<()> {
+    let states = fetch(connection).await?;
 
     let state = select(&states, name)?;
 
@@ -75,8 +81,8 @@ fn select<'a>(states: &'a [State], name: &str) -> Result<&'a State> {
         .ok_or_else(|| anyhow::anyhow!("Service '{name}' not found. Run 'muakctl service list'."))
 }
 
-async fn fetch(client: &mut Client) -> Result<Vec<State>> {
-    fetch_with_timeout(client, REQUEST_TIMEOUT).await
+async fn fetch(connection: &mut Connection) -> Result<Vec<State>> {
+    fetch_with_timeout(connection, REQUEST_TIMEOUT).await
 }
 
 fn print(states: &[State], console: &Console) -> Result<()> {

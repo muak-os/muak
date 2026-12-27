@@ -14,6 +14,7 @@ use tui::console::Console;
 use tui::style::Role;
 
 use super::preview;
+use crate::client::connection::Connection;
 use crate::commands::{Failure, consent};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -55,7 +56,8 @@ pub struct Args {
 /// # Errors
 ///
 /// Returns an error when validation, consent, or the wipe request fails.
-pub async fn handle(client: &mut Client, args: Args, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, args: Args, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let preview = request_preview(client, &args, true).await?;
 
     preview::print(&preview, console)?;
@@ -88,17 +90,14 @@ pub async fn handle(client: &mut Client, args: Args, console: &Console) -> Resul
 
     consent::require(&phrase, args.yes)?;
 
-    let result = request_preview(client, &args, false).await;
+    let client = connection.connect().await.map_err(connect_error)?;
+    let response = request_preview(client, &args, false)
+        .await
+        .map_err(execute_error)?;
 
-    match result {
-        Ok(response) => {
-            let message = response.message;
-            console.success(&message)?;
+    console.success(&response.message)?;
 
-            Ok(())
-        }
-        Err(error) => Err(execute_error(error)),
-    }
+    Ok(())
 }
 
 async fn request_preview(
@@ -154,6 +153,13 @@ fn execute_error(error: ApiError) -> AnyhowError {
         | Code::UnsupportedMediaType
         | Code::Unimplemented
         | Code::Timeout => AnyhowError::new(error),
+    }
+}
+
+fn connect_error(error: AnyhowError) -> AnyhowError {
+    match error.downcast::<ApiError>() {
+        Ok(api_error) => execute_error(api_error),
+        Err(error) => Failure::incomplete(format!("{error:#}")).into(),
     }
 }
 
@@ -266,6 +272,23 @@ mod tests {
 
         // ASSERT
         assert_eq!(phrase, "WIPE nvme0n1");
+    }
+
+    #[test]
+    fn post_consent_connect_failures_map_to_incomplete() {
+        // ARRANGE
+        let unavailable = AnyhowError::new(ApiError::unavailable("connect failed"));
+        let missing = anyhow::anyhow!("Client credentials are required");
+
+        // ACT
+        let unavailable = connect_error(unavailable);
+        let missing = connect_error(missing);
+
+        // ASSERT
+        assert_eq!(failure_code(&unavailable), Some(5_i32));
+        assert_eq!(unavailable.to_string(), "connect failed");
+        assert_eq!(failure_code(&missing), Some(5_i32));
+        assert_eq!(missing.to_string(), "Client credentials are required");
     }
 
     #[test]

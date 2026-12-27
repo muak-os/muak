@@ -6,9 +6,11 @@ use std::io::Result as IoResult;
 use anyhow::{Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::log::{Entries, Entry, Level};
-use api_http::client::{Client, logs};
+use api_http::client::logs;
 use tui::console::Console;
 use tui::style::Role;
+
+use crate::client::connection::Connection;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const FOLLOW_TIMEOUT: Duration = Duration::from_hours(24);
@@ -32,7 +34,7 @@ pub(crate) fn parse_level(level: &str) -> Result<Level, String> {
 ///
 /// Returns an error when the log request fails or output cannot be written.
 pub async fn handle(
-    client: &mut Client,
+    connection: &mut Connection,
     service: Option<String>,
     tail: Option<u32>,
     follow: bool,
@@ -40,9 +42,9 @@ pub async fn handle(
     console: &Console,
 ) -> Result<()> {
     if follow {
-        handle_follow(client, service, level, console).await
+        handle_follow(connection, service, level, console).await
     } else {
-        handle_get(client, service, tail.unwrap_or(0), level, console).await
+        handle_get(connection, service, tail.unwrap_or(0), level, console).await
     }
 }
 
@@ -53,7 +55,7 @@ pub async fn handle(
 /// Returns an error when the stream cannot be consumed, the timeout expires,
 /// or output cannot be written.
 pub async fn follow_with_timeout(
-    client: &mut Client,
+    connection: &mut Connection,
     service: Option<&str>,
     level: Option<Level>,
     console: &Console,
@@ -61,7 +63,7 @@ pub async fn follow_with_timeout(
 ) -> Result<()> {
     match tokio::time::timeout(
         follow_timeout,
-        consume_follow(client, service, level, console),
+        consume_follow(connection, service, level, console),
     )
     .await
     {
@@ -72,12 +74,13 @@ pub async fn follow_with_timeout(
 
 // Fetches a batch of recent logs.
 async fn handle_get(
-    client: &mut Client,
+    connection: &mut Connection,
     service: Option<String>,
     tail: u32,
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
+    let client = connection.connect().await?;
     let entries: Entries = logs::list(client, service.as_deref(), tail, REQUEST_TIMEOUT).await?;
 
     for entry in &entries.entries {
@@ -91,20 +94,28 @@ async fn handle_get(
 
 // Follows live log output until the stream ends or the follow timeout expires.
 async fn handle_follow(
-    client: &mut Client,
+    connection: &mut Connection,
     service: Option<String>,
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
-    follow_with_timeout(client, service.as_deref(), level, console, FOLLOW_TIMEOUT).await
+    follow_with_timeout(
+        connection,
+        service.as_deref(),
+        level,
+        console,
+        FOLLOW_TIMEOUT,
+    )
+    .await
 }
 
 async fn consume_follow(
-    client: &mut Client,
+    connection: &mut Connection,
     service: Option<&str>,
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
+    let client = connection.connect().await?;
     let response = logs::follow(client, service).await?;
     let mut lines = api_http::ndjson::expect(response).await?;
 

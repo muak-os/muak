@@ -2,12 +2,13 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::provision::config::Rollback;
-use api_http::client::{Client, provision};
+use api_http::client::provision;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 
+use crate::client::connection::Connection;
 use crate::format::time;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -25,13 +26,14 @@ pub enum Action {
 /// # Errors
 ///
 /// Returns an error when the request fails or output cannot be written.
-pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+pub async fn handle(connection: &mut Connection, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::History { limit } => history(client, limit, console).await,
+        Action::History { limit } => history(connection, limit, console).await,
     }
 }
 
-async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
+async fn history(connection: &mut Connection, limit: u32, console: &Console) -> Result<()> {
+    let client = connection.connect().await?;
     let Rollback { entries } = provision::rollback_history(client, limit, REQUEST_TIMEOUT).await?;
 
     if entries.is_empty() {

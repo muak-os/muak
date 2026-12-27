@@ -10,6 +10,7 @@ mod tests {
     use api::error::ApiError;
     use api::provision::install::{Plan, PlannedPartition};
     use api_http::body::Body;
+    use config::user::ClientConfig;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use muakctl::commands::failure::Failure;
@@ -79,13 +80,20 @@ mod tests {
         let events =
             b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"disk error\"}}\n";
         let server = MockHttpServer::start(install_handler(events));
-        let mut client = server.connect().await;
+        let mut connection = server.connect().await;
+        let mut config = ClientConfig::default();
         let console = Console::detect(Flags::default());
 
         // ACT
-        let error = handle(&mut client, install_args(&dir), "127.0.0.1:1", &console)
-            .await
-            .expect_err("failed install must exit incomplete");
+        let error = handle(
+            &mut connection,
+            install_args(&dir),
+            "127.0.0.1:1",
+            &mut config,
+            &console,
+        )
+        .await
+        .expect_err("failed install must exit incomplete");
 
         // ASSERT
         assert_eq!(failure_code(&error), Some(5_i32));
@@ -98,13 +106,20 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let events = b"{\"type\":\"message\",\"message\":\"working\"}\n";
         let server = MockHttpServer::start(install_handler(events));
-        let mut client = server.connect().await;
+        let mut connection = server.connect().await;
+        let mut config = ClientConfig::default();
         let console = Console::detect(Flags::default());
 
         // ACT
-        let error = handle(&mut client, install_args(&dir), "127.0.0.1:1", &console)
-            .await
-            .expect_err("missing terminal must exit incomplete");
+        let error = handle(
+            &mut connection,
+            install_args(&dir),
+            "127.0.0.1:1",
+            &mut config,
+            &console,
+        )
+        .await
+        .expect_err("missing terminal must exit incomplete");
 
         // ASSERT
         assert_eq!(failure_code(&error), Some(5_i32));

@@ -6,7 +6,9 @@ use std::path::Path;
 use anyhow::Result;
 use api::vm::UploadResponse;
 use api_http::body::{Body, File};
-use api_http::client::{Client, vm};
+use api_http::client::vm;
+
+use super::connection::Connection;
 
 pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
 
@@ -17,12 +19,19 @@ pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
 /// Returns an error if the file cannot be opened, the upload fails, or the
 /// server returns an error response.
 pub async fn upload(
-    client: &mut Client,
+    connection: &mut Connection,
     file_path: &str,
     vm_id: &str,
     target_filename: Option<&str>,
 ) -> Result<String> {
-    send_with_timeout(client, file_path, vm_id, target_filename, UPLOAD_TIMEOUT).await
+    send_with_timeout(
+        connection,
+        file_path,
+        vm_id,
+        target_filename,
+        UPLOAD_TIMEOUT,
+    )
+    .await
 }
 
 /// Uploads a file with an explicit request timeout.
@@ -32,7 +41,7 @@ pub async fn upload(
 /// Returns an error if the file cannot be opened, the upload fails, or the
 /// server returns an error response.
 pub async fn send_with_timeout(
-    client: &mut Client,
+    connection: &mut Connection,
     file_path: &str,
     vm_id: &str,
     target_filename: Option<&str>,
@@ -49,6 +58,7 @@ pub async fn send_with_timeout(
         str::to_owned,
     );
     let body = Body::File(File::open(Path::new(file_path))?);
+    let client = connection.connect().await?;
     let response: UploadResponse = vm::upload_file(client, vm_id, &filename, body, timeout).await?;
 
     Ok(response.path)
