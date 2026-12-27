@@ -31,6 +31,7 @@ members = [
     "toolchain/yuki",
 
     "domain/api",
+    "domain/api-http",
     "domain/config",
     "domain/disk",
     "domain/luks-seal",
@@ -113,6 +114,7 @@ yuki = { path = "toolchain/yuki", default-features = false }
 
 ## Domain
 api = { path = "domain/api" }
+api-http = { path = "domain/api-http" }
 config = { path = "domain/config" }
 disk = { path = "domain/disk" }
 luks-seal = { path = "domain/luks-seal" }
@@ -224,6 +226,7 @@ zeroize = "1.9"
 ## Encoding
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+percent-encoding = "2.3"
 prost = "0.14"
 toml = "1.2"
 
@@ -246,6 +249,7 @@ protox = "0.9"
 hyper = { version = "1.12", features = ["http2", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-tokio"] }
+http-body = "1.1"
 http-body-util = "0.1"
 
 ## Networking

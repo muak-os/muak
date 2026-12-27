@@ -105,6 +105,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "api-http"
+version = "0.0.0"
+dependencies = [
+ "api",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "apid"
 version = "0.0.0"
 dependencies = [
