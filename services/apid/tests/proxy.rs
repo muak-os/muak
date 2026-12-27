@@ -62,6 +62,50 @@ mod tests {
         core::future::ready(Err(ApiError::failed_precondition("disk blocked")))
     }
 
+    fn header_names_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let mut names: Vec<&str> = parts
+            .headers
+            .iter()
+            .map(|(name, _value)| name.as_str())
+            .collect();
+        names.sort_unstable();
+        let body = names.join(",");
+
+        core::future::ready(Ok(Response::new(Body::Full(Bytes::from(body)))))
+    }
+
+    fn proxy_inspection_handler(
+        request: Request<Incoming>,
+    ) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let authority = parts
+            .uri
+            .authority()
+            .map_or("none", |authority| authority.as_str());
+        let host = parts
+            .headers
+            .get("host")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("none");
+        let fingerprint = parts
+            .headers
+            .get(api_http::CLIENT_FINGERPRINT)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("none");
+        let fingerprint_count = parts
+            .headers
+            .get_all(api_http::CLIENT_FINGERPRINT)
+            .iter()
+            .count();
+        let body = format!(
+            "{}|{authority}|{host}|{fingerprint}|{fingerprint_count}",
+            parts.uri
+        );
+
+        core::future::ready(Ok(Response::new(Body::Full(Bytes::from(body)))))
+    }
+
     fn ndjson_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (tx, rx) = mpsc::channel(4);
         tokio::spawn(async move {
@@ -174,6 +218,162 @@ mod tests {
             br#"{"entries":[{"timestamp":7,"service":"/v1/logs","stream":"stdout","message":"service=kernel&tail=5","level":"info"}]}"#
         );
         assert_eq!(backend.connections(), 1);
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_strips_hop_by_hop_and_connection_nominated_headers() {
+        // ARRANGE
+        let backend = MockBackend::start(header_names_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let mut request =
+            api_http::client::empty_request(Method::Post, "/v1/install/plan").expect("request");
+        let headers = request.headers_mut();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert("x-custom", HeaderValue::from_static("keep-me"));
+        headers.insert(
+            "connection",
+            HeaderValue::from_static("keep-alive, x-nominated"),
+        );
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        headers.insert("proxy-authenticate", HeaderValue::from_static("Basic"));
+        headers.insert("proxy-authorization", HeaderValue::from_static("Basic abc"));
+        headers.insert("proxy-connection", HeaderValue::from_static("keep-alive"));
+        headers.insert("te", HeaderValue::from_static("trailers"));
+        headers.insert("trailer", HeaderValue::from_static("x-trailer"));
+        headers.insert("transfer-encoding", HeaderValue::from_static("chunked"));
+        headers.insert("upgrade", HeaderValue::from_static("h2c"));
+        headers.insert("x-nominated", HeaderValue::from_static("drop-me"));
+        headers.insert("host", HeaderValue::from_static("spoofed.example"));
+
+        // ACT
+        let response = apid::proxy::forward(&pool, request, &socket_path)
+            .await
+            .expect("proxy success");
+        let body = body_bytes(response).await;
+        let names = core::str::from_utf8(&body).expect("UTF-8 header names");
+        let names: Vec<&str> = names.split(',').collect();
+
+        // ASSERT
+        assert!(names.contains(&"content-type"));
+        assert!(names.contains(&"x-custom"));
+        let stripped = [
+            "connection",
+            "keep-alive",
+            "proxy-authenticate",
+            "proxy-authorization",
+            "proxy-connection",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+            "x-nominated",
+            "host",
+        ];
+        let forwarded: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|name| stripped.contains(name))
+            .collect();
+        assert!(
+            forwarded.is_empty(),
+            "hop-by-hop headers forwarded: {forwarded:?}"
+        );
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_keeps_identity_header_when_connection_nominates_it() {
+        // ARRANGE
+        let backend = MockBackend::start(proxy_inspection_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let mut request =
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request");
+        let headers = request.headers_mut();
+        headers.insert(
+            api_http::CLIENT_FINGERPRINT,
+            HeaderValue::from_static("authenticated"),
+        );
+        headers.insert(
+            "connection",
+            HeaderValue::from_static("x-muak-client-fingerprint, keep-alive"),
+        );
+
+        // ACT
+        let response = apid::proxy::forward(&pool, request, &socket_path)
+            .await
+            .expect("proxy success");
+        let body = body_bytes(response).await;
+
+        // ASSERT
+        assert_eq!(
+            core::str::from_utf8(&body).expect("UTF-8 inspection body"),
+            "/v1/logs|none|none|authenticated|1"
+        );
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_clears_forwarded_uri_authority_and_host() {
+        // ARRANGE
+        let backend = MockBackend::start(proxy_inspection_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let mut request =
+            api_http::client::empty_request(Method::Get, "/v1/logs?tail=5").expect("request");
+        request
+            .headers_mut()
+            .insert("host", HeaderValue::from_static("spoofed-host.example"));
+        *request.uri_mut() = "http://spoofed-authority.example:8080/v1/logs?tail=5"
+            .parse()
+            .expect("absolute URI");
+
+        // ACT
+        let response = apid::proxy::forward(&pool, request, &socket_path)
+            .await
+            .expect("proxy success");
+        let body = body_bytes(response).await;
+
+        // ASSERT
+        assert_eq!(
+            core::str::from_utf8(&body).expect("UTF-8 inspection body"),
+            "/v1/logs?tail=5|none|none|none|0"
+        );
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_parses_only_valid_tokens_from_non_utf8_connection_header() {
+        // ARRANGE
+        let backend = MockBackend::start(header_names_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+        let mut request =
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request");
+        let headers = request.headers_mut();
+        headers.insert(
+            "connection",
+            HeaderValue::from_bytes(b"\xff, x-nominated").expect("non-UTF8 header value"),
+        );
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        headers.insert("x-nominated", HeaderValue::from_static("drop-me"));
+        headers.insert("x-custom", HeaderValue::from_static("keep-me"));
+
+        // ACT
+        let response = apid::proxy::forward(&pool, request, &socket_path)
+            .await
+            .expect("proxy success");
+        let body = body_bytes(response).await;
+        let names = core::str::from_utf8(&body).expect("UTF-8 header names");
+        let names: Vec<&str> = names.split(',').collect();
+
+        // ASSERT
+        assert!(names.contains(&"x-custom"));
+        assert!(!names.contains(&"connection"));
+        assert!(!names.contains(&"keep-alive"));
+        assert!(!names.contains(&"x-nominated"));
         backend.shutdown().await;
     }
 

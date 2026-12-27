@@ -12,6 +12,9 @@ pub mod query;
 pub mod server;
 pub mod upload;
 
+/// Internal HTTP header carrying the authenticated client certificate fingerprint.
+pub const CLIENT_FINGERPRINT: &str = "x-muak-client-fingerprint";
+
 /// Maximum JSON request or response body size.
 pub const MAX_JSON_BODY: usize = 4 * 1024 * 1024;
 

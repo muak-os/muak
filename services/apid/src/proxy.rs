@@ -8,12 +8,24 @@ use api::error::ApiError;
 use api::route::Service;
 use api_http::body::Body;
 use api_http::client::Client;
-use hyper::{Request, Response, Version};
+use hyper::header::{CONNECTION, HOST, HeaderMap, HeaderName};
+use hyper::{Request, Response, Uri, Version};
 use tokio::sync::Mutex;
 
 use crate::constants::{self, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const HOP_BY_HOP_HEADERS: [&str; 9] = [
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
 
 /// Maintains persistent HTTP/2 connections to backend UNIX sockets.
 pub struct BackendPool {
@@ -143,6 +155,8 @@ pub async fn forward(
     // requests; forwarded requests carry a relative path from the inbound
     // connection, which is accepted for HTTP/1.1-version requests.
     let (mut parts, body) = req.into_parts();
+    strip_hop_by_hop(&mut parts.headers);
+    parts.uri = relative_uri(parts.uri)?;
     parts.version = Version::HTTP_11;
     let req = Request::from_parts(parts, body);
 
@@ -157,6 +171,39 @@ pub async fn forward(
             )))
         }
     }
+}
+
+/// Strips hop-by-hop headers and the inbound Host header.
+///
+/// Client `Connection` nominations never remove the gateway-owned client
+/// fingerprint header; callers must sanitize before inserting identity.
+pub(crate) fn strip_hop_by_hop(headers: &mut HeaderMap) {
+    let nominated: Vec<HeaderName> = headers
+        .get_all(CONNECTION)
+        .iter()
+        .flat_map(|value| value.as_bytes().split(|byte| *byte == b','))
+        .filter_map(|token| HeaderName::from_bytes(token.trim_ascii()).ok())
+        .collect();
+
+    for name in HOP_BY_HOP_HEADERS {
+        let _removed = headers.remove(name);
+    }
+    let _removed = headers.remove(HOST);
+    for name in nominated {
+        if name.as_str() != api_http::CLIENT_FINGERPRINT {
+            let _removed = headers.remove(name);
+        }
+    }
+}
+
+// Rebuilds a forwarded URI as origin-form, preserving only path and query.
+fn relative_uri(uri: Uri) -> Result<Uri, ApiError> {
+    let mut parts = uri.into_parts();
+    parts.scheme = None;
+    parts.authority = None;
+    Uri::from_parts(parts).map_err(|error| {
+        ApiError::invalid_request(format!("Failed to build forwarded URI: {error}"))
+    })
 }
 
 // Returns a ready cached client, clearing a dead cached connection.

@@ -9,6 +9,7 @@ use api::route::{Lookup, Route};
 use api_http::body::Body;
 use config::auth::State;
 use hyper::body::Incoming;
+use hyper::header::{HeaderMap, HeaderValue};
 use hyper::{Request, Response};
 
 use crate::proxy::{self, BackendPool};
@@ -41,7 +42,9 @@ pub(crate) async fn handle_request_with_auth(
     authorize(route, client_fingerprint.as_deref(), maintenance_mode, auth)?;
 
     let socket_path = pool.socket_for(route.service);
-    let (parts, body) = req.into_parts();
+    let (mut parts, body) = req.into_parts();
+    proxy::strip_hop_by_hop(&mut parts.headers);
+    apply_identity(&mut parts.headers, client_fingerprint.as_deref());
     let outgoing = Request::from_parts(parts, Body::Incoming(body));
 
     match proxy::forward(pool, outgoing, socket_path).await {
@@ -51,6 +54,16 @@ pub(crate) async fn handle_request_with_auth(
 
             Err(error)
         }
+    }
+}
+
+fn apply_identity(headers: &mut HeaderMap, client_fingerprint: Option<&str>) {
+    let _removed = headers.remove(api_http::CLIENT_FINGERPRINT);
+
+    if let Some(fingerprint) = client_fingerprint
+        && let Ok(value) = HeaderValue::from_str(fingerprint)
+    {
+        let _replaced = headers.insert(api_http::CLIENT_FINGERPRINT, value);
     }
 }
 
@@ -84,6 +97,45 @@ mod tests {
     use api::error::Code;
 
     use super::*;
+
+    #[test]
+    fn apply_identity_replaces_non_utf8_and_duplicate_spoofed_headers() {
+        // ARRANGE
+        let mut headers = HeaderMap::new();
+        let non_utf8 = HeaderValue::from_bytes(b"\xffspoof").expect("non-UTF8 header value");
+        headers.insert(api_http::CLIENT_FINGERPRINT, non_utf8);
+        headers.append(
+            api_http::CLIENT_FINGERPRINT,
+            HeaderValue::from_static("spoofed-again"),
+        );
+
+        // ACT
+        apply_identity(&mut headers, Some("authenticated"));
+
+        // ASSERT
+        let values: Vec<&HeaderValue> = headers
+            .get_all(api_http::CLIENT_FINGERPRINT)
+            .iter()
+            .collect();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0], "authenticated");
+    }
+
+    #[test]
+    fn apply_identity_ignores_invalid_fingerprint_and_clears_spoofed_headers() {
+        // ARRANGE
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            api_http::CLIENT_FINGERPRINT,
+            HeaderValue::from_static("spoofed"),
+        );
+
+        // ACT
+        apply_identity(&mut headers, Some("invalid\nfingerprint"));
+
+        // ASSERT
+        assert!(headers.get(api_http::CLIENT_FINGERPRINT).is_none());
+    }
 
     #[test]
     fn resolve_route_returns_not_found_and_method_not_allowed() {
