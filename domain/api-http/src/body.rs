@@ -194,14 +194,12 @@ fn poll_incoming(
 ) -> Poll<Option<Result<Frame<Bytes>, ApiError>>> {
     match Pin::new(incoming).poll_frame(cx) {
         Poll::Ready(Some(Ok(frame))) => Poll::Ready(Some(Ok(frame))),
-        Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(incoming_error(&error)))),
+        Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(ApiError::invalid_request(
+            format!("request body read failed: {error}"),
+        )))),
         Poll::Ready(None) => Poll::Ready(None),
         Poll::Pending => Poll::Pending,
     }
-}
-
-fn incoming_error(error: &hyper::Error) -> ApiError {
-    ApiError::invalid_request(format!("request body read failed: {error}"))
 }
 
 #[cfg(test)]
