@@ -72,7 +72,9 @@ pub(crate) mod provision_service {
     clippy::excessive_nesting,
     clippy::impl_trait_in_params,
     clippy::missing_const_for_fn,
+    clippy::missing_errors_doc,
     clippy::module_name_repetitions,
+    clippy::must_use_candidate,
     clippy::must_use_without_reason,
     clippy::pattern_type_mismatch,
     clippy::std_instead_of_core,
@@ -83,7 +85,7 @@ pub(crate) mod provision_service {
     unused_qualifications,
     reason = "generated protobuf code"
 )]
-pub(crate) mod auth_service {
+pub mod auth_service {
     tonic::include_proto!("muak.auth.v1");
 }
 

@@ -1,6 +1,6 @@
 //! Integration tests for the CLI TLS connector.
 
-mod common;
+pub mod common;
 
 #[cfg(test)]
 mod tests {
@@ -14,7 +14,10 @@ mod tests {
     use hyper_util::rt::{TokioExecutor, TokioIo};
     use muakctl::client::auth_service::ListPendingCsrsRequest;
     use muakctl::client::auth_service::auth_service_client::AuthServiceClient;
-    use muakctl::client::connector::{connect, connect_tls_insecure, connect_tls_pinned};
+    use muakctl::client::connector::{
+        connect, connect_http, connect_http_insecure, connect_http_pinned, connect_tls_insecure,
+        connect_tls_pinned,
+    };
     use tls_server::server::{Acceptor, Stream};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
@@ -85,6 +88,58 @@ mod tests {
         let handle = tokio::spawn(accept_mtls_connection(listener, acceptor));
 
         (addr, handle)
+    }
+
+    #[tokio::test]
+    async fn http_mtls_connector_returns_ready_client() {
+        // ARRANGE
+        let material = material();
+        let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
+        let (addr, server) = spawn_mtls_server(acceptor).await;
+        let ctx = ServerContext::from_pem(
+            &addr,
+            &material.ca_pem,
+            &material.client_cert_pem,
+            material.client_key_pem.as_bytes(),
+        );
+
+        // ACT
+        let client = connect_http(&ctx).await.expect("mTLS HTTP/2 connect");
+        let fingerprint = server.await.expect("server task");
+
+        // ASSERT
+        assert!(client.is_ready());
+        assert_eq!(
+            fingerprint.as_deref(),
+            Some(material.client_fingerprint.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn http_tofu_connector_returns_fingerprint_and_enforces_pin() {
+        // ARRANGE
+        let material = material();
+        let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
+        let (addr, server) = spawn_server(acceptor).await;
+        let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
+
+        // ACT
+        let (client, fingerprint) = connect_http_insecure(&addr)
+            .await
+            .expect("TOFU HTTP/2 connect");
+        let pinned = connect_http_pinned(&addr, &fingerprint).await;
+        let mismatch = connect_http_pinned(&addr, wrong).await;
+
+        // ASSERT
+        assert!(client.is_ready());
+        assert_eq!(fingerprint.len(), 64);
+        assert!(pinned.is_ok(), "matching pin should connect");
+        let error = mismatch.err().expect("mismatched pin must fail");
+        assert!(
+            format!("{error:#}").contains("TLS handshake failed"),
+            "pin mismatch should map to TLS failure: {error:#}"
+        );
+        server.abort();
     }
 
     #[tokio::test]

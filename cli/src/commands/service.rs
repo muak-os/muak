@@ -28,7 +28,11 @@ pub enum Action {
 }
 
 /// Handles the service command group.
-pub(crate) async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when the request fails or output cannot be written.
+pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::List => list(client, console).await,
         Action::Status { name } => status(client, &name, console).await,
@@ -38,6 +42,19 @@ pub(crate) async fn handle(client: &mut Client, action: Action, console: &Consol
 /// Resolves the command line into an action, defaulting to the list view.
 pub(crate) fn action(action: Option<Action>, name: Option<String>) -> Action {
     action.unwrap_or_else(|| name.map_or(Action::List, |name| Action::Status { name }))
+}
+
+/// Fetches the service snapshot with an explicit timeout.
+///
+/// # Errors
+///
+/// Returns an error when the request fails or the timeout expires.
+pub async fn fetch_with_timeout(client: &mut Client, timeout: Duration) -> Result<Vec<State>> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/services")?;
+
+    let List { states } = client.call(request, timeout).await?;
+
+    Ok(states)
 }
 
 async fn list(client: &mut Client, console: &Console) -> Result<()> {
@@ -63,14 +80,6 @@ fn select<'a>(states: &'a [State], name: &str) -> Result<&'a State> {
 
 async fn fetch(client: &mut Client) -> Result<Vec<State>> {
     fetch_with_timeout(client, REQUEST_TIMEOUT).await
-}
-
-async fn fetch_with_timeout(client: &mut Client, timeout: Duration) -> Result<Vec<State>> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/services")?;
-
-    let List { states } = client.call(request, timeout).await?;
-
-    Ok(states)
 }
 
 fn print(states: &[State], console: &Console) -> Result<()> {
@@ -116,33 +125,11 @@ fn row(state: &State) -> [String; 6] {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Pending, Ready};
     use core::time::Duration;
 
-    use api::error::{ApiError, Code};
     use api::service::{Health, Status};
-    use api_http::body::Body;
-    use hyper::body::Incoming;
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tui::output::Flags;
 
     use super::*;
-
-    fn list_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        let (parts, _body) = request.into_parts();
-        let uri = parts.uri;
-        if uri.path() != "/v1/services" || uri.query().is_some() {
-            return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
-        }
-        let states = vec![state("alpha", Status::Ready, 0), unreported("beta")];
-
-        core::future::ready(api_http::json::response(StatusCode::OK, &List { states }))
-    }
-
-    fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
-        core::future::pending()
-    }
 
     fn state(name: &str, status: Status, restarts: u32) -> State {
         State {
@@ -350,63 +337,5 @@ mod tests {
 
         // ASSERT
         assert_eq!(rows, Vec::<[String; 6]>::new());
-    }
-
-    #[tokio::test]
-    async fn http_service_list_uses_typed_states() {
-        // ARRANGE
-        let server = MockHttpServer::start(list_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let list_result = handle(&mut client, Action::List, &console).await;
-        let status_result = handle(
-            &mut client,
-            Action::Status {
-                name: "alpha".to_owned(),
-            },
-            &console,
-        )
-        .await;
-        let missing_result = handle(
-            &mut client,
-            Action::Status {
-                name: "missing".to_owned(),
-            },
-            &console,
-        )
-        .await;
-
-        // ASSERT
-        list_result.expect("service list should succeed");
-        status_result.expect("service status should succeed");
-        assert!(
-            missing_result
-                .expect_err("missing service must fail")
-                .to_string()
-                .contains("missing")
-        );
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn service_timeout_maps_to_api_timeout() {
-        // ARRANGE
-        let server = MockHttpServer::start(stalled_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-
-        // ACT
-        let error = fetch_with_timeout(&mut client, Duration::from_millis(20))
-            .await
-            .expect_err("stalled service call must time out");
-        drop(server);
-
-        // ASSERT
-        let api_error = error
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<ApiError>())
-            .expect("API error in chain");
-        assert_eq!(api_error.code(), Code::Timeout);
     }
 }
