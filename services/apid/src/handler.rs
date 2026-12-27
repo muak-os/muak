@@ -12,12 +12,9 @@ use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
 
-use crate::constants::{
-    AUTH_SERVICE_PREFIX, PROVISION_SERVICE_PREFIX, PROVISIOND_SOCKET, SECURITY_SERVICE_PREFIX,
-    VERSION_SERVICE_PREFIX, VM_SERVICE_PREFIX, WORKLOADD_SOCKET,
-};
+use crate::constants::{VM_SERVICE_PREFIX, WORKLOADD_SOCKET};
 use crate::proxy::{self, BackendPool};
-use crate::rbac::{self, MethodRequirement};
+use crate::rbac;
 
 /// Handles an incoming API request over HTTP/2.
 ///
@@ -46,7 +43,7 @@ pub(crate) async fn handle_request_with_auth(
     auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     if grpc_request(&req) {
-        handle_grpc(pool, req, client_fingerprint.as_deref(), maintenance_mode).await
+        handle_grpc(pool, req, client_fingerprint.as_deref(), auth).await
     } else {
         handle_http(
             pool,
@@ -61,26 +58,20 @@ pub(crate) async fn handle_request_with_auth(
 
 /// Routes a legacy gRPC request path to the appropriate backend socket.
 pub async fn route_request(path: &str) -> Option<&'static str> {
-    if path.starts_with(VM_SERVICE_PREFIX) {
-        let socket_exists = tokio::fs::try_exists(WORKLOADD_SOCKET)
+    let vm_socket_exists = if path.starts_with(VM_SERVICE_PREFIX) {
+        let exists = tokio::fs::try_exists(WORKLOADD_SOCKET)
             .await
             .unwrap_or(false);
-        if !socket_exists {
+        if !exists {
             kmsg::warn!("VM service not available in maintenance mode");
-
-            return None;
         }
 
-        Some(WORKLOADD_SOCKET)
-    } else if path.starts_with(PROVISION_SERVICE_PREFIX)
-        || path.starts_with(AUTH_SERVICE_PREFIX)
-        || path.starts_with(SECURITY_SERVICE_PREFIX)
-        || path.starts_with(VERSION_SERVICE_PREFIX)
-    {
-        Some(PROVISIOND_SOCKET)
+        exists
     } else {
-        None
-    }
+        false
+    };
+
+    route_request_with(path, vm_socket_exists)
 }
 
 /// Creates a legacy gRPC error response with the given status code and message.
@@ -115,7 +106,7 @@ async fn handle_http(
         }
         Lookup::NotFound => return Err(ApiError::not_found("route not found")),
     };
-    if !matches!(route.service, Service::Log | Service::ServiceState) {
+    if matches!(route.service, Service::Vm) {
         return Err(ApiError::not_found("route not found"));
     }
     authorize(route, client_fingerprint, maintenance_mode, auth)?;
@@ -138,21 +129,16 @@ async fn handle_grpc(
     pool: &BackendPool,
     req: Request<Incoming>,
     client_fingerprint: Option<&str>,
-    maintenance_mode: bool,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
-    let requirement = rbac::method_permission(path);
-    let skip_rbac = matches!(requirement, MethodRequirement::Unauthenticated)
-        || (maintenance_mode
-            && matches!(requirement, MethodRequirement::MaintenanceOrPermission(_)));
-
-    if !skip_rbac && let Err(error) = rbac::check_access(path, client_fingerprint) {
+    if let Err(error) = rbac::check_access_with_state(path, client_fingerprint, auth) {
         kmsg::warn!("Access denied for {}: {error}", path);
 
         return Ok(grpc_error(error.grpc_status_code(), &error.grpc_message()));
     }
 
-    let Some(socket_path) = route_request(path).await else {
+    let Some(socket_path) = route_request_for_pool(pool, path).await else {
         kmsg::warn!("Unknown service path: {path}");
 
         return Ok(grpc_error(12, "Unknown service"));
@@ -221,6 +207,28 @@ fn grpc_request(req: &Request<Incoming>) -> bool {
     req.uri().path().starts_with("/muak.") || grpc_content_type
 }
 
+async fn route_request_for_pool<'a>(pool: &'a BackendPool, path: &str) -> Option<&'a str> {
+    if !path.starts_with(VM_SERVICE_PREFIX) {
+        return None;
+    }
+
+    let socket_path = pool.socket_for(Service::Vm);
+    let exists = tokio::fs::try_exists(socket_path).await.unwrap_or(false);
+    if !exists {
+        kmsg::warn!("VM service not available in maintenance mode");
+    }
+
+    exists.then_some(socket_path)
+}
+
+fn route_request_with(path: &str, vm_socket_exists: bool) -> Option<&'static str> {
+    if path.starts_with(VM_SERVICE_PREFIX) && vm_socket_exists {
+        return Some(WORKLOADD_SOCKET);
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use api::error::Code;
@@ -235,129 +243,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn route_request_removed_granola_services() {
-        // ARRANGE
-        let process = "/muak.process.v1.ProcessService/List";
-        let service_state = "/muak.service.v1.ServiceStateService/ListServiceStates";
-        let logs = "/muak.log.v1.LogService/GetLogs";
-
-        // ACT
-        let process_socket = route_request(process).await;
-        let service_state_socket = route_request(service_state).await;
-        let logs_socket = route_request(logs).await;
-
-        // ASSERT
-        assert_eq!(process_socket, None);
-        assert_eq!(service_state_socket, None);
-        assert_eq!(logs_socket, None);
+    async fn route_request_removed_granola_and_provision_services() {
+        // ARRANGE / ACT / ASSERT
+        assert_removed_path("/muak.process.v1.ProcessService/List").await;
+        assert_removed_path("/muak.service.v1.ServiceStateService/ListServiceStates").await;
+        assert_removed_path("/muak.log.v1.LogService/GetLogs").await;
+        assert_removed_path("/muak.provision.v1.ProvisionService/Install").await;
+        assert_removed_path("/muak.auth.v1.AuthService/SubmitCsr").await;
+        assert_removed_path("/muak.security.v1.SecurityService/GetSecurityState").await;
+        assert_removed_path("/muak.version.v1.VersionService/GetVersion").await;
     }
 
-    #[tokio::test]
-    async fn route_request_provision_service() {
-        // ARRANGE
-        let path = "/muak.provision.v1.ProvisionService/Install";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, Some(PROVISIOND_SOCKET));
+    async fn assert_removed_path(path: &str) {
+        assert_eq!(route_request(path).await, None, "path {path}");
+        assert_eq!(route_request_with(path, true), None, "path {path}");
     }
 
-    #[tokio::test]
-    async fn route_request_auth_service() {
-        // ARRANGE
-        let path = "/muak.auth.v1.AuthService/SubmitCsr";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, Some(PROVISIOND_SOCKET));
-    }
-
-    #[tokio::test]
-    async fn route_request_security_service() {
-        // ARRANGE
-        let path = "/muak.security.v1.SecurityService/GetSecurityState";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, Some(PROVISIOND_SOCKET));
-    }
-
-    #[tokio::test]
-    async fn route_request_version_service() {
-        // ARRANGE
-        let path = "/muak.version.v1.VersionService/GetVersion";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, Some(PROVISIOND_SOCKET));
-    }
-
-    #[tokio::test]
-    async fn route_request_unknown_service() {
-        // ARRANGE
-        let path = "/unknown.Service/Method";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, None);
-    }
-
-    #[tokio::test]
-    async fn route_request_empty_path() {
-        // ARRANGE
-        let path = "";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, None);
-    }
-
-    #[tokio::test]
-    async fn route_request_root_path() {
-        // ARRANGE
-        let path = "/";
-
-        // ACT
-        let socket = route_request(path).await;
-
-        // ASSERT
-        assert_eq!(socket, None);
-    }
-
-    #[tokio::test]
-    async fn route_request_partial_match_not_enough() {
-        // ARRANGE
-        let socket_path = "/muak.process";
-
-        // ACT
-        let socket = route_request(socket_path).await;
-
-        // ASSERT
-        assert_eq!(socket, None);
-    }
-
-    #[tokio::test]
-    async fn route_request_vm_service_without_socket() {
+    #[test]
+    fn route_request_maps_vm_only_when_socket_exists() {
         // ARRANGE
         let path = "/muak.vm.v1.VmService/CreateVm";
 
         // ACT
-        let socket = route_request(path).await;
+        let present = route_request_with(path, true);
+        let absent = route_request_with(path, false);
 
         // ASSERT
-        assert_eq!(socket, None);
+        assert_eq!(present, Some(WORKLOADD_SOCKET));
+        assert_eq!(absent, None);
     }
 
     #[test]
@@ -430,17 +343,9 @@ mod tests {
     }
 
     #[test]
-    fn legacy_service_prefixes_are_retained_without_granola_prefixes() {
+    fn only_vm_service_prefix_remains() {
         // ARRANGE & ACT & ASSERT
         assert!(VM_SERVICE_PREFIX.ends_with('/'));
-        assert!(PROVISION_SERVICE_PREFIX.ends_with('/'));
-        assert!(AUTH_SERVICE_PREFIX.ends_with('/'));
-        assert!(SECURITY_SERVICE_PREFIX.ends_with('/'));
-        assert!(VERSION_SERVICE_PREFIX.ends_with('/'));
         assert!(VM_SERVICE_PREFIX.starts_with('/'));
-        assert!(PROVISION_SERVICE_PREFIX.starts_with('/'));
-        assert!(AUTH_SERVICE_PREFIX.starts_with('/'));
-        assert!(SECURITY_SERVICE_PREFIX.starts_with('/'));
-        assert!(VERSION_SERVICE_PREFIX.starts_with('/'));
     }
 }

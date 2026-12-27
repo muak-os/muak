@@ -25,8 +25,7 @@ mod update;
 use std::path::Path;
 
 use anyhow::Context as _;
-use granola_service::{signal, socket};
-use tonic::transport::Server;
+use config::system::CONFIG_PATH;
 
 #[granola_service::service("provisiond")]
 #[tokio::main]
@@ -35,9 +34,9 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     config::init().context("Failed to initialize system configuration")?;
 
-    let is_installed = Path::new(config::system::CONFIG_PATH).exists();
+    let is_installed = Path::new(CONFIG_PATH).exists();
 
-    let stream = tokio_stream::wrappers::UnixListenerStream::new(socket::listener()?);
+    let listener = granola_service::socket::listener()?;
 
     notifier.ready()?;
 
@@ -52,13 +51,13 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         update::check_and_handle_pending_validation();
     }
 
-    Server::builder()
-        .add_service(ipc::auth::service())
-        .add_service(ipc::provision::service())
-        .add_service(ipc::security::service())
-        .add_service(ipc::version::service())
-        .serve_with_incoming_shutdown(stream, signal::shutdown())
-        .await?;
+    api_http::server::serve_unix(
+        listener,
+        ipc::handle_request,
+        granola_service::signal::shutdown(),
+        |message| kmsg::error!("{message}"),
+    )
+    .await?;
 
     Ok(())
 }

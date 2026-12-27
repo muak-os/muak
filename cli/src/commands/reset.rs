@@ -1,19 +1,20 @@
+use core::time::Duration;
+
 use anyhow::{Context as _, Result};
+use api::error::Code;
+use api::provision::config::Document;
+use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
+use api::route::Method;
+use api_http::client::Client;
 use config::user::ClientConfig;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{
-    DiskInfo, FactoryResetRequest, GetConfigRequest, PartitionInfo,
-};
-use crate::commands::consent;
-use crate::commands::disks::{self, text};
+use crate::commands::{consent, disks};
 
 const CONFIRM_PHRASE: &str = "FACTORY RESET";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 const PLAN_COLUMNS: [&str; 4] = ["PARTITION", "ROLE", "SIZE", "MOUNT"];
 const REMOVABLE_ROLES: [&str; 2] = ["STATE", "EPHEMERAL"];
 
@@ -37,8 +38,12 @@ impl Plan<'_> {
 }
 
 /// Handles the reset command.
-pub(crate) async fn handle(
-    client: &mut ProvisionServiceClient<Channel>,
+///
+/// # Errors
+///
+/// Returns an error when the reset request fails or output cannot be written.
+pub async fn handle(
+    client: &mut Client,
     dry_run: bool,
     yes: bool,
     context_name: Option<String>,
@@ -55,10 +60,7 @@ pub(crate) async fn handle(
     )?;
 
     if dry_run {
-        let config_resp = client
-            .get_config(tonic::Request::new(GetConfigRequest {}))
-            .await?;
-        let installed = config_resp.into_inner().error.is_empty();
+        let installed = config_installed(client).await?;
         let disks = disks::fetch(client).await?;
 
         return print_plan(&plan(&disks, installed, context_name.as_deref()), console);
@@ -70,24 +72,13 @@ pub(crate) async fn handle(
 
     steps.start("Initiating factory reset...");
 
-    let request = tonic::Request::new(FactoryResetRequest {});
+    let request = api_http::client::empty_request(Method::Post, "/v1/reset")?;
 
-    let response = match client.factory_reset(request).await {
-        Ok(resp) => resp,
-        Err(e) => {
-            steps.fail("Factory reset failed");
-            let _finish_result = steps.finish();
-            return Err(e).context("Failed to send factory reset request");
-        }
-    };
-
-    let resp = response.into_inner();
-
-    if !resp.success {
-        let msg = format!("Factory reset failed: {}", resp.error);
-        steps.fail(&msg);
+    if let Err(error) = client.call_empty(request, REQUEST_TIMEOUT).await {
+        steps.fail("Factory reset failed");
         let _finish_result = steps.finish();
-        return Err(anyhow::anyhow!("{msg}"));
+
+        return Err(error).context("Failed to send factory reset request");
     }
 
     steps.complete("Factory reset initiated");
@@ -105,6 +96,21 @@ pub(crate) async fn handle(
     steps.finish()?;
 
     Ok(())
+}
+
+/// Reports whether the server has an installed config.
+///
+/// # Errors
+///
+/// Returns an error when the config request fails for reasons other than not installed.
+pub async fn config_installed(client: &mut Client) -> Result<bool> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
+
+    match client.call::<Document>(request, REQUEST_TIMEOUT).await {
+        Ok(_document) => Ok(true),
+        Err(error) if error.code() == Code::NotInstalled => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn plan<'a>(disks: &[DiskInfo], installed: bool, context_name: Option<&'a str>) -> Plan<'a> {
@@ -128,8 +134,8 @@ fn plan_row(part: &PartitionInfo) -> [String; 4] {
     [
         part.path.clone(),
         part.gpt_name.clone(),
-        units::bytes(part.size_bytes),
-        text(&part.mount_point),
+        tui::units::bytes(part.size_bytes),
+        disks::text(&part.mount_point),
     ]
 }
 
@@ -155,6 +161,8 @@ fn print_plan(plan: &Plan<'_>, console: &Console) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use tui::screen::ansi::Ansi;
+    use tui::size::Size;
+    use tui::style::Theme;
 
     use super::*;
 
@@ -195,10 +203,8 @@ mod tests {
     }
 
     fn render(table: &Table) -> String {
-        let mut screen = Ansi::new(Vec::new(), tui::size::Size::default());
-        table
-            .render(&mut screen, tui::style::Theme::plain())
-            .unwrap();
+        let mut screen = Ansi::new(Vec::new(), Size::default());
+        table.render(&mut screen, Theme::plain()).unwrap();
 
         String::from_utf8(screen.into_inner()).unwrap()
     }
@@ -223,7 +229,7 @@ mod tests {
         assert_eq!(plan.rows.len(), 2);
         assert_eq!(plan.rows[0][0], "/dev/sda2");
         assert_eq!(plan.rows[0][1], "STATE");
-        assert_eq!(plan.rows[0][2], units::bytes(GIB));
+        assert_eq!(plan.rows[0][2], tui::units::bytes(GIB));
         assert_eq!(plan.rows[0][3], "/run/muak");
         assert_eq!(plan.rows[1][0], "/dev/sda3");
         assert_eq!(plan.rows[1][1], "EPHEMERAL");

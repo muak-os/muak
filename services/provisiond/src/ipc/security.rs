@@ -1,67 +1,58 @@
-//! gRPC service implementation for security queries.
+//! HTTP handler for security queries.
 
-use ::secureboot::{Mismatch, State, mismatch, query, status};
-use tonic::{Request, Response, Status};
+use ::secureboot::{Mismatch, State as FirmwareState, Status as FirmwareStatus};
+use api::error::ApiError;
+use api::security::{SecureBootDeviation, SecureBootState, State};
+use api_http::body::Body;
+use firmware::variable::Store;
+use hyper::{Response, StatusCode};
 
-use super::proto::security::security_service_server::{SecurityService, SecurityServiceServer};
-use super::proto::security::{
-    GetSecurityStateRequest, GetSecurityStateResponse, SecureBootDeviation, SecureBootState,
-};
 use crate::secrets;
 
-/// Implementation of the `SecurityService` gRPC interface.
-pub(crate) struct ServiceImpl;
+pub(super) fn get() -> Result<Response<Body>, ApiError> {
+    let store = firmware::system();
+    let state = ::secureboot::query::read(&store).map_err(|error| {
+        ApiError::internal(format!("Failed to read Secure Boot state: {error}"))
+    })?;
+    let config_enabled = config::system::host()
+        .map_err(|error| ApiError::internal(error.to_string()))?
+        .secureboot;
+    let ours = platform_key_matches(&store);
 
-#[tonic::async_trait]
-impl SecurityService for ServiceImpl {
-    async fn get_security_state(
-        &self,
-        _request: Request<GetSecurityStateRequest>,
-    ) -> Result<Response<GetSecurityStateResponse>, Status> {
-        let store = firmware::system();
-        let state = query::read(&store)
-            .map_err(|e| Status::internal(format!("Failed to read Secure Boot state: {e}")))?;
-        let config_enabled = config::system::host()
-            .map_err(|e| Status::internal(e.to_string()))?
-            .secureboot;
-        let ours = platform_key_matches(&store);
-
-        Ok(Response::new(response(state, config_enabled, ours)))
-    }
+    api_http::json::response(StatusCode::OK, &to_state(state, config_enabled, ours))
 }
 
-/// Creates the `SecurityService` gRPC server.
-pub(crate) fn service() -> SecurityServiceServer<ServiceImpl> {
-    SecurityServiceServer::new(ServiceImpl)
-}
-
-fn platform_key_matches<S: ::firmware::variable::Store>(store: &S) -> bool {
+fn platform_key_matches<S: Store>(store: &S) -> bool {
     let Ok(certificate) = std::fs::read(secrets::secureboot_dir().join("pk.der")) else {
         return false;
     };
 
-    query::platform_key_matches(store, &certificate).unwrap_or(false)
+    ::secureboot::query::platform_key_matches(store, &certificate).unwrap_or(false)
 }
 
-fn response(state: State, config_enabled: bool, ours: bool) -> GetSecurityStateResponse {
-    GetSecurityStateResponse {
-        secure_boot: status_value(state, ours).into(),
+const fn to_state(state: FirmwareState, config_enabled: bool, ours: bool) -> State {
+    State {
+        secure_boot: status_value(state, ours),
         setup_mode: state.setup_mode,
         config_enabled,
-        deviation: deviation_value(config_enabled, state, ours).into(),
+        deviation: deviation_value(config_enabled, state, ours),
     }
 }
 
-const fn status_value(state: State, ours: bool) -> SecureBootState {
-    match status(&state, ours) {
-        ::secureboot::Status::Enabled => SecureBootState::Enabled,
-        ::secureboot::Status::Pending => SecureBootState::Pending,
-        ::secureboot::Status::Disabled => SecureBootState::Disabled,
+const fn status_value(state: FirmwareState, ours: bool) -> SecureBootState {
+    match ::secureboot::status(&state, ours) {
+        FirmwareStatus::Enabled => SecureBootState::Enabled,
+        FirmwareStatus::Pending => SecureBootState::Pending,
+        FirmwareStatus::Disabled => SecureBootState::Disabled,
     }
 }
 
-const fn deviation_value(config_enabled: bool, state: State, ours: bool) -> SecureBootDeviation {
-    match mismatch(config_enabled, &state, ours) {
+const fn deviation_value(
+    config_enabled: bool,
+    state: FirmwareState,
+    ours: bool,
+) -> SecureBootDeviation {
+    match ::secureboot::mismatch(config_enabled, &state, ours) {
         None => SecureBootDeviation::None,
         Some(Mismatch::NotEnrolled) => SecureBootDeviation::ConfigEnabledNoKeys,
         Some(Mismatch::KeysRemain) => SecureBootDeviation::KeysRemain,
@@ -74,78 +65,72 @@ mod tests {
     use super::*;
 
     #[test]
-    fn response_reports_firmware_state_and_intent() {
+    fn state_reports_firmware_state_and_intent() {
         // ARRANGE
-        let state = State {
+        let state = FirmwareState {
             enabled: false,
             setup_mode: true,
             pk_present: false,
         };
 
         // ACT
-        let response = response(state, true, false);
+        let state = to_state(state, true, false);
 
         // ASSERT
-        assert_eq!(response.secure_boot, i32::from(SecureBootState::Disabled));
-        assert!(response.setup_mode);
-        assert!(response.config_enabled);
-        assert_eq!(
-            response.deviation,
-            i32::from(SecureBootDeviation::ConfigEnabledNoKeys)
-        );
+        assert_eq!(state.secure_boot, SecureBootState::Disabled);
+        assert!(state.setup_mode);
+        assert!(state.config_enabled);
+        assert_eq!(state.deviation, SecureBootDeviation::ConfigEnabledNoKeys);
     }
 
     #[test]
-    fn response_has_no_deviation_when_intent_matches() {
+    fn state_has_no_deviation_when_intent_matches() {
         // ARRANGE
-        let state = State {
+        let firmware = FirmwareState {
             enabled: true,
             setup_mode: false,
             pk_present: true,
         };
 
         // ACT
-        let response = response(state, true, true);
+        let state = to_state(firmware, true, true);
 
         // ASSERT
-        assert_eq!(response.secure_boot, i32::from(SecureBootState::Enabled));
-        assert_eq!(response.deviation, i32::from(SecureBootDeviation::None));
+        assert_eq!(state.secure_boot, SecureBootState::Enabled);
+        assert_eq!(state.deviation, SecureBootDeviation::None);
     }
 
     #[test]
-    fn response_reports_pending_and_leftover_keys() {
+    fn state_reports_pending_and_leftover_keys() {
         // ARRANGE
-        let state = State {
+        let firmware = FirmwareState {
             enabled: false,
             setup_mode: false,
             pk_present: true,
         };
 
         // ACT
-        let response = response(state, false, true);
+        let state = to_state(firmware, false, true);
 
         // ASSERT
-        assert_eq!(response.secure_boot, i32::from(SecureBootState::Pending));
-        assert_eq!(
-            response.deviation,
-            i32::from(SecureBootDeviation::KeysRemain)
-        );
+        assert_eq!(state.secure_boot, SecureBootState::Pending);
+        assert_eq!(state.deviation, SecureBootDeviation::KeysRemain);
     }
 
     #[test]
-    fn response_ignores_foreign_pending_keys() {
+    fn state_ignores_foreign_pending_keys() {
         // ARRANGE
-        let state = State {
+        let firmware = FirmwareState {
             enabled: false,
             setup_mode: false,
             pk_present: true,
         };
 
         // ACT
-        let response = response(state, false, false);
+        let state = to_state(firmware, false, false);
 
         // ASSERT
-        assert_eq!(response.secure_boot, i32::from(SecureBootState::Disabled));
-        assert_eq!(response.deviation, i32::from(SecureBootDeviation::None));
+        assert_eq!(state.secure_boot, SecureBootState::Disabled);
+        assert_eq!(state.deviation, SecureBootDeviation::None);
     }
 }

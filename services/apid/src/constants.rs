@@ -18,14 +18,6 @@ pub const PROVISIOND_SOCKET: &str = "/run/services/provisiond.sock";
 
 /// gRPC VM service prefix used by the legacy proxy.
 pub const VM_SERVICE_PREFIX: &str = "/muak.vm.v1.VmService/";
-/// gRPC provisioning service prefix used by the legacy proxy.
-pub const PROVISION_SERVICE_PREFIX: &str = "/muak.provision.v1.ProvisionService/";
-/// gRPC authentication service prefix used by the legacy proxy.
-pub const AUTH_SERVICE_PREFIX: &str = "/muak.auth.v1.AuthService/";
-/// gRPC security service prefix used by the legacy proxy.
-pub const SECURITY_SERVICE_PREFIX: &str = "/muak.security.v1.SecurityService/";
-/// gRPC version service prefix used by the legacy proxy.
-pub const VERSION_SERVICE_PREFIX: &str = "/muak.version.v1.VersionService/";
 
 /// Returns the backend socket that serves an API route service.
 #[must_use = "callers need the backend socket for the matched service"]

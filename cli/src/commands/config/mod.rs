@@ -1,18 +1,18 @@
 //! System config inspection and generation.
 
-mod audit;
+pub mod audit;
 
+use core::time::Duration;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
+use api::provision::config::Document;
+use api::route::Method;
+use api_http::client::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{
-    GetConfigRequest, GetConfigSnapshotRequest, GetDefaultConfigRequest,
-};
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -36,40 +36,50 @@ pub enum Action {
 }
 
 /// Handles config subcommands.
-pub(crate) async fn handle(channel: Channel, action: Action, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when a request fails or output cannot be written.
+pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
-        Action::Generate => generate(channel, console).await,
-        Action::Get { from, output } => get(channel, from, output, console).await,
-        Action::History { limit } => audit::history(channel, limit, console).await,
-        Action::Diff { from, to } => audit::diff(channel, from, to, console).await,
+        Action::Generate => generate(client, console).await,
+        Action::Get { from, output } => get(client, from, output, console).await,
+        Action::History { limit } => audit::history(client, limit, console).await,
+        Action::Diff { from, to } => audit::diff(client, from, to, console).await,
     }
 }
 
-async fn generate(channel: Channel, console: &Console) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-    let resp = client
-        .get_default_config(tonic::Request::new(GetDefaultConfigRequest {}))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
+/// Fetches a historical config snapshot by update identifier.
+///
+/// # Errors
+///
+/// Returns an error when the request cannot be built or fails.
+pub async fn fetch_snapshot(client: &mut Client, update_id: &str) -> Result<String> {
+    let path = format!("/v1/config/snapshots/{update_id}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    let config = String::from_utf8(resp.config).context("Invalid UTF-8 in config")?;
+    Ok(config)
+}
+
+async fn generate(client: &mut Client, console: &Console) -> Result<()> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config/default")?;
+    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+
     console.write(&config)?;
+
     Ok(())
 }
 
 async fn get(
-    channel: Channel,
+    client: &mut Client,
     from: Option<String>,
     output: Option<PathBuf>,
     console: &Console,
 ) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
     let config = match from.as_deref() {
-        Some(update_id) => fetch_snapshot(&mut client, update_id).await?,
-        None => fetch_current(&mut client).await?,
+        Some(update_id) => fetch_snapshot(client, update_id).await?,
+        None => fetch_current(client).await?,
     };
 
     match output {
@@ -84,29 +94,22 @@ async fn get(
     Ok(())
 }
 
-async fn fetch_current(client: &mut ProvisionServiceClient<Channel>) -> Result<String> {
-    let resp = client
-        .get_config(tonic::Request::new(GetConfigRequest {}))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
-    String::from_utf8(resp.config).context("Invalid UTF-8 in config")
+async fn fetch_current(client: &mut Client) -> Result<String> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
+    let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
+
+    Ok(config)
 }
 
-pub(crate) async fn fetch_snapshot(
-    client: &mut ProvisionServiceClient<Channel>,
-    update_id: &str,
-) -> Result<String> {
-    let resp = client
-        .get_config_snapshot(tonic::Request::new(GetConfigSnapshotRequest {
-            update_id: update_id.to_owned(),
-        }))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+
+    use super::REQUEST_TIMEOUT;
+
+    #[test]
+    fn config_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
     }
-    String::from_utf8(resp.config).context("Invalid UTF-8 in config snapshot")
 }

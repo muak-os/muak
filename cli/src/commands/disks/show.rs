@@ -1,31 +1,24 @@
 //! Detail view for a single disk.
 
-use anyhow::Result;
-use tonic::transport::Channel;
+use anyhow::{Error as AnyhowError, Result};
+use api::provision::disks::{Info as DiskInfo, Partition as PartitionInfo};
+use api_http::client::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
-
-use super::{fetch, field_table, fstype, mount, role, text, transport, yes_no};
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{DiskInfo, PartitionInfo};
 
 const PARTITION_COLUMNS: [&str; 5] = ["DEVICE", "GPT NAME", "FS", "SIZE", "MOUNT"];
 
 /// Shows the detail view of the disk matching `id`.
-pub(crate) async fn detail(
-    client: &mut ProvisionServiceClient<Channel>,
-    id: &str,
-    console: &Console,
-) -> Result<()> {
-    let disks = fetch(client).await?;
+pub(crate) async fn detail(client: &mut Client, id: &str, console: &Console) -> Result<()> {
+    let disks = super::fetch(client).await?;
     let disk = find(&disks, id).ok_or_else(|| not_found(&disks, id))?;
 
     console.table(&fields_table(disk))?;
 
     if disk.partitions.is_empty() {
         console.line(Role::Muted, "No partitions")?;
+
         return Ok(());
     }
 
@@ -39,7 +32,7 @@ fn find<'a>(disks: &'a [DiskInfo], id: &str) -> Option<&'a DiskInfo> {
     disks.iter().find(|disk| disk.name == id || disk.path == id)
 }
 
-fn not_found(disks: &[DiskInfo], id: &str) -> anyhow::Error {
+fn not_found(disks: &[DiskInfo], id: &str) -> AnyhowError {
     match disk_of(disks, id) {
         Some(disk) => anyhow::anyhow!(
             "'{}' is a partition of '{}'. Run 'muakctl disks show {}'.",
@@ -60,23 +53,23 @@ fn disk_of<'a>(disks: &'a [DiskInfo], id: &str) -> Option<&'a DiskInfo> {
 }
 
 fn fields_table(disk: &DiskInfo) -> Table {
-    field_table(fields(disk))
+    super::field_table(fields(disk))
 }
 
 fn fields(disk: &DiskInfo) -> Vec<(&'static str, String)> {
     vec![
         ("PATH", disk.path.clone()),
-        ("SIZE", units::bytes(disk.size_bytes)),
-        ("MODEL", text(&disk.model)),
-        ("SERIAL", text(&disk.serial)),
-        ("WWID", text(&disk.wwid)),
-        ("TRANSPORT", transport(disk).to_owned()),
-        ("ROTATIONAL", yes_no(disk.rotational)),
-        ("READ-ONLY", yes_no(disk.read_only)),
-        ("BUS PATH", text(&disk.bus_path)),
-        ("SUBSYSTEM", text(&disk.subsystem)),
-        ("REMOVABLE", yes_no(disk.removable)),
-        ("ROLE", role(disk)),
+        ("SIZE", tui::units::bytes(disk.size_bytes)),
+        ("MODEL", super::text(&disk.model)),
+        ("SERIAL", super::text(&disk.serial)),
+        ("WWID", super::text(&disk.wwid)),
+        ("TRANSPORT", super::transport(disk).to_owned()),
+        ("ROTATIONAL", super::yes_no(disk.rotational)),
+        ("READ-ONLY", super::yes_no(disk.read_only)),
+        ("BUS PATH", super::text(&disk.bus_path)),
+        ("SUBSYSTEM", super::text(&disk.subsystem)),
+        ("REMOVABLE", super::yes_no(disk.removable)),
+        ("ROLE", super::role(disk)),
     ]
 }
 
@@ -91,10 +84,10 @@ fn partitions_table(disk: &DiskInfo) -> Table {
 fn partition_cells(part: &PartitionInfo) -> Vec<String> {
     vec![
         part.path.clone(),
-        text(&part.gpt_name),
-        fstype(part),
-        units::bytes(part.size_bytes),
-        mount(part),
+        super::text(&part.gpt_name),
+        super::fstype(part),
+        tui::units::bytes(part.size_bytes),
+        super::mount(part),
     ]
 }
 
@@ -116,13 +109,18 @@ mod tests {
             subsystem: "nvme".to_owned(),
             rotational: false,
             is_system: true,
-            ..DiskInfo::default()
+            removable: false,
+            read_only: false,
+            cdrom: false,
+            symlinks: Vec::new(),
+            partitions: Vec::new(),
         }
     }
 
     fn partition() -> PartitionInfo {
         PartitionInfo {
             number: 1,
+            start_sector: 2048,
             size_bytes: GIB,
             name: "sda1".to_owned(),
             path: "/dev/sda1".to_owned(),
@@ -130,7 +128,6 @@ mod tests {
             gpt_name: "STATE".to_owned(),
             mount_point: "/run/muak".to_owned(),
             in_use: true,
-            ..PartitionInfo::default()
         }
     }
 
@@ -226,7 +223,7 @@ mod tests {
             ]
         );
         assert_eq!(fields[0].1, "/dev/sda");
-        assert_eq!(fields[1].1, units::bytes(GIB));
+        assert_eq!(fields[1].1, tui::units::bytes(GIB));
         assert_eq!(fields[5].1, "nvme");
         assert_eq!(fields[6].1, "No");
         assert_eq!(fields[7].1, "No");
@@ -270,7 +267,7 @@ mod tests {
         assert_eq!(cells[0], "/dev/sda1");
         assert_eq!(cells[1], "STATE");
         assert_eq!(cells[2], "ext4");
-        assert_eq!(cells[3], units::bytes(GIB));
+        assert_eq!(cells[3], tui::units::bytes(GIB));
         assert_eq!(cells[4], "/run/muak");
     }
 
@@ -298,7 +295,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(cells[4], "(in use)");
-        assert_eq!(cells[4], mount(&part));
+        assert_eq!(cells[4], super::super::mount(&part));
     }
 
     #[test]

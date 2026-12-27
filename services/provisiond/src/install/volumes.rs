@@ -2,12 +2,13 @@
 
 use ::disk::role::Role;
 use anyhow::{Context as _, Result};
+use api::provision::install::Event;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
-use super::layout::plan_from_doc;
-use super::send_progress;
+use super::layout;
 use crate::disk;
-use crate::ipc::proto::provision::InstallProgress;
+use crate::disk::target::Targets;
 
 pub(super) struct PartitionInfo {
     pub(super) efi: String,
@@ -22,10 +23,10 @@ pub(super) struct Mapped {
 }
 
 pub(super) async fn partition(
-    targets: &disk::target::Targets,
-    progress: &mpsc::Sender<InstallProgress>,
+    targets: &Targets,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<PartitionInfo> {
-    send_progress(progress, &format!("Partitioning {}", targets.system)).await;
+    super::send_progress(progress, &format!("Partitioning {}", targets.system)).await;
 
     let system = targets.system.clone();
 
@@ -35,9 +36,9 @@ pub(super) async fn partition(
 pub(super) async fn format_luks(
     partitions: &PartitionInfo,
     luks_key: &[u8],
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
-    send_progress(progress, "Formatting partitions...").await;
+    super::send_progress(progress, "Formatting partitions...").await;
 
     disk::format::efi(&partitions.efi, partitions.efi_size)?;
 
@@ -81,7 +82,7 @@ pub(super) async fn format_btrfs(mapped: &Mapped) -> Result<()> {
 
 fn partition_blocking(system_disk: &str) -> Result<PartitionInfo> {
     let doc = disk::load_document()?;
-    let plan = plan_from_doc(&doc)?;
+    let plan = layout::plan_from_doc(&doc)?;
 
     disk::validate::fits_plan(system_disk, &plan)?;
 
@@ -131,7 +132,7 @@ async fn btrfs_format(device: &str, role: Role) -> Result<()> {
     .await
 }
 
-async fn flatten_join_result<T>(handle: tokio::task::JoinHandle<Result<T>>) -> Result<T> {
+async fn flatten_join_result<T>(handle: JoinHandle<Result<T>>) -> Result<T> {
     handle
         .await
         .map_err(|e| anyhow::anyhow!("Task panicked: {e}"))?

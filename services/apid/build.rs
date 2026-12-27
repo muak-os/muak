@@ -23,6 +23,7 @@ use alloc::collections::BTreeMap;
 use core::error::Error;
 use core::fmt::{Error as FmtError, Write as _};
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::Write as _;
 use std::path::Path;
 
@@ -72,13 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = std::env::var("OUT_DIR")?;
 
     let proto_dir = Path::new(&manifest_dir).join("../../api");
-    let proto_files = [
-        "auth.proto",
-        "vm.proto",
-        "provision.proto",
-        "security.proto",
-        "version.proto",
-    ];
+    let proto_files = ["vm.proto"];
 
     let mut all_methods = Vec::new();
     let mut errors = Vec::new();
@@ -120,7 +115,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let generated = generate_rust_code(&all_methods)?;
     let out_path = Path::new(&out_dir).join("rbac_rules.rs");
-    let mut file = std::fs::File::create(&out_path)?;
+    let mut file = File::create(&out_path)?;
     file.write_all(generated.as_bytes())?;
 
     Ok(())
@@ -321,8 +316,6 @@ fn generate_rust_code(methods: &[RpcMethod]) -> Result<String, FmtError> {
          #[derive(Debug, Clone, PartialEq, Eq)]\n\
          pub enum MethodRequirement {\n\
          \x20   RequiresPermission(Permission),\n\
-         \x20   MaintenanceOrPermission(Permission),\n\
-         \x20   Unauthenticated,\n\
          \x20   Unknown,\n\
          }\n\n",
     );

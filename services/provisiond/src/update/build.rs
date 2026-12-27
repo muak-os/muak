@@ -4,12 +4,11 @@ use std::fs::File;
 use std::path::PathBuf;
 
 use ::disk::role::Role;
-use anyhow::{Context as _, Result, bail};
-use blockdev::discover;
+use anyhow::{Context as _, Result};
+use api::provision::update::PrepareEvent;
 use config::document::BuildSpec;
-use config::system;
 use config::system::disk::Target;
-use rustix::fs::sync;
+use sbolt::keys::SigningPair;
 use sbolt::lifecycle::material::{self, Directory};
 use tokio::sync::mpsc;
 use wizard::Strategy;
@@ -18,7 +17,6 @@ use wizard::domain::profile::{CustomizationSpec, Profile};
 use wizard::request::Request;
 
 use super::{DIR, failure, progress, snapshot, stage};
-use crate::ipc::proto::provision::PrepareUpdateProgress;
 use crate::{cache, disk, profile, secrets, streaming};
 
 /// Prepares an update by staging the UKI components via the wizard.
@@ -27,12 +25,13 @@ pub(crate) async fn prepare(
     new_config: Option<Vec<u8>>,
     author: &str,
     strategy: Strategy,
-    progress: mpsc::Sender<PrepareUpdateProgress>,
+    progress: mpsc::Sender<PrepareEvent>,
 ) -> Result<String> {
     match prepare_inner(inputs, new_config, author, strategy, progress).await {
         Ok(update_id) => Ok(update_id),
         Err(error) => {
             failure::record(&inputs.version, author, &error);
+
             Err(error)
         }
     }
@@ -43,21 +42,20 @@ async fn prepare_inner(
     new_config: Option<Vec<u8>>,
     author: &str,
     strategy: Strategy,
-    progress: mpsc::Sender<PrepareUpdateProgress>,
+    progress: mpsc::Sender<PrepareEvent>,
 ) -> Result<String> {
     if strategy != Strategy::CacheOnly {
         cache::enforce();
     }
-    let installed = system::config()?;
+    let installed = config::system::config()?;
     let disk_target = Target::try_from(&installed.disk)?;
     let target = disk::target::resolve_system(&disk_target).await?;
     verify_system_disk(&target)?;
 
     streaming::send_progress(
         &progress,
-        PrepareUpdateProgress {
+        PrepareEvent::Message {
             message: format!("Pulling update for release: {}", inputs.version),
-            ..Default::default()
         },
     )
     .await;
@@ -68,15 +66,16 @@ async fn prepare_inner(
     let requested_secureboot = inputs.secureboot;
     if new_config.is_some() && requested_secureboot {
         let state = ::secureboot::query::read(&firmware::system()).unwrap_or_default();
+
         if !state.enabled && !state.setup_mode {
-            bail!(
+            anyhow::bail!(
                 "Firmware is not in Setup Mode, cannot enroll Secure Boot keys. \
                  Please reboot and reset your firmware to Setup Mode and try again."
             );
         }
     }
 
-    let installed_secureboot = system::host()?.secureboot;
+    let installed_secureboot = config::system::host()?.secureboot;
 
     let directory = Directory::new(secrets::secureboot_dir());
     let sb_hierarchy = if installed_secureboot && !requested_secureboot {
@@ -109,12 +108,10 @@ async fn prepare_inner(
 
     tokio::task::spawn_blocking(move || {
         let reporter = progress::Forwarder::new(reporter_progress);
-        let pair = sb_hierarchy
-            .as_ref()
-            .map(|hierarchy| sbolt::keys::SigningPair {
-                signer: &hierarchy.db.signer,
-                certificate: &hierarchy.db.certificate,
-            });
+        let pair = sb_hierarchy.as_ref().map(|hierarchy| SigningPair {
+            signer: &hierarchy.db.signer,
+            certificate: &hierarchy.db.certificate,
+        });
 
         let request = Request::new(request_version, &request_registry)
             .strategy(strategy)
@@ -140,9 +137,8 @@ async fn prepare_inner(
 
     streaming::send_progress(
         &progress,
-        PrepareUpdateProgress {
+        PrepareEvent::Message {
             message: "Finalizing update".to_owned(),
-            ..Default::default()
         },
     )
     .await;
@@ -150,7 +146,7 @@ async fn prepare_inner(
     let update_id = snapshot::generate_id();
     stage::config(&update_id, &inputs.version, new_config, author)?;
 
-    sync();
+    rustix::fs::sync();
     cache::enforce();
 
     Ok(update_id)
@@ -158,12 +154,12 @@ async fn prepare_inner(
 
 fn verify_system_disk(configured: &str) -> Result<()> {
     if configured.is_empty() {
-        bail!("No system disk configured");
+        anyhow::bail!("No system disk configured");
     }
 
     let state_device =
         volume::discovery::require(Role::State).context("STATE partition not found on any disk")?;
-    let actual = discover::parent_disk(&state_device)
+    let actual = blockdev::discover::parent_disk(&state_device)
         .context("Failed to resolve the disk carrying the STATE partition")?;
 
     let configured = std::fs::canonicalize(configured)
@@ -174,7 +170,7 @@ fn verify_system_disk(configured: &str) -> Result<()> {
         .context("Invalid system disk path")?;
 
     if configured_name != actual {
-        bail!(
+        anyhow::bail!(
             "Configured system disk '{}' does not match the disk carrying STATE ('/dev/{actual}')",
             configured.display()
         );

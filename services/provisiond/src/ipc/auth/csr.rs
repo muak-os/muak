@@ -1,24 +1,25 @@
-//! gRPC handlers for the CSR lifecycle.
+//! HTTP handlers for the CSR lifecycle.
 
-use tonic::{Response, Status};
-
-use super::super::proto::auth::get_csr_status_response::Status as CsrStatus;
-use super::super::proto::auth::{
-    ApproveCsrRequest, ApproveCsrResponse, GetCsrStatusRequest, GetCsrStatusResponse,
-    ListPendingCsrsResponse, PendingCsr, SubmitCsrRequest, SubmitCsrResponse,
+use api::auth::{
+    ApproveCsrRequest, ApproveCsrResponse, CsrState, PendingCsr, PendingCsrs, SubmitCsrRequest,
+    SubmitCsrResponse,
 };
+use api::error::ApiError;
+use api_http::body::Body;
+use config::permission::Permission;
+use hyper::body::Incoming;
+use hyper::{Request, Response, StatusCode};
+
 use crate::enrollment;
 
-pub(super) async fn submit(
-    request: SubmitCsrRequest,
-) -> Result<Response<SubmitCsrResponse>, Status> {
-    let fingerprint = enrollment::csr::fingerprint(&request.csr_pem)
-        .map_err(|error| Status::invalid_argument(format!("Invalid CSR: {error}")))?;
+pub(crate) async fn submit(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+    let request: SubmitCsrRequest = api_http::json::read(req).await?;
+    let fingerprint = csr_fingerprint(&request.csr_pem)?;
 
     let authorized = enrollment::users::is_authorized(&fingerprint)
-        .map_err(|error| Status::internal(format!("Failed to check authorization: {error}")))?;
+        .map_err(|error| ApiError::internal(format!("Failed to check authorization: {error}")))?;
     if authorized {
-        return Err(Status::already_exists(
+        return Err(ApiError::already_exists(
             "A certificate with this fingerprint is already authorized",
         ));
     }
@@ -28,18 +29,19 @@ pub(super) async fn submit(
             "CSR already pending: {}",
             fingerprint.get(..16).unwrap_or_default()
         );
-        return Ok(Response::new(SubmitCsrResponse { fingerprint }));
+
+        return api_http::json::response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint });
     }
 
     match enrollment::pending::store(&fingerprint, &request.csr_pem).await {
         Ok(()) => {}
         Err(error) if enrollment::pending::is_duplicate(&error) => {
-            return Err(Status::already_exists(
+            return Err(ApiError::already_exists(
                 "A CSR with this fingerprint is already pending",
             ));
         }
         Err(error) => {
-            return Err(Status::internal(format!("Failed to store CSR: {error}")));
+            return Err(ApiError::internal(format!("Failed to store CSR: {error}")));
         }
     }
 
@@ -48,43 +50,33 @@ pub(super) async fn submit(
         fingerprint.get(..16).unwrap_or_default()
     );
 
-    Ok(Response::new(SubmitCsrResponse { fingerprint }))
+    api_http::json::response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint })
 }
 
-pub(super) fn status(
-    request: GetCsrStatusRequest,
-) -> Result<Response<GetCsrStatusResponse>, Status> {
-    let fingerprint = request.fingerprint;
+pub(crate) fn status(fingerprint: &str) -> Result<Response<Body>, ApiError> {
+    let revoked = enrollment::users::is_revoked(fingerprint)
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    let staged = if revoked {
+        None
+    } else {
+        enrollment::staging::load(fingerprint).ok()
+    };
+    let server_name =
+        config::system::try_config().map_or_default(|config| config.host.name.clone());
+    let state = build_state(
+        revoked,
+        staged,
+        enrollment::pending::exists(fingerprint),
+        server_name,
+    );
 
-    let revoked = enrollment::users::is_revoked(&fingerprint)
-        .map_err(|error| Status::internal(error.to_string()))?;
-    if revoked {
-        return Ok(Response::new(without_material(CsrStatus::Rejected)));
-    }
-
-    if let Ok((ca_pem, cert_pem)) = enrollment::staging::load(&fingerprint) {
-        let server_name =
-            config::system::try_config().map_or_default(|config| config.host.name.clone());
-
-        return Ok(Response::new(GetCsrStatusResponse {
-            status: CsrStatus::Approved.into(),
-            cert_pem,
-            ca_pem,
-            server_name,
-        }));
-    }
-
-    if enrollment::pending::exists(&fingerprint) {
-        return Ok(Response::new(without_material(CsrStatus::Pending)));
-    }
-
-    Ok(Response::new(without_material(CsrStatus::NotFound)))
+    api_http::json::response(StatusCode::OK, &state)
 }
 
-pub(super) async fn list() -> Result<Response<ListPendingCsrsResponse>, Status> {
+pub(crate) async fn list() -> Result<Response<Body>, ApiError> {
     let pending = enrollment::pending::list()
         .await
-        .map_err(|error| Status::internal(format!("Failed to list pending CSRs: {error}")))?;
+        .map_err(|error| ApiError::internal(format!("Failed to list pending CSRs: {error}")))?;
 
     let csrs = pending
         .into_iter()
@@ -94,39 +86,51 @@ pub(super) async fn list() -> Result<Response<ListPendingCsrsResponse>, Status> 
         })
         .collect();
 
-    Ok(Response::new(ListPendingCsrsResponse { csrs }))
+    api_http::json::response(StatusCode::OK, &PendingCsrs { csrs })
 }
 
-pub(super) async fn approve(
-    request: ApproveCsrRequest,
-) -> Result<Response<ApproveCsrResponse>, Status> {
-    let fingerprint = request.fingerprint;
+pub(crate) async fn approve(
+    fingerprint: &str,
+    req: Request<Incoming>,
+) -> Result<Response<Body>, ApiError> {
+    let request: ApproveCsrRequest = api_http::json::read(req).await?;
 
-    if !enrollment::pending::exists(&fingerprint) {
-        return Err(Status::not_found("CSR not found"));
+    approve_request(fingerprint, &request).await
+}
+
+async fn approve_request(
+    fingerprint: &str,
+    request: &ApproveCsrRequest,
+) -> Result<Response<Body>, ApiError> {
+    let permissions = expanded_permissions(&request.permissions)?;
+
+    if !enrollment::pending::exists(fingerprint) {
+        return Err(ApiError::not_found("CSR not found"));
     }
 
-    let csr_pem = enrollment::pending::read(&fingerprint)
+    let csr_pem = enrollment::pending::read(fingerprint)
         .await
-        .map_err(|error| Status::internal(format!("Failed to read CSR: {error}")))?;
+        .map_err(|error| ApiError::internal(format!("Failed to read CSR: {error}")))?;
 
     let (cert_pem, cert_fingerprint) =
         tokio::task::spawn_blocking(move || enrollment::csr::sign(&csr_pem))
             .await
-            .map_err(|error| Status::internal(format!("Task failed: {error}")))?
-            .map_err(|error| Status::internal(format!("Failed to sign CSR: {error}")))?;
+            .map_err(|error| ApiError::internal(format!("Task failed: {error}")))?
+            .map_err(|error| ApiError::internal(format!("Failed to sign CSR: {error}")))?;
 
-    enrollment::staging::store(&fingerprint, &cert_pem)
+    enrollment::staging::store(fingerprint, &cert_pem)
         .await
-        .map_err(|error| Status::internal(format!("Failed to store certificate: {error}")))?;
+        .map_err(|error| ApiError::internal(format!("Failed to store certificate: {error}")))?;
 
-    let permissions = enrollment::users::expand_permissions(&request.permissions)
-        .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    if let Err(error) = enrollment::users::add(&cert_fingerprint, permissions) {
+        let _removed = enrollment::staging::remove(fingerprint).await;
 
-    enrollment::users::add(&cert_fingerprint, permissions)
-        .map_err(|error| Status::internal(format!("Failed to update auth config: {error}")))?;
+        return Err(ApiError::internal(format!(
+            "Failed to update auth config: {error}"
+        )));
+    }
 
-    enrollment::pending::remove(&fingerprint).await;
+    enrollment::pending::remove(fingerprint).await;
 
     println!(
         "CSR approved: {} -> {}",
@@ -134,34 +138,146 @@ pub(super) async fn approve(
         cert_fingerprint.get(..16).unwrap_or_default()
     );
 
-    Ok(Response::new(ApproveCsrResponse { cert_pem }))
+    api_http::json::response(StatusCode::OK, &ApproveCsrResponse { cert_pem })
 }
 
-fn without_material(status: CsrStatus) -> GetCsrStatusResponse {
-    GetCsrStatusResponse {
-        status: status.into(),
-        cert_pem: String::new(),
-        ca_pem: String::new(),
-        server_name: String::new(),
+fn csr_fingerprint(csr_pem: &str) -> Result<String, ApiError> {
+    enrollment::csr::fingerprint(csr_pem)
+        .map_err(|error| ApiError::invalid_request(format!("Invalid CSR: {error}")))
+}
+
+fn build_state(
+    revoked: bool,
+    staged: Option<(String, String)>,
+    pending: bool,
+    server_name: String,
+) -> CsrState {
+    if revoked {
+        return CsrState::Rejected;
     }
+    if let Some((ca_pem, cert_pem)) = staged {
+        return CsrState::Approved {
+            cert_pem,
+            ca_pem,
+            server_name,
+        };
+    }
+    if pending {
+        return CsrState::Pending;
+    }
+
+    CsrState::NotFound
+}
+
+fn expanded_permissions(patterns: &[String]) -> Result<Vec<Permission>, ApiError> {
+    enrollment::users::expand_permissions(patterns)
+        .map_err(|error| ApiError::invalid_request(error.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
+    use api::auth::CsrState;
+    use api::error::Code;
+
     use super::*;
 
     #[test]
-    fn without_material_clears_credentials() {
+    fn csr_state_covers_every_variant() {
         // ARRANGE
-        let status = CsrStatus::Pending;
+        let staged = Some(("ca".to_owned(), "cert".to_owned()));
 
         // ACT
-        let response = without_material(status);
+        let approved = build_state(false, staged, false, "muak".to_owned());
+        let pending = build_state(false, None, true, "muak".to_owned());
+        let rejected = build_state(true, None, true, "muak".to_owned());
+        let missing = build_state(false, None, false, "muak".to_owned());
 
         // ASSERT
-        assert_eq!(response.status, i32::from(CsrStatus::Pending));
-        assert_eq!(response.cert_pem, "");
-        assert_eq!(response.ca_pem, "");
-        assert_eq!(response.server_name, "");
+        assert_eq!(
+            approved,
+            CsrState::Approved {
+                cert_pem: "cert".to_owned(),
+                ca_pem: "ca".to_owned(),
+                server_name: "muak".to_owned(),
+            }
+        );
+        assert_eq!(pending, CsrState::Pending);
+        assert_eq!(rejected, CsrState::Rejected);
+        assert_eq!(missing, CsrState::NotFound);
+    }
+
+    #[test]
+    fn invalid_csr_is_an_invalid_request() {
+        // ARRANGE
+        let invalid = "not a csr";
+
+        // ACT
+        let error = csr_fingerprint(invalid).expect_err("invalid CSR must fail");
+
+        // ASSERT
+        assert_eq!(error.code(), Code::InvalidRequest);
+        assert!(error.message().contains("Invalid CSR"));
+    }
+
+    #[test]
+    fn invalid_permission_pattern_is_an_invalid_request() {
+        // ARRANGE
+        let patterns = ["not:a:permission".to_owned()];
+
+        // ACT
+        let error = expanded_permissions(&patterns).expect_err("invalid permission must fail");
+
+        // ASSERT
+        assert_eq!(error.code(), Code::InvalidRequest);
+    }
+
+    #[test]
+    fn valid_permission_patterns_expand() {
+        // ARRANGE
+        let patterns = ["admin".to_owned()];
+
+        // ACT
+        let expanded = expanded_permissions(&patterns).expect("admin permission must expand");
+
+        // ASSERT
+        assert_eq!(expanded, [Permission::Admin]);
+    }
+
+    #[tokio::test]
+    async fn invalid_permissions_are_rejected_before_staging_a_certificate() {
+        // ARRANGE
+        let fingerprint = "not-a-pending-fingerprint";
+        let request = ApproveCsrRequest {
+            permissions: vec!["not:a:permission".to_owned()],
+        };
+
+        // ACT
+        let error = approve_request(fingerprint, &request)
+            .await
+            .err()
+            .expect("invalid permissions must be rejected");
+
+        // ASSERT
+        assert_eq!(error.code(), Code::InvalidRequest);
+        assert!(!enrollment::pending::exists(fingerprint));
+    }
+
+    #[tokio::test]
+    async fn valid_permissions_still_check_for_the_pending_csr() {
+        // ARRANGE
+        let fingerprint = "not-a-pending-fingerprint";
+        let request = ApproveCsrRequest {
+            permissions: vec!["admin".to_owned()],
+        };
+
+        // ACT
+        let error = approve_request(fingerprint, &request)
+            .await
+            .err()
+            .expect("missing pending CSR must be rejected");
+
+        // ASSERT
+        assert_eq!(error.code(), Code::NotFound);
+        assert!(!enrollment::pending::exists(fingerprint));
     }
 }

@@ -1,13 +1,14 @@
+use core::time::Duration;
+
 use anyhow::Result;
+use api::route::Method;
+use api::security::{SecureBootDeviation, SecureBootState, State};
+use api_http::client::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 
-use crate::client::security_service::security_service_client::SecurityServiceClient;
-use crate::client::security_service::{
-    GetSecurityStateRequest, GetSecurityStateResponse, SecureBootDeviation, SecureBootState,
-};
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -15,17 +16,15 @@ pub enum Action {
 }
 
 /// Handles security subcommands.
-pub(crate) async fn handle(
-    client: &mut SecurityServiceClient<Channel>,
-    action: Action,
-    console: &Console,
-) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when the request fails or output cannot be written.
+pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::State => {
-            let response = client
-                .get_security_state(tonic::Request::new(GetSecurityStateRequest {}))
-                .await?;
-            let state = response.into_inner();
+            let request = api_http::client::empty_request(Method::Get, "/v1/security")?;
+            let state: State = client.call(request, REQUEST_TIMEOUT).await?;
 
             console.line(Role::Header, "Security State")?;
 
@@ -38,7 +37,7 @@ pub(crate) async fn handle(
     Ok(())
 }
 
-fn report(console: &Console, state: &GetSecurityStateResponse) -> Vec<String> {
+fn report(console: &Console, state: &State) -> Vec<String> {
     let status = firmware_status(console, state.secure_boot);
     let setup_mode = toggle(console, state.setup_mode, false);
 
@@ -47,7 +46,7 @@ fn report(console: &Console, state: &GetSecurityStateResponse) -> Vec<String> {
         format!("  Setup Mode:  {setup_mode}"),
     ];
 
-    if let Some(warning) = deviation_warning(deviation(state.deviation)) {
+    if let Some(warning) = deviation_warning(state.deviation) {
         let text = format!("  Warning: {warning}");
         lines.push(console.paint(&text, Role::Warn).to_string());
     }
@@ -55,12 +54,8 @@ fn report(console: &Console, state: &GetSecurityStateResponse) -> Vec<String> {
     lines
 }
 
-fn deviation(value: i32) -> SecureBootDeviation {
-    SecureBootDeviation::try_from(value).unwrap_or(SecureBootDeviation::Unspecified)
-}
-
-fn firmware_status(console: &Console, value: i32) -> String {
-    match SecureBootState::try_from(value).unwrap_or(SecureBootState::Unspecified) {
+fn firmware_status(console: &Console, value: SecureBootState) -> String {
+    match value {
         SecureBootState::Enabled => console.paint("Enabled", Role::Positive).to_string(),
         SecureBootState::Disabled => console.paint("Disabled", Role::Negative).to_string(),
         SecureBootState::Pending => console
@@ -121,12 +116,12 @@ mod tests {
         secure_boot: SecureBootState,
         config_enabled: bool,
         deviation: SecureBootDeviation,
-    ) -> GetSecurityStateResponse {
-        GetSecurityStateResponse {
-            secure_boot: secure_boot.into(),
+    ) -> State {
+        State {
+            secure_boot,
             setup_mode: true,
             config_enabled,
-            deviation: deviation.into(),
+            deviation,
         }
     }
 

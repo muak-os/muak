@@ -2,16 +2,18 @@ mod preview;
 mod show;
 pub mod wipe;
 
+use core::time::Duration;
+
 use anyhow::Result;
+use api::provision::disks::{Info as DiskInfo, List, Partition as PartitionInfo};
+use api::route::Method;
+use api_http::client::Client;
 use clap::Subcommand;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{DiskInfo, ListDisksRequest, PartitionInfo};
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 const COLUMNS: [&str; 9] = [
     "ID",
@@ -43,8 +45,12 @@ pub enum Action {
 }
 
 /// Handles the disk command group, defaulting to the list view.
-pub(crate) async fn handle(
-    client: &mut ProvisionServiceClient<Channel>,
+///
+/// # Errors
+///
+/// Returns an error when a request fails or output cannot be written.
+pub async fn handle(
+    client: &mut Client,
     action: Option<Action>,
     wide: bool,
     console: &Console,
@@ -57,15 +63,11 @@ pub(crate) async fn handle(
 }
 
 /// Fetches the disk inventory from the provisioning service.
-pub(crate) async fn fetch(client: &mut ProvisionServiceClient<Channel>) -> Result<Vec<DiskInfo>> {
-    let request = tonic::Request::new(ListDisksRequest {});
-    let resp = client.list_disks(request).await?.into_inner();
+pub(crate) async fn fetch(client: &mut Client) -> Result<Vec<DiskInfo>> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/disks")?;
+    let List { disks } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("Error listing disks: {}", resp.error));
-    }
-
-    Ok(resp.disks)
+    Ok(disks)
 }
 
 /// Renders an empty value as a dash and any other value verbatim.
@@ -77,19 +79,35 @@ pub(crate) fn text(value: &str) -> String {
     }
 }
 
+/// Builds a two-column FIELD/VALUE table.
+pub(crate) fn field_table(rows: Vec<(&'static str, String)>) -> Table {
+    rows.into_iter().fold(
+        Table::new().header(&FIELD_COLUMNS),
+        |table, (name, value)| table.row(&[name, value.as_str()]),
+    )
+}
+
+/// Returns the table headers for the list view.
+pub(crate) fn headers(wide: bool) -> Vec<&'static str> {
+    let mut names = COLUMNS.to_vec();
+    if wide {
+        names.extend_from_slice(&WIDE_COLUMNS);
+    }
+    names.extend_from_slice(&PARTITION_COLUMNS);
+
+    names
+}
+
 fn dispatch(action: Option<Action>) -> Action {
     action.unwrap_or(Action::List)
 }
 
-async fn list(
-    client: &mut ProvisionServiceClient<Channel>,
-    wide: bool,
-    console: &Console,
-) -> Result<()> {
+async fn list(client: &mut Client, wide: bool, console: &Console) -> Result<()> {
     let disks = fetch(client).await?;
 
     if disks.is_empty() {
         console.line(Role::Warn, "No disks found")?;
+
         return Ok(());
     }
 
@@ -116,7 +134,7 @@ fn render(table: Table, disk: &DiskInfo, wide: bool) -> Table {
 fn row_cells(disk: &DiskInfo, wide: bool) -> Vec<String> {
     let mut row = vec![
         disk.name.clone(),
-        units::bytes(disk.size_bytes),
+        tui::units::bytes(disk.size_bytes),
         transport(disk).to_owned(),
         yes_no(disk.rotational),
         disk.serial.clone(),
@@ -185,7 +203,7 @@ fn partition_rows(mut table: Table, disk: &DiskInfo, wide: bool) -> Table {
 }
 
 fn partition_cells(part: &PartitionInfo, wide: bool) -> Vec<String> {
-    let mut row = vec![part.path.clone(), units::bytes(part.size_bytes)];
+    let mut row = vec![part.path.clone(), tui::units::bytes(part.size_bytes)];
 
     row.resize(COLUMNS.len(), String::new());
     if wide {
@@ -218,25 +236,6 @@ fn mount(part: &PartitionInfo) -> String {
     } else {
         "-".to_owned()
     }
-}
-
-/// Builds a two-column FIELD/VALUE table.
-pub(crate) fn field_table(rows: Vec<(&'static str, String)>) -> Table {
-    rows.into_iter().fold(
-        Table::new().header(&FIELD_COLUMNS),
-        |table, (name, value)| table.row(&[name, value.as_str()]),
-    )
-}
-
-/// Returns the table headers for the list view.
-pub(crate) fn headers(wide: bool) -> Vec<&'static str> {
-    let mut names = COLUMNS.to_vec();
-    if wide {
-        names.extend_from_slice(&WIDE_COLUMNS);
-    }
-    names.extend_from_slice(&PARTITION_COLUMNS);
-
-    names
 }
 
 #[cfg(test)]
@@ -291,7 +290,7 @@ mod tests {
         // ASSERT
         assert_eq!(cells.len(), headers(false).len());
         assert_eq!(cells[0], "sda");
-        assert_eq!(cells[1], units::bytes(GIB));
+        assert_eq!(cells[1], tui::units::bytes(GIB));
         assert_eq!(cells[3], "Yes");
         assert_eq!(cells[4], "Serial");
         assert_eq!(cells[5], "Model");
@@ -401,7 +400,7 @@ mod tests {
         // ASSERT
         assert_eq!(cells.len(), headers(false).len());
         assert_eq!(cells[0], "/dev/sda1");
-        assert_eq!(cells[1], units::bytes(GIB));
+        assert_eq!(cells[1], tui::units::bytes(GIB));
         assert_eq!(headers(false)[base], "FS");
         assert_eq!(cells[base], "ext4");
         assert_eq!(cells[base + 1], "STATE");

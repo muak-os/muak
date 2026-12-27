@@ -2,7 +2,7 @@
 
 /// Failure carrying the process exit status it must report.
 #[derive(Debug)]
-pub(crate) struct Failure {
+pub struct Failure {
     code: i32,
     message: String,
 }
@@ -42,7 +42,8 @@ impl Failure {
     }
 
     /// Returns the process exit status of this failure.
-    pub(crate) const fn code(&self) -> i32 {
+    #[must_use = "the exit status must be checked"]
+    pub const fn code(&self) -> i32 {
         self.code
     }
 }

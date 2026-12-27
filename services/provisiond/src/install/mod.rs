@@ -11,9 +11,10 @@ mod state;
 mod volumes;
 
 use ::disk::role::Role;
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
+use api::provision::install::Event;
 use blockdev::model::Disk;
-use config::system;
+use config::system::Config;
 use config::system::disk::Target;
 use keys::PkiResult;
 use luks2::key::Passphrase;
@@ -21,18 +22,19 @@ use pki::InstallResult;
 use sbolt::efi::enrollment;
 use sbolt::keys::hierarchy::Bundle;
 use tokio::sync::mpsc;
+use volumes::PartitionInfo;
 use wizard::domain::profile::{CustomizationSpec, Profile};
 
-use crate::ipc::proto::provision::InstallProgress;
+use crate::disk::target::Targets;
 use crate::{cache, check, disk, profile, streaming};
 
 /// Installs Muak to the disks assigned in `config`, with the given configuration.
 pub(crate) async fn run(
     force: bool,
     allow_system_disk: bool,
-    config: &system::Config,
+    config: &Config,
     admin_csr_pem: &str,
-    progress: mpsc::Sender<InstallProgress>,
+    progress: mpsc::Sender<Event>,
 ) -> Result<InstallResult> {
     let inventory = disk::list_disks().await?;
     let disk_target = Target::try_from(&config.disk)?;
@@ -76,13 +78,13 @@ pub(crate) async fn run(
 }
 
 async fn write_volumes(
-    partitions: &volumes::PartitionInfo,
+    partitions: &PartitionInfo,
     luks_key: &Passphrase,
     pki_result: PkiResult,
-    config: &system::Config,
+    config: &Config,
     install_profile: Profile,
     enroll_secureboot: bool,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<InstallResult> {
     let mapped = volumes::open_luks(partitions, luks_key).await?;
     volumes::format_btrfs(&mapped).await?;
@@ -129,12 +131,12 @@ async fn write_volumes(
 }
 
 async fn validate_disks(
-    targets: &disk::target::Targets,
+    targets: &Targets,
     inventory: Vec<Disk>,
-    config: &system::Config,
+    config: &Config,
     force: bool,
     allow_system_disk: bool,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     send_progress(progress, "Validating disks").await;
     let targets = targets.clone();
@@ -143,6 +145,7 @@ async fn validate_disks(
     tokio::task::spawn_blocking(move || {
         let checks = preflight::checks(&targets, &inventory, force, allow_system_disk, secureboot)?;
         check::enforce(&checks)?;
+
         disk::mount::unmount_targets(&targets)
     })
     .await??;
@@ -161,12 +164,12 @@ fn derive_profile(booted: &Profile, extensions: &[String]) -> Result<Profile> {
     ))
 }
 
-fn verify_secureboot(config: &system::Config) -> Result<bool> {
+fn verify_secureboot(config: &Config) -> Result<bool> {
     if let Some(failed) = secureboot::system_checks(config.host.secureboot)
         .iter()
         .find(|check| !check.passed)
     {
-        bail!("{}", failed.detail);
+        anyhow::bail!("{}", failed.detail);
     }
 
     Ok(config.host.secureboot)
@@ -174,7 +177,7 @@ fn verify_secureboot(config: &system::Config) -> Result<bool> {
 
 async fn enroll_secureboot_keys(
     sb_hierarchy: Option<&Bundle>,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     let Some(hierarchy) = sb_hierarchy else {
         return Ok(());
@@ -187,10 +190,10 @@ async fn enroll_secureboot_keys(
 
 async fn initialize_state(
     dm_state: &str,
-    config: &system::Config,
+    config: &Config,
     pki_result: &PkiResult,
     sb_hierarchy: Option<&Bundle>,
-    progress: &mpsc::Sender<InstallProgress>,
+    progress: &mpsc::Sender<Event>,
 ) -> Result<()> {
     send_progress(progress, "Initializing STATE partition").await;
     state::init(
@@ -204,12 +207,11 @@ async fn initialize_state(
     Ok(())
 }
 
-pub(super) async fn send_progress(progress: &mpsc::Sender<InstallProgress>, message: &str) {
+pub(super) async fn send_progress(progress: &mpsc::Sender<Event>, message: &str) {
     streaming::send_progress(
         progress,
-        InstallProgress {
+        Event::Message {
             message: message.to_owned(),
-            ..Default::default()
         },
     )
     .await;

@@ -1,26 +1,34 @@
 //! Prints client and server version with compatibility status.
 
+use core::time::Duration;
+
 use anyhow::Result;
+use api::route::Method;
+use api::version::Info;
+use api_http::client::Client;
 use config::version::CompatibilityStatus;
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 
-use crate::client::version_service::GetVersionRequest;
-use crate::client::version_service::version_service_client::VersionServiceClient;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Fetches the server version string via gRPC.
-pub(crate) async fn fetch_server(channel: Channel) -> Option<String> {
-    let mut client = VersionServiceClient::new(channel);
+/// Fetches the server version string over HTTP/2 JSON.
+pub async fn fetch_server(client: &mut Client) -> Option<String> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/version").ok()?;
+
     client
-        .get_version(GetVersionRequest {})
+        .call::<Info>(request, REQUEST_TIMEOUT)
         .await
         .ok()
-        .map(|resp| resp.into_inner().version)
+        .map(|info| info.version)
 }
 
 /// Handles the `version` command: prints client/server versions and any warnings.
-pub(crate) async fn handle(channel: Channel, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when output cannot be written.
+pub async fn handle(client: &mut Client, console: &Console) -> Result<()> {
     let client_ver = env!("CARGO_PKG_VERSION");
     console.write(&format!(
         "{} {}\n",
@@ -28,7 +36,7 @@ pub(crate) async fn handle(channel: Channel, console: &Console) -> Result<()> {
         client_ver
     ))?;
 
-    match fetch_server(channel).await {
+    match fetch_server(client).await {
         None => {
             console
                 .warn("server does not support version reporting (consider updating the server)")?;
@@ -81,4 +89,18 @@ pub(crate) fn print_compat_warning(console: &Console, client_ver: &str, server_v
     };
 
     drop(console.warn(&msg));
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+
+    use api::error::Code;
+
+    #[test]
+    fn version_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(super::REQUEST_TIMEOUT, Duration::from_secs(30));
+        assert_eq!(Code::Unavailable.http_status(), 503);
+    }
 }

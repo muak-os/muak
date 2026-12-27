@@ -15,24 +15,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let api_dir = api_dir()?;
 
     println!("cargo:rerun-if-changed={api_dir}/vm.proto");
-    println!("cargo:rerun-if-changed={api_dir}/provision.proto");
-    println!("cargo:rerun-if-changed={api_dir}/auth.proto");
-    println!("cargo:rerun-if-changed={api_dir}/security.proto");
-    println!("cargo:rerun-if-changed={api_dir}/version.proto");
 
     tonic_prost_build::configure()
         .build_server(false)
         .build_client(true)
-        .compile_fds(protox::compile(
-            [
-                format!("{api_dir}/vm.proto"),
-                format!("{api_dir}/provision.proto"),
-                format!("{api_dir}/auth.proto"),
-                format!("{api_dir}/security.proto"),
-                format!("{api_dir}/version.proto"),
-            ],
-            [api_dir],
-        )?)?;
+        .compile_fds(protox::compile([format!("{api_dir}/vm.proto")], [api_dir])?)?;
 
     Ok(())
 }

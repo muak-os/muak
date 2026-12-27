@@ -12,12 +12,12 @@ mod tests {
     use hyper::server::conn::http2 as server_http2;
     use hyper::{Request, Response};
     use hyper_util::rt::{TokioExecutor, TokioIo};
-    use muakctl::client::auth_service::ListPendingCsrsRequest;
-    use muakctl::client::auth_service::auth_service_client::AuthServiceClient;
     use muakctl::client::connector::{
         connect, connect_http, connect_http_insecure, connect_http_pinned, connect_tls_insecure,
         connect_tls_pinned,
     };
+    use muakctl::client::vm_service::ListVmsRequest;
+    use muakctl::client::vm_service::vm_service_client::VmServiceClient;
     use tls_server::server::{Acceptor, Stream};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
@@ -165,9 +165,9 @@ mod tests {
             fingerprint.as_deref(),
             Some(material.client_fingerprint.as_str())
         );
-        let mut client = AuthServiceClient::new(channel);
+        let mut client = VmServiceClient::new(channel);
         let status = client
-            .list_pending_csrs(TonicRequest::new(ListPendingCsrsRequest {}))
+            .list_vms(TonicRequest::new(ListVmsRequest {}))
             .await
             .expect_err("mock server returns unimplemented");
         assert_eq!(status.code(), Code::Unimplemented);

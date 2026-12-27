@@ -1,17 +1,23 @@
 //! Guarded wipe of a whole disk.
 
-use anyhow::Result;
+use core::result::Result as CoreResult;
+use core::time::Duration;
+
+use anyhow::{Error as AnyhowError, Result};
+use api::error::{ApiError, Code};
+use api::provision::disks::{
+    Info as DiskInfo, Method as WipeMethod, PreflightCheck, WipePreview, WipeRequest, WipeResult,
+};
+use api::route::Method as HttpMethod;
+use api_http::client::Client;
 use clap::{Args as ClapArgs, ValueEnum};
-use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
 
 use super::preview;
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{
-    DiskInfo, WipeDiskRequest, WipeDiskResponse, WipeMethod as ProtoWipeMethod,
-};
 use crate::commands::{Failure, consent};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Wipe method selected on the command line.
 #[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,25 +52,17 @@ pub struct Args {
 }
 
 /// Validates the target on the server, confirms it and starts the wipe.
-pub(crate) async fn handle(
-    client: &mut ProvisionServiceClient<Channel>,
-    args: Args,
-    console: &Console,
-) -> Result<()> {
-    let preview_request = WipeDiskRequest {
-        disk: args.id.clone(),
-        dry_run: true,
-        method: method(args.method),
-        drop_partition: args.drop_partition,
-        allow_system_disk: args.allow_system_disk,
-    };
+///
+/// # Errors
+///
+/// Returns an error when validation, consent, or the wipe request fails.
+pub async fn handle(client: &mut Client, args: Args, console: &Console) -> Result<()> {
+    let preview = request_preview(client, &args, true).await?;
 
-    let preview_resp = client.wipe_disk(preview_request).await?.into_inner();
+    preview::print(&preview, console)?;
 
-    preview::print(&preview_resp, console)?;
-
-    if !preview_resp.success {
-        return Err(Failure::preflight(preview_resp.error).into());
+    if let Some(detail) = failed_checks(&preview.checks) {
+        return Err(Failure::preflight(detail).into());
     }
 
     if !args.dry_run {
@@ -72,18 +70,18 @@ pub(crate) async fn handle(
             Role::Error,
             &format!(
                 "WARNING: This will {}",
-                preview_resp.message.trim_start_matches("Would ")
+                preview.message.trim_start_matches("Would ")
             ),
         )?;
     }
 
-    console.info(&preview_resp.message)?;
+    console.info(&preview.message)?;
 
     if args.dry_run {
         return Ok(());
     }
 
-    let disk = preview_resp
+    let disk = preview
         .disk
         .as_ref()
         .ok_or_else(|| Failure::incomplete("Server did not return the resolved disk"))?;
@@ -91,115 +89,178 @@ pub(crate) async fn handle(
 
     consent::require(&phrase, args.yes)?;
 
-    let request = WipeDiskRequest {
-        disk: args.id,
-        dry_run: false,
-        method: method(args.method),
+    let result = request_preview(client, &args, false).await;
+
+    match result {
+        Ok(response) => {
+            let message = response.message;
+            console.success(&message)?;
+
+            Ok(())
+        }
+        Err(error) => Err(execute_error(error)),
+    }
+}
+
+async fn request_preview(
+    client: &mut Client,
+    args: &Args,
+    dry_run: bool,
+) -> CoreResult<WipePreview, ApiError> {
+    let request_body = WipeRequest {
+        disk: args.id.clone(),
+        method: wipe_method(args.method),
         drop_partition: args.drop_partition,
         allow_system_disk: args.allow_system_disk,
     };
+    let path = if dry_run {
+        "/v1/disk-wipes/preview"
+    } else {
+        "/v1/disk-wipes"
+    };
+    let request = api_http::client::json_request(HttpMethod::Post, path, &request_body)?;
 
-    let resp = client.wipe_disk(request).await?.into_inner();
+    if dry_run {
+        Ok(client.call(request, REQUEST_TIMEOUT).await?)
+    } else {
+        let response: WipeResult = client.call(request, REQUEST_TIMEOUT).await?;
 
-    if !resp.success {
-        return Err(failure(&resp).into());
+        Ok(WipePreview {
+            message: response.message,
+            disk: None,
+            checks: Vec::new(),
+        })
     }
+}
 
-    console.success(&resp.message)?;
+fn failed_checks(checks: &[PreflightCheck]) -> Option<String> {
+    let details: Vec<&str> = checks
+        .iter()
+        .filter(|check| !check.passed)
+        .map(|check| check.detail.as_str())
+        .collect();
 
-    Ok(())
+    (!details.is_empty()).then(|| details.join("; "))
+}
+
+fn execute_error(error: ApiError) -> AnyhowError {
+    match error.code() {
+        Code::FailedPrecondition => Failure::preflight(error.message().to_owned()).into(),
+        Code::Internal | Code::Unavailable => {
+            Failure::incomplete(error.message().to_owned()).into()
+        }
+        Code::InvalidRequest
+        | Code::Unauthenticated
+        | Code::PermissionDenied
+        | Code::NotFound
+        | Code::MethodNotAllowed
+        | Code::AlreadyExists
+        | Code::Conflict
+        | Code::NotInstalled
+        | Code::RequestTooLarge
+        | Code::UnsupportedMediaType
+        | Code::Unimplemented
+        | Code::Timeout => AnyhowError::new(error),
+    }
 }
 
 fn confirmation(disk: &DiskInfo) -> String {
     format!("WIPE {}", disk.name)
 }
 
-fn failure(response: &WipeDiskResponse) -> Failure {
-    if response.checks.iter().any(|check| !check.passed) {
-        Failure::preflight(response.error.clone())
-    } else {
-        Failure::incomplete(response.error.clone())
-    }
-}
-
-fn method(value: Method) -> i32 {
+const fn wipe_method(value: Method) -> WipeMethod {
     match value {
-        Method::Fast => i32::from(ProtoWipeMethod::Fast),
-        Method::Zeroes => i32::from(ProtoWipeMethod::Zeroes),
+        Method::Fast => WipeMethod::Fast,
+        Method::Zeroes => WipeMethod::Zeroes,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
+
     use super::*;
-    use crate::client::provision_service::PreflightCheck;
 
     fn disk() -> DiskInfo {
         DiskInfo {
             name: "nvme0n1".to_owned(),
             path: "/dev/nvme0n1".to_owned(),
-            ..DiskInfo::default()
+            size_bytes: 1024,
+            model: "Model".to_owned(),
+            removable: false,
+            read_only: false,
+            partitions: Vec::new(),
+            serial: String::new(),
+            wwid: String::new(),
+            bus_path: String::new(),
+            subsystem: String::new(),
+            rotational: false,
+            cdrom: false,
+            symlinks: Vec::new(),
+            is_system: false,
         }
     }
 
+    fn failure_code(error: &AnyhowError) -> Option<i32> {
+        error.downcast_ref::<Failure>().map(Failure::code)
+    }
+
     #[test]
-    fn method_maps_to_the_wire_enum() {
+    fn wipe_method_maps_to_api_method() {
         // ARRANGE
         let values = [Method::Fast, Method::Zeroes];
 
         // ACT
-        let mapped = values.map(method);
+        let mapped = values.map(wipe_method);
 
         // ASSERT
-        assert_eq!(
-            mapped,
-            [
-                i32::from(ProtoWipeMethod::Fast),
-                i32::from(ProtoWipeMethod::Zeroes)
-            ]
-        );
+        assert_eq!(mapped, [WipeMethod::Fast, WipeMethod::Zeroes]);
     }
 
     #[test]
-    fn refusal_with_a_failed_check_is_a_preflight_failure() {
+    fn failed_checks_combine_details() {
         // ARRANGE
-        let response = WipeDiskResponse {
-            success: false,
-            error: "mounted".to_owned(),
-            checks: vec![PreflightCheck {
-                name: "mounted_partitions".to_owned(),
-                passed: false,
-                detail: "mounted".to_owned(),
-            }],
-            ..WipeDiskResponse::default()
-        };
-
-        // ACT
-        let failure = failure(&response);
-
-        // ASSERT
-        assert_eq!(failure.code(), 3_i32);
-    }
-
-    #[test]
-    fn refusal_without_a_failed_check_is_incomplete() {
-        // ARRANGE
-        let response = WipeDiskResponse {
-            success: false,
-            error: "write error".to_owned(),
-            checks: vec![PreflightCheck {
+        let checks = [
+            PreflightCheck {
                 name: "read_only".to_owned(),
                 passed: true,
                 detail: "writable".to_owned(),
-            }],
-            ..WipeDiskResponse::default()
-        };
+            },
+            PreflightCheck {
+                name: "mounted_partitions".to_owned(),
+                passed: false,
+                detail: "mounted".to_owned(),
+            },
+            PreflightCheck {
+                name: "muak_partitions".to_owned(),
+                passed: false,
+                detail: "holds STATE".to_owned(),
+            },
+        ];
 
         // ACT
-        let failure = failure(&response);
+        let detail = failed_checks(&checks);
 
         // ASSERT
-        assert_eq!(failure.code(), 5_i32);
+        assert_eq!(detail.as_deref(), Some("mounted; holds STATE"));
+    }
+
+    #[test]
+    fn execute_error_maps_exit_codes() {
+        // ARRANGE
+        let preflight = execute_error(ApiError::failed_precondition("blocked"));
+        let internal = execute_error(ApiError::internal("write failed"));
+        let unavailable = execute_error(ApiError::unavailable("gone"));
+        let denied = execute_error(ApiError::permission_denied("no"));
+
+        // ASSERT
+        assert_eq!(failure_code(&preflight), Some(3_i32));
+        assert_eq!(failure_code(&internal), Some(5_i32));
+        assert_eq!(failure_code(&unavailable), Some(5_i32));
+        assert_eq!(
+            denied.downcast_ref::<ApiError>().map(ApiError::code),
+            Some(Code::PermissionDenied)
+        );
     }
 
     #[test]
@@ -212,5 +273,27 @@ mod tests {
 
         // ASSERT
         assert_eq!(phrase, "WIPE nvme0n1");
+    }
+
+    #[test]
+    fn wipe_timeout_is_thirty_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn no_checks_means_no_preflight_failure() {
+        // ARRANGE
+        let checks = [PreflightCheck {
+            name: "read_only".to_owned(),
+            passed: true,
+            detail: "writable".to_owned(),
+        }];
+
+        // ACT
+        let detail = failed_checks(&checks);
+
+        // ASSERT
+        assert!(detail.is_none());
     }
 }

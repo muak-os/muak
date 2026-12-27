@@ -268,7 +268,7 @@ mod tests {
         let pool = BackendPool::from_socket(&socket_path);
         let request = api_http::client::raw_request(
             Method::Post,
-            "/muak.provision.v1.ProvisionService/Install",
+            "/muak.vm.v1.VmService/CreateVm",
             "application/grpc",
             Body::Empty,
         )

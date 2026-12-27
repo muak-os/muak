@@ -1,37 +1,37 @@
 //! Config history and diff inspection.
 
 use anyhow::{Context as _, Result};
-use tonic::transport::Channel;
+use api::provision::config::{History, HistoryEntry};
+use api::route::Method;
+use api_http::client::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::{Cell, Table};
 
-use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
-use crate::client::provision_service::{ConfigHistoryEntry, GetConfigHistoryRequest};
-use crate::commands::config::fetch_snapshot;
-use crate::format::time::format_timestamp;
+use crate::commands::config::REQUEST_TIMEOUT;
+use crate::format::time;
 
-pub(crate) async fn history(channel: Channel, limit: u32, console: &Console) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-    let response = client
-        .get_config_history(tonic::Request::new(GetConfigHistoryRequest { limit }))
-        .await?;
-    let resp = response.into_inner();
+/// Prints the config change history.
+///
+/// # Errors
+///
+/// Returns an error when the request fails or output cannot be written.
+pub async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
+    let path = format!("/v1/config/history?limit={limit}");
+    let request = api_http::client::empty_request(Method::Get, &path)?;
+    let History { entries } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
-
-    if resp.entries.is_empty() {
+    if entries.is_empty() {
         console.line(Role::Muted, "No config history found.")?;
+
         return Ok(());
     }
 
-    let table = resp.entries.iter().fold(
+    let table = entries.iter().fold(
         Table::new().header(&["TIMESTAMP", "UPDATE ID", "KIND", "AUTHOR", "REASON"]),
         |table, entry| {
             table.row(&[
-                &format_timestamp(entry.timestamp),
+                &time::format_timestamp(entry.timestamp),
                 &entry.update_id,
                 &entry.change_kind,
                 &entry.author,
@@ -46,33 +46,34 @@ pub(crate) async fn history(channel: Channel, limit: u32, console: &Console) -> 
 }
 
 pub(crate) async fn diff(
-    channel: Channel,
+    client: &mut Client,
     from: Option<String>,
     to: Option<String>,
     console: &Console,
 ) -> Result<()> {
-    let mut client = ProvisionServiceClient::new(channel);
-
     let (from, to) = match (from, to) {
         (Some(from_id), Some(to_id)) => {
-            let before = fetch_snapshot(&mut client, &from_id).await?;
-            let after = fetch_snapshot(&mut client, &to_id).await?;
+            let before = super::fetch_snapshot(client, &from_id).await?;
+            let after = super::fetch_snapshot(client, &to_id).await?;
+
             (before, after)
         }
         (None, Some(to_id)) => {
-            let entries = fetch_history(&mut client).await?;
+            let entries = fetch_history(client).await?;
             let predecessor = entries
                 .iter()
                 .skip_while(|entry| entry.update_id != to_id)
                 .nth(1)
                 .map(|entry| entry.update_id.as_str());
+
             if let Some(prev) = predecessor {
-                let before = fetch_snapshot(&mut client, prev).await?;
-                let after = fetch_snapshot(&mut client, &to_id).await?;
+                let before = super::fetch_snapshot(client, prev).await?;
+                let after = super::fetch_snapshot(client, &to_id).await?;
 
                 (before, after)
             } else {
                 console.line(Role::Muted, "No previous entry to compare against.")?;
+
                 return Ok(());
             }
         }
@@ -87,6 +88,7 @@ pub(crate) async fn diff(
 
     if changes.is_empty() {
         console.line(Role::Muted, "No differences found.")?;
+
         return Ok(());
     }
 
@@ -104,16 +106,9 @@ pub(crate) async fn diff(
     Ok(())
 }
 
-async fn fetch_history(
-    client: &mut ProvisionServiceClient<Channel>,
-) -> Result<Vec<ConfigHistoryEntry>> {
-    let resp = client
-        .get_config_history(tonic::Request::new(GetConfigHistoryRequest { limit: 0 }))
-        .await?
-        .into_inner();
-    if !resp.error.is_empty() {
-        return Err(anyhow::anyhow!("{}", resp.error));
-    }
+async fn fetch_history(client: &mut Client) -> Result<Vec<HistoryEntry>> {
+    let request = api_http::client::empty_request(Method::Get, "/v1/config/history?limit=0")?;
+    let History { entries } = client.call(request, REQUEST_TIMEOUT).await?;
 
-    Ok(resp.entries)
+    Ok(entries)
 }

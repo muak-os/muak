@@ -1,9 +1,13 @@
 //! Journal of configuration changes.
 
-use std::io::Write as _;
+use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::result::Result as CoreResult;
+use std::io::{Error as IoError, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Error as AnyhowError, Result};
+use config::system::CONFIG_PATH;
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +20,13 @@ const MAX_ENTRIES: usize = 1000;
 /// Schema version of the journal entry document.
 pub(crate) const API_VERSION: &str = "muak.dev/journal/v1-beta";
 
+/// Typed failure when reading a journal config snapshot.
+#[derive(Debug)]
+pub(crate) enum SnapshotError {
+    MissingEntry,
+    Read(AnyhowError),
+}
+
 /// The kind of operation that produced a journal entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -27,8 +38,8 @@ pub(crate) enum ChangeKind {
     PrepareFailed,
 }
 
-impl core::fmt::Display for ChangeKind {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Display for ChangeKind {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         match *self {
             ChangeKind::Install => write!(f, "install"),
             ChangeKind::Update => write!(f, "update"),
@@ -93,10 +104,7 @@ impl Entry {
         let entry: Self = toml::from_str(bytes).context("Failed to parse journal entry")?;
 
         if entry.api_version != API_VERSION {
-            bail!(
-                "unsupported journal api_version '{}' (supported: {API_VERSION})",
-                entry.api_version
-            );
+            anyhow::bail!("unsupported api_version: {}", entry.api_version);
         }
 
         Ok(entry)
@@ -185,20 +193,17 @@ pub(crate) fn list(limit: usize) -> Result<Vec<Entry>> {
 
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(DIR)
         .context("Failed to read journal dir")?
-        .filter_map(core::result::Result::ok)
+        .filter_map(CoreResult::ok)
         .map(|entry| entry.path())
         .collect();
     dirs.sort_unstable();
     dirs.reverse();
 
-    let mut entries = Vec::new();
-    let found = dirs.into_iter().filter_map(|dir| read_entry(&dir).ok());
-    for entry in found {
-        entries.push(entry);
-        if entries.len() >= limit {
-            break;
-        }
-    }
+    let mut entries: Vec<Entry> = dirs
+        .into_iter()
+        .filter_map(|dir| read_entry(&dir).ok())
+        .collect();
+    entries.truncate(limit.max(1));
 
     Ok(entries)
 }
@@ -207,51 +212,68 @@ pub(crate) fn list(limit: usize) -> Result<Vec<Entry>> {
 ///
 /// # Errors
 ///
-/// Returns an error when the entry or its snapshot cannot be read.
-pub(crate) fn snapshot(update_id: &str) -> Result<String> {
+/// Returns [`SnapshotError::MissingEntry`] when no journal entry matches the ID,
+/// and [`SnapshotError::Read`] when the entry or snapshot cannot be read.
+pub(crate) fn snapshot(update_id: &str) -> Result<String, SnapshotError> {
+    snapshot_in(Path::new(DIR), update_id)
+}
+
+/// Returns the config snapshot recorded for `update_id` under `dir`.
+pub(crate) fn snapshot_in(dir: &Path, update_id: &str) -> Result<String, SnapshotError> {
     if update_id.is_empty() {
-        return std::fs::read_to_string(config::system::CONFIG_PATH)
-            .context("Failed to read current config");
+        return std::fs::read_to_string(CONFIG_PATH)
+            .context("Failed to read current config")
+            .map_err(SnapshotError::Read);
     }
 
-    let dir = find_entry_dir(update_id).context("No journal entry found for update ID")?;
-    std::fs::read_to_string(dir.join("config.toml"))
+    let entry_dir = find_entry_dir_in(dir, update_id)
+        .context("Failed to read journal dir")
+        .map_err(SnapshotError::Read)?
+        .ok_or(SnapshotError::MissingEntry)?;
+
+    std::fs::read_to_string(entry_dir.join("config.toml"))
         .context("Failed to read journal config snapshot")
+        .map_err(SnapshotError::Read)
 }
 
 /// Returns the rollback reason recorded for `update_id`, if any.
 pub(crate) fn find(update_id: &str) -> Option<Entry> {
-    let dir = find_entry_dir(update_id)?;
+    let dir = find_entry_dir_in(Path::new(DIR), update_id).ok()??;
+
     read_entry(&dir).ok()
 }
 
 fn read_entry(dir: &Path) -> Result<Entry> {
-    let bytes =
-        std::fs::read_to_string(dir.join("entry.toml")).context("Failed to read journal entry")?;
-
-    Entry::from_toml(&bytes)
+    Entry::from_toml(
+        &std::fs::read_to_string(dir.join("entry.toml")).context("Failed to read journal entry")?,
+    )
 }
 
-fn find_entry_dir(update_id: &str) -> Option<PathBuf> {
-    std::fs::read_dir(DIR)
-        .ok()?
-        .filter_map(core::result::Result::ok)
+fn find_entry_dir_in(dir: &Path, update_id: &str) -> Result<Option<PathBuf>, IoError> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+
+    Ok(entries
+        .filter_map(CoreResult::ok)
         .map(|entry| entry.path())
-        .find(|dir| {
-            dir.file_name()
+        .find(|entry| {
+            entry
+                .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.ends_with(&format!("-{update_id}")))
-        })
+        }))
 }
 
 fn prune() {
-    let mut dirs: Vec<PathBuf> = match std::fs::read_dir(DIR) {
-        Ok(rd) => rd
-            .filter_map(core::result::Result::ok)
-            .map(|entry| entry.path())
-            .collect(),
-        Err(_) => return,
+    let Ok(entries) = std::fs::read_dir(DIR) else {
+        return;
     };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(CoreResult::ok)
+        .map(|entry| entry.path())
+        .collect();
 
     if dirs.len() <= MAX_ENTRIES {
         return;
@@ -259,6 +281,7 @@ fn prune() {
 
     dirs.sort_unstable();
     let to_delete = dirs.len().saturating_sub(MAX_ENTRIES);
+
     for dir in dirs.iter().take(to_delete) {
         if let Err(e) = std::fs::remove_dir_all(dir) {
             eprintln!("Failed to prune journal entry {}: {e}", dir.display());
@@ -271,22 +294,21 @@ fn stem(timestamp: i64, update_id: &str) -> String {
 }
 
 pub(crate) fn now() -> i64 {
-    i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    )
-    .unwrap_or(0)
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
+
+    i64::try_from(since_epoch.unwrap_or_default().as_secs()).unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
 
-    fn temp_journal() -> (tempfile::TempDir, PathBuf) {
+    fn temp_journal() -> (TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let journal = dir.path().join("journal");
+
         (dir, journal)
     }
 
@@ -303,7 +325,7 @@ mod tests {
     fn snapshot_from(dir: &Path, update_id: &str) -> Result<String> {
         let entry_dir = dir
             .read_dir()?
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .find(|path| {
                 path.file_name()
@@ -311,6 +333,7 @@ mod tests {
                     .is_some_and(|name| name.ends_with(&format!("-{update_id}")))
             })
             .context("No journal entry found")?;
+
         std::fs::read_to_string(entry_dir.join("config.toml")).context("Failed to read snapshot")
     }
 
@@ -318,20 +341,21 @@ mod tests {
         let entry_dir = dir
             .read_dir()
             .ok()?
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .find(|path| {
                 path.file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.ends_with(&format!("-{update_id}")))
             })?;
+
         read_entry(&entry_dir).ok()?.reason().map(str::to_owned)
     }
 
     fn prune_from(dir: &Path, max: usize) {
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
             .expect("read dir")
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .collect();
         if dirs.len() <= max {
@@ -339,6 +363,7 @@ mod tests {
         }
         dirs.sort_unstable();
         let to_delete = dirs.len().saturating_sub(max);
+
         for path in dirs.iter().take(to_delete) {
             std::fs::remove_dir_all(path).expect("prune");
         }
@@ -346,7 +371,7 @@ mod tests {
 
     fn list_from(dir: &Path, limit: usize) -> Result<Vec<Entry>> {
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)?
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .collect();
         dirs.sort_unstable();
@@ -517,9 +542,46 @@ mod tests {
         // ASSERT
         let remaining: Vec<_> = std::fs::read_dir(&dir)
             .expect("read dir")
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .collect();
         assert_eq!(remaining.len(), 3, "oldest entries must be pruned");
+    }
+
+    #[test]
+    fn snapshot_in_distinguishes_missing_entry_from_read_failure() {
+        // ARRANGE
+        let (_guard, dir) = temp_journal();
+        write_entry(
+            &dir.join(stem(1000, "update-broken")),
+            &Entry::new("update-broken", "system", ChangeKind::Update),
+            "config",
+        );
+        std::fs::remove_file(dir.join(stem(1000, "update-broken")).join("config.toml"))
+            .expect("remove snapshot");
+
+        // ACT
+        let missing = snapshot_in(&dir, "update-absent");
+        let unreadable = snapshot_in(&dir, "update-broken");
+
+        // ASSERT
+        assert!(matches!(missing, Err(SnapshotError::MissingEntry)));
+        assert!(matches!(unreadable, Err(SnapshotError::Read(_))));
+    }
+
+    #[test]
+    fn snapshot_in_treats_unreadable_journal_dir_as_read_failure() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let not_a_dir = dir.path().join("journal-file");
+        std::fs::write(&not_a_dir, "not a directory").expect("write file");
+
+        // ACT
+        let result = snapshot_in(&not_a_dir, "update-any");
+        let absent = snapshot_in(&dir.path().join("missing"), "update-any");
+
+        // ASSERT
+        assert!(matches!(result, Err(SnapshotError::Read(_))));
+        assert!(matches!(absent, Err(SnapshotError::MissingEntry)));
     }
 }

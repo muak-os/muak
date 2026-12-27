@@ -1,10 +1,8 @@
-//! Renders prepare-update proto events on the live step display.
+//! Renders prepare-update events on the live step display.
 
+use api::provision::update::{NodeState, PrepareEvent};
 use tui::live::steps::Steps;
 use tui::live::tracker::Tracked;
-
-use crate::client::provision_service::PrepareNodeState;
-use crate::client::provision_service::prepare_update_progress::Event;
 
 /// Live step adapter for structured prepare-update progress events.
 pub(super) struct Progress {
@@ -20,34 +18,35 @@ impl Progress {
     }
 
     /// Renders one structured progress event.
-    pub(super) fn report(&self, event: Event) {
+    pub(super) fn report(&self, event: PrepareEvent) {
         match event {
-            Event::Started(stage) => self.tracked.start(stage.label),
-            Event::Completed(stage) => self.tracked.complete(stage.label),
-            Event::Sized(sized) => self.tracked.sized_artifacts(
-                usize::try_from(sized.artifacts).unwrap_or(usize::MAX),
-                sized.bytes,
-            ),
-            Event::Node(node) => {
-                let state =
-                    PrepareNodeState::try_from(node.state).unwrap_or(PrepareNodeState::Unspecified);
-                self.tracked.note_state(
-                    &node.node,
-                    node_title(state),
-                    state == PrepareNodeState::Failed,
-                );
-            }
-            Event::Note(note) => {
+            PrepareEvent::StageStarted { label } => self.tracked.start(label),
+            PrepareEvent::StageCompleted { label } => self.tracked.complete(label),
+            PrepareEvent::Sized { artifacts, bytes } => self
+                .tracked
+                .sized_artifacts(usize::try_from(artifacts).unwrap_or(usize::MAX), bytes),
+            PrepareEvent::Node { node, state } => {
                 self.tracked
-                    .note_detail(note.node.as_deref(), &note.message, note.detail);
+                    .note_state(&node, node_title(state), state == NodeState::Failed);
             }
-            Event::ArtifactBytes(bytes) => {
-                self.tracked.bytes(
-                    Some(artifact_index(bytes.artifact_index)),
-                    bytes.current,
-                    bytes.current,
-                );
+            PrepareEvent::Note {
+                node,
+                message,
+                detail,
+            } => {
+                self.tracked.note_detail(node.as_deref(), &message, detail);
             }
+            PrepareEvent::ArtifactBytes {
+                artifact_index: index,
+                current,
+            } => {
+                self.tracked
+                    .bytes(Some(artifact_index(index)), current, current);
+            }
+            PrepareEvent::Message { .. }
+            | PrepareEvent::AlreadyCurrent { .. }
+            | PrepareEvent::Prepared { .. }
+            | PrepareEvent::Failed { .. } => {}
         }
     }
 }
@@ -57,19 +56,20 @@ fn artifact_index(index: u32) -> usize {
     usize::try_from(index).unwrap_or(0).saturating_add(1)
 }
 
-const fn node_title(state: PrepareNodeState) -> &'static str {
+const fn node_title(state: NodeState) -> &'static str {
     match state {
-        PrepareNodeState::Started => "started",
-        PrepareNodeState::Completed => "done",
-        PrepareNodeState::Failed => "failed",
-        PrepareNodeState::Unspecified => "unknown",
+        NodeState::Started => "started",
+        NodeState::Completed => "done",
+        NodeState::Failed => "failed",
+        NodeState::Unspecified => "unknown",
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::fs::File;
 
+    use api::provision::update::{NodeState, PrepareEvent};
     use tui::glyphs::Glyphs;
     use tui::live::steps::Steps;
     use tui::output::{Mode, Output};
@@ -77,16 +77,12 @@ mod tests {
     use tui::size::Size;
     use tui::style::Theme;
 
-    use super::{Progress, artifact_index, node_title};
-    use crate::client::provision_service::prepare_update_progress::Event;
-    use crate::client::provision_service::{
-        PrepareNode, PrepareNodeState, PrepareNote, PrepareStageCompleted, PrepareStageStarted,
-    };
+    use super::Progress;
 
     fn rendered(verbose: bool, report: impl FnOnce(&Progress)) -> String {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("steps");
-        let file = fs::File::create(&path).expect("steps output file");
+        let file = File::create(&path).expect("steps output file");
         let steps = Steps::new(
             Ansi::new(file, Size::new(80, 24)),
             Output {
@@ -103,22 +99,22 @@ mod tests {
         report(&progress);
         steps.finish().expect("finish");
 
-        fs::read_to_string(&path).expect("read steps output")
+        std::fs::read_to_string(&path).expect("read steps output")
     }
 
     #[test]
     fn stages_freeze_once_and_failed_nodes_show_without_verbose() {
         // ARRANGE
-        let started = Event::Started(PrepareStageStarted {
+        let started = PrepareEvent::StageStarted {
             label: "Preparing artifacts".to_owned(),
-        });
-        let completed = Event::Completed(PrepareStageCompleted {
+        };
+        let completed = PrepareEvent::StageCompleted {
             label: "Prepared".to_owned(),
-        });
-        let failed = Event::Node(PrepareNode {
+        };
+        let failed = PrepareEvent::Node {
             node: "kernel".to_owned(),
-            state: PrepareNodeState::Failed.into(),
-        });
+            state: NodeState::Failed,
+        };
 
         // ACT
         let text = rendered(false, |progress| {
@@ -141,22 +137,22 @@ mod tests {
         assert!(text.contains("kernel: failed"), "output: {text}");
     }
 
-    fn detail_note() -> Event {
-        Event::Note(PrepareNote {
+    fn detail_note() -> PrepareEvent {
+        PrepareEvent::Note {
             node: Some("kernel".to_owned()),
             message: "sha256:abc 2048 bytes".to_owned(),
             detail: true,
-        })
+        }
     }
 
     #[test]
     fn detail_notes_are_shown_only_when_verbose() {
         // ARRANGE
-        let plain = Event::Note(PrepareNote {
+        let plain = PrepareEvent::Note {
             node: None,
             message: "resolved sources".to_owned(),
             detail: false,
-        });
+        };
 
         // ACT
         let quiet = rendered(false, |progress| {
@@ -172,30 +168,42 @@ mod tests {
     }
 
     #[test]
-    fn artifact_indexes_are_one_based() {
+    fn artifact_bytes_and_sized_events_render() {
         // ARRANGE
-        let first = 0;
+        let sized = PrepareEvent::Sized {
+            artifacts: 2,
+            bytes: Some(4096),
+        };
+        let bytes = PrepareEvent::ArtifactBytes {
+            artifact_index: 0,
+            current: 1024,
+        };
 
         // ACT
-        let index = artifact_index(first);
+        let text = rendered(true, |progress| {
+            progress.report(sized);
+            progress.report(bytes);
+        });
 
         // ASSERT
-        assert_eq!(index, 1);
+        assert_ne!(text, "");
+        assert_eq!(super::artifact_index(0), 1);
+        assert_eq!(super::artifact_index(4), 5);
     }
 
     #[test]
     fn node_titles_name_each_state() {
         // ARRANGE
         let states = [
-            (PrepareNodeState::Started, "started"),
-            (PrepareNodeState::Completed, "done"),
-            (PrepareNodeState::Failed, "failed"),
-            (PrepareNodeState::Unspecified, "unknown"),
+            (NodeState::Started, "started"),
+            (NodeState::Completed, "done"),
+            (NodeState::Failed, "failed"),
+            (NodeState::Unspecified, "unknown"),
         ];
 
         // ACT & ASSERT
         for (state, title) in states {
-            assert_eq!(node_title(state), title);
+            assert_eq!(super::node_title(state), title);
         }
     }
 }

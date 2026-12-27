@@ -1,180 +1,122 @@
-use tonic::{Code, Status};
+//! Update apply trigger.
 
-/// What the CLI does after the update trigger RPC returned an error status.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Outcome {
-    /// The connection ended the way it does when the machine reboots: poll status.
-    AssumeReboot,
-    /// The server rejected the trigger: report it and stop.
-    Failed,
+use core::time::Duration;
+
+use api::error::{ApiError, Code};
+use api::route::Method;
+use tokio::time::Instant;
+
+use crate::client::connection::Session;
+
+/// Default timeout covering apply request headers and response body.
+pub(crate) const APPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Classification of the update trigger response.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The apply endpoint returned a 2xx response.
+    Success,
+    /// The connection ended before a complete HTTP response arrived.
+    AssumeReboot(String),
+    /// The server returned a non-success HTTP API error.
+    Failed(ApiError),
 }
 
-/// Classifies the gRPC code of a failed update trigger RPC.
-pub(crate) const fn classify(code: Code) -> Outcome {
-    match code {
-        Code::Unavailable
-        | Code::Cancelled
-        | Code::DeadlineExceeded
-        | Code::Unknown
-        | Code::Aborted
-        | Code::Internal => Outcome::AssumeReboot,
-        Code::PermissionDenied
-        | Code::Unauthenticated
-        | Code::NotFound
-        | Code::InvalidArgument
-        | Code::FailedPrecondition
-        | Code::AlreadyExists
-        | Code::ResourceExhausted
-        | Code::Unimplemented
-        | Code::OutOfRange
-        | Code::DataLoss
-        | Code::Ok => Outcome::Failed,
+/// Sends the apply request and classifies the result by response receipt.
+pub async fn trigger(session: &Session, update_id: &str, timeout: Duration) -> Outcome {
+    let start = Instant::now();
+    let remaining = || timeout.saturating_sub(start.elapsed());
+    let path = format!("/v1/updates/{update_id}/apply");
+    let request = match api_http::client::empty_request(Method::Post, &path) {
+        Ok(request) => request,
+        Err(error) => return Outcome::Failed(error),
+    };
+
+    let mut client = match tokio::time::timeout(remaining(), session.connect()).await {
+        Err(_elapsed) => return Outcome::AssumeReboot("timed out".to_owned()),
+        Ok(Err(error)) => return Outcome::AssumeReboot(format!("{error:#}")),
+        Ok(Ok(client)) => client,
+    };
+
+    let response = match tokio::time::timeout(remaining(), client.send(request)).await {
+        Err(_elapsed) => return Outcome::AssumeReboot("timed out".to_owned()),
+        Ok(Err(error)) => return Outcome::AssumeReboot(transport_detail(&error)),
+        Ok(Ok(response)) => response,
+    };
+
+    let status = response.status();
+    let body = tokio::time::timeout(remaining(), api_http::json::expect_empty(response)).await;
+
+    if status.is_success() {
+        return match body {
+            Ok(Ok(())) => Outcome::Success,
+            Ok(Err(error)) => Outcome::Failed(error),
+            Err(_elapsed) => Outcome::AssumeReboot("timed out".to_owned()),
+        };
+    }
+
+    match body {
+        Ok(Err(error)) => Outcome::Failed(error),
+        Ok(Ok(())) => Outcome::Failed(status_error(status.as_u16())),
+        Err(_elapsed) => Outcome::Failed(status_error(status.as_u16())),
     }
 }
 
 /// Progress line shown when the trigger connection ended and the machine may be rebooting.
-pub(crate) fn reboot_notice(status: &Status) -> String {
-    format!(
-        "Update trigger connection ended ({}); the machine may be rebooting",
-        status_detail(status)
-    )
+pub(crate) fn reboot_notice(detail: &str) -> String {
+    format!("Update trigger connection ended ({detail}); the machine may be rebooting")
 }
 
 /// Error message for a trigger the server definitely rejected.
-pub(crate) fn failure_message(status: &Status) -> String {
-    format!("Update trigger failed ({})", status_detail(status))
+pub(crate) fn failure_message(error: &ApiError) -> String {
+    let detail = transport_detail(error);
+
+    format!("Update trigger failed ({detail})")
 }
 
-// Debug prints the gRPC code name; Display prints a human sentence instead.
-fn status_detail(status: &Status) -> String {
-    if status.message().is_empty() {
-        format!("{:?}", status.code())
+fn status_error(status: u16) -> ApiError {
+    ApiError::new(Code::from_http_status(status), format!("HTTP {status}"))
+}
+
+fn transport_detail(error: &ApiError) -> String {
+    if error.message().is_empty() {
+        format!("{:?}", error.code())
     } else {
-        format!("{:?}: {}", status.code(), status.message())
+        format!("{:?}: {}", error.code(), error.message())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use tonic::{Code, Status};
+    use core::time::Duration;
 
-    use super::{Outcome, classify, failure_message, reboot_notice};
+    use api::error::{ApiError, Code};
 
-    const REBOOT_CODES: [Code; 6] = [
-        Code::Unavailable,
-        Code::Cancelled,
-        Code::DeadlineExceeded,
-        Code::Unknown,
-        Code::Aborted,
-        Code::Internal,
-    ];
-
-    const FAILED_CODES: [Code; 11] = [
-        Code::PermissionDenied,
-        Code::Unauthenticated,
-        Code::NotFound,
-        Code::InvalidArgument,
-        Code::FailedPrecondition,
-        Code::AlreadyExists,
-        Code::ResourceExhausted,
-        Code::Unimplemented,
-        Code::OutOfRange,
-        Code::DataLoss,
-        Code::Ok,
-    ];
+    use super::*;
 
     #[test]
-    fn reboot_codes_continue_to_the_status_poll() {
-        // ARRANGE
-        // REBOOT_CODES holds the transport codes a rebooting machine produces.
-
-        // ACT
-        let outcomes: Vec<Outcome> = REBOOT_CODES.iter().copied().map(classify).collect();
-
-        // ASSERT
-        assert_eq!(outcomes, vec![Outcome::AssumeReboot; REBOOT_CODES.len()]);
+    fn apply_timeout_is_ten_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(APPLY_TIMEOUT, Duration::from_secs(10));
     }
 
     #[test]
-    fn rejection_codes_fail_immediately() {
+    fn messages_carry_api_error_code_and_message() {
         // ARRANGE
-        // FAILED_CODES holds the codes the server returns for a refused trigger.
+        let error = ApiError::permission_denied("not allowed");
+        let timeout = ApiError::timeout("");
+        let fallback = status_error(503);
 
         // ACT
-        let outcomes: Vec<Outcome> = FAILED_CODES.iter().copied().map(classify).collect();
+        let failed = failure_message(&error);
+        let notice = reboot_notice(&transport_detail(&timeout));
 
         // ASSERT
-        assert_eq!(outcomes, vec![Outcome::Failed; FAILED_CODES.len()]);
-    }
-
-    #[test]
-    fn unavailability_is_treated_as_a_reboot() {
-        // ARRANGE
-        let code = Code::Unavailable;
-
-        // ACT
-        let outcome = classify(code);
-
-        // ASSERT
-        assert_eq!(outcome, Outcome::AssumeReboot);
-    }
-
-    #[test]
-    fn permission_denied_is_a_definite_failure() {
-        // ARRANGE
-        let code = Code::PermissionDenied;
-
-        // ACT
-        let outcome = classify(code);
-
-        // ASSERT
-        assert_eq!(outcome, Outcome::Failed);
-    }
-
-    #[test]
-    fn failure_message_carries_the_server_message() {
-        // ARRANGE
-        let status = Status::permission_denied("caller is not allowed to trigger updates");
-
-        // ACT
-        let message = failure_message(&status);
-
-        // ASSERT
-        assert!(
-            message.contains("caller is not allowed to trigger updates"),
-            "server message missing from '{message}'"
-        );
-        assert!(
-            message.contains("PermissionDenied"),
-            "code missing from '{message}'"
-        );
-    }
-
-    #[test]
-    fn failure_message_survives_an_empty_server_message() {
-        // ARRANGE
-        let status = Status::new(Code::NotFound, "");
-
-        // ACT
-        let message = failure_message(&status);
-
-        // ASSERT
-        assert_eq!(message, "Update trigger failed (NotFound)");
-    }
-
-    #[test]
-    fn reboot_notice_says_the_machine_may_be_rebooting() {
-        // ARRANGE
-        let status = Status::unavailable("connection reset by peer");
-
-        // ACT
-        let notice = reboot_notice(&status);
-
-        // ASSERT
-        assert!(notice.contains("rebooting"), "no reboot hint in '{notice}'");
-        assert!(
-            notice.contains("connection reset by peer"),
-            "server message missing from '{notice}'"
-        );
+        assert!(failed.contains("PermissionDenied"));
+        assert!(failed.contains("not allowed"));
+        assert!(notice.contains("rebooting"));
+        assert!(notice.contains("Timeout"));
+        assert_eq!(fallback.code(), Code::Unavailable);
+        assert_eq!(fallback.message(), "HTTP 503");
     }
 }
