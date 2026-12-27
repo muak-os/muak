@@ -6,7 +6,6 @@ use alloc::sync::Arc;
 use core::net::SocketAddr;
 
 use hyper::server::conn::http2;
-use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tls_server::server::Stream;
 
@@ -23,7 +22,7 @@ pub async fn serve_tls_connection(
     let client_fingerprint: Option<Arc<str>> = tls_stream.client_fingerprint().map(Arc::from);
     let io = TokioIo::new(tls_stream);
 
-    let service = service_fn(move |req| {
+    let service = hyper::service::service_fn(move |req| {
         let fingerprint = client_fingerprint.clone();
         let pool = Arc::clone(&pool);
 

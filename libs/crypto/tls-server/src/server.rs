@@ -5,12 +5,12 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::error::Error;
 use core::pin::Pin;
 use core::task::{Context as TaskContext, Poll};
-use std::io;
+use std::io::Result as IoResult;
 
 use anyhow::{Context as _, Result};
-use pki::cert;
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
@@ -151,7 +151,7 @@ impl Stream {
             .and_then(|certs| certs.first().cloned());
         let fingerprint = certificate
             .as_ref()
-            .map(|cert| cert::compute_fingerprint_der(cert.as_ref()));
+            .map(|cert| pki::cert::compute_fingerprint_der(cert.as_ref()));
 
         Self {
             inner,
@@ -166,7 +166,7 @@ impl AsyncRead for Stream {
         mut self: Pin<&mut Self>,
         cx: &mut TaskContext<'_>,
         buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
+    ) -> Poll<IoResult<()>> {
         Pin::new(&mut self.inner).poll_read(cx, buf)
     }
 }
@@ -176,15 +176,15 @@ impl AsyncWrite for Stream {
         mut self: Pin<&mut Self>,
         cx: &mut TaskContext<'_>,
         buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
+    ) -> Poll<IoResult<usize>> {
         Pin::new(&mut self.inner).poll_write(cx, buf)
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<IoResult<()>> {
         Pin::new(&mut self.inner).poll_flush(cx)
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<IoResult<()>> {
         Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
@@ -194,6 +194,6 @@ impl AsyncWrite for Stream {
 /// Returns `false` for network and transport failures such as connection
 /// refusal.
 #[must_use = "callers must branch on the error kind"]
-pub fn is_tls_error(error: &(dyn core::error::Error + 'static)) -> bool {
+pub fn is_tls_error(error: &(dyn Error + 'static)) -> bool {
     crate::is_tls_error(error)
 }

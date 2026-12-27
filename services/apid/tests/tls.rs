@@ -4,8 +4,6 @@ mod common;
 
 #[cfg(test)]
 mod tests {
-    use core::future;
-
     use http_body_util::Empty;
     use hyper::Request;
     use hyper::body::Bytes;
@@ -16,7 +14,7 @@ mod tests {
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
 
-    use crate::common;
+    use crate::common::{self, Material};
 
     const PROTECTED_PATH: &str = "/muak.auth.v1.AuthService/ListPendingCsrs";
     const ALPN_H2: &[u8] = b"h2";
@@ -29,7 +27,7 @@ mod tests {
         tls_stream.client_fingerprint().map(str::to_owned)
     }
 
-    fn mtls_connector(addr: &str, material: &common::Material) -> Connector {
+    fn mtls_connector(addr: &str, material: &Material) -> Connector {
         Connector::mtls(
             addr,
             "muak-server",
@@ -42,7 +40,7 @@ mod tests {
     }
 
     async fn serve(listener: TcpListener, acceptor: Acceptor) {
-        apid::run(&listener, &acceptor, future::pending::<()>(), false).await;
+        apid::run(&listener, &acceptor, core::future::pending::<()>(), false).await;
     }
 
     async fn grpc_status(stream: Stream, path: &str) -> String {

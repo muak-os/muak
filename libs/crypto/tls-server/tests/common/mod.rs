@@ -4,7 +4,6 @@
 
 use std::io::Write as _;
 
-use pki::{cert, pem};
 use tempfile::NamedTempFile;
 
 pub(crate) struct Material {
@@ -14,14 +13,15 @@ pub(crate) struct Material {
 }
 
 pub(crate) fn material() -> Material {
-    let (ca_signer, ca_cert) = cert::generate_ca("Test CA", "Test").expect("generate CA");
-    let ca_pem = pem::encode_cert(&ca_cert).expect("encode CA cert");
+    let (ca_signer, ca_cert) = pki::cert::generate_ca("Test CA", "Test").expect("generate CA");
+    let ca_pem = pki::pem::encode_cert(&ca_cert).expect("encode CA cert");
 
     let (server_signer, server_cert) =
-        cert::generate_server("test-server", "Test", &ca_signer, &ca_cert)
+        pki::cert::generate_server("test-server", "Test", &ca_signer, &ca_cert)
             .expect("generate server cert");
-    let server_cert_pem = pem::encode_cert(&server_cert).expect("encode server cert");
-    let server_key_pem = pem::encode_pkcs8(server_signer.pkcs8_der()).expect("encode server key");
+    let server_cert_pem = pki::pem::encode_cert(&server_cert).expect("encode server cert");
+    let server_key_pem =
+        pki::pem::encode_pkcs8(server_signer.pkcs8_der()).expect("encode server key");
 
     Material {
         ca: ca_pem,

@@ -5,6 +5,7 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::error::Error;
 use core::net::SocketAddr;
 
 use anyhow::{Context as _, Result};
@@ -13,11 +14,12 @@ use rustls::pki_types::{CertificateDer, IpAddr as RustlsIpAddr, PrivateKeyDer, S
 use rustls::{ClientConfig, RootCertStore};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 
 use crate::tofu::{State, Verifier};
 
 /// Established client TLS stream.
-pub type Stream = tokio_rustls::client::TlsStream<TcpStream>;
+pub type Stream = TlsStream<TcpStream>;
 
 /// Client TLS connector for mTLS or TOFU/pinning.
 #[derive(Clone)]
@@ -138,7 +140,7 @@ impl Connector {
 /// Returns `false` for network and transport failures such as connection
 /// refusal.
 #[must_use = "callers must branch on the error kind"]
-pub fn is_tls_error(error: &(dyn core::error::Error + 'static)) -> bool {
+pub fn is_tls_error(error: &(dyn Error + 'static)) -> bool {
     crate::is_tls_error(error)
 }
 
@@ -206,8 +208,9 @@ mod tests {
     use anyhow::Result;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
+    use tokio::task::JoinHandle;
 
-    use super::common::{Material, material, path, write_pem};
+    use super::common::{self, Material};
     use super::{Connector, Stream};
     use crate::tofu::State;
 
@@ -215,12 +218,17 @@ mod tests {
     const ALPN: &[&[u8]] = &[ALPN_H2];
 
     fn acceptor_without_alpn(material: &Material) -> Acceptor {
-        let ca = write_pem(&material.ca_pem);
-        let cert = write_pem(&material.server_cert_pem);
-        let key = write_pem(&material.server_key_pem);
+        let ca = common::write_pem(&material.ca_pem);
+        let cert = common::write_pem(&material.server_cert_pem);
+        let key = common::write_pem(&material.server_key_pem);
 
-        Acceptor::load(path(&ca), path(&cert), path(&key), &[])
-            .expect("build acceptor without ALPN")
+        Acceptor::load(
+            common::path(&ca),
+            common::path(&cert),
+            common::path(&key),
+            &[],
+        )
+        .expect("build acceptor without ALPN")
     }
 
     async fn accept_without_alpn(listener: TcpListener, acceptor: Acceptor) {
@@ -232,7 +240,7 @@ mod tests {
         };
     }
 
-    async fn spawn_without_alpn(material: &Material) -> (String, tokio::task::JoinHandle<()>) {
+    async fn spawn_without_alpn(material: &Material) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind listener");
@@ -259,7 +267,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_server_without_requested_alpn() {
         // ARRANGE
-        let material = material();
+        let material = common::material();
         assert_eq!(
             pki::cert::compute_fingerprint_der(&material.client_cert_der),
             material.client_fingerprint,

@@ -4,7 +4,6 @@
 
 use std::io::Write as _;
 
-use pki::{cert, csr, pem};
 use tempfile::NamedTempFile;
 use tls_server::server::Acceptor;
 
@@ -21,18 +20,20 @@ pub(crate) struct Material {
 }
 
 pub(crate) fn material() -> Material {
-    let (ca_signer, ca_cert) = cert::generate_ca("Test CA", "Muak").expect("generate CA");
-    let ca_pem = pem::encode_cert(&ca_cert).expect("encode CA");
-    let ca_key_pem = pem::encode_pkcs8(ca_signer.pkcs8_der()).expect("encode CA key");
+    let (ca_signer, ca_cert) = pki::cert::generate_ca("Test CA", "Muak").expect("generate CA");
+    let ca_pem = pki::pem::encode_cert(&ca_cert).expect("encode CA");
+    let ca_key_pem = pki::pem::encode_pkcs8(ca_signer.pkcs8_der()).expect("encode CA key");
     let (server_signer, server_cert) =
-        cert::generate_server("muak-server", "Muak", &ca_signer, &ca_cert)
+        pki::cert::generate_server("muak-server", "Muak", &ca_signer, &ca_cert)
             .expect("generate server cert");
-    let server_cert_pem = pem::encode_cert(&server_cert).expect("encode server cert");
-    let server_key_pem = pem::encode_pkcs8(server_signer.pkcs8_der()).expect("encode server key");
-    let (client_key_pem, csr_pem) = csr::generate("client", "Muak").expect("generate client CSR");
+    let server_cert_pem = pki::pem::encode_cert(&server_cert).expect("encode server cert");
+    let server_key_pem =
+        pki::pem::encode_pkcs8(server_signer.pkcs8_der()).expect("encode server key");
+    let (client_key_pem, csr_pem) =
+        pki::csr::generate("client", "Muak").expect("generate client CSR");
     let (client_cert, client_fingerprint) =
-        csr::sign(&csr_pem, &ca_key_pem, &ca_cert).expect("sign client CSR");
-    let client_cert_pem = pem::encode_cert(&client_cert).expect("encode client cert");
+        pki::csr::sign(&csr_pem, &ca_key_pem, &ca_cert).expect("sign client CSR");
+    let client_cert_pem = pki::pem::encode_cert(&client_cert).expect("encode client cert");
 
     Material {
         ca_pem,

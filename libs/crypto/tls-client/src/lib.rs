@@ -6,6 +6,7 @@ pub mod client;
 pub mod tofu;
 
 use alloc::sync::Arc;
+use core::error::Error;
 
 use rustls::crypto::{CryptoProvider, ring};
 
@@ -14,7 +15,7 @@ use rustls::crypto::{CryptoProvider, ring};
 /// Returns `false` for network and transport failures such as connection
 /// refusal.
 #[must_use = "callers must branch on the error kind"]
-pub(crate) fn is_tls_error(error: &(dyn core::error::Error + 'static)) -> bool {
+pub(crate) fn is_tls_error(error: &(dyn Error + 'static)) -> bool {
     let mut current = Some(error);
     while let Some(cause) = current {
         let message = cause.to_string().to_lowercase();

@@ -4,17 +4,21 @@ mod common;
 
 #[cfg(test)]
 mod tests {
-    use std::io;
+    use std::io::{Error, ErrorKind};
+    use std::net::TcpListener as StdTcpListener;
 
-    use anyhow::Context as _;
+    use anyhow::{Context as _, Error as AnyhowError, Result};
+    use rustls::Error as RustlsError;
     use rustls::client::danger::ServerCertVerifier as _;
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-    use tls_client::client::{self, Connector, Stream as ClientStream};
+    use tempfile::NamedTempFile;
+    use tls_client::client::{Connector, Stream as ClientStream};
     use tls_client::tofu::{State, Verifier};
-    use tls_server::server::{self, Acceptor, Stream as ServerStream};
+    use tls_server::server::{Acceptor, Stream as ServerStream};
     use tokio::net::TcpListener;
+    use x509_cert::der::Encode as _;
 
-    use crate::common::{Material, material, path, write_pem};
+    use crate::common::{self, Material};
 
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
@@ -32,7 +36,7 @@ mod tests {
         connector: &Connector,
         listener: &TcpListener,
         acceptor: &Acceptor,
-    ) -> (anyhow::Result<ClientStream>, anyhow::Result<ServerStream>) {
+    ) -> (Result<ClientStream>, Result<ServerStream>) {
         let client = connector.connect();
         let server = async {
             let (stream, _peer) = listener.accept().await.context("accept TCP")?;
@@ -45,17 +49,17 @@ mod tests {
 
     fn loaded_acceptor(
         material: &Material,
-    ) -> (
-        Acceptor,
-        tempfile::NamedTempFile,
-        tempfile::NamedTempFile,
-        tempfile::NamedTempFile,
-    ) {
-        let ca = write_pem(&material.ca_pem);
-        let cert = write_pem(&material.server_cert_pem);
-        let key = write_pem(&material.server_key_pem);
-        let acceptor =
-            Acceptor::load(path(&ca), path(&cert), path(&key), ALPN).expect("load TLS config");
+    ) -> (Acceptor, NamedTempFile, NamedTempFile, NamedTempFile) {
+        let ca = common::write_pem(&material.ca_pem);
+        let cert = common::write_pem(&material.server_cert_pem);
+        let key = common::write_pem(&material.server_key_pem);
+        let acceptor = Acceptor::load(
+            common::path(&ca),
+            common::path(&cert),
+            common::path(&key),
+            ALPN,
+        )
+        .expect("load TLS config");
 
         (acceptor, ca, cert, key)
     }
@@ -63,9 +67,9 @@ mod tests {
     #[test]
     fn verifier_captures_fingerprint_and_enforces_pin() {
         // ARRANGE
-        let material = material();
+        let material = common::material();
         let ca_cert = pki::pem::decode_cert(&material.ca_pem).expect("decode CA cert");
-        let ca_cert_der = x509_cert::der::Encode::to_der(&ca_cert).expect("encode CA cert DER");
+        let ca_cert_der = ca_cert.to_der().expect("encode CA cert DER");
         let cert_der = CertificateDer::from(ca_cert_der.clone());
         let server_name = ServerName::try_from("test-server").expect("server name");
         let expected = pki::cert::compute_fingerprint_der(&ca_cert_der);
@@ -100,7 +104,7 @@ mod tests {
     #[tokio::test]
     async fn tofu_handshake_captures_fingerprint_and_respects_pin() {
         // ARRANGE
-        let material = material();
+        let material = common::material();
         let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
         let (listener, addr) = bind().await;
         let state = State::default();
@@ -139,7 +143,7 @@ mod tests {
         );
         let mismatch_error = mismatch_client.expect_err("mismatched pin must fail");
         assert!(
-            client::is_tls_error(mismatch_error.as_ref()),
+            tls_client::client::is_tls_error(mismatch_error.as_ref()),
             "pin mismatch should classify as TLS error: {mismatch_error:#}"
         );
     }
@@ -147,7 +151,7 @@ mod tests {
     #[tokio::test]
     async fn mtls_handshake_exposes_client_certificate_and_alpn() {
         // ARRANGE
-        let material = material();
+        let material = common::material();
         let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
         let (listener, addr) = bind().await;
         let connector = Connector::mtls(
@@ -180,7 +184,7 @@ mod tests {
     #[tokio::test]
     async fn loaded_acceptor_allows_unauthenticated_client() {
         // ARRANGE
-        let material = material();
+        let material = common::material();
         let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
         let (listener, addr) = bind().await;
         let connector =
@@ -200,16 +204,15 @@ mod tests {
     #[tokio::test]
     async fn network_and_tls_errors_are_classified() {
         // ARRANGE
-        let transport_error = anyhow::Error::new(io::Error::new(
-            io::ErrorKind::ConnectionRefused,
+        let transport_error = AnyhowError::new(Error::new(
+            ErrorKind::ConnectionRefused,
             "Connection refused",
         ))
         .context("Failed to connect to 127.0.0.1:1");
-        let tls_error = anyhow::Error::new(rustls::Error::General(
-            "invalid peer certificate".to_owned(),
-        ))
-        .context("TLS handshake failed with 127.0.0.1:1");
-        let closed_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind closed port");
+        let tls_error =
+            AnyhowError::new(RustlsError::General("invalid peer certificate".to_owned()))
+                .context("TLS handshake failed with 127.0.0.1:1");
+        let closed_listener = StdTcpListener::bind("127.0.0.1:0").expect("bind closed port");
         let closed_addr = closed_listener.local_addr().expect("closed local addr");
         drop(closed_listener);
         let connector = Connector::tofu(&closed_addr.to_string(), State::default(), None, ALPN)
@@ -222,12 +225,12 @@ mod tests {
             .expect_err("closed port must fail");
 
         // ASSERT
-        assert!(!client::is_tls_error(transport_error.as_ref()));
-        assert!(client::is_tls_error(tls_error.as_ref()));
-        assert!(!server::is_tls_error(transport_error.as_ref()));
-        assert!(server::is_tls_error(tls_error.as_ref()));
+        assert!(!tls_client::client::is_tls_error(transport_error.as_ref()));
+        assert!(tls_client::client::is_tls_error(tls_error.as_ref()));
+        assert!(!tls_server::server::is_tls_error(transport_error.as_ref()));
+        assert!(tls_server::server::is_tls_error(tls_error.as_ref()));
         assert!(
-            !client::is_tls_error(actual_transport_error.as_ref()),
+            !tls_client::client::is_tls_error(actual_transport_error.as_ref()),
             "connection refused should be a transport error: {actual_transport_error:#}"
         );
     }

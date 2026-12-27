@@ -25,7 +25,6 @@ use anyhow::Result;
 use tls_server::server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
-use tokio::time::timeout;
 
 use crate::proxy::BackendPool;
 
@@ -122,7 +121,7 @@ pub async fn run<S>(
     });
 
     loop {
-        match timeout(ACCEPT_POLL, listener.accept()).await {
+        match tokio::time::timeout(ACCEPT_POLL, listener.accept()).await {
             Ok(Ok((stream, peer_addr))) => {
                 let acceptor = tls_acceptor.clone();
                 let pool = Arc::clone(&pool);
@@ -163,6 +162,8 @@ async fn handle_tls_connection(
 
 #[cfg(test)]
 mod tests {
+    use config::system::Config;
+
     use super::*;
 
     fn parse_maintenance(args: &[&str]) -> bool {
@@ -249,7 +250,7 @@ mod tests {
         // ARRANGE
 
         // ACT
-        let configured_port = config::system::Config::default().host.port;
+        let configured_port = Config::default().host.port;
 
         // ASSERT
         assert_eq!(configured_port, DEFAULT_PORT);

@@ -6,7 +6,6 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use std::sync::OnceLock;
 
-use pki::cert;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, Error as RustlsError, SignatureScheme};
@@ -56,7 +55,7 @@ impl ServerCertVerifier for Verifier {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, RustlsError> {
-        let fingerprint = cert::compute_fingerprint_der(end_entity.as_ref());
+        let fingerprint = pki::cert::compute_fingerprint_der(end_entity.as_ref());
 
         if let Some(pinned) = self.pinned_fingerprint.as_deref()
             && fingerprint != *pinned
