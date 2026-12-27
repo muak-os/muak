@@ -164,6 +164,7 @@ pub(crate) async fn connect_http(ctx: &ServerContext) -> Result<api_http::Client
     let connector = Connector::mtls(&ctx.endpoint, MUAK_SERVER_NAME, &ca, &crt, &key, ALPN)
         .context("Failed to configure TLS")?;
     let stream = connect_stream(&connector, &ctx.endpoint).await?;
+
     Ok(http2_handshake(stream, &ctx.endpoint).await?)
 }
 
@@ -199,6 +200,7 @@ pub(crate) async fn connect_http_pinned(
         ALPN,
     )?;
     let stream = connect_stream(&connector, server).await?;
+
     Ok(http2_handshake(stream, server).await?)
 }
 

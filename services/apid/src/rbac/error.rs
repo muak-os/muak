@@ -71,6 +71,7 @@ impl RbacError {
             Self::UnknownMethod => Code::NotFound,
             Self::Internal => Code::Internal,
         };
+
         ApiError::new(code, message)
     }
 }

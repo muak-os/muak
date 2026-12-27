@@ -39,6 +39,7 @@ mod tests {
         if uri.path() != "/v1/logs" || uri.query() != Some("service=kernel") {
             return ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &api::log::Entries { entries: vec![] },
@@ -61,6 +62,7 @@ mod tests {
                 ))
                 .await;
         });
+
         ready(Ok(api_http::ndjson_response(rx)))
     }
 

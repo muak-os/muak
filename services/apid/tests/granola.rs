@@ -70,11 +70,13 @@ mod tests {
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
         let handle = tokio::spawn(serve_tls(listener, acceptor, maintenance_mode, pool, auth));
+
         (addr, handle)
     }
 
     async fn connect_client(connector: Connector) -> Client {
         let stream = connector.connect().await.expect("TLS connect");
+
         client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
@@ -83,6 +85,7 @@ mod tests {
     async fn http_client(addr: &str) -> Client {
         let connector =
             Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+
         connect_client(connector).await
     }
 
@@ -96,6 +99,7 @@ mod tests {
             ALPN,
         )
         .expect("mTLS connector");
+
         connect_client(connector).await
     }
 
@@ -142,6 +146,7 @@ mod tests {
         if !expected {
             return ready(Err(ApiError::invalid_request("unexpected logs request")));
         }
+
         ready(api_http::json_response(StatusCode::OK, &log_entries()))
     }
 
@@ -155,6 +160,7 @@ mod tests {
                 "unexpected services request",
             )));
         }
+
         ready(api_http::json_response(StatusCode::OK, &service_list()))
     }
 
@@ -171,6 +177,7 @@ mod tests {
             let _first = tx.send(Bytes::from_static(STREAM_LINE_ONE)).await;
             let _second = tx.send(Bytes::from_static(STREAM_LINE_TWO)).await;
         });
+
         ready(Ok(api_http::ndjson_response(rx)))
     }
 
@@ -192,6 +199,7 @@ mod tests {
             release.notified().await;
             let _sent = tx.send(Bytes::from_static(SLOW_LINE)).await;
         });
+
         ready(Ok(api_http::ndjson_response(rx)))
     }
 
@@ -206,11 +214,13 @@ mod tests {
     ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Send + Sync + 'static
     {
         let release = Arc::clone(release);
+
         move |request| slow_follow_handler(request, Arc::clone(&release))
     }
 
     fn granola_pool(backend: &MockBackend) -> Arc<BackendPool> {
         let socket_path = backend.socket_path().to_str().expect("socket path");
+
         Arc::new(BackendPool::with_granola_socket(socket_path))
     }
 

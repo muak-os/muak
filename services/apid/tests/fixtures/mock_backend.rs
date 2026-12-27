@@ -37,6 +37,7 @@ impl MockBackend {
         let socket_path = temp_dir.path().join("backend.sock");
         let mut backend = Self::start_at(socket_path, handler)?;
         backend.temp_dir = Some(temp_dir);
+
         Ok(backend)
     }
 
@@ -59,6 +60,7 @@ impl MockBackend {
             Arc::new(handler),
             counter,
         ));
+
         Ok(Self {
             socket_path,
             temp_dir: None,
@@ -83,6 +85,7 @@ impl MockBackend {
     /// Shuts down the mock backend and closes accepted connections.
     pub(crate) async fn shutdown(mut self) {
         let _sent = self.shutdown.send(true);
+
         if let Some(handle) = self.handle.take() {
             let _join_result = handle.await;
         }
@@ -124,6 +127,7 @@ async fn accept_loop<F, Fut>(
         }
     }
     tasks.abort_all();
+
     while tasks.join_next().await.is_some() {}
 }
 
@@ -137,8 +141,10 @@ async fn run_connection<F, Fut>(
 {
     let service = move |request| {
         let handler = Arc::clone(&handler);
+
         async move { handler(request).await }
     };
+
     tokio::select! {
         _result = server::serve_connection(stream, service) => {}
         () = wait_for_shutdown(&mut shutdown) => {}
@@ -150,6 +156,7 @@ async fn wait_for_shutdown(shutdown: &mut watch::Receiver<bool>) {
         if *shutdown.borrow_and_update() {
             return;
         }
+
         if shutdown.changed().await.is_err() {
             return;
         }

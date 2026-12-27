@@ -44,6 +44,7 @@ mod tests {
 
         // ASSERT
         assert_eq!(content_type.as_deref(), Some("application/json"));
+
         (status, error)
     }
 

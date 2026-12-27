@@ -28,6 +28,7 @@ impl<R: Source> Router<R> {
     ) -> Result<Response<Body>, ApiError> {
         let method = Method::parse(request.method().as_str());
         let route = select(method, request.uri().path())?;
+
         match route.pattern {
             "/v1/logs" => log::list(&self.reader, request.uri().query()).await,
             "/v1/logs/follow" => log::follow(&self.reader, request.uri().query()).await,
@@ -41,6 +42,7 @@ fn select(method: Option<Method>, path: &str) -> Result<&'static Route, ApiError
     let Some(method) = method else {
         return Err(ApiError::not_found("route not found"));
     };
+
     match api::route::resolve(method, path) {
         Lookup::Found { route, .. } if is_granola(route) => Ok(route),
         Lookup::Found { .. } | Lookup::NotFound => Err(ApiError::not_found("route not found")),

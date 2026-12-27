@@ -22,16 +22,19 @@ pub(super) async fn handle(
         Commands::Auth { action } => {
             let action =
                 action.ok_or_else(|| anyhow::anyhow!("Auth action missing in online handler"))?;
+
             auth::handle(channel, action, console).await
         }
         Commands::Config { action } => config::handle(channel, action, console).await,
         Commands::Rollback { action } => rollback::handle(channel, action, console).await,
         Commands::Security { action } => {
             let mut client = SecurityServiceClient::new(channel);
+
             security::handle(&mut client, action, console).await
         }
         Commands::Vm { action } => {
             let mut client = VmServiceClient::new(channel);
+
             vm::handle(&mut client, action, console).await
         }
         Commands::Install {
@@ -47,6 +50,7 @@ pub(super) async fn handle(
                 dry_run,
                 allow_system_disk,
             };
+
             install::handle(&mut client, options, &endpoint, console).await
         }
         Commands::Update {
@@ -66,22 +70,27 @@ pub(super) async fn handle(
                 .ok_or_else(|| anyhow::anyhow!("Context '{ctx_name}' not found."))?
                 .clone();
             ctx.endpoint = endpoint;
+
             update::handle(&ctx, version, config_path, force, offline, console).await
         }
         Commands::Disks { action, wide } => {
             let mut client = ProvisionServiceClient::new(channel);
+
             disks::handle(&mut client, action, wide, console).await
         }
         Commands::Reset { dry_run, yes } => {
             let mut client = ProvisionServiceClient::new(channel);
+
             reset::handle(&mut client, dry_run, yes, context, console).await
         }
         Commands::Reboot => {
             let mut client = ProvisionServiceClient::new(channel);
+
             power::reboot(&mut client, console).await
         }
         Commands::Shutdown { yes } => {
             let mut client = ProvisionServiceClient::new(channel);
+
             power::shutdown(&mut client, console, yes).await
         }
         Commands::Version => version::handle(channel, console).await,

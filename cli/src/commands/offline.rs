@@ -12,10 +12,12 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
             action: config::Action::Generate,
         } if !cli.insecure => {
             console.write(&::config::system::serialize_default())?;
+
             Ok(true)
         }
         Commands::Context { ref action } => {
             context::handle(action, console)?;
+
             Ok(true)
         }
         Commands::Auth { action: None } => {
@@ -30,6 +32,7 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
                 );
             }
             auth::enroll(endpoint, console).await?;
+
             Ok(true)
         }
         Commands::Update {
@@ -38,6 +41,7 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
             ..
         } => {
             update::ensure_target(version.as_deref(), config.as_deref())?;
+
             Ok(false)
         }
         Commands::Install {
@@ -49,6 +53,7 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
                 Role::Warn,
                 "Existing credentials found for this server. Remove the context to reinstall.",
             )?;
+
             Ok(true)
         }
         Commands::Config { .. }

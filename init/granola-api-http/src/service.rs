@@ -111,6 +111,7 @@ mod tests {
             };
             assert_eq!(state(owned).status, expected);
         }
+
         for (source, expected) in healths {
             let owned = State {
                 name: String::new(),

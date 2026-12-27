@@ -52,6 +52,7 @@ mod tests {
         if let Some(value) = parts.headers.get("x-custom") {
             response.headers_mut().insert("x-echo", value.clone());
         }
+
         ready(Ok(response))
     }
 
@@ -66,6 +67,7 @@ mod tests {
                 .send(Bytes::from_static(b"{\"message\":\"two\"}\n"))
                 .await;
         });
+
         ready(Ok(api_http::ndjson_response(rx)))
     }
 
@@ -83,6 +85,7 @@ mod tests {
             "{path}?{query}|{content_type}|{}",
             String::from_utf8_lossy(&bytes)
         );
+
         Ok(Response::new(Body::Full(Bytes::from(echoed))))
     }
 
@@ -94,6 +97,7 @@ mod tests {
         response
             .headers_mut()
             .insert("grpc-status", HeaderValue::from_static("0"));
+
         ready(Ok(response))
     }
 
@@ -102,6 +106,7 @@ mod tests {
         _request: Request<Incoming>,
     ) -> Result<Response<Body>, ApiError> {
         let _wait = barrier.wait().await;
+
         api_http::json_response(StatusCode::OK, &api::log::Entries { entries: vec![] })
     }
 
@@ -131,6 +136,7 @@ mod tests {
             client::empty_request(Method::Get, "/v1/logs").expect("request"),
             socket_path,
         );
+
         tokio::join!(first, second)
     }
 

@@ -83,6 +83,7 @@ async fn pump(
         let Some(frame) = encode(owned) else {
             break;
         };
+
         if lines_tx.send(frame).await.is_err() {
             break;
         }
@@ -94,6 +95,7 @@ fn encode(owned: Entry) -> Option<Bytes> {
         Ok(response) => response,
         Err(error) => {
             kmsg::error!("Failed to serialize log entry: {}", error.message());
+
             return None;
         }
     };
@@ -102,6 +104,7 @@ fn encode(owned: Entry) -> Option<Bytes> {
     };
     let mut line = bytes.to_vec();
     line.push(b'\n');
+
     Some(Bytes::from(line))
 }
 
@@ -187,6 +190,7 @@ mod tests {
             // ASSERT
             assert_eq!(entry(owned).level, expected);
         }
+
         for (source, expected) in streams {
             let owned = Entry {
                 timestamp_nanos: 0,

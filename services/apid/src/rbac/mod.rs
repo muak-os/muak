@@ -63,6 +63,7 @@ pub(crate) fn requirement(access: Access) -> Result<Requirement, ApiError> {
         text.parse::<Permission>()
             .map_err(|_error| ApiError::internal("unknown permission in route table"))
     };
+
     match access {
         Access::Public => Ok(Requirement::Public),
         Access::Permission(text) => parse(text).map(Requirement::Permission),
@@ -112,10 +113,12 @@ fn authorize_credentials(
     auth: Option<&config::auth::State>,
 ) -> Result<(), RbacError> {
     let fingerprint = client_fingerprint.ok_or(RbacError::Unauthenticated)?;
+
     if let Some(auth) = auth {
         authorize(auth, fingerprint, required)
     } else {
         let auth = config::auth::current().map_err(|_config| RbacError::Internal)?;
+
         authorize(&auth, fingerprint, required)
     }
 }
@@ -287,6 +290,7 @@ mod tests {
         assert!(MAINTENANCE_METHODS.contains(&"/muak.provision.v1.ProvisionService/WipeDisk"));
         assert!(!MAINTENANCE_METHODS.contains(&"/muak.log.v1.LogService/GetLogs"));
         assert_ne!(MAINTENANCE_METHODS, Vec::<&str>::new());
+
         for method in MAINTENANCE_METHODS {
             assert!(
                 KNOWN_METHODS.contains(method),
@@ -311,6 +315,7 @@ mod tests {
             return false;
         };
         used.push(text);
+
         match requirement(access) {
             Ok(Requirement::Permission(permission) | Requirement::MaintenanceOr(permission)) => {
                 text.parse::<Permission>() == Ok(permission)

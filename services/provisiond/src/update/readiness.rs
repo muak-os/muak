@@ -59,6 +59,7 @@ impl States for Granola {
             Ok(List { states }) => Ok(states),
             Err(error) => {
                 self.client = None;
+
                 Err(error).context("List service states")
             }
         }
@@ -236,6 +237,7 @@ mod tests {
             let path = dir.path().join("granola.sock");
             let listener = UnixListener::bind(&path).expect("bind mock granola socket");
             let task = tokio::spawn(serve_mock(listener, response));
+
             Self {
                 _dir: dir,
                 path,
@@ -268,6 +270,7 @@ mod tests {
                 "unexpected readiness request method, path, or query",
             ));
         }
+
         render(response)
     }
 

@@ -55,6 +55,7 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     if uses_http(&cli.command) {
         let (client, _endpoint, _context_name) =
             resolve_http(&cli, skip_preflight, console).await?;
+
         return handle_http_cmd(cli, client, console).await;
     }
 

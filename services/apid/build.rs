@@ -115,6 +115,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "Proto RBAC annotation errors found. \
              All RPC methods must have an `// @rbac: permission` comment on the preceding line.",
         );
+
         return Err(message.into());
     }
 
@@ -122,6 +123,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out_path = Path::new(&out_dir).join("rbac_rules.rs");
     let mut file = fs::File::create(&out_path)?;
     file.write_all(generated.as_bytes())?;
+
     Ok(())
 }
 
@@ -179,6 +181,7 @@ fn extract_package(content: &str) -> &str {
         .lines()
         .find_map(|line| {
             let trimmed = line.trim();
+
             if trimmed.starts_with("package ") {
                 Some(
                     trimmed
@@ -208,6 +211,7 @@ fn parse_rpc_line(
         parser.errors.push(format!(
             "{filename}:{line_num}: RPC found outside of service block"
         ));
+
         return;
     };
 
@@ -215,6 +219,7 @@ fn parse_rpc_line(
         parser.errors.push(format!(
             "{filename}:{line_num}: Could not parse RPC method name from: {trimmed}"
         ));
+
         return;
     };
 
@@ -232,6 +237,7 @@ fn parse_rpc_line(
             "{filename}:{line_num}: RPC method '{method_name}' is missing @rbac annotation. \
              Add `// @rbac: <permission>` on the line before the rpc declaration."
         ));
+
         return;
     };
 
@@ -241,6 +247,7 @@ fn parse_rpc_line(
             parser.errors.push(format!(
                 "{filename}:{line_num}: Invalid @rbac annotation for {method_name}: {e}"
             ));
+
             return;
         }
     };
@@ -256,6 +263,7 @@ fn parse_rpc_line(
 fn extract_method_name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("rpc ")?.trim();
     let end = rest.find('(')?;
+
     Some(rest.get(..end).unwrap_or_default().trim())
 }
 
@@ -264,10 +272,12 @@ fn extract_rbac_annotation(line: &str) -> Option<String> {
     let trimmed = line.trim();
     if let Some(rest) = trimmed.strip_prefix("//") {
         let rest = rest.trim();
+
         if let Some(annotation) = rest.strip_prefix("@rbac:") {
             return Some(annotation.trim().to_owned());
         }
     }
+
     None
 }
 
@@ -284,6 +294,7 @@ fn parse_rbac_annotation(
 
     if let Some(perm_str) = annotation.strip_prefix("maintenance|") {
         let perm_str = perm_str.trim();
+
         return perm_map
             .get(perm_str)
             .map(|variant| RbacRequirement::MaintenanceOrPermission((*variant).to_owned()))

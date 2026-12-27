@@ -75,6 +75,7 @@ async fn fetch_with_timeout(client: &mut Client, timeout: Duration) -> Result<Ve
 fn print(states: &[State], console: &Console) -> Result<()> {
     if states.is_empty() {
         console.line(Role::Warn, "No services reported")?;
+
         return Ok(());
     }
 
@@ -134,6 +135,7 @@ mod tests {
             return ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
         let states = vec![state("alpha", Status::Ready, 0), unreported("beta")];
+
         ready(api_http::json_response(StatusCode::OK, &List { states }))
     }
 

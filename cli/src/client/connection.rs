@@ -37,6 +37,7 @@ pub(crate) async fn resolve(
         if !skip_preflight {
             run_version_preflight(channel.clone(), console).await;
         }
+
         return Ok((channel, endpoint.clone(), None));
     }
 
@@ -46,6 +47,7 @@ pub(crate) async fn resolve(
     if !skip_preflight {
         run_version_preflight(channel.clone(), console).await;
     }
+
     Ok((channel, endpoint, Some(context)))
 }
 
@@ -68,6 +70,7 @@ pub(crate) async fn resolve_http(
         if !skip_preflight {
             run_http_version_preflight(client.clone(), console).await;
         }
+
         return Ok((client, endpoint.clone(), None));
     }
 
@@ -77,6 +80,7 @@ pub(crate) async fn resolve_http(
     if !skip_preflight {
         run_http_version_preflight(client.clone(), console).await;
     }
+
     Ok((client, endpoint, Some(context)))
 }
 
@@ -109,6 +113,7 @@ fn resolve_context(cli: &Cli, config: &ClientConfig) -> Result<(String, ServerCo
 async fn run_version_preflight(channel: Channel, console: &Console) {
     let client_ver = env!("CARGO_PKG_VERSION");
     let mut client = VersionServiceClient::new(channel);
+
     if let Ok(response) = client.get_version(GetVersionRequest {}).await {
         version::print_compat_warning(console, client_ver, &response.into_inner().version);
     }
@@ -120,6 +125,7 @@ async fn run_http_version_preflight(mut client: api_http::Client, console: &Cons
         Ok(request) => request,
         Err(_error) => return,
     };
+
     if let Ok(info) = client
         .call::<api::version::Info>(request, PREFLIGHT_TIMEOUT)
         .await

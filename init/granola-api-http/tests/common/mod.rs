@@ -62,6 +62,7 @@ impl FakeSource {
         let live = Live {
             sender: Arc::new(Mutex::new(Some(sender))),
         };
+
         (
             Self {
                 entries,
@@ -91,16 +92,20 @@ impl Source for FakeSource {
             matching
         } else {
             let skip = matching.len().saturating_sub(tail);
+
             matching.into_iter().skip(skip).collect()
         };
+
         ready(selected)
     }
 
     fn subscribe(&self) -> impl Future<Output = Option<broadcast::Receiver<Entry>>> + Send {
         let receiver = self.live.as_ref().and_then(|live| {
             let guard = live.sender.lock().ok()?;
+
             guard.as_ref().map(broadcast::Sender::subscribe)
         });
+
         ready(receiver)
     }
 }
@@ -116,6 +121,7 @@ impl TestServer {
     /// Starts a server with the given log source and service status snapshot.
     pub(crate) fn start(reader: FakeSource, snapshot: Snapshot) -> Self {
         let (_status_tx, status_rx) = watch::channel(snapshot);
+
         Self::start_watch(reader, status_rx)
     }
 
@@ -127,6 +133,7 @@ impl TestServer {
         let task = tokio::spawn(async move {
             let _result = granola_api_http::serve(&socket, reader, status_rx).await;
         });
+
         Self {
             path,
             _dir: dir,
@@ -155,6 +162,7 @@ async fn connect_retry(path: &std::path::Path) -> Option<api_http::Client> {
         }
         sleep(Duration::from_millis(10)).await;
     }
+
     None
 }
 

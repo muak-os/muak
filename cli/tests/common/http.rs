@@ -36,6 +36,7 @@ impl MockHttpServer {
         let listener = UnixListener::bind(&path).expect("bind mock API socket");
         let (shutdown, shutdown_rx) = oneshot::channel::<()>();
         let task = tokio::spawn(serve_mock(listener, handler, shutdown_rx));
+
         Self {
             _dir: dir,
             path,
@@ -56,6 +57,7 @@ impl MockHttpServer {
         if let Some(sender) = self.shutdown.take() {
             let _sent = sender.send(());
         }
+
         if let Some(task) = self.task.take() {
             let _joined = task.await;
         }
@@ -67,6 +69,7 @@ impl Drop for MockHttpServer {
         if let Some(sender) = self.shutdown.take() {
             let _sent = sender.send(());
         }
+
         if let Some(task) = self.task.take() {
             task.abort();
         }
@@ -80,6 +83,7 @@ async fn connect_retry(path: &std::path::Path) -> Option<Client> {
         }
         sleep(Duration::from_millis(10)).await;
     }
+
     None
 }
 

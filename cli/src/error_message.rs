@@ -17,6 +17,7 @@ fn status_message(error: &anyhow::Error) -> String {
     if let Some(status) = error.downcast_ref::<tonic::Status>() {
         return legacy_status_message(status).to_owned();
     }
+
     format!("{error:#}")
 }
 

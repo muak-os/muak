@@ -44,6 +44,7 @@ where
         listener,
         move |request| {
             let routes = Arc::clone(&routes);
+
             async move { routes.handle(request).await }
         },
         pending::<()>(),

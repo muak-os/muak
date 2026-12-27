@@ -45,6 +45,7 @@ mod tests {
         let dir = tempfile::TempDir::new().expect("temp dir");
         let socket_path = dir.path().join("unavailable.sock");
         let socket_text = socket_path.to_str().expect("socket path");
+
         (Arc::new(BackendPool::with_granola_socket(socket_text)), dir)
     }
 
@@ -52,6 +53,7 @@ mod tests {
         let connector =
             Connector::tofu(addr, State::default(), None, ALPN).expect("TOFU client connector");
         let stream = connector.connect().await.expect("TLS connect");
+
         client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
@@ -77,6 +79,7 @@ mod tests {
             .await
             .expect_err("expected JSON error response");
         assert_eq!(content_type.as_deref(), Some("application/json"));
+
         (status, error)
     }
 

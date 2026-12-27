@@ -63,8 +63,10 @@ pub async fn route_request(path: &str) -> Option<&'static str> {
             .unwrap_or(false);
         if !socket_exists {
             kmsg::warn!("VM service not available in maintenance mode");
+
             return None;
         }
+
         Some(constants::WORKLOADD_SOCKET)
     } else if path.starts_with(constants::PROVISION_SERVICE_PREFIX)
         || path.starts_with(constants::AUTH_SERVICE_PREFIX)
@@ -89,6 +91,7 @@ pub fn grpc_error(status: u8, message: &str) -> Response<Body> {
     let message_value = HeaderValue::from_str(message)
         .unwrap_or_else(|_error| HeaderValue::from_static("internal error"));
     headers.insert("grpc-message", message_value);
+
     response
 }
 
@@ -116,10 +119,12 @@ async fn handle_http(
     let socket_path = pool.socket_for(route.service);
     let (parts, body) = req.into_parts();
     let outgoing = Request::from_parts(parts, Body::Incoming(body));
+
     match proxy::forward(pool, outgoing, socket_path).await {
         Ok(response) => Ok(response),
         Err(error) => {
             kmsg::error!("Proxy error to {socket_path}: {}", error.message());
+
             Err(error)
         }
     }
@@ -142,19 +147,23 @@ async fn handle_grpc(
 
     if !skip_rbac && let Err(error) = rbac::check_access(path, client_fingerprint) {
         kmsg::warn!("Access denied for {}: {error}", path);
+
         return Ok(grpc_error(error.grpc_status_code(), &error.grpc_message()));
     }
 
     let Some(socket_path) = route_request(path).await else {
         kmsg::warn!("Unknown service path: {path}");
+
         return Ok(grpc_error(12, "Unknown service"));
     };
 
     let outgoing = req.map(Body::Incoming);
+
     match proxy::forward(pool, outgoing, socket_path).await {
         Ok(response) => Ok(response),
         Err(error) => {
             kmsg::error!("Proxy error to {socket_path}: {}", error.message());
+
             Ok(grpc_error(
                 14,
                 &format!("Backend unavailable: {}", error.message()),
@@ -168,6 +177,7 @@ fn parse_method(method: &str, path: &str) -> Result<Method, ApiError> {
         let known = [Method::Get, Method::Post, Method::Put, Method::Delete]
             .into_iter()
             .any(|candidate| matches!(api::route::resolve(candidate, path), Lookup::Found { .. }));
+
         if known {
             ApiError::method_not_allowed("method not allowed")
         } else {
@@ -183,9 +193,11 @@ fn authorize(
     auth: Option<&config::auth::State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
+
     rbac::enforce_with_state(requirement, client_fingerprint, maintenance_mode, auth).map_err(
         |error| {
             kmsg::warn!("Access denied for {}: {error}", route.pattern);
+
             error.into_api_error()
         },
     )

@@ -72,6 +72,7 @@ async fn handle_follow(
     console: &Console,
 ) -> Result<()> {
     let path = follow_path(service.as_deref());
+
     follow_with_timeout(client, &path, level, console, FOLLOW_TIMEOUT).await
 }
 
@@ -195,6 +196,7 @@ mod tests {
                 level: Level::Info,
             },
         ];
+
         ready(api_http::json_response(
             StatusCode::OK,
             &Entries { entries },
@@ -221,6 +223,7 @@ mod tests {
                 ))
                 .await;
         });
+
         ready(Ok(api_http::ndjson_response(rx)))
     }
 

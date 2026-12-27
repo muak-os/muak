@@ -41,6 +41,7 @@ impl BackendPool {
         ] {
             pool.senders.insert(socket.to_owned(), Mutex::new(None));
         }
+
         pool
     }
 
@@ -49,6 +50,7 @@ impl BackendPool {
     pub fn from_socket(path: &str) -> Self {
         let mut senders = HashMap::new();
         senders.insert(path.to_owned(), Mutex::new(None));
+
         Self {
             senders,
             socket_overrides: HashMap::new(),
@@ -60,6 +62,7 @@ impl BackendPool {
     pub fn with_granola_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
         pool.override_socket(constants::GRANOLA_SOCKET, socket_path);
+
         pool
     }
 
@@ -67,6 +70,7 @@ impl BackendPool {
     #[must_use = "callers need the backend socket to forward the request"]
     pub fn socket_for(&self, service: Service) -> &str {
         let default = constants::backend_socket(service);
+
         self.socket_overrides
             .get(default)
             .map_or(default, String::as_str)
@@ -95,6 +99,7 @@ impl BackendPool {
         let client = connect(socket_path).await?;
         let mut guard = entry.lock().await;
         *guard = Some(client.clone());
+
         Ok(client)
     }
 
@@ -125,10 +130,12 @@ pub async fn forward(
     let (mut parts, body) = req.into_parts();
     parts.version = hyper::Version::HTTP_11;
     let req = Request::from_parts(parts, body);
+
     match client.send(req).await {
         Ok(response) => Ok(response.map(Body::Incoming)),
         Err(error) => {
             pool.invalidate(socket_path).await;
+
             Err(ApiError::unavailable(format!(
                 "Failed to send request to backend socket at {socket_path}: {}",
                 error.message()
@@ -144,6 +151,7 @@ async fn cached_client(entry: &Mutex<Option<Client>>) -> Option<Client> {
     if cached.is_none() {
         *guard = None;
     }
+
     cached
 }
 
