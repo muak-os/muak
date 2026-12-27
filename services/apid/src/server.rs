@@ -26,6 +26,7 @@ pub async fn serve_tls_connection(
     let service = service_fn(move |req| {
         let fingerprint = client_fingerprint.clone();
         let pool = Arc::clone(&pool);
+
         async move { handler::handle_request(&pool, req, fingerprint, maintenance_mode).await }
     });
 

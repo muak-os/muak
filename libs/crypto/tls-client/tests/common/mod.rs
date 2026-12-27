@@ -49,6 +49,7 @@ pub(crate) fn material() -> Material {
 pub(crate) fn write_pem(contents: &str) -> NamedTempFile {
     let mut file = NamedTempFile::new().expect("create temp file");
     file.write_all(contents.as_bytes()).expect("write PEM");
+
     file
 }
 

@@ -24,6 +24,7 @@ mod tests {
             .await
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
+
         (listener, addr)
     }
 
@@ -35,8 +36,10 @@ mod tests {
         let client = connector.connect();
         let server = async {
             let (stream, _peer) = listener.accept().await.context("accept TCP")?;
+
             acceptor.accept(stream).await
         };
+
         tokio::join!(client, server)
     }
 
@@ -53,6 +56,7 @@ mod tests {
         let key = write_pem(&material.server_key_pem);
         let acceptor =
             Acceptor::load(path(&ca), path(&cert), path(&key), ALPN).expect("load TLS config");
+
         (acceptor, ca, cert, key)
     }
 

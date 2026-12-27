@@ -84,6 +84,7 @@ fn resolve_listen_addr(configured_port: Option<u16>) -> String {
     let port = configured_port
         .filter(|port| *port != 0)
         .unwrap_or(DEFAULT_PORT);
+
     format!("0.0.0.0:{port}")
 }
 
@@ -96,6 +97,7 @@ pub fn setup_tls(maintenance_mode: bool) -> Result<Acceptor> {
     if maintenance_mode {
         let acceptor = tls::ephemeral_acceptor()?;
         println!("Ephemeral TLS certificates generated for maintenance mode");
+
         Ok(acceptor)
     } else {
         tls::load_acceptor()
@@ -165,6 +167,7 @@ mod tests {
 
     fn parse_maintenance(args: &[&str]) -> bool {
         let owned: Vec<String> = args.iter().map(ToString::to_string).collect();
+
         owned
             .iter()
             .position(|arg| arg == "--maintenance")

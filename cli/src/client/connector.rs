@@ -212,6 +212,7 @@ mod tests {
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
         let handle = tokio::spawn(accept_loop(listener, acceptor));
+
         (addr, handle)
     }
 
@@ -224,6 +225,7 @@ mod tests {
         };
         let fingerprint = tls_stream.client_fingerprint().map(str::to_owned);
         let _serve = tokio::spawn(serve_stream(tls_stream));
+
         fingerprint
     }
 
@@ -233,6 +235,7 @@ mod tests {
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
         let handle = tokio::spawn(accept_mtls_connection(listener, acceptor));
+
         (addr, handle)
     }
 

@@ -47,6 +47,7 @@ pub(crate) fn material() -> Material {
 fn write_pem(contents: &str) -> NamedTempFile {
     let mut file = NamedTempFile::new().expect("create temp file");
     file.write_all(contents.as_bytes()).expect("write PEM");
+
     file
 }
 
@@ -62,5 +63,6 @@ pub(crate) fn loaded_acceptor(
     let key = write_pem(&material.server_key_pem);
     let acceptor =
         Acceptor::load(path(&ca), path(&cert), path(&key), ALPN).expect("load TLS config");
+
     (acceptor, ca, cert, key)
 }

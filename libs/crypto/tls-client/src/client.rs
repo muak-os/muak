@@ -154,6 +154,7 @@ fn validate_alpn(server: &str, requested: &[Vec<u8>], negotiated: Option<&[u8]>)
     if matched {
         return Ok(());
     }
+
     anyhow::bail!(
         "TLS handshake with {} did not negotiate ALPN {} (got {:?})",
         server,
@@ -177,6 +178,7 @@ fn requested_alpn(protocols: &[Vec<u8>]) -> String {
         }
         joined.push_str(&String::from_utf8_lossy(protocol));
     }
+
     joined
 }
 
@@ -216,6 +218,7 @@ mod tests {
         let ca = write_pem(&material.ca_pem);
         let cert = write_pem(&material.server_cert_pem);
         let key = write_pem(&material.server_key_pem);
+
         Acceptor::load(path(&ca), path(&cert), path(&key), &[])
             .expect("build acceptor without ALPN")
     }
@@ -236,6 +239,7 @@ mod tests {
         let addr = listener.local_addr().expect("local addr").to_string();
         let acceptor = acceptor_without_alpn(material);
         let server = tokio::spawn(accept_without_alpn(listener, acceptor));
+
         (addr, server)
     }
 

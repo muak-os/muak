@@ -25,6 +25,7 @@ mod tests {
     async fn accept_fingerprint(listener: TcpListener, acceptor: Acceptor) -> Option<String> {
         let (stream, _peer) = listener.accept().await.ok()?;
         let tls_stream = acceptor.accept(stream).await.ok()?;
+
         tls_stream.client_fingerprint().map(str::to_owned)
     }
 
@@ -78,6 +79,7 @@ mod tests {
             .expect("grpc-status header")
             .to_owned();
         connection_task.abort();
+
         status
     }
 

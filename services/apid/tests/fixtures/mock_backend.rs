@@ -68,6 +68,7 @@ impl MockBackend {
     /// Shuts down the mock backend.
     pub(crate) async fn shutdown(mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
+
         if let Some(handle) = self.handle.take() {
             let _join_result = handle.await;
         }
@@ -110,8 +111,10 @@ where
     let io = TokioIo::new(stream);
     let service = service::service_fn(move |req| {
         let handler = Arc::clone(&handler);
+
         async move {
             let response = handler(req);
+
             Ok::<_, core::convert::Infallible>(response)
         }
     });

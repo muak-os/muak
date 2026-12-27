@@ -28,6 +28,7 @@ pub(crate) fn is_tls_error(error: &(dyn core::error::Error + 'static)) -> bool {
         }
         current = cause.source();
     }
+
     false
 }
 
