@@ -44,12 +44,6 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
     enforce(requirement_for_method(path)?, client_fingerprint, false)
 }
 
-/// Returns the permission requirement for a gRPC method path.
-#[must_use = "callers must branch on the required permission"]
-pub(crate) fn method_permission(path: &str) -> MethodRequirement {
-    generated::method_permission(path)
-}
-
 /// Checks if a legacy gRPC method is authorized using an injected auth state.
 pub(crate) fn check_access_with_state(
     path: &str,
