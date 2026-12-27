@@ -16,6 +16,7 @@ mod tests {
     use tls_client::tofu::{State, Verifier};
     use tls_server::server::{Acceptor, Stream as ServerStream};
     use tokio::net::TcpListener;
+    use tokio::task::JoinHandle;
     use x509_cert::der::Encode as _;
 
     use crate::common::{self, Material};
@@ -45,6 +46,53 @@ mod tests {
         };
 
         tokio::join!(client, server)
+    }
+
+    fn acceptor_without_alpn(material: &Material) -> Acceptor {
+        let ca = common::write_pem(&material.ca_pem);
+        let cert = common::write_pem(&material.server_cert_pem);
+        let key = common::write_pem(&material.server_key_pem);
+
+        Acceptor::load(
+            common::path(&ca),
+            common::path(&cert),
+            common::path(&key),
+            &[],
+        )
+        .expect("build acceptor without ALPN")
+    }
+
+    async fn accept_without_alpn(listener: TcpListener, acceptor: Acceptor) {
+        let Ok((stream, _peer)) = listener.accept().await else {
+            return;
+        };
+        let Ok(_tls_stream) = acceptor.accept(stream).await else {
+            return;
+        };
+    }
+
+    async fn spawn_without_alpn(material: &Material) -> (String, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let acceptor = acceptor_without_alpn(material);
+        let server = tokio::spawn(accept_without_alpn(listener, acceptor));
+
+        (addr, server)
+    }
+
+    fn assert_alpn_rejected(label: &str, result: Result<ClientStream>) {
+        let error = result.expect_err("server without h2 ALPN must be rejected");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("did not negotiate ALPN h2"),
+            "{label} error should report the ALPN mismatch: {message}"
+        );
+        assert!(
+            tls_client::client::is_tls_error(error.as_ref()),
+            "{label} ALPN mismatch should classify as a TLS error: {message}"
+        );
     }
 
     fn loaded_acceptor(
@@ -233,5 +281,39 @@ mod tests {
             !tls_client::client::is_tls_error(actual_transport_error.as_ref()),
             "connection refused should be a transport error: {actual_transport_error:#}"
         );
+    }
+
+    #[tokio::test]
+    async fn rejects_server_without_requested_alpn() {
+        // ARRANGE
+        let material = common::material();
+        assert_eq!(
+            pki::cert::compute_fingerprint_der(&material.client_cert_der),
+            material.client_fingerprint,
+            "fixture client fingerprint must match client certificate"
+        );
+        let (tofu_addr, tofu_server) = spawn_without_alpn(&material).await;
+        let tofu_connector =
+            Connector::tofu(&tofu_addr, State::default(), None, ALPN).expect("TOFU connector");
+        let (mtls_addr, mtls_server) = spawn_without_alpn(&material).await;
+        let mtls_connector = Connector::mtls(
+            &mtls_addr,
+            "test-server",
+            material.ca_pem.as_bytes(),
+            material.client_cert_pem.as_bytes(),
+            material.client_key_pem.as_bytes(),
+            ALPN,
+        )
+        .expect("mTLS connector");
+
+        // ACT
+        let tofu_result = tofu_connector.connect().await;
+        let mtls_result = mtls_connector.connect().await;
+
+        // ASSERT
+        assert_alpn_rejected("TOFU", tofu_result);
+        assert_alpn_rejected("mTLS", mtls_result);
+        tofu_server.abort();
+        mtls_server.abort();
     }
 }
