@@ -18,11 +18,13 @@ pub mod version;
 pub mod vm;
 
 use ::config::user::ClientConfig;
-use anyhow::{Result, bail};
+use anyhow::Result;
+use api_http::Client;
 pub(crate) use failure::Failure;
 use tui::console::Console;
 
-use crate::client::connection::{Session, resolve_http};
+use crate::client::connection::{self, Session};
+use crate::commands::install::Options;
 use crate::{Cli, Commands};
 
 /// Routes CLI commands to their handlers.
@@ -32,14 +34,15 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     }
 
     let skip_preflight = cli.skip_version_check || matches!(cli.command, Commands::Version);
-    let (client, endpoint, context_name) = resolve_http(&cli, skip_preflight, console).await?;
+    let (client, endpoint, context_name) =
+        connection::resolve_http(&cli, skip_preflight, console).await?;
 
     handle_http_cmd(cli, client, endpoint, context_name, console).await
 }
 
 async fn handle_http_cmd(
     cli: Cli,
-    mut client: api_http::Client,
+    mut client: Client,
     endpoint: String,
     context_name: Option<String>,
     console: &Console,
@@ -69,7 +72,7 @@ async fn handle_http_cmd(
             dry_run,
             allow_system_disk,
         } => {
-            let options = install::Options {
+            let options = Options {
                 force,
                 config,
                 dry_run,
@@ -114,6 +117,6 @@ async fn handle_http_cmd(
         Commands::Shutdown { yes } => power::shutdown(&mut client, console, yes).await,
         Commands::Version => version::handle(&mut client, console).await,
         Commands::Vm { action } => vm::handle(&mut client, action, console).await,
-        Commands::Context { .. } => bail!("Command not handled"),
+        Commands::Context { .. } => anyhow::bail!("Command not handled"),
     }
 }

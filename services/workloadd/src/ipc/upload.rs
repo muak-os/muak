@@ -6,7 +6,6 @@ use hyper::body::Incoming;
 use hyper::header::CONTENT_TYPE;
 use hyper::{Request, Response, StatusCode};
 
-use super::map_actor_error;
 use crate::actor::VmHandle;
 
 pub(super) async fn upload_with_limit(
@@ -34,7 +33,7 @@ async fn store_upload(
     let path = handle
         .upload_file(filename, data, vm_id)
         .await
-        .map_err(map_actor_error)?;
+        .map_err(super::map_actor_error)?;
 
     api_http::json_response(StatusCode::CREATED, &UploadResponse { path })
 }
@@ -87,9 +86,10 @@ mod tests {
     use api::error::Code;
     use api::route::Method as HttpMethod;
     use api::vm::UploadResponse;
-    use api_http::client;
+    use api_http::body::File;
     use hyper::body::Bytes;
     use hyper::{Request, StatusCode};
+    use net_runtime_tokio::Tokio;
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
 
@@ -117,7 +117,7 @@ mod tests {
             let handler = move |req| handle_with_limit_one(server_handle.clone(), req, limit);
             let _result = api_http::server::serve_connection(server_stream, handler).await;
         });
-        let mut client = client::handshake(client_stream, TIMEOUT)
+        let mut client = api_http::client::handshake(client_stream, TIMEOUT)
             .await
             .expect("client handshake");
         let response = client.send(request).await.expect("api response");
@@ -130,10 +130,10 @@ mod tests {
         (status, body)
     }
 
-    async fn actor_handle(root: &Path) -> VmHandle {
-        let runtime = net_runtime_tokio::Tokio::new().expect("runtime");
+    fn actor_handle(root: &Path) -> VmHandle {
+        let runtime = Tokio::new().expect("runtime");
 
-        crate::actor::start_vm(runtime, "br0".to_owned(), true, false, root.to_path_buf()).await
+        crate::actor::start_vm(runtime, "br0".to_owned(), true, false, root.to_path_buf())
     }
 
     fn dummy_handle(root: PathBuf) -> (VmHandle, mpsc::Receiver<VmCommand>) {
@@ -157,7 +157,7 @@ mod tests {
         content_type: &'static str,
         body: &'static [u8],
     ) -> Request<Body> {
-        client::raw_request(
+        api_http::client::raw_request(
             HttpMethod::Put,
             path,
             content_type,
@@ -172,7 +172,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let workload_dir = dir.path().join("workloads");
         std::fs::create_dir_all(&workload_dir).expect("workload dir");
-        let handle = actor_handle(&workload_dir).await;
+        let handle = actor_handle(&workload_dir);
         let dot_dot = upload_request(
             "/v1/vms/../files?filename=escaped.bin",
             "application/octet-stream",
@@ -207,7 +207,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let vm_dir = dir.path().join("vm-1");
         std::fs::create_dir_all(&vm_dir).expect("vm dir");
-        let handle = actor_handle(dir.path()).await;
+        let handle = actor_handle(dir.path());
         let dot = upload_request(
             "/v1/vms/vm-1/files?filename=.",
             "application/octet-stream",
@@ -291,7 +291,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let vm_dir = dir.path().join("vm-1");
         std::fs::create_dir_all(&vm_dir).expect("vm dir");
-        let handle = actor_handle(dir.path()).await;
+        let handle = actor_handle(dir.path());
         let request = upload_request(
             "/v1/vms/vm-1/files?filename=sub%2Fmy%20file.bin",
             "application/octet-stream",
@@ -404,7 +404,7 @@ mod tests {
         std::fs::create_dir_all(&vm_dir).expect("vm dir");
         let destination = vm_dir.join("kernel");
         std::fs::write(&destination, b"original").expect("write existing");
-        let handle = actor_handle(dir.path()).await;
+        let handle = actor_handle(dir.path());
         let request = upload_request(
             "/v1/vms/vm-1/files?filename=kernel",
             "application/octet-stream",
@@ -456,7 +456,7 @@ mod tests {
         let server = tokio::spawn(async move {
             let _result = api_http::server::serve_connection(server_stream, handler).await;
         });
-        let mut client = client::handshake(client_stream, TIMEOUT)
+        let mut client = api_http::client::handshake(client_stream, TIMEOUT)
             .await
             .expect("client handshake");
         let _sent = client.send(request).await;
@@ -479,9 +479,9 @@ mod tests {
         std::fs::write(&destination, b"original").expect("write existing");
         let unreadable = dir.path().join("directory-as-file");
         std::fs::create_dir_all(&unreadable).expect("directory as file");
-        let handle = actor_handle(dir.path()).await;
-        let body = Body::File(api_http::body::File::open(&unreadable).expect("open body"));
-        let request = client::raw_request(
+        let handle = actor_handle(dir.path());
+        let body = Body::File(File::open(&unreadable).expect("open body"));
+        let request = api_http::client::raw_request(
             HttpMethod::Put,
             "/v1/vms/vm-1/files?filename=kernel",
             "application/octet-stream",
@@ -511,7 +511,7 @@ mod tests {
         std::fs::create_dir_all(&vm_dir).expect("vm dir");
         let destination = vm_dir.join("kernel");
         std::fs::write(&destination, b"original").expect("write existing");
-        let handle = actor_handle(dir.path()).await;
+        let handle = actor_handle(dir.path());
         let body = Err(ApiError::invalid_request(
             "failed to read request body: truncated",
         ));

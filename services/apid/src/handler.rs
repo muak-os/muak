@@ -7,6 +7,7 @@ use alloc::sync::Arc;
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route};
 use api_http::Body;
+use config::auth::State;
 use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
@@ -35,7 +36,7 @@ pub(crate) async fn handle_request_with_auth(
     req: Request<Incoming>,
     client_fingerprint: Option<Arc<str>>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     if grpc_request(&req) {
         Ok(handle_grpc(&req, client_fingerprint.as_deref(), auth))
@@ -72,7 +73,7 @@ async fn handle_http(
     req: Request<Incoming>,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let method = parse_method(req.method().as_str(), path)?;
@@ -102,7 +103,7 @@ async fn handle_http(
 fn handle_grpc(
     req: &Request<Incoming>,
     client_fingerprint: Option<&str>,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Response<Body> {
     let path = req.uri().path();
     if let Err(error) = rbac::check_access_with_state(path, client_fingerprint, auth) {
@@ -134,7 +135,7 @@ fn authorize(
     route: &Route,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
 
@@ -166,6 +167,8 @@ fn grpc_request(req: &Request<Incoming>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
+
     use super::*;
 
     fn header_value<'a>(response: &'a Response<Body>, name: &str) -> Option<&'a str> {
@@ -190,11 +193,11 @@ mod tests {
         assert_eq!(supported, Ok(Method::Get));
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
-            Some(api::error::Code::MethodNotAllowed)
+            Some(Code::MethodNotAllowed)
         );
         assert_eq!(
             unsupported_unknown.err().map(|error| error.code()),
-            Some(api::error::Code::NotFound)
+            Some(Code::NotFound)
         );
     }
 

@@ -5,19 +5,17 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use api::vm::{Config, Disk, Info, State};
-use btrfs::quota::{get_usage, set};
-use btrfs::subvolume::{create, delete, list};
-use mac::generate as generate_mac;
+use api::vm::{Config, Disk, DiskUsage, Hypervisor, Info, State};
+use btrfs::quota::DiskUsage as QuotaDiskUsage;
 use net_runtime_tokio::Tokio;
-use tokio::fs::{read_to_string, write};
 use tokio::sync::mpsc;
+use uuid::Uuid;
 
 use super::{Error, VmCommand, tap};
-use crate::disk::image::{create_raw, get_path};
+use crate::disk::image;
 use crate::hypervisor::{self, DiskConfig, VmStartConfig};
 use crate::persistence::VMS_DIR;
-use crate::persistence::state::{DiskConfigPersisted, VmPersisted, delete_vm, load_vms, save_vm};
+use crate::persistence::state::{self, DiskConfigPersisted, VmPersisted};
 
 const DEFAULT_DISK_SIZE_MB: u64 = 1024;
 
@@ -47,7 +45,7 @@ struct VmEntry {
 
 impl VmEntry {
     fn to_info(&self, vm_id: &str, workload_dir: &Path) -> Info {
-        let disk_usage = get_usage(vm_id, workload_dir.to_str().unwrap_or_default())
+        let disk_usage = btrfs::quota::get_usage(vm_id, workload_dir.to_str().unwrap_or_default())
             .ok()
             .map(|usage| to_disk_usage(&usage));
 
@@ -114,8 +112,7 @@ impl VmEntry {
                     readonly: disk.readonly,
                 })
                 .collect(),
-            hypervisor: api::vm::Hypervisor::try_from(persisted.hypervisor)
-                .unwrap_or(api::vm::Hypervisor::Qemu),
+            hypervisor: Hypervisor::try_from(persisted.hypervisor).unwrap_or(Hypervisor::Qemu),
             root_disk_size_mb: persisted.root_disk_size_mb,
         };
 
@@ -164,7 +161,7 @@ impl VmActor {
 
     fn load_persisted_state(auto_restart: bool) -> (HashMap<String, VmEntry>, Vec<String>) {
         let mut persisted: Vec<(String, VmPersisted)> =
-            load_vms().unwrap_or_default().into_iter().collect();
+            state::load_vms().unwrap_or_default().into_iter().collect();
         persisted.sort_by(|left, right| left.0.cmp(&right.0));
 
         let mut vms = HashMap::new();
@@ -190,7 +187,7 @@ impl VmActor {
         let metadata_dir = Path::new(VMS_DIR).file_name();
         let workload_dir = workload_dir.to_str().unwrap_or_default();
 
-        list(workload_dir)
+        btrfs::subvolume::list(workload_dir)
             .unwrap_or_default()
             .into_iter()
             .filter(|name| Path::new(name).file_name() != metadata_dir)
@@ -263,7 +260,7 @@ impl VmActor {
     }
 
     fn handle_create(&mut self, config: Config) -> Result<String, Error> {
-        let vm_id = uuid::Uuid::new_v4().to_string();
+        let vm_id = Uuid::new_v4().to_string();
 
         println!("Creating VM {} ({})", config.name, vm_id);
 
@@ -275,9 +272,9 @@ impl VmActor {
         let size_bytes = size_mb.saturating_mul(1024 * 1024);
         let workload_dir = self.workload_dir_str();
 
-        create(&vm_id, workload_dir)?;
-        set(&vm_id, size_bytes, workload_dir)?;
-        create_raw(&vm_id, size_bytes, &self.workload_dir)?;
+        btrfs::subvolume::create(&vm_id, workload_dir)?;
+        btrfs::quota::set(&vm_id, size_bytes, workload_dir)?;
+        image::create_raw(&vm_id, size_bytes, &self.workload_dir)?;
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -297,7 +294,7 @@ impl VmActor {
             started_at: None,
         };
 
-        save_vm(&vm_id, &entry.to_persisted())?;
+        state::save_vm(&vm_id, &entry.to_persisted())?;
         self.vms.insert(vm_id.clone(), entry);
 
         Ok(vm_id)
@@ -334,7 +331,7 @@ impl VmActor {
 
         let tap = TapDevice {
             name: tap_name,
-            mac_address: generate_mac(vm_id).to_string(),
+            mac_address: mac::generate(vm_id).to_string(),
         };
         println!(
             "Created TAP device {} with MAC {}",
@@ -371,7 +368,7 @@ impl VmActor {
             tap_device: tap.name.clone(),
             mac_address: tap.mac_address.clone(),
             serial_log_path,
-            persistent_disk: Some(get_path(vm_id, &self.workload_dir)),
+            persistent_disk: Some(image::get_path(vm_id, &self.workload_dir)),
         };
 
         match hypervisor.start(&start_config).await {
@@ -384,7 +381,7 @@ impl VmActor {
                 entry.state = State::Running;
                 entry.started_at = Some(now);
 
-                save_vm(vm_id, &entry.to_persisted())?;
+                state::save_vm(vm_id, &entry.to_persisted())?;
 
                 println!("VM {} started with PID {}", entry.config.name, process.pid);
 
@@ -421,7 +418,7 @@ impl VmActor {
             let tap_name = tap.name;
             entry.state = State::Stopped;
             entry.pid = None;
-            save_vm(vm_id, &entry.to_persisted())?;
+            state::save_vm(vm_id, &entry.to_persisted())?;
             tap::remove(&tap_name).await;
 
             return Ok(());
@@ -430,7 +427,7 @@ impl VmActor {
         entry.state = State::Stopped;
         entry.pid = None;
 
-        save_vm(vm_id, &entry.to_persisted())?;
+        state::save_vm(vm_id, &entry.to_persisted())?;
 
         Ok(())
     }
@@ -444,11 +441,11 @@ impl VmActor {
             tap::remove(&name).await;
         }
 
-        if let Err(e) = delete(vm_id, self.workload_dir_str()) {
+        if let Err(e) = btrfs::subvolume::delete(vm_id, self.workload_dir_str()) {
             eprintln!("Failed to delete disk subvolume: {e}");
         }
 
-        if let Err(e) = delete_vm(vm_id) {
+        if let Err(e) = state::delete_vm(vm_id) {
             eprintln!("Failed to delete VM state file: {e}");
         }
 
@@ -494,7 +491,7 @@ impl VmActor {
         }
         let path = vm_dir.join(&safe_filename);
 
-        write(&path, data).await?;
+        tokio::fs::write(&path, data).await?;
 
         println!("Uploaded file {} ({} bytes)", path.display(), data.len());
 
@@ -510,7 +507,7 @@ impl VmActor {
             return Ok(String::new());
         }
 
-        let content = read_to_string(&log_path).await?;
+        let content = tokio::fs::read_to_string(&log_path).await?;
 
         if tail_lines > 0 {
             let lines: Vec<&str> = content.lines().collect();
@@ -529,8 +526,8 @@ impl VmActor {
     }
 }
 
-fn to_disk_usage(usage: &btrfs::quota::DiskUsage) -> api::vm::DiskUsage {
-    api::vm::DiskUsage {
+fn to_disk_usage(usage: &QuotaDiskUsage) -> DiskUsage {
+    DiskUsage {
         used_bytes: usage.used_bytes,
         quota_bytes: usage.quota_bytes,
         usage_percent: f32::from(usage.usage_percent),
@@ -540,7 +537,7 @@ fn to_disk_usage(usage: &btrfs::quota::DiskUsage) -> api::vm::DiskUsage {
 async fn reset_after_failed_start(entry: &mut VmEntry, vm_id: &str) -> Result<(), Error> {
     let stale = entry.tap_device.take().map(|dev| dev.name);
     entry.state = State::Created;
-    save_vm(vm_id, &entry.to_persisted())?;
+    state::save_vm(vm_id, &entry.to_persisted())?;
 
     if let Some(name) = stale {
         tap::remove(&name).await;
@@ -590,7 +587,7 @@ fn resolve_boot_asset(vm_data_dir: &Path, convention_name: &str) -> Result<PathB
 fn delete_orphaned_disk(vm_id: &str, workload_dir: &str) {
     kmsg::warn!(@ "workloadd", "Cleaning up orphaned disk: {}", vm_id);
 
-    if let Err(e) = delete(vm_id, workload_dir) {
+    if let Err(e) = btrfs::subvolume::delete(vm_id, workload_dir) {
         kmsg::error!(@ "workloadd", "Failed to delete orphaned disk {}: {}", vm_id, e);
     }
 }
@@ -740,7 +737,7 @@ mod tests {
     #[test]
     fn to_disk_usage_converts_percentage_to_float() {
         // ARRANGE
-        let usage = btrfs::quota::DiskUsage {
+        let usage = QuotaDiskUsage {
             used_bytes: 512,
             quota_bytes: 1024,
             usage_percent: 50_u16,

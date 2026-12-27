@@ -53,6 +53,7 @@ pub(super) async fn handle_delete(
 mod tests {
     use core::time::Duration;
 
+    use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
     use api::vm::StopRequest;
     use api_http::Body;
@@ -93,7 +94,7 @@ mod tests {
         Err(ApiError::conflict("VM is not running"))
     }
 
-    fn find_api_error(error: &anyhow::Error) -> &ApiError {
+    fn find_api_error(error: &AnyhowError) -> &ApiError {
         error
             .chain()
             .find_map(|cause| cause.downcast_ref::<ApiError>())

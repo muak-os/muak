@@ -8,7 +8,6 @@ mod fixtures;
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
-    use core::future::pending;
     use core::time::Duration;
 
     use api::error::{ApiError, Code};
@@ -17,18 +16,19 @@ mod tests {
         Config, CreateRequest, CreateResponse, Disk, DiskUsage, Hypervisor, Info, List, SerialLog,
         State, StopRequest, UploadResponse,
     };
-    use api_http::{Body, Client, client};
+    use api_http::body::Lines;
+    use api_http::{Body, Client};
     use apid::proxy::BackendPool;
+    use config::auth::{State as AuthState, User};
     use config::permission::Permission;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use tls_client::client::Connector;
-    use tls_client::tofu;
+    use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
-    use tokio::time;
 
     use crate::common::{self, Material};
     use crate::fixtures::mock_backend::MockBackend;
@@ -56,15 +56,23 @@ mod tests {
         listener: TcpListener,
         acceptor: Acceptor,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<AuthState>,
     ) {
-        apid::run_with_pool(&listener, &acceptor, pending::<()>(), false, pool, auth).await;
+        apid::run_with_pool(
+            &listener,
+            &acceptor,
+            core::future::pending::<()>(),
+            false,
+            pool,
+            auth,
+        )
+        .await;
     }
 
     async fn start_server(
         acceptor: Acceptor,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<AuthState>,
     ) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -78,14 +86,14 @@ mod tests {
     async fn connect_client(connector: Connector) -> Client {
         let stream = connector.connect().await.expect("TLS connect");
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
 
     async fn http_client(addr: &str) -> Client {
         let connector =
-            Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+            Connector::tofu(addr, TofuState::default(), None, ALPN).expect("TOFU connector");
 
         connect_client(connector).await
     }
@@ -104,9 +112,9 @@ mod tests {
         connect_client(connector).await
     }
 
-    fn auth_state(material: &Material, permissions: Vec<Permission>) -> config::auth::State {
-        config::auth::State {
-            users: vec![config::auth::User {
+    fn auth_state(material: &Material, permissions: Vec<Permission>) -> AuthState {
+        AuthState {
+            users: vec![User {
                 fingerprint: material.client_fingerprint.clone(),
                 permissions,
             }],
@@ -114,7 +122,7 @@ mod tests {
         }
     }
 
-    fn admin_auth(material: &Material) -> config::auth::State {
+    fn admin_auth(material: &Material) -> AuthState {
         auth_state(material, vec![Permission::Admin])
     }
 
@@ -235,7 +243,7 @@ mod tests {
     }
 
     fn path_request(method: Method, path: &str) -> Request<Body> {
-        client::empty_request(method, path).expect("request")
+        api_http::client::empty_request(method, path).expect("request")
     }
 
     async fn send_chunks(tx: mpsc::Sender<Bytes>) {
@@ -244,7 +252,7 @@ mod tests {
     }
 
     async fn assert_route_error(client: &mut Client, route: &RouteSpec, expected: Code) {
-        let response = time::timeout(TIMEOUT, client.send(path_request(route.0, route.1)))
+        let response = tokio::time::timeout(TIMEOUT, client.send(path_request(route.0, route.1)))
             .await
             .expect("send timed out")
             .expect("send request");
@@ -264,7 +272,7 @@ mod tests {
         let auth = auth_state(material, vec![route.2]);
         let (addr, server) = start_server(acceptor, pool, Some(auth)).await;
         let mut client = mtls_client(&addr, material).await;
-        let response = time::timeout(TIMEOUT, client.send(path_request(route.0, route.1)))
+        let response = tokio::time::timeout(TIMEOUT, client.send(path_request(route.0, route.1)))
             .await
             .expect("send timed out")
             .expect("send request");
@@ -283,7 +291,7 @@ mod tests {
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, pool, Some(admin_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
-        let create_request = client::json_request(
+        let create_request = api_http::client::json_request(
             Method::Post,
             "/v1/vms",
             &CreateRequest {
@@ -322,7 +330,7 @@ mod tests {
         let (addr, server) = start_server(acceptor, pool, Some(admin_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
         let start_request = path_request(Method::Post, "/v1/vms/vm-1/start");
-        let stop_request = client::json_request(
+        let stop_request = api_http::client::json_request(
             Method::Post,
             "/v1/vms/vm-1/stop",
             &StopRequest { force: true },
@@ -356,16 +364,16 @@ mod tests {
         let mut client = mtls_client(&addr, &material).await;
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(send_chunks(tx));
-        let request = client::raw_request(
+        let request = api_http::client::raw_request(
             Method::Put,
             "/v1/vms/vm-1/files?filename=kernel",
             "application/octet-stream",
-            Body::Lines(api_http::body::Lines::new(rx)),
+            Body::Lines(Lines::new(rx)),
         )
         .expect("upload request");
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("upload request");

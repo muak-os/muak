@@ -66,7 +66,7 @@ const fn requirement_for_method(path: &str) -> Result<Requirement, RbacError> {
 
 /// Returns the permission requirement for a gRPC method path.
 #[must_use = "callers must branch on the required permission"]
-pub(crate) fn method_permission(path: &str) -> MethodRequirement {
+pub(crate) const fn method_permission(path: &str) -> MethodRequirement {
     generated::method_permission(path)
 }
 

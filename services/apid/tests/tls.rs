@@ -7,20 +7,21 @@ mod common;
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
-    use core::future;
     use core::time::Duration;
 
     use api::error::Code;
     use api::route::Method;
-    use api_http::{Client, client};
+    use api::vm::List;
+    use api_http::Client;
     use apid::proxy::BackendPool;
+    use config::auth::{State, User};
     use config::permission::Permission;
     use tls_client::client::{Connector, Stream};
-    use tls_client::tofu::State;
+    use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
 
-    use crate::common;
+    use crate::common::{self, Material};
 
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
@@ -33,7 +34,7 @@ mod tests {
         tls_stream.client_fingerprint().map(str::to_owned)
     }
 
-    fn mtls_connector(addr: &str, material: &common::Material) -> Connector {
+    fn mtls_connector(addr: &str, material: &Material) -> Connector {
         Connector::mtls(
             addr,
             "muak-server",
@@ -49,12 +50,12 @@ mod tests {
         listener: TcpListener,
         acceptor: Acceptor,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) {
         apid::run_with_pool(
             &listener,
             &acceptor,
-            future::pending::<()>(),
+            core::future::pending::<()>(),
             false,
             pool,
             auth,
@@ -65,7 +66,7 @@ mod tests {
     async fn handshake_over_tls(stream: Stream) -> Client {
         assert_eq!(stream.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
@@ -84,15 +85,15 @@ mod tests {
             Arc::new(BackendPool::new()),
             None,
         ));
-        let connector =
-            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU client connector");
-        let request = client::empty_request(Method::Get, "/v1/vms").expect("vms request");
+        let connector = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
+        let request = api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
 
         // ACT
         let stream = connector.connect().await.expect("TLS connect");
         let mut client = handshake_over_tls(stream).await;
         let error = client
-            .call::<api::vm::List>(request, TIMEOUT)
+            .call::<List>(request, TIMEOUT)
             .await
             .expect_err("anonymous request must be unauthenticated");
 
@@ -115,8 +116,8 @@ mod tests {
         let pool = Arc::new(BackendPool::with_workloadd_socket(
             missing_socket.to_str().expect("socket path"),
         ));
-        let auth = config::auth::State {
-            users: vec![config::auth::User {
+        let auth = State {
+            users: vec![User {
                 fingerprint: material.client_fingerprint.clone(),
                 permissions: vec![Permission::VmRead],
             }],
@@ -134,11 +135,12 @@ mod tests {
         let probe = tokio::spawn(accept_fingerprint(probe_listener, probe_acceptor));
         let probe_connector = mtls_connector(&probe_addr, &material);
         let mtls = mtls_connector(&addr, &material);
-        let anonymous =
-            Connector::tofu(&addr, State::default(), None, ALPN).expect("TOFU client connector");
+        let anonymous = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
         let authenticated_request =
-            client::empty_request(Method::Get, "/v1/vms").expect("vms request");
-        let anonymous_request = client::empty_request(Method::Get, "/v1/vms").expect("vms request");
+            api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
+        let anonymous_request =
+            api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
 
         // ACT
         let probe_stream = probe_connector.connect().await.expect("probe mTLS connect");
@@ -147,14 +149,14 @@ mod tests {
         let authenticated_stream = mtls.connect().await.expect("mTLS connect");
         let mut authenticated_client = handshake_over_tls(authenticated_stream).await;
         let authenticated_status = authenticated_client
-            .call::<api::vm::List>(authenticated_request, TIMEOUT)
+            .call::<List>(authenticated_request, TIMEOUT)
             .await
             .expect_err("missing backend must be unavailable")
             .code();
         let anonymous_stream = anonymous.connect().await.expect("anonymous connect");
         let mut anonymous_client = handshake_over_tls(anonymous_stream).await;
         let anonymous_status = anonymous_client
-            .call::<api::vm::List>(anonymous_request, TIMEOUT)
+            .call::<List>(anonymous_request, TIMEOUT)
             .await
             .expect_err("anonymous request must be unauthenticated")
             .code();

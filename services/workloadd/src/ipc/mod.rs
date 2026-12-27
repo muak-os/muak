@@ -5,8 +5,8 @@ mod vm;
 
 use api::error::ApiError;
 use api::route::{Lookup, Method, Params, Route, Service};
-use api_http::Body;
 use api_http::query::Query;
+use api_http::{Body, MAX_UPLOAD_BODY};
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 
@@ -17,7 +17,7 @@ pub(crate) async fn handle_request(
     handle: &VmHandle,
     req: Request<Incoming>,
 ) -> Result<Response<Body>, ApiError> {
-    handle_with_limit(handle, req, api_http::MAX_UPLOAD_BODY).await
+    handle_with_limit(handle, req, MAX_UPLOAD_BODY).await
 }
 
 pub(crate) async fn handle_with_limit(

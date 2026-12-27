@@ -8,23 +8,20 @@ use tui::console::Console;
 use tui::live::steps::Steps;
 
 use super::REQUEST_TIMEOUT;
-use super::spec::{
-    VmSpec, build_disk_configs, build_vm_config, parse_hypervisor, validate_disks, validate_initrd,
-    validate_kernel,
-};
-use crate::client::upload::upload;
+use super::spec::{self, VmSpec};
+use crate::client::upload;
 
 pub(super) const CREATE_TIMEOUT: Duration = Duration::from_secs(3600);
 
 /// Creates a new VM with the specified configuration.
 pub(super) async fn handle(client: &mut Client, args: VmSpec, console: &Console) -> Result<()> {
-    let kernel = validate_kernel(args.kernel.as_deref())?;
-    validate_initrd(args.initrd.as_deref())?;
-    validate_disks(&args.disk)?;
+    let kernel = spec::validate_kernel(args.kernel.as_deref())?;
+    spec::validate_initrd(args.initrd.as_deref())?;
+    spec::validate_disks(&args.disk)?;
 
-    let hypervisor = parse_hypervisor(&args.vmm, console);
-    let disks = build_disk_configs(&args.disk);
-    let config = build_vm_config(&args, disks, hypervisor);
+    let hypervisor = spec::parse_hypervisor(&args.vmm, console);
+    let disks = spec::build_disk_configs(&args.disk);
+    let config = spec::build_vm_config(&args, disks, hypervisor);
 
     let steps = console.steps()?;
 
@@ -118,7 +115,7 @@ async fn upload_kernel(
 ) -> Result<()> {
     steps.start(format!("Uploading kernel: {kernel}"));
 
-    match upload(client, kernel, vm_id, Some("kernel")).await {
+    match upload::upload(client, kernel, vm_id, Some("kernel")).await {
         Ok(remote_path) => {
             steps.complete(format!("Uploaded kernel to: {remote_path}"));
 
@@ -141,7 +138,7 @@ async fn upload_initrd(
 ) -> Result<()> {
     steps.start(format!("Uploading initrd: {initrd_path}"));
 
-    match upload(client, initrd_path, vm_id, Some("initrd")).await {
+    match upload::upload(client, initrd_path, vm_id, Some("initrd")).await {
         Ok(remote_path) => {
             steps.complete(format!("Uploaded initrd to: {remote_path}"));
 
@@ -166,7 +163,7 @@ async fn upload_disks(
         let target_name = format!("disk{i}");
         steps.start(format!("Uploading disk: {disk_path}"));
 
-        match upload(client, disk_path, vm_id, Some(&target_name)).await {
+        match upload::upload(client, disk_path, vm_id, Some(&target_name)).await {
             Ok(remote_path) => {
                 steps.complete(format!("Uploaded disk to: {remote_path}"));
             }
@@ -219,6 +216,7 @@ async fn cleanup_vm(client: &mut Client, vm_id: &str, console: &Console) {
 #[cfg(test)]
 mod tests {
     use core::time::Duration;
+    use std::io::Write as _;
 
     use api::error::ApiError;
     use api::vm::{CreateRequest, CreateResponse, Hypervisor, UploadResponse};
@@ -235,7 +233,7 @@ mod tests {
 
     fn kernel_file() -> NamedTempFile {
         let mut file = NamedTempFile::new().expect("temp kernel");
-        std::io::Write::write_all(&mut file, KERNEL_BYTES).expect("write kernel");
+        file.write_all(KERNEL_BYTES).expect("write kernel");
 
         file
     }

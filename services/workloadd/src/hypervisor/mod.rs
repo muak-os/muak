@@ -10,7 +10,7 @@ use api::vm::Hypervisor as HypervisorType;
 use cloud_hypervisor::Driver as CloudHypervisorDriver;
 use firecracker::Driver as FirecrackerDriver;
 use qemu::Driver as QemuDriver;
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, Signal};
 
 #[derive(Debug, Clone)]
 pub(crate) struct VmStartConfig {
@@ -75,7 +75,7 @@ pub(crate) fn child_pid(id: Option<u32>) -> Result<NonZeroI32> {
 pub(crate) fn terminate(pid: NonZeroI32, force: bool) -> Result<()> {
     let signal = if force { Signal::KILL } else { Signal::TERM };
     let raw = Pid::from_raw(pid.get()).ok_or_else(|| anyhow::anyhow!("Invalid PID: {pid}"))?;
-    kill_process(raw, signal)?;
+    rustix::process::kill_process(raw, signal)?;
 
     Ok(())
 }

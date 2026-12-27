@@ -4,13 +4,18 @@ mod commands;
 mod state;
 mod tap;
 
-use core::fmt;
+use core::fmt::{Display, Formatter, Result as FmtResult};
+use std::io::Error as IoError;
 use std::path::{Path, PathBuf};
 
+use anyhow::Error as AnyhowError;
 use api::vm::{Config, Info};
+use btrfs::error::BtrfsError;
 pub(crate) use commands::VmCommand;
 use net_runtime_tokio::Tokio;
 use state::VmActor;
+use tokio::sync::mpsc::error::SendError;
+use tokio::sync::oneshot::error::RecvError;
 use tokio::sync::{mpsc, oneshot};
 
 /// Internal failure kinds returned by the VM actor.
@@ -23,11 +28,11 @@ pub(crate) enum Error {
     /// A lifecycle precondition is not satisfied.
     Precondition(String),
     /// An unexpected backend operation failed.
-    Internal(anyhow::Error),
+    Internal(AnyhowError),
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Error {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         match *self {
             Self::NotFound(ref message)
             | Self::Conflict(ref message)
@@ -37,32 +42,32 @@ impl fmt::Display for Error {
     }
 }
 
-impl From<anyhow::Error> for Error {
-    fn from(error: anyhow::Error) -> Self {
+impl From<AnyhowError> for Error {
+    fn from(error: AnyhowError) -> Self {
         Self::Internal(error)
     }
 }
 
-impl From<std::io::Error> for Error {
-    fn from(error: std::io::Error) -> Self {
+impl From<IoError> for Error {
+    fn from(error: IoError) -> Self {
         Self::Internal(error.into())
     }
 }
 
-impl From<oneshot::error::RecvError> for Error {
-    fn from(error: oneshot::error::RecvError) -> Self {
+impl From<RecvError> for Error {
+    fn from(error: RecvError) -> Self {
         Self::Internal(error.into())
     }
 }
 
-impl From<mpsc::error::SendError<VmCommand>> for Error {
-    fn from(error: mpsc::error::SendError<VmCommand>) -> Self {
+impl From<SendError<VmCommand>> for Error {
+    fn from(error: SendError<VmCommand>) -> Self {
         Self::Internal(error.into())
     }
 }
 
-impl From<btrfs::error::BtrfsError> for Error {
-    fn from(error: btrfs::error::BtrfsError) -> Self {
+impl From<BtrfsError> for Error {
+    fn from(error: BtrfsError) -> Self {
         Self::Internal(error.into())
     }
 }
@@ -181,7 +186,7 @@ impl VmHandle {
     }
 }
 
-pub(crate) async fn start_vm(
+pub(crate) fn start_vm(
     runtime: Tokio,
     bridge_name: String,
     kvm_available: bool,

@@ -1,7 +1,6 @@
 //! Persisted VM state records.
 
 use std::collections::HashMap;
-use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 
@@ -46,7 +45,7 @@ fn load_vms_from_dir(dir: &Path) -> Result<HashMap<String, VmPersisted>> {
 
     let mut vms = HashMap::new();
 
-    for entry in fs::read_dir(dir)? {
+    for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         if path.extension().is_none_or(|ext| ext != "json") {
@@ -68,7 +67,7 @@ fn load_vms_from_dir(dir: &Path) -> Result<HashMap<String, VmPersisted>> {
 }
 
 fn load_vm_from_path(path: &Path) -> Result<VmPersisted> {
-    let content = fs::read_to_string(path)?;
+    let content = std::fs::read_to_string(path)?;
 
     Ok(serde_json::from_str(&content)?)
 }
@@ -89,7 +88,7 @@ fn save_vm_to_path(path: &Path, vm: &VmPersisted) -> Result<()> {
 pub(crate) fn delete_vm(vm_id: &str) -> Result<()> {
     let path = Path::new(VMS_DIR).join(format!("{vm_id}.json"));
     if path.exists() {
-        fs::remove_file(path)?;
+        std::fs::remove_file(path)?;
     }
 
     Ok(())
@@ -98,6 +97,8 @@ pub(crate) fn delete_vm(vm_id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use serde_json::Value;
 
     use super::*;
 
@@ -144,7 +145,7 @@ mod tests {
             "tap_device": "tap-1",
             "mac_address": "02:00:00:00:00:01"
         });
-        fs::write(&path, serde_json::to_string(&legacy).expect("legacy json"))
+        std::fs::write(&path, serde_json::to_string(&legacy).expect("legacy json"))
             .expect("write legacy state");
 
         // ACT
@@ -166,8 +167,8 @@ mod tests {
 
         // ACT
         save_vm_to_path(&path, &vm).expect("save vm");
-        let saved: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).expect("read saved"))
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read saved"))
                 .expect("saved json");
         let loaded = load_vm_from_path(&path).expect("load vm");
 

@@ -5,7 +5,6 @@ use api_http::query::Query;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 
-use super::map_actor_error;
 use crate::actor::VmHandle;
 
 pub(super) async fn create(
@@ -16,13 +15,13 @@ pub(super) async fn create(
     let vm_id = handle
         .create(request.config)
         .await
-        .map_err(map_actor_error)?;
+        .map_err(super::map_actor_error)?;
 
     api_http::json_response(StatusCode::CREATED, &CreateResponse { vm_id })
 }
 
 pub(super) async fn start(handle: &VmHandle, vm_id: String) -> Result<Response<Body>, ApiError> {
-    handle.start(vm_id).await.map_err(map_actor_error)?;
+    handle.start(vm_id).await.map_err(super::map_actor_error)?;
 
     Ok(api_http::no_content())
 }
@@ -36,25 +35,25 @@ pub(super) async fn stop(
     handle
         .stop(vm_id, request.force)
         .await
-        .map_err(map_actor_error)?;
+        .map_err(super::map_actor_error)?;
 
     Ok(api_http::no_content())
 }
 
 pub(super) async fn delete(handle: &VmHandle, vm_id: String) -> Result<Response<Body>, ApiError> {
-    handle.delete(vm_id).await.map_err(map_actor_error)?;
+    handle.delete(vm_id).await.map_err(super::map_actor_error)?;
 
     Ok(api_http::no_content())
 }
 
 pub(super) async fn get(handle: &VmHandle, vm_id: String) -> Result<Response<Body>, ApiError> {
-    let info = handle.get(vm_id).await.map_err(map_actor_error)?;
+    let info = handle.get(vm_id).await.map_err(super::map_actor_error)?;
 
     api_http::json_response(StatusCode::OK, &info)
 }
 
 pub(super) async fn list(handle: &VmHandle) -> Result<Response<Body>, ApiError> {
-    let vms = handle.list().await.map_err(map_actor_error)?;
+    let vms = handle.list().await.map_err(super::map_actor_error)?;
 
     api_http::json_response(StatusCode::OK, &List { vms })
 }
@@ -68,7 +67,7 @@ pub(super) async fn serial_log(
     let output = handle
         .get_serial_log(vm_id, tail_lines)
         .await
-        .map_err(map_actor_error)?;
+        .map_err(super::map_actor_error)?;
 
     api_http::json_response(StatusCode::OK, &SerialLog { output })
 }
@@ -90,9 +89,9 @@ mod tests {
     use api::error::Code;
     use api::route::Method as HttpMethod;
     use api::vm::{Config, Disk, DiskUsage, Hypervisor, Info, State};
-    use api_http::client;
     use hyper::body::Bytes;
     use hyper::{Request, StatusCode};
+    use net_runtime_tokio::Tokio;
     use tokio::net::UnixStream;
     use tokio::sync::{mpsc, oneshot};
 
@@ -151,7 +150,7 @@ mod tests {
             let handler = move |req| handle_one(server_handle.clone(), req);
             let _result = api_http::server::serve_connection(server_stream, handler).await;
         });
-        let mut client = client::handshake(client_stream, TIMEOUT)
+        let mut client = api_http::client::handshake(client_stream, TIMEOUT)
             .await
             .expect("client handshake");
         let response = client.send(request).await.expect("api response");
@@ -302,16 +301,16 @@ mod tests {
         // ARRANGE
         let (handle, rx) = channel_handle(PathBuf::from("/tmp"));
         tokio::spawn(control_responder(rx));
-        let start_request =
-            client::empty_request(HttpMethod::Post, "/v1/vms/vm-1/start").expect("start request");
-        let stop_request = client::json_request(
+        let start_request = api_http::client::empty_request(HttpMethod::Post, "/v1/vms/vm-1/start")
+            .expect("start request");
+        let stop_request = api_http::client::json_request(
             HttpMethod::Post,
             "/v1/vms/vm-1/stop",
             &StopRequest { force: true },
         )
         .expect("stop request");
-        let delete_request =
-            client::empty_request(HttpMethod::Delete, "/v1/vms/vm-1").expect("delete request");
+        let delete_request = api_http::client::empty_request(HttpMethod::Delete, "/v1/vms/vm-1")
+            .expect("delete request");
 
         // ACT
         let (start_status, _) = call(&handle, start_request).await;
@@ -330,7 +329,7 @@ mod tests {
         let info = sample_info();
         let (handle, rx) = channel_handle(PathBuf::from("/tmp"));
         tokio::spawn(query_responder(rx, info.clone(), 0));
-        let create_request = client::json_request(
+        let create_request = api_http::client::json_request(
             HttpMethod::Post,
             "/v1/vms",
             &CreateRequest {
@@ -339,11 +338,14 @@ mod tests {
         )
         .expect("create request");
         let get_request =
-            client::empty_request(HttpMethod::Get, "/v1/vms/vm-1").expect("get request");
-        let list_request = client::empty_request(HttpMethod::Get, "/v1/vms").expect("list request");
-        let log_request =
-            client::empty_request(HttpMethod::Get, "/v1/vms/vm-1/serial-log?tail_lines=0")
-                .expect("log request");
+            api_http::client::empty_request(HttpMethod::Get, "/v1/vms/vm-1").expect("get request");
+        let list_request =
+            api_http::client::empty_request(HttpMethod::Get, "/v1/vms").expect("list request");
+        let log_request = api_http::client::empty_request(
+            HttpMethod::Get,
+            "/v1/vms/vm-1/serial-log?tail_lines=0",
+        )
+        .expect("log request");
 
         // ACT
         let (create_status, create_body) = call(&handle, create_request).await;
@@ -383,7 +385,7 @@ mod tests {
         // ARRANGE
         let (handle, rx) = channel_handle(PathBuf::from("/tmp"));
         tokio::spawn(error_responder(rx));
-        let create_request = client::json_request(
+        let create_request = api_http::client::json_request(
             HttpMethod::Post,
             "/v1/vms",
             &CreateRequest {
@@ -392,19 +394,22 @@ mod tests {
         )
         .expect("create request");
         let missing_start =
-            client::empty_request(HttpMethod::Post, "/v1/vms/missing/start").expect("request");
-        let stop_request = client::json_request(
+            api_http::client::empty_request(HttpMethod::Post, "/v1/vms/missing/start")
+                .expect("request");
+        let stop_request = api_http::client::json_request(
             HttpMethod::Post,
             "/v1/vms/conflict/stop",
             &StopRequest { force: false },
         )
         .expect("stop request");
-        let delete_request = client::empty_request(HttpMethod::Delete, "/v1/vms/precondition")
-            .expect("delete request");
-        let get_request =
-            client::empty_request(HttpMethod::Get, "/v1/vms/internal").expect("get request");
-        let log_request = client::empty_request(HttpMethod::Get, "/v1/vms/missing/serial-log")
-            .expect("log request");
+        let delete_request =
+            api_http::client::empty_request(HttpMethod::Delete, "/v1/vms/precondition")
+                .expect("delete request");
+        let get_request = api_http::client::empty_request(HttpMethod::Get, "/v1/vms/internal")
+            .expect("get request");
+        let log_request =
+            api_http::client::empty_request(HttpMethod::Get, "/v1/vms/missing/serial-log")
+                .expect("log request");
 
         // ACT
         let (create_status, create_body) = call(&handle, create_request).await;
@@ -439,17 +444,16 @@ mod tests {
     async fn kvm_unavailable_returns_failed_precondition_before_lookup() {
         // ARRANGE
         let dir = tempfile::tempdir().expect("temp dir");
-        let runtime = net_runtime_tokio::Tokio::new().expect("runtime");
+        let runtime = Tokio::new().expect("runtime");
         let handle = crate::actor::start_vm(
             runtime,
             "br0".to_owned(),
             false,
             false,
             dir.path().to_path_buf(),
-        )
-        .await;
-        let request =
-            client::empty_request(HttpMethod::Post, "/v1/vms/missing/start").expect("request");
+        );
+        let request = api_http::client::empty_request(HttpMethod::Post, "/v1/vms/missing/start")
+            .expect("request");
 
         // ACT
         let (status, body) = call(&handle, request).await;
@@ -469,11 +473,14 @@ mod tests {
         tokio::spawn(query_responder(default_rx, info.clone(), 0));
         let (negative_handle, negative_rx) = channel_handle(PathBuf::from("/tmp"));
         tokio::spawn(query_responder(negative_rx, info, -1));
-        let default_request = client::empty_request(HttpMethod::Get, "/v1/vms/vm-1/serial-log")
-            .expect("default log request");
-        let negative_request =
-            client::empty_request(HttpMethod::Get, "/v1/vms/vm-1/serial-log?tail_lines=-1")
-                .expect("negative log request");
+        let default_request =
+            api_http::client::empty_request(HttpMethod::Get, "/v1/vms/vm-1/serial-log")
+                .expect("default log request");
+        let negative_request = api_http::client::empty_request(
+            HttpMethod::Get,
+            "/v1/vms/vm-1/serial-log?tail_lines=-1",
+        )
+        .expect("negative log request");
 
         // ACT
         let (default_status, default_body) = call(&default_handle, default_request).await;
@@ -502,12 +509,13 @@ mod tests {
         let (tx, rx) = mpsc::channel(1);
         drop(rx);
         let handle = VmHandle::new(tx, PathBuf::from("/tmp"));
-        let dot_start =
-            client::empty_request(HttpMethod::Post, "/v1/vms/../start").expect("start request");
-        let encoded_start = client::empty_request(HttpMethod::Post, "/v1/vms/%2E%2E/start")
-            .expect("encoded start request");
-        let dot_delete =
-            client::empty_request(HttpMethod::Delete, "/v1/vms/..").expect("delete request");
+        let dot_start = api_http::client::empty_request(HttpMethod::Post, "/v1/vms/../start")
+            .expect("start request");
+        let encoded_start =
+            api_http::client::empty_request(HttpMethod::Post, "/v1/vms/%2E%2E/start")
+                .expect("encoded start request");
+        let dot_delete = api_http::client::empty_request(HttpMethod::Delete, "/v1/vms/..")
+            .expect("delete request");
 
         // ACT
         let (dot_status, dot_body) = call(&handle, dot_start).await;
@@ -528,24 +536,24 @@ mod tests {
         // ARRANGE
         let (tx, _rx) = mpsc::channel(1);
         let handle = VmHandle::new(tx, PathBuf::from("/tmp"));
-        let unknown =
-            client::empty_request(HttpMethod::Get, "/v1/unknown").expect("unknown request");
+        let unknown = api_http::client::empty_request(HttpMethod::Get, "/v1/unknown")
+            .expect("unknown request");
         let wrong_method =
-            client::empty_request(HttpMethod::Delete, "/v1/vms").expect("wrong method");
-        let missing_json = client::raw_request(
+            api_http::client::empty_request(HttpMethod::Delete, "/v1/vms").expect("wrong method");
+        let missing_json = api_http::client::raw_request(
             HttpMethod::Post,
             "/v1/vms",
             "text/plain",
             Body::Full(Bytes::from_static(b"{}")),
         )
         .expect("missing json");
-        let bad_path =
-            client::empty_request(HttpMethod::Post, "/v1/vms/bad%20id/start").expect("bad path");
+        let bad_path = api_http::client::empty_request(HttpMethod::Post, "/v1/vms/bad%20id/start")
+            .expect("bad path");
         let bad_query =
-            client::empty_request(HttpMethod::Get, "/v1/vms/a/serial-log?tail_lines=abc")
+            api_http::client::empty_request(HttpMethod::Get, "/v1/vms/a/serial-log?tail_lines=abc")
                 .expect("bad query");
         let unknown_query =
-            client::empty_request(HttpMethod::Get, "/v1/vms?v=1").expect("unknown query");
+            api_http::client::empty_request(HttpMethod::Get, "/v1/vms?v=1").expect("unknown query");
 
         // ACT
         let (unknown_status, unknown_body) = call(&handle, unknown).await;

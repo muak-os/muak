@@ -6,7 +6,9 @@ use std::path::Path;
 use anyhow::Result;
 use api::route::Method;
 use api::vm::UploadResponse;
+use api_http::body::File;
 use api_http::{Body, Client};
+use percent_encoding::NON_ALPHANUMERIC;
 
 pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
 
@@ -42,10 +44,9 @@ async fn upload_with_timeout(
         },
         str::to_owned,
     );
-    let encoded =
-        percent_encoding::utf8_percent_encode(&filename, percent_encoding::NON_ALPHANUMERIC);
+    let encoded = percent_encoding::utf8_percent_encode(&filename, NON_ALPHANUMERIC);
     let path = format!("/v1/vms/{vm_id}/files?filename={encoded}");
-    let body = Body::File(api_http::body::File::open(Path::new(file_path))?);
+    let body = Body::File(File::open(Path::new(file_path))?);
     let request =
         api_http::client::raw_request(Method::Put, &path, "application/octet-stream", body)?;
     let response: UploadResponse = client.call(request, timeout).await?;
@@ -55,9 +56,11 @@ async fn upload_with_timeout(
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Pending, pending};
+    use core::future::Pending;
     use core::time::Duration;
+    use std::io::Write as _;
 
+    use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
     use api_http::Body as ResponseBody;
     use hyper::body::Incoming;
@@ -73,7 +76,7 @@ mod tests {
 
     fn upload_file() -> NamedTempFile {
         let mut file = NamedTempFile::new().expect("temp file");
-        std::io::Write::write_all(&mut file, FILE_BYTES).expect("write temp file");
+        file.write_all(FILE_BYTES).expect("write temp file");
 
         file
     }
@@ -119,10 +122,10 @@ mod tests {
     fn stalled_handler(
         _request: Request<Incoming>,
     ) -> Pending<Result<Response<ResponseBody>, ApiError>> {
-        pending()
+        core::future::pending()
     }
 
-    fn find_api_error(error: &anyhow::Error) -> &ApiError {
+    fn find_api_error(error: &AnyhowError) -> &ApiError {
         error
             .chain()
             .find_map(|cause| cause.downcast_ref::<ApiError>())

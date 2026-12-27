@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::Result;
 use api::vm::{Config, Disk, Hypervisor};
 use tui::console::Console;
@@ -19,7 +21,7 @@ pub(super) struct VmSpec {
 pub(super) fn validate_kernel(kernel: Option<&str>) -> Result<String> {
     let kernel = kernel.ok_or_else(|| anyhow::anyhow!("--kernel is required"))?;
 
-    if !std::path::Path::new(kernel).exists() {
+    if !Path::new(kernel).exists() {
         return Err(anyhow::anyhow!("kernel file not found: {kernel}"));
     }
 
@@ -29,7 +31,7 @@ pub(super) fn validate_kernel(kernel: Option<&str>) -> Result<String> {
 /// Validates the initrd file exists if specified.
 pub(super) fn validate_initrd(initrd: Option<&str>) -> Result<()> {
     if let Some(path) = initrd
-        && !std::path::Path::new(path).exists()
+        && !Path::new(path).exists()
     {
         return Err(anyhow::anyhow!("initrd file not found: {path}"));
     }
@@ -40,7 +42,7 @@ pub(super) fn validate_initrd(initrd: Option<&str>) -> Result<()> {
 /// Validates all disk files exist.
 pub(super) fn validate_disks(disks: &[String]) -> Result<()> {
     for disk_path in disks {
-        if !std::path::Path::new(disk_path).exists() {
+        if !Path::new(disk_path).exists() {
             return Err(anyhow::anyhow!("disk file not found: {disk_path}"));
         }
     }

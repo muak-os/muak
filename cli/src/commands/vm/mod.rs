@@ -13,6 +13,8 @@ use api_http::Client;
 use clap::Subcommand;
 use tui::console::Console;
 
+use self::spec::VmSpec;
+
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Subcommand)]
@@ -71,7 +73,7 @@ pub(crate) async fn handle(client: &mut Client, action: Action, console: &Consol
         } => {
             create::handle(
                 client,
-                spec::VmSpec {
+                VmSpec {
                     name,
                     cmdline,
                     kernel,

@@ -5,11 +5,9 @@ use api_http::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
 
 use super::REQUEST_TIMEOUT;
-use crate::format::display::{hypervisor_to_string, vm_state_to_string};
-use crate::format::time::format_timestamp;
+use crate::format::{display, time};
 
 /// Lists all VMs.
 pub(super) async fn handle(client: &mut Client, console: &Console) -> Result<()> {
@@ -44,10 +42,10 @@ pub(super) async fn handle(client: &mut Client, console: &Console) -> Result<()>
 }
 
 fn vm_row(table: Table, vm: &Info) -> Table {
-    let created = format_timestamp(vm.created_at);
+    let created = time::format_timestamp(vm.created_at);
     let pid_str = pid_text(vm.pid);
-    let state_str = vm_state_to_string(vm.state);
-    let vmm_str = hypervisor_to_string(vm.config.hypervisor);
+    let state_str = display::vm_state_to_string(vm.state);
+    let vmm_str = display::hypervisor_to_string(vm.config.hypervisor);
     let cpus = vm.config.cpus;
     let memory_mb = vm.config.memory_mb;
     let disk_str = vm.disk_usage.as_ref().map_or_else(
@@ -55,8 +53,8 @@ fn vm_row(table: Table, vm: &Info) -> Table {
         |usage| {
             format!(
                 "{}/{}",
-                units::bytes(usage.used_bytes),
-                units::bytes(usage.quota_bytes)
+                tui::units::bytes(usage.used_bytes),
+                tui::units::bytes(usage.quota_bytes)
             )
         },
     );
@@ -93,6 +91,7 @@ mod tests {
     use hyper::{Request, Response, StatusCode};
     use tui::output::Flags;
     use tui::screen::ansi::Ansi;
+    use tui::size::Size;
     use tui::style::Theme;
 
     use super::*;
@@ -157,7 +156,7 @@ mod tests {
 
     fn render_row(info: &Info) -> String {
         let table = vm_row(Table::new(), info);
-        let mut screen = Ansi::new(Vec::new(), tui::size::Size::default());
+        let mut screen = Ansi::new(Vec::new(), Size::default());
         table
             .render(&mut screen, Theme::plain())
             .expect("render row");
