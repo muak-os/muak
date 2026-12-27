@@ -40,6 +40,7 @@ where
         }
         bytes.extend_from_slice(data.as_ref());
     }
+
     Ok(bytes)
 }
 

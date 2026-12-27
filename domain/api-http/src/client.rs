@@ -53,8 +53,10 @@ impl Client {
     ) -> Result<T, ApiError> {
         let exchange = async {
             let response = self.send(req).await?;
+
             crate::json::expect(response).await
         };
+
         match tokio::time::timeout(timeout, exchange).await {
             Ok(result) => result,
             Err(_) => Err(ApiError::timeout("request timed out")),
@@ -76,8 +78,10 @@ impl Client {
     ) -> Result<(), ApiError> {
         let exchange = async {
             let response = self.send(req).await?;
+
             crate::json::expect_empty(response).await
         };
+
         match tokio::time::timeout(timeout, exchange).await {
             Ok(result) => result,
             Err(_) => Err(ApiError::timeout("request timed out")),
@@ -115,8 +119,10 @@ pub async fn connect_unix(path: &std::path::Path, timeout: Duration) -> Result<C
             .map_err(|error| {
                 ApiError::unavailable(format!("failed to connect to {}: {error}", path.display()))
             })?;
+
         perform_handshake(stream).await
     };
+
     match tokio::time::timeout(timeout, connect).await {
         Ok(result) => result,
         Err(_) => Err(ApiError::timeout("connection timed out")),
@@ -137,6 +143,7 @@ pub fn json_request<T: Serialize>(
     let bytes = serde_json::to_vec(body).map_err(|error| {
         ApiError::internal(format!("failed to serialize request body: {error}"))
     })?;
+
     build(
         method,
         path,
@@ -199,6 +206,7 @@ fn build(
     if let Some(content_type) = content_type {
         builder = builder.header(hyper::header::CONTENT_TYPE, content_type);
     }
+
     builder
         .body(body)
         .map_err(|error| ApiError::invalid_request(format!("failed to build request: {error}")))

@@ -13,6 +13,7 @@ use crate::{Body, MAX_ERROR_BODY};
 pub(crate) fn response(error: &ApiError) -> Response<Body> {
     let status = StatusCode::from_u16(error.code().http_status())
         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+
     match crate::json::response(status, error) {
         Ok(response) => response,
         Err(_) => fallback_response(),
@@ -23,6 +24,7 @@ pub(crate) fn response(error: &ApiError) -> Response<Body> {
 pub(crate) async fn from_response(response: Response<Incoming>) -> ApiError {
     let status = response.status();
     let bytes = read_bounded(response.into_body(), MAX_ERROR_BODY).await;
+
     decode(status, &bytes)
 }
 
@@ -34,6 +36,7 @@ fn fallback_response() -> Response<Body> {
     response
         .headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
     response
 }
 
@@ -52,6 +55,7 @@ async fn read_bounded(mut body: Incoming, limit: usize) -> Vec<u8> {
         let remaining = limit.saturating_sub(bytes.len());
         bytes.extend(data.iter().take(remaining).copied());
     }
+
     bytes
 }
 
@@ -64,6 +68,7 @@ fn decode(status: StatusCode, bytes: &[u8]) -> ApiError {
         Some(reason) => reason.to_owned(),
         None => format!("HTTP {}", status.as_u16()),
     };
+
     ApiError::new(code, message)
 }
 

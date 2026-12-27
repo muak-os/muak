@@ -22,6 +22,7 @@ pub(crate) async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<
             "expected application/json",
         ));
     }
+
     parse(req.into_body()).await
 }
 
@@ -42,6 +43,7 @@ pub(crate) fn response<T: Serialize>(
     response
         .headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
     Ok(response)
 }
 
@@ -50,6 +52,7 @@ pub(crate) fn response<T: Serialize>(
 pub(crate) fn empty_response(status: StatusCode) -> Response<Body> {
     let mut response = Response::new(Body::Empty);
     *response.status_mut() = status;
+
     response
 }
 
@@ -89,6 +92,7 @@ pub(crate) async fn expect_empty(resp: Response<Incoming>) -> Result<(), ApiErro
 async fn parse<T: DeserializeOwned>(body: Incoming) -> Result<T, ApiError> {
     let limit = u64::try_from(MAX_JSON_BODY).unwrap_or(u64::MAX);
     let bytes = crate::upload::read_body(body, limit).await?;
+
     serde_json::from_slice(&bytes)
         .map_err(|error| ApiError::invalid_request(format!("invalid JSON body: {error}")))
 }

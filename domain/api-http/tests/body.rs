@@ -20,6 +20,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir should be created");
         let path = dir.path().join("payload.bin");
         std::fs::write(&path, data).expect("payload should be written");
+
         (dir, path)
     }
 
@@ -32,6 +33,7 @@ mod tests {
             let frame = frame.expect("body frame should succeed");
             chunks.extend(frame.into_data().ok().map(|data| data.to_vec()));
         }
+
         chunks
     }
 

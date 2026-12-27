@@ -47,6 +47,7 @@ pub(crate) fn response(rx: mpsc::Receiver<Bytes>) -> Response<crate::Body> {
         CONTENT_TYPE,
         HeaderValue::from_static("application/x-ndjson"),
     );
+
     response
 }
 
@@ -61,6 +62,7 @@ pub(crate) async fn expect(response: Response<Incoming>) -> Result<JsonLines, Ap
         if !is_ndjson_content_type(&response) {
             return Err(ApiError::internal("expected application/x-ndjson response"));
         }
+
         Ok(JsonLines::new(response.into_body()))
     } else {
         Err(crate::error::from_response(response).await)
@@ -84,6 +86,7 @@ fn take_line(lines: &mut JsonLines) -> Option<Vec<u8>> {
     let mut line = core::mem::replace(&mut lines.buffer, tail);
     line.truncate(index);
     lines.line = lines.line.saturating_add(1);
+
     Some(line)
 }
 
@@ -93,6 +96,7 @@ fn finish_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, 
         return Ok(None);
     }
     lines.line = lines.line.saturating_add(1);
+
     decode_line(lines.line, &line).map(Some)
 }
 
@@ -110,6 +114,7 @@ async fn fill_line(lines: &mut JsonLines) -> Result<(), ApiError> {
         }
         None => lines.eof = true,
     }
+
     Ok(())
 }
 

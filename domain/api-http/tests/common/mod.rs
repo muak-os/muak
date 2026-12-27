@@ -48,6 +48,7 @@ impl TestServer {
             listener, handler, shutdown, on_error,
         ));
         tokio::task::yield_now().await;
+
         Self {
             path,
             _dir: dir,
@@ -68,6 +69,7 @@ impl TestServer {
 
     pub(crate) async fn stop(mut self) -> Result<(), ApiError> {
         self.trigger_shutdown();
+
         self.wait_shutdown().await
     }
 
@@ -82,6 +84,7 @@ impl TestServer {
         let Some(handle) = self.handle.take() else {
             return Ok(());
         };
+
         handle.await.expect("server task should finish")
     }
 }

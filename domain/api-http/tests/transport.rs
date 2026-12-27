@@ -88,6 +88,7 @@ mod tests {
 
     async fn echo_json(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let payload: Payload = api_http::read_json(req).await?;
+
         api_http::json_response(
             StatusCode::CREATED,
             &Reply {
@@ -105,6 +106,7 @@ mod tests {
             .to_owned();
         let bytes = api_http::upload::read_body(req.into_body(), 32).await?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
+
         api_http::json_response(
             StatusCode::OK,
             &UploadResult {
@@ -121,6 +123,7 @@ mod tests {
             CONTENT_TYPE,
             HeaderValue::from_static("application/octet-stream"),
         );
+
         Ok(response)
     }
 
@@ -145,6 +148,7 @@ mod tests {
             .status(StatusCode::SERVICE_UNAVAILABLE)
             .body(Body::Full(Bytes::from_static(b"oops")))
             .unwrap();
+
         Ok(response)
     }
 
@@ -159,6 +163,7 @@ mod tests {
             .status(StatusCode::INTERNAL_SERVER_ERROR)
             .body(Body::Lines(Lines::new(rx)))
             .unwrap();
+
         Ok(response)
     }
 
@@ -172,6 +177,7 @@ mod tests {
         response
             .headers_mut()
             .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
         Ok(response)
     }
 
@@ -183,11 +189,13 @@ mod tests {
         });
         let mut response = Response::new(Body::Lines(Lines::new(rx)));
         *response.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+
         Ok(response)
     }
 
     async fn slow_headers(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         tokio::time::sleep(Duration::from_millis(200)).await;
+
         api_http::json_response(
             StatusCode::OK,
             &Reply {
@@ -198,6 +206,7 @@ mod tests {
 
     async fn delayed_reply(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         tokio::time::sleep(Duration::from_millis(1500)).await;
+
         api_http::json_response(
             StatusCode::OK,
             &Reply {
@@ -213,6 +222,7 @@ mod tests {
     async fn accepted_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let mut response = Response::new(Body::Empty);
         *response.status_mut() = StatusCode::ACCEPTED;
+
         Ok(response)
     }
 
@@ -230,6 +240,7 @@ mod tests {
         response
             .headers_mut()
             .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
         Ok(response)
     }
 
@@ -241,6 +252,7 @@ mod tests {
                 .send(Bytes::from_static(b"\"stream\"}\n{\"message\":\"second\"}"))
                 .await;
         });
+
         Ok(api_http::ndjson_response(rx))
     }
 
@@ -251,12 +263,14 @@ mod tests {
                 .send(Bytes::from_static(b"{\"message\":\"a\"}\n\n"))
                 .await;
         });
+
         Ok(api_http::ndjson_response(rx))
     }
 
     async fn ndjson_empty(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         drop(tx);
+
         Ok(api_http::ndjson_response(rx))
     }
 
@@ -267,6 +281,7 @@ mod tests {
                 .send(Bytes::from_static(b"{\"message\":\"ok\"}\nnot-json\n"))
                 .await;
         });
+
         Ok(api_http::ndjson_response(rx))
     }
 
@@ -286,12 +301,14 @@ mod tests {
     async fn query_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let query = api_http::query::Query::parse(req.uri().query(), &["service"])?;
         let value = query.get("service").unwrap_or_default().to_owned();
+
         api_http::json_response(StatusCode::OK, &QueryValue { value })
     }
 
     async fn path_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let raw = req.uri().path().strip_prefix("/item/").unwrap_or_default();
         let id = api_http::query::parse_path_param(raw)?;
+
         api_http::json_response(StatusCode::OK, &PathValue { id })
     }
 
@@ -317,12 +334,14 @@ mod tests {
                 .headers_mut()
                 .insert(CONTENT_TYPE, content_type);
         }
+
         Ok(proxy_response)
     }
 
     async fn drain_request(started_tx: UnboundedSender<()>) -> Result<Response<Body>, ApiError> {
         let _sent = started_tx.send(());
         tokio::time::sleep(Duration::from_millis(100)).await;
+
         api_http::json_response(
             StatusCode::OK,
             &Reply {
@@ -352,6 +371,7 @@ mod tests {
             br#"{"value":1,"extra":2}"#,
             br#"{"value":"text"}"#,
         ];
+
         for bytes in bodies {
             let request = api_http::client::raw_request(
                 api::route::Method::Post,
@@ -375,6 +395,7 @@ mod tests {
             "/q?service=%2",
             "/q?service=%FF",
         ];
+
         for path in paths {
             let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
             let response = client.send(request).await.unwrap();
@@ -397,6 +418,7 @@ mod tests {
             ("/q", ""),
             ("/q?", ""),
         ];
+
         for (path, expected) in cases {
             let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
             let value: QueryValue = client.call(request, Duration::from_secs(2)).await.unwrap();
@@ -410,6 +432,7 @@ mod tests {
             ("/item/%41bc", "Abc"),
             ("/item/vm-01", "vm-01"),
         ];
+
         for (path, expected) in valid {
             let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
             let value: PathValue = client.call(request, Duration::from_secs(2)).await.unwrap();
@@ -427,6 +450,7 @@ mod tests {
             "/item/a+b",
             "/item/",
         ];
+
         for path in invalid {
             let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
             let error = call_error(client, request, Duration::from_secs(2)).await;
@@ -446,6 +470,7 @@ mod tests {
 
     async fn wait_closed(client: &Client) {
         let start = tokio::time::Instant::now();
+
         while client.is_ready() {
             assert!(
                 start.elapsed() < Duration::from_secs(2),

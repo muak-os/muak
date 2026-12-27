@@ -87,6 +87,7 @@ where
     while let Ok(message) = error_rx.try_recv() {
         on_error(&message);
     }
+
     Ok(())
 }
 
@@ -103,11 +104,13 @@ where
 {
     let service = service_fn(move |request| {
         let handler = handler.clone();
+
         async move {
             let response = match handler(request).await {
                 Ok(response) => response,
                 Err(error) => crate::error::response(&error),
             };
+
             Ok::<_, Infallible>(response)
         }
     });
@@ -120,9 +123,11 @@ where
         result = &mut connection => result,
         () = &mut shutdown => {
             connection.as_mut().graceful_shutdown();
+
             connection.await
         }
     };
+
     result.map_err(|error| ApiError::internal(format!("HTTP/2 connection failed: {error}")))
 }
 
@@ -136,6 +141,7 @@ async fn run_connection<H, Fut>(
     Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
 {
     let result = serve_connection_with_shutdown(stream, handler, wait_for_shutdown(shutdown)).await;
+
     if let Err(error) = result {
         let _sent = error_tx.send(format!("connection failed: {error}"));
     }
@@ -147,6 +153,7 @@ async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {
         if requested {
             return;
         }
+
         if shutdown.changed().await.is_err() {
             return;
         }

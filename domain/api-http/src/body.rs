@@ -118,6 +118,7 @@ impl File {
     pub fn open(path: &std::path::Path) -> Result<Self, ApiError> {
         let std_file = std::fs::File::open(path)
             .map_err(|error| ApiError::internal(format!("failed to open upload file: {error}")))?;
+
         Ok(Self {
             source: tokio::fs::File::from_std(std_file),
             buffer: vec![0_u8; FILE_CHUNK_SIZE],
@@ -143,12 +144,14 @@ impl HttpBody for File {
             let mut read_buf = ReadBuf::new(&mut this.buffer);
             let poll =
                 tokio::io::AsyncRead::poll_read(Pin::new(&mut this.source), cx, &mut read_buf);
+
             (poll, read_buf.filled().len())
         };
         let length = match poll {
             Poll::Ready(Ok(())) => length,
             Poll::Ready(Err(error)) => {
                 this.done = true;
+
                 return Poll::Ready(Some(Err(ApiError::internal(format!(
                     "failed to read upload file: {error}"
                 )))));
@@ -157,12 +160,14 @@ impl HttpBody for File {
         };
         if length == 0 {
             this.done = true;
+
             return Poll::Ready(None);
         }
         let bytes = this
             .buffer
             .get(..length)
             .map_or_else(Bytes::new, Bytes::copy_from_slice);
+
         Poll::Ready(Some(Ok(Frame::data(bytes))))
     }
 
@@ -179,6 +184,7 @@ fn poll_full(bytes: &mut Bytes) -> Poll<Option<Result<Frame<Bytes>, ApiError>>> 
     if bytes.is_empty() {
         return Poll::Ready(None);
     }
+
     Poll::Ready(Some(Ok(Frame::data(core::mem::take(bytes)))))
 }
 

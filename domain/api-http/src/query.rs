@@ -17,6 +17,7 @@ impl Query {
     /// unknown keys, or duplicate keys.
     pub fn parse(raw: Option<&str>, allowed: &[&str]) -> Result<Self, ApiError> {
         let pairs = parse_pairs(raw, allowed)?;
+
         Ok(Self { pairs })
     }
 
@@ -50,6 +51,7 @@ pub fn parse_path_param(raw: &str) -> Result<String, ApiError> {
             "path parameter contains invalid characters",
         ));
     }
+
     Ok(decoded)
 }
 
@@ -64,6 +66,7 @@ fn parse_pairs(raw: Option<&str>, allowed: &[&str]) -> Result<Vec<(String, Strin
     for segment in raw.split('&') {
         pairs.push(parse_pair(segment, allowed, &pairs)?);
     }
+
     Ok(pairs)
 }
 
@@ -85,6 +88,7 @@ fn parse_pair(
             "duplicate query parameter: {key}"
         )));
     }
+
     Ok((key, value))
 }
 
@@ -95,6 +99,7 @@ fn decode(value: &str) -> Result<String, ApiError> {
         .map_err(|error| {
             ApiError::invalid_request(format!("invalid UTF-8 after percent decoding: {error}"))
         })?;
+
     Ok(decoded.into_owned())
 }
 
@@ -113,6 +118,7 @@ fn validate_percent(value: &str) -> Result<(), ApiError> {
         }
         index = index.saturating_add(3);
     }
+
     Ok(())
 }
 
