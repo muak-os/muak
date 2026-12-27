@@ -1,6 +1,5 @@
 use anyhow::Error as AnyhowError;
 use api::error::{ApiError, Code};
-use tonic::{Code as TonicCode, Status};
 use tui::console::Console;
 
 // Handles and displays errors with user-friendly messages.
@@ -16,9 +15,6 @@ fn status_message(error: &AnyhowError) -> String {
         .find_map(|cause| cause.downcast_ref::<ApiError>())
     {
         return api_status_message(api_error);
-    }
-    if let Some(status) = error.downcast_ref::<Status>() {
-        return legacy_status_message(status).to_owned();
     }
 
     format!("{error:#}")
@@ -52,64 +48,65 @@ fn api_status_message(error: &ApiError) -> String {
     }
 }
 
-// Maps a legacy gRPC status to a user-facing message.
-fn legacy_status_message(status: &Status) -> &str {
-    match status.code() {
-        TonicCode::Unauthenticated => {
-            "Authentication required. Run 'muakctl auth' to access this resource on the server."
-        }
-        TonicCode::PermissionDenied => "Permission denied. You don't have access to this resource.",
-        TonicCode::Unavailable => "Server unavailable. Check if the server is running.",
-        TonicCode::DeadlineExceeded => "Request timed out.",
-        TonicCode::Ok
-        | TonicCode::Cancelled
-        | TonicCode::Unknown
-        | TonicCode::InvalidArgument
-        | TonicCode::NotFound
-        | TonicCode::AlreadyExists
-        | TonicCode::ResourceExhausted
-        | TonicCode::FailedPrecondition
-        | TonicCode::Aborted
-        | TonicCode::OutOfRange
-        | TonicCode::Unimplemented
-        | TonicCode::Internal
-        | TonicCode::DataLoss => status.message(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
 
     #[test]
-    fn context_wrapped_api_errors_map_expected_messages() {
+    fn context_wrapped_api_errors_map_every_code() {
         // ARRANGE
         let cases = [
             (
-                ApiError::new(Code::NotInstalled, "ignored detail"),
+                Code::NotInstalled,
+                "detail",
                 "Server not installed. Run 'muakctl install --config <path>' to set up.",
             ),
             (
-                ApiError::unauthenticated("certificate required"),
+                Code::Unauthenticated,
+                "detail",
                 "Authentication required. Run 'muakctl auth' to access this resource on the server.",
             ),
             (
-                ApiError::permission_denied("denied"),
+                Code::PermissionDenied,
+                "detail",
                 "Permission denied. You don't have access to this resource.",
             ),
             (
-                ApiError::unavailable("backend down"),
+                Code::Unavailable,
+                "detail",
                 "Server unavailable. Check if the server is running.",
             ),
-            (ApiError::timeout("slow"), "Request timed out."),
-            (ApiError::invalid_request("bad input"), "bad input"),
+            (Code::Timeout, "detail", "Request timed out."),
+            (Code::InvalidRequest, "bad input", "bad input"),
+            (Code::NotFound, "missing", "missing"),
+            (Code::MethodNotAllowed, "wrong method", "wrong method"),
+            (Code::AlreadyExists, "duplicate", "duplicate"),
+            (Code::Conflict, "conflict", "conflict"),
+            (Code::FailedPrecondition, "precondition", "precondition"),
+            (Code::RequestTooLarge, "too large", "too large"),
+            (Code::UnsupportedMediaType, "media type", "media type"),
+            (Code::Unimplemented, "unimplemented", "unimplemented"),
+            (Code::Internal, "internal", "internal"),
         ];
 
         // ACT & ASSERT
-        for (error, expected) in cases {
+        for (code, message, expected) in cases {
+            let error = ApiError::new(code, message);
             let wrapped = AnyhowError::new(error).context("outer context");
-            assert_eq!(super::status_message(&wrapped), expected);
+            assert_eq!(super::status_message(&wrapped), expected, "code {code:?}");
         }
+    }
+
+    #[test]
+    fn non_api_errors_keep_the_context_chain() {
+        // ARRANGE
+        let error = anyhow::anyhow!("plain failure").context("outer context");
+
+        // ACT
+        let message = super::status_message(&error);
+
+        // ASSERT
+        assert_eq!(message, "outer context: plain failure");
     }
 }

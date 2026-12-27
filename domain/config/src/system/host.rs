@@ -1,6 +1,6 @@
 //! Host-level settings (name, ports, etc.).
 
-use core::fmt;
+use core::fmt::{Display, Formatter, Result as FmtResult};
 use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -36,8 +36,8 @@ impl Clock {
     }
 }
 
-impl fmt::Display for Clock {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Clock {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(self.as_str())
     }
 }
@@ -67,7 +67,7 @@ pub struct Config {
     pub extensions: Vec<String>,
     /// Whether Secure Boot is enabled.
     pub secureboot: bool,
-    /// gRPC port for the provision daemon.
+    /// API port to control the machine.
     pub port: u16,
     /// Which clock to set the system time from.
     #[serde(default)]

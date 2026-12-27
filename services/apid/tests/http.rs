@@ -1,4 +1,4 @@
-//! Integration tests for mixed-transport HTTP/2 JSON routing and TLS behavior.
+//! Integration tests for HTTP/2 JSON routing and TLS behavior.
 
 extern crate alloc;
 
@@ -12,6 +12,7 @@ mod tests {
     use api::route::Method;
     use api_http::client::Client;
     use apid::proxy::BackendPool;
+    use http_body_util::BodyExt as _;
     use hyper::StatusCode;
     use hyper::header::CONTENT_TYPE;
     use tempfile::TempDir;
@@ -118,6 +119,78 @@ mod tests {
         assert_error(method_status, &method_error, Code::MethodNotAllowed);
         assert_error(auth_status, &auth_error, Code::Unauthenticated);
         assert_error(logs_status, &logs_error, Code::Unavailable);
+        server.abort();
+    }
+
+    async fn fetch_raw(
+        client: &mut Client,
+        method: Method,
+        path: &str,
+    ) -> (StatusCode, Option<String>, String) {
+        let request = api_http::client::empty_request(method, path).expect("build request");
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
+            .await
+            .expect("send timed out")
+            .expect("send request");
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("collect body")
+            .to_bytes();
+
+        (
+            status,
+            content_type,
+            String::from_utf8(body.to_vec()).expect("UTF-8 body"),
+        )
+    }
+
+    #[tokio::test]
+    async fn json_error_responses_have_exact_shape_and_statuses() {
+        // ARRANGE
+        let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
+        let (pool, _dir) = unavailable_pool();
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let server = tokio::spawn(serve(listener, acceptor, true, pool));
+        let mut client = http_client(&addr).await;
+
+        // ACT
+        let (process_status, process_type, process_body) =
+            fetch_raw(&mut client, Method::Get, "/v1/processes").await;
+        let (method_status, method_type, method_body) =
+            fetch_raw(&mut client, Method::Post, "/v1/logs").await;
+        let (auth_status, auth_type, auth_body) =
+            fetch_raw(&mut client, Method::Get, "/v1/vms").await;
+
+        // ASSERT
+        assert_eq!(process_status, StatusCode::NOT_FOUND);
+        assert_eq!(process_type.as_deref(), Some("application/json"));
+        assert_eq!(
+            process_body,
+            r#"{"code":"not_found","message":"route not found"}"#
+        );
+        assert_eq!(method_status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(method_type.as_deref(), Some("application/json"));
+        assert_eq!(
+            method_body,
+            r#"{"code":"method_not_allowed","message":"method not allowed"}"#
+        );
+        assert_eq!(auth_status, StatusCode::UNAUTHORIZED);
+        assert_eq!(auth_type.as_deref(), Some("application/json"));
+        assert_eq!(
+            auth_body,
+            r#"{"code":"unauthenticated","message":"client certificate required"}"#
+        );
         server.abort();
     }
 

@@ -56,6 +56,12 @@ mod tests {
         core::future::ready(Ok(response))
     }
 
+    fn backend_error_handler(
+        _request: Request<Incoming>,
+    ) -> Ready<Result<Response<Body>, ApiError>> {
+        core::future::ready(Err(ApiError::failed_precondition("disk blocked")))
+    }
+
     fn ndjson_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (tx, rx) = mpsc::channel(4);
         tokio::spawn(async move {
@@ -326,6 +332,39 @@ mod tests {
         assert_eq!(
             second_result.expect("second request").status(),
             StatusCode::OK
+        );
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn proxy_passes_backend_errors_through_unchanged() {
+        // ARRANGE
+        let backend = MockBackend::start(backend_error_handler).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
+        let pool = BackendPool::from_socket(&socket_path);
+
+        // ACT
+        let response = apid::proxy::forward(
+            &pool,
+            api_http::client::empty_request(Method::Post, "/v1/install/plan").expect("request"),
+            &socket_path,
+        )
+        .await
+        .expect("backend error response must be forwarded");
+
+        // ASSERT
+        assert_eq!(response.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json")
+        );
+        let body = body_bytes(response).await;
+        assert_eq!(
+            body.as_ref(),
+            br#"{"code":"failed_precondition","message":"disk blocked"}"#
         );
         backend.shutdown().await;
     }

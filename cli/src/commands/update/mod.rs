@@ -9,12 +9,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::provision::config::Document;
-use api::provision::update::PrepareEvent;
+use api::provision::update::{PrepareEvent, PrepareRequest};
 use api::route::Method;
-use api_http::body::Body;
 use api_http::client::Client;
 use config::system::Config;
-use hyper::Request;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
@@ -56,15 +54,11 @@ pub async fn handle(
     let steps = console.steps()?;
     let reporter = Progress::new(&steps, console.stderr().verbose);
 
-    let request = api_http::client::json_request(
-        Method::Post,
-        "/v1/updates/prepare",
-        &request::prepare_request(&payload, force, offline)?,
-    )?;
+    let prepare = request::prepare_request(&payload, force, offline)?;
 
     let outcome_result = tokio::time::timeout(
         UPDATE_TIMEOUT,
-        consume_prepare(&mut client, request, &steps, &reporter),
+        consume_prepare(&mut client, &prepare, &steps, &reporter),
     )
     .await;
     let outcome = match outcome_result {
@@ -129,10 +123,11 @@ pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Res
 
 async fn consume_prepare(
     client: &mut Client,
-    request: Request<Body>,
+    prepare: &PrepareRequest,
     steps: &Steps,
     reporter: &Progress,
 ) -> Result<PrepareOutcome> {
+    let request = api_http::client::json_request(Method::Post, "/v1/updates/prepare", prepare)?;
     let response = client
         .send(request)
         .await

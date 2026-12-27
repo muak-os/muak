@@ -4,17 +4,18 @@ pub mod common;
 
 #[cfg(test)]
 mod tests {
-    use core::convert::Infallible;
+    use core::future::Ready;
+    use core::time::Duration;
     use std::net::TcpListener as StdTcpListener;
 
+    use api::error::ApiError;
+    use api::version::Info;
+    use api_http::body::Body;
     use config::user::ServerContext;
     use hyper::body::Incoming;
-    use hyper::server::conn::http2 as server_http2;
-    use hyper::{Request, Response};
-    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper::{Request, Response, StatusCode};
     use muakctl::client::connector::{
-        connect, connect_http, connect_http_insecure, connect_http_pinned, connect_tls_insecure,
-        connect_tls_pinned,
+        CONNECT_TIMEOUT, connect, connect_tls_insecure, connect_tls_pinned,
     };
     use tls_server::server::{Acceptor, Stream};
     use tokio::net::{TcpListener, TcpStream};
@@ -22,19 +23,17 @@ mod tests {
 
     use crate::common::{loaded_acceptor, material};
 
+    fn ok_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        core::future::ready(api_http::json::response(
+            StatusCode::OK,
+            &Info {
+                version: "test".to_owned(),
+            },
+        ))
+    }
+
     async fn serve_stream(stream: Stream) {
-        let service = hyper::service::service_fn(|_req: Request<Incoming>| async {
-            Ok::<_, Infallible>(
-                Response::builder()
-                    .status(200)
-                    .body(api_http::body::Body::Empty)
-                    .expect("build response"),
-            )
-        });
-        let io = TokioIo::new(stream);
-        let _serve = server_http2::Builder::new(TokioExecutor::new())
-            .serve_connection(io, service)
-            .await;
+        let _served = api_http::server::serve_connection(stream, ok_handler).await;
     }
 
     async fn serve_connection(acceptor: Acceptor, stream: TcpStream) {
@@ -83,8 +82,14 @@ mod tests {
         (addr, handle)
     }
 
+    #[test]
+    fn connect_and_handshake_timeout_is_five_seconds() {
+        // ARRANGE / ACT / ASSERT
+        assert_eq!(CONNECT_TIMEOUT, Duration::from_secs(5));
+    }
+
     #[tokio::test]
-    async fn http_mtls_connector_returns_ready_client() {
+    async fn mtls_connector_uses_h2_alpn_and_muak_server_name() {
         // ARRANGE
         let material = material();
         let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
@@ -97,7 +102,7 @@ mod tests {
         );
 
         // ACT
-        let client = connect_http(&ctx).await.expect("mTLS HTTP/2 connect");
+        let client = connect(&ctx).await.expect("mTLS HTTP/2 connect");
         let fingerprint = server.await.expect("server task");
 
         // ASSERT
@@ -106,59 +111,6 @@ mod tests {
             fingerprint.as_deref(),
             Some(material.client_fingerprint.as_str())
         );
-    }
-
-    #[tokio::test]
-    async fn http_tofu_connector_returns_fingerprint_and_enforces_pin() {
-        // ARRANGE
-        let material = material();
-        let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
-        let (addr, server) = spawn_server(acceptor).await;
-        let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
-
-        // ACT
-        let (client, fingerprint) = connect_http_insecure(&addr)
-            .await
-            .expect("TOFU HTTP/2 connect");
-        let pinned = connect_http_pinned(&addr, &fingerprint).await;
-        let mismatch = connect_http_pinned(&addr, wrong).await;
-
-        // ASSERT
-        assert!(client.is_ready());
-        assert_eq!(fingerprint.len(), 64);
-        assert!(pinned.is_ok(), "matching pin should connect");
-        let error = mismatch.err().expect("mismatched pin must fail");
-        assert!(
-            format!("{error:#}").contains("TLS handshake failed"),
-            "pin mismatch should map to TLS failure: {error:#}"
-        );
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn mtls_connector_exposes_channel_and_server_sees_fingerprint() {
-        // ARRANGE
-        let material = material();
-        let (acceptor, _ca, _cert, _key) = loaded_acceptor(&material);
-        let (addr, server) = spawn_mtls_server(acceptor).await;
-        let ctx = ServerContext::from_pem(
-            &addr,
-            &material.ca_pem,
-            &material.client_cert_pem,
-            material.client_key_pem.as_bytes(),
-        );
-
-        // ACT
-        let result = connect(&ctx, 5).await;
-
-        // ASSERT
-        let channel = result.expect("mTLS connect should succeed");
-        let fingerprint = server.await.expect("server task");
-        assert_eq!(
-            fingerprint.as_deref(),
-            Some(material.client_fingerprint.as_str())
-        );
-        drop(channel);
     }
 
     #[tokio::test]
@@ -170,30 +122,20 @@ mod tests {
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
 
         // ACT
-        let (channel, fingerprint) = connect_tls_insecure(&addr, 5)
+        let (client, fingerprint) = connect_tls_insecure(&addr)
             .await
-            .expect("TOFU connect should succeed");
-        let pinned = connect_tls_pinned(&addr, 5, &fingerprint).await;
-        drop(channel);
-        let mismatch_result = connect_tls_pinned(&addr, 5, wrong).await;
+            .expect("TOFU HTTP/2 connect");
+        let pinned = connect_tls_pinned(&addr, &fingerprint).await;
+        let mismatch = connect_tls_pinned(&addr, wrong).await;
 
         // ASSERT
+        assert!(client.is_ready());
         assert_eq!(fingerprint.len(), 64);
+        assert!(pinned.is_ok(), "matching pin should connect");
+        let error = mismatch.err().expect("mismatched pin must fail");
         assert!(
-            fingerprint
-                .chars()
-                .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()),
-            "fingerprint should be lowercase hex: {fingerprint}"
-        );
-        assert!(
-            pinned.is_ok(),
-            "matching pin should connect: {:?}",
-            pinned.err()
-        );
-        let mismatch = mismatch_result.expect_err("mismatched pin must fail");
-        assert!(
-            format!("{mismatch:#}").contains("(TLS pinned)"),
-            "pin error should keep its context: {mismatch:#}"
+            format!("{error:#}").contains("TLS handshake failed"),
+            "pin mismatch should map to TLS failure: {error:#}"
         );
         server.abort();
     }
@@ -213,10 +155,12 @@ mod tests {
         );
 
         // ACT
-        let result = connect(&ctx, 5).await;
+        let result = connect(&ctx).await;
 
         // ASSERT
-        let error = result.expect_err("untrusted server certificate must fail");
+        let error = result
+            .err()
+            .expect("untrusted server certificate must fail");
         let message = format!("{error:#}");
         assert!(
             message.contains("TLS handshake failed with"),
@@ -247,10 +191,10 @@ mod tests {
         );
 
         // ACT
-        let result = connect(&ctx, 5).await;
+        let result = connect(&ctx).await;
 
         // ASSERT
-        let error = result.expect_err("closed port must fail");
+        let error = result.err().expect("closed port must fail");
         let message = format!("{error:#}");
         assert!(
             message.contains("Failed to connect to"),

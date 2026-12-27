@@ -31,7 +31,6 @@ tls-server = { workspace = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }
-hyper-util = { workspace = true }
 tempfile = { workspace = true }
 tls-client = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

@@ -62,5 +62,5 @@ COPY --link --from=builder /apid                           /apid
 COPY --link                services/apid/apid.service      /etc/services/apid.service
 
 LABEL org.opencontainers.image.title="apid"
-LABEL org.opencontainers.image.description="Muak external gRPC API daemon"
+LABEL org.opencontainers.image.description="Muak external HTTP/2 JSON API daemon"
 LABEL org.opencontainers.image.source="https://github.com/muak-os/muak"

@@ -2,7 +2,8 @@
 
 use core::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Error as AnyhowError, Result};
+use api::error::{ApiError, Code};
 use api::route::Method;
 use api::version::Info;
 use api_http::client::Client;
@@ -20,10 +21,15 @@ const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A reconnectable HTTP/2 client source for long-running commands.
 #[derive(Clone)]
 pub enum Session {
-    /// Reuses a fixed client, used by tests.
+    /// Reuses a fixed client, used by tests and single-connection commands.
     Client(Client),
     /// Reconnects over mTLS from a server context.
     Context(ServerContext),
+    /// Reconnects over pinned TLS during enrollment.
+    Pinned {
+        endpoint: String,
+        server_fingerprint: String,
+    },
 }
 
 impl Session {
@@ -35,9 +41,22 @@ impl Session {
     pub(crate) async fn connect(&self) -> Result<Client> {
         match *self {
             Self::Client(ref client) => Ok(client.clone()),
-            Self::Context(ref ctx) => connector::connect_http(ctx).await,
+            Self::Context(ref ctx) => connector::connect(ctx).await,
+            Self::Pinned {
+                ref endpoint,
+                ref server_fingerprint,
+            } => connector::connect_tls_pinned(endpoint, server_fingerprint).await,
         }
     }
+}
+
+/// Returns true when the error chain carries a retryable transport API error.
+#[must_use = "the retry decision must be checked"]
+pub fn is_transport_error(error: &AnyhowError) -> bool {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<ApiError>())
+        .is_some_and(|error| matches!(error.code(), Code::Unavailable | Code::Timeout))
 }
 
 /// Resolves an HTTP/2 JSON client connection for CLI commands.
@@ -55,7 +74,7 @@ pub(crate) async fn resolve_http(
         let endpoint = cli.endpoint.as_ref().ok_or_else(|| {
             anyhow::anyhow!("--insecure requires --endpoint to specify the server address.")
         })?;
-        let (client, _fingerprint) = connector::connect_http_insecure(endpoint).await?;
+        let (client, _fingerprint) = connector::connect_tls_insecure(endpoint).await?;
         if !skip_preflight {
             run_http_version_preflight(client.clone(), console).await;
         }
@@ -65,7 +84,7 @@ pub(crate) async fn resolve_http(
 
     let config = ClientConfig::load()?;
     let (context, ctx, endpoint) = resolve_context(cli, &config)?;
-    let client = connector::connect_http(&ctx).await?;
+    let client = connector::connect(&ctx).await?;
     if !skip_preflight {
         run_http_version_preflight(client.clone(), console).await;
     }

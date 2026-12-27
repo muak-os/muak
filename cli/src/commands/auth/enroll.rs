@@ -2,9 +2,8 @@
 
 use core::time::Duration;
 
-use anyhow::{Context as _, Error as AnyhowError, Result};
+use anyhow::{Context as _, Result};
 use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
-use api::error::{ApiError, Code};
 use api::route::Method;
 use api_http::client::Client;
 use config::user::ClientConfig;
@@ -12,6 +11,7 @@ use tui::console::Console;
 use tui::style::Role;
 
 use super::REQUEST_TIMEOUT;
+use crate::client::connection::{self, Session};
 use crate::client::connector;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -44,21 +44,20 @@ pub async fn fetch_status(client: &mut Client, fingerprint: &str) -> Result<CsrS
     Ok(status)
 }
 
-/// Checks the CSR status, reconnecting pinned TLS and retrying transport failures.
+/// Checks the CSR status, reconnecting the session and retrying transport failures.
 ///
 /// # Errors
 ///
 /// Returns an error when the connection or status request fails for non-transport reasons.
 pub async fn check_status(
     client: &mut Option<Client>,
-    endpoint: &str,
-    server_fingerprint: &str,
+    session: &Session,
     fingerprint: &str,
 ) -> Result<Option<CsrState>> {
     if client.is_none() {
-        match connector::connect_http_pinned(endpoint, server_fingerprint).await {
+        match session.connect().await {
             Ok(connected) => *client = Some(connected),
-            Err(error) if is_transport(&error) => return Ok(None),
+            Err(error) if connection::is_transport_error(&error) => return Ok(None),
             Err(error) => return Err(error),
         }
     }
@@ -69,7 +68,7 @@ pub async fn check_status(
 
     match fetch_status(active, fingerprint).await {
         Ok(status) => Ok(Some(status)),
-        Err(error) if is_transport(&error) => {
+        Err(error) if connection::is_transport_error(&error) => {
             *client = None;
 
             Ok(None)
@@ -89,6 +88,13 @@ pub async fn ack(client: &mut Client, fingerprint: &str) -> Result<()> {
     client.call_empty(request, REQUEST_TIMEOUT).await?;
 
     Ok(())
+}
+
+/// Acknowledges a completed enrollment when a client connection is available.
+pub async fn ack_if_connected(client: &mut Option<Client>, fingerprint: &str) {
+    if let Some(active) = client.as_mut() {
+        let _ack_result = ack(active, fingerprint).await;
+    }
 }
 
 /// Enrolls with a server by generating a CSR and polling for approval.
@@ -124,7 +130,7 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
             let fingerprint = pki::csr::compute_fingerprint(&csr_pem)?;
 
             console.line(Role::Info, "Submitting certificate request...")?;
-            let (mut client, server_fp) = connector::connect_http_insecure(endpoint).await?;
+            let (mut client, server_fp) = connector::connect_tls_insecure(endpoint).await?;
             let _submitted = submit_csr(&mut client, csr_pem)
                 .await
                 .context("Failed to submit CSR")?;
@@ -164,18 +170,21 @@ async fn wait_for_approval(
     console: &Console,
 ) -> Result<()> {
     let spinner = console.spinner("Waiting for admin approval... (Ctrl+C to resume later)")?;
+    let session = Session::Pinned {
+        endpoint: endpoint.to_owned(),
+        server_fingerprint: server_fingerprint.to_owned(),
+    };
     let mut client = None;
 
     loop {
-        let status =
-            match check_status(&mut client, endpoint, server_fingerprint, fingerprint).await {
-                Ok(Some(status)) => status,
-                Ok(None) => {
-                    tokio::time::sleep(POLL_INTERVAL).await;
-                    continue;
-                }
-                Err(error) => return Err(error).context("Failed to check CSR status"),
-            };
+        let status = match check_status(&mut client, &session, fingerprint).await {
+            Ok(Some(status)) => status,
+            Ok(None) => {
+                tokio::time::sleep(POLL_INTERVAL).await;
+                continue;
+            }
+            Err(error) => return Err(error).context("Failed to check CSR status"),
+        };
 
         match status {
             CsrState::Pending => {}
@@ -228,19 +237,6 @@ async fn wait_for_approval(
     }
 }
 
-fn is_transport(error: &AnyhowError) -> bool {
-    error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<ApiError>())
-        .is_some_and(|error| matches!(error.code(), Code::Unavailable | Code::Timeout))
-}
-
-async fn ack_if_connected(client: &mut Option<Client>, fingerprint: &str) {
-    if let Some(active) = client.as_mut() {
-        let _ack_result = ack(active, fingerprint).await;
-    }
-}
-
 fn short_fingerprint(fp: &str) -> &str {
     fp.get(..16).unwrap_or(fp)
 }
@@ -249,47 +245,11 @@ fn short_fingerprint(fp: &str) -> &str {
 mod tests {
     use core::time::Duration;
 
-    use anyhow::Error as AnyhowError;
-    use api::auth::CsrState;
-    use api::error::{ApiError, Code};
-
-    use super::{REQUEST_TIMEOUT, is_transport};
+    use super::REQUEST_TIMEOUT;
 
     #[test]
     fn enrollment_poll_timeout_is_thirty_seconds() {
         // ARRANGE / ACT / ASSERT
         assert_eq!(REQUEST_TIMEOUT, Duration::from_secs(30));
-    }
-
-    #[test]
-    fn csr_state_rejection_and_missing_are_distinct() {
-        // ARRANGE
-        let rejected = CsrState::Rejected;
-        let missing = CsrState::NotFound;
-
-        // ACT / ASSERT
-        assert_ne!(rejected, missing);
-        assert_eq!(Code::NotFound.http_status(), 404);
-    }
-
-    #[test]
-    fn transport_classification_only_retries_unavailable_and_timeout() {
-        // ARRANGE
-        let unavailable = AnyhowError::new(ApiError::unavailable("down"));
-        let timed_out = AnyhowError::new(ApiError::timeout("slow"));
-        let not_found = AnyhowError::new(ApiError::not_found("missing"));
-        let invalid = AnyhowError::new(ApiError::invalid_request("bad"));
-
-        // ACT
-        let retry_unavailable = is_transport(&unavailable);
-        let retry_timeout = is_transport(&timed_out);
-        let retry_not_found = is_transport(&not_found);
-        let retry_invalid = is_transport(&invalid);
-
-        // ASSERT
-        assert!(retry_unavailable);
-        assert!(retry_timeout);
-        assert!(!retry_not_found);
-        assert!(!retry_invalid);
     }
 }
