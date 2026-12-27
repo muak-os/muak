@@ -3,7 +3,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::route::Method;
 use api::vm::{Config, CreateRequest, CreateResponse};
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
@@ -220,7 +220,7 @@ mod tests {
 
     use api::error::ApiError;
     use api::vm::{CreateRequest, CreateResponse, Hypervisor, UploadResponse};
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -261,10 +261,10 @@ mod tests {
 
         match (method.as_str(), path.as_str()) {
             ("POST", "/v1/vms") => {
-                let create: CreateRequest = api_http::read_json(request).await?;
+                let create: CreateRequest = api_http::json::read(request).await?;
                 validate_create(&create)?;
 
-                api_http::json_response(
+                api_http::json::response(
                     StatusCode::CREATED,
                     &CreateResponse {
                         vm_id: "vm-1".to_owned(),
@@ -275,14 +275,14 @@ mod tests {
                 let body = api_http::upload::read_body(request.into_body(), 1024).await?;
                 validate_kernel_bytes(&body)?;
 
-                api_http::json_response(
+                api_http::json::response(
                     StatusCode::CREATED,
                     &UploadResponse {
                         path: "/run/ephemeral/workloadd/vm-1/kernel".to_owned(),
                     },
                 )
             }
-            ("POST", "/v1/vms/vm-1/start") => Ok(api_http::no_content()),
+            ("POST", "/v1/vms/vm-1/start") => Ok(api_http::json::no_content()),
             _ => Err(ApiError::invalid_request("unexpected request")),
         }
     }

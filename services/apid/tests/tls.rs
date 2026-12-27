@@ -12,7 +12,7 @@ mod tests {
     use api::error::Code;
     use api::route::Method;
     use api::vm::List;
-    use api_http::Client;
+    use api_http::client::Client;
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;

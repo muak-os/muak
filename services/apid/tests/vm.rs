@@ -16,8 +16,8 @@ mod tests {
         Config, CreateRequest, CreateResponse, Disk, DiskUsage, Hypervisor, Info, List, SerialLog,
         State, StopRequest, UploadResponse,
     };
-    use api_http::body::Lines;
-    use api_http::{Body, Client};
+    use api_http::body::{Body, Lines};
+    use api_http::client::Client;
     use apid::proxy::BackendPool;
     use config::auth::{State as AuthState, User};
     use config::permission::Permission;
@@ -167,7 +167,7 @@ mod tests {
             return Err(ApiError::invalid_request("unexpected config"));
         }
 
-        api_http::json_response(
+        api_http::json::response(
             StatusCode::CREATED,
             &CreateResponse {
                 vm_id: "vm-1".to_owned(),
@@ -187,7 +187,7 @@ mod tests {
             path: format!("{content_type}|{}", String::from_utf8_lossy(&bytes)),
         };
 
-        api_http::json_response(StatusCode::CREATED, &response)
+        api_http::json::response(StatusCode::CREATED, &response)
     }
 
     async fn typed_backend(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -197,19 +197,19 @@ mod tests {
 
         match (method.as_str(), path.as_str()) {
             ("POST", "/v1/vms") => {
-                let create: CreateRequest = api_http::read_json(request).await?;
+                let create: CreateRequest = api_http::json::read(request).await?;
 
                 create_response(&create)
             }
-            ("GET", "/v1/vms/vm-1") => api_http::json_response(StatusCode::OK, &sample_info()),
-            ("GET", "/v1/vms") => api_http::json_response(
+            ("GET", "/v1/vms/vm-1") => api_http::json::response(StatusCode::OK, &sample_info()),
+            ("GET", "/v1/vms") => api_http::json::response(
                 StatusCode::OK,
                 &List {
                     vms: vec![sample_info()],
                 },
             ),
             ("GET", "/v1/vms/vm-1/serial-log") if query.as_deref() == Some("tail_lines=2") => {
-                api_http::json_response(
+                api_http::json::response(
                     StatusCode::OK,
                     &SerialLog {
                         output: "booting".to_owned(),
@@ -231,13 +231,13 @@ mod tests {
             ("POST", "/v1/vms/vm-1/start" | "/v1/vms/vm-1/stop" | "/v1/vms")
             | ("DELETE", "/v1/vms/vm-1")
             | ("GET", "/v1/vms/vm-1" | "/v1/vms" | "/v1/vms/vm-1/serial-log")
-            | ("PUT", "/v1/vms/vm-1/files") => Ok(api_http::no_content()),
+            | ("PUT", "/v1/vms/vm-1/files") => Ok(api_http::json::no_content()),
             _ => Err(ApiError::invalid_request("unexpected request")),
         }
     }
 
     async fn read_error(response: Response<Incoming>) -> ApiError {
-        api_http::expect_json::<List>(response)
+        api_http::json::expect::<List>(response)
             .await
             .expect_err("expected JSON error response")
     }
@@ -378,7 +378,7 @@ mod tests {
             .expect("send timed out")
             .expect("upload request");
         let status = response.status();
-        let uploaded: UploadResponse = api_http::expect_json(response).await.expect("upload");
+        let uploaded: UploadResponse = api_http::json::expect(response).await.expect("upload");
 
         // ASSERT
         assert_eq!(status, StatusCode::CREATED);

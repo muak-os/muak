@@ -6,8 +6,8 @@ use std::path::Path;
 use anyhow::Result;
 use api::route::Method;
 use api::vm::UploadResponse;
-use api_http::body::File;
-use api_http::{Body, Client};
+use api_http::body::{Body, File};
+use api_http::client::Client;
 use percent_encoding::NON_ALPHANUMERIC;
 
 pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -62,7 +62,7 @@ mod tests {
 
     use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
-    use api_http::Body as ResponseBody;
+    use api_http::body::Body as ResponseBody;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -105,7 +105,7 @@ mod tests {
             return Err(ApiError::invalid_request("unexpected raw upload body"));
         }
 
-        api_http::json_response(
+        api_http::json::response(
             StatusCode::CREATED,
             &UploadResponse {
                 path: EXPECTED_PATH.to_owned(),

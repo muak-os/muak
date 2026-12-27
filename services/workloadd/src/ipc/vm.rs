@@ -1,6 +1,6 @@
 use api::error::ApiError;
 use api::vm::{CreateRequest, CreateResponse, List, SerialLog, StopRequest};
-use api_http::Body;
+use api_http::body::Body;
 use api_http::query::Query;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
@@ -11,19 +11,19 @@ pub(super) async fn create(
     handle: &VmHandle,
     req: Request<Incoming>,
 ) -> Result<Response<Body>, ApiError> {
-    let request: CreateRequest = api_http::read_json(req).await?;
+    let request: CreateRequest = api_http::json::read(req).await?;
     let vm_id = handle
         .create(request.config)
         .await
         .map_err(super::map_actor_error)?;
 
-    api_http::json_response(StatusCode::CREATED, &CreateResponse { vm_id })
+    api_http::json::response(StatusCode::CREATED, &CreateResponse { vm_id })
 }
 
 pub(super) async fn start(handle: &VmHandle, vm_id: String) -> Result<Response<Body>, ApiError> {
     handle.start(vm_id).await.map_err(super::map_actor_error)?;
 
-    Ok(api_http::no_content())
+    Ok(api_http::json::no_content())
 }
 
 pub(super) async fn stop(
@@ -31,31 +31,31 @@ pub(super) async fn stop(
     vm_id: String,
     req: Request<Incoming>,
 ) -> Result<Response<Body>, ApiError> {
-    let request: StopRequest = api_http::read_json(req).await?;
+    let request: StopRequest = api_http::json::read(req).await?;
     handle
         .stop(vm_id, request.force)
         .await
         .map_err(super::map_actor_error)?;
 
-    Ok(api_http::no_content())
+    Ok(api_http::json::no_content())
 }
 
 pub(super) async fn delete(handle: &VmHandle, vm_id: String) -> Result<Response<Body>, ApiError> {
     handle.delete(vm_id).await.map_err(super::map_actor_error)?;
 
-    Ok(api_http::no_content())
+    Ok(api_http::json::no_content())
 }
 
 pub(super) async fn get(handle: &VmHandle, vm_id: String) -> Result<Response<Body>, ApiError> {
     let info = handle.get(vm_id).await.map_err(super::map_actor_error)?;
 
-    api_http::json_response(StatusCode::OK, &info)
+    api_http::json::response(StatusCode::OK, &info)
 }
 
 pub(super) async fn list(handle: &VmHandle) -> Result<Response<Body>, ApiError> {
     let vms = handle.list().await.map_err(super::map_actor_error)?;
 
-    api_http::json_response(StatusCode::OK, &List { vms })
+    api_http::json::response(StatusCode::OK, &List { vms })
 }
 
 pub(super) async fn serial_log(
@@ -69,7 +69,7 @@ pub(super) async fn serial_log(
         .await
         .map_err(super::map_actor_error)?;
 
-    api_http::json_response(StatusCode::OK, &SerialLog { output })
+    api_http::json::response(StatusCode::OK, &SerialLog { output })
 }
 
 fn parse_tail_lines(query: &Query) -> Result<i64, ApiError> {

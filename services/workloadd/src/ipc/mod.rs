@@ -5,8 +5,9 @@ mod vm;
 
 use api::error::ApiError;
 use api::route::{Lookup, Method, Params, Route, Service};
+use api_http::MAX_UPLOAD_BODY;
+use api_http::body::Body;
 use api_http::query::Query;
-use api_http::{Body, MAX_UPLOAD_BODY};
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 

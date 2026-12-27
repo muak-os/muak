@@ -5,7 +5,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::route::Method;
 use api::version::Info;
-use api_http::Client;
+use api_http::client::Client;
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 
@@ -120,7 +120,7 @@ mod tests {
     use anyhow::Result;
     use api::error::{ApiError, Code};
     use api::version::Info;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -133,7 +133,7 @@ mod tests {
             return core::future::ready(Err(ApiError::invalid_request("unexpected URI")));
         }
 
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Info {
                 version: "0.0.0-other".to_owned(),

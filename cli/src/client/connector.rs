@@ -8,7 +8,7 @@ use std::io::Error as IoError;
 
 use anyhow::{Context as _, Result};
 use api::error::ApiError;
-use api_http::Client;
+use api_http::client::Client;
 use config::user::ServerContext;
 use hyper::Uri;
 use hyper_util::rt::TokioIo;

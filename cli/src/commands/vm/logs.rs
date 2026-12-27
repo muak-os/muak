@@ -1,7 +1,7 @@
 use anyhow::Result;
 use api::route::Method;
 use api::vm::SerialLog;
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 
 use super::REQUEST_TIMEOUT;
@@ -25,7 +25,7 @@ pub(super) async fn handle(
 mod tests {
     use api::error::{ApiError, Code};
     use api::vm::SerialLog;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -41,7 +41,7 @@ mod tests {
             return Err(ApiError::invalid_request("unexpected request"));
         }
 
-        api_http::json_response(
+        api_http::json::response(
             StatusCode::OK,
             &SerialLog {
                 output: "line1\nline2\n".to_owned(),

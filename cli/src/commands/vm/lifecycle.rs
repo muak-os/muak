@@ -1,7 +1,7 @@
 use anyhow::Result;
 use api::route::Method;
 use api::vm::StopRequest;
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 
 use super::REQUEST_TIMEOUT;
@@ -56,7 +56,7 @@ mod tests {
     use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
     use api::vm::StopRequest;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response};
     use muakctl_test_common::http::MockHttpServer;
@@ -78,13 +78,13 @@ mod tests {
 
         match (method.as_str(), path.as_str()) {
             ("POST", "/v1/vms/vm-1/start") | ("DELETE", "/v1/vms/vm-1") => {
-                Ok(api_http::no_content())
+                Ok(api_http::json::no_content())
             }
             ("POST", "/v1/vms/vm-1/stop") => {
-                let stop: StopRequest = api_http::read_json(request).await?;
+                let stop: StopRequest = api_http::json::read(request).await?;
                 validate_stop(&stop)?;
 
-                Ok(api_http::no_content())
+                Ok(api_http::json::no_content())
             }
             _ => Err(ApiError::invalid_request("unexpected request")),
         }

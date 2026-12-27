@@ -9,7 +9,7 @@ mod spec;
 use core::time::Duration;
 
 use anyhow::Result;
-use api_http::Client;
+use api_http::client::Client;
 use clap::Subcommand;
 use tui::console::Console;
 

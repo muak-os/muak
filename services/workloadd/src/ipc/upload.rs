@@ -1,6 +1,6 @@
 use api::error::ApiError;
 use api::vm::UploadResponse;
-use api_http::Body;
+use api_http::body::Body;
 use api_http::query::Query;
 use hyper::body::Incoming;
 use hyper::header::CONTENT_TYPE;
@@ -35,7 +35,7 @@ async fn store_upload(
         .await
         .map_err(super::map_actor_error)?;
 
-    api_http::json_response(StatusCode::CREATED, &UploadResponse { path })
+    api_http::json::response(StatusCode::CREATED, &UploadResponse { path })
 }
 
 fn filename(query: &Query) -> Result<String, ApiError> {

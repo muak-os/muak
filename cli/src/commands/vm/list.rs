@@ -1,7 +1,7 @@
 use anyhow::Result;
 use api::route::Method;
 use api::vm::{Info, List};
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
@@ -86,7 +86,7 @@ fn pid_text(pid: i32) -> String {
 mod tests {
     use api::error::{ApiError, Code};
     use api::vm::{Config, Disk, DiskUsage, Hypervisor, Info, List, State};
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -134,7 +134,7 @@ mod tests {
             return Err(ApiError::invalid_request("unexpected request"));
         }
 
-        api_http::json_response(
+        api_http::json::response(
             StatusCode::OK,
             &List {
                 vms: vec![sample_info()],
@@ -147,7 +147,7 @@ mod tests {
             return Err(ApiError::invalid_request("unexpected request"));
         }
 
-        api_http::json_response(StatusCode::OK, &List { vms: Vec::new() })
+        api_http::json::response(StatusCode::OK, &List { vms: Vec::new() })
     }
 
     async fn failing_handler(_request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
