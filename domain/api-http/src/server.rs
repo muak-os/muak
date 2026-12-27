@@ -14,7 +14,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 
-use crate::{Body, error};
+use crate::body::Body;
+use crate::error;
 
 /// Serves one HTTP/2 connection with a JSON-capable handler.
 ///

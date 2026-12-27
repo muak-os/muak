@@ -6,8 +6,8 @@ mod tests {
     use std::path::PathBuf;
 
     use api::error::{ApiError, Code};
-    use api_http::body::{File, Lines};
-    use api_http::{Body, MAX_ERROR_BODY, MAX_JSON_BODY, MAX_UPLOAD_BODY};
+    use api_http::body::{Body, File, Lines};
+    use api_http::{MAX_ERROR_BODY, MAX_JSON_BODY, MAX_UPLOAD_BODY};
     use http_body::Body as HttpBody;
     use http_body_util::BodyExt as _;
     use hyper::body::Bytes;

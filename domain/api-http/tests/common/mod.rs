@@ -7,7 +7,8 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use api::error::ApiError;
-use api_http::{Body, Client};
+use api_http::body::Body;
+use api_http::client::Client;
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 use tempfile::TempDir;

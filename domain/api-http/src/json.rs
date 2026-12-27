@@ -7,7 +7,8 @@ use hyper::{Request, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Body, MAX_JSON_BODY, error, upload};
+use crate::body::Body;
+use crate::{MAX_JSON_BODY, error, upload};
 
 /// Reads and decodes a JSON request body.
 ///
@@ -16,7 +17,7 @@ use crate::{Body, MAX_JSON_BODY, error, upload};
 /// Returns `UnsupportedMediaType` when the content type is not
 /// `application/json`, `RequestTooLarge` when the body exceeds
 /// [`MAX_JSON_BODY`], and `InvalidRequest` for body read or decoding failures.
-pub(crate) async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, ApiError> {
+pub async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<T, ApiError> {
     if !has_json_content_type(&req) {
         return Err(ApiError::unsupported_media_type(
             "expected application/json",
@@ -31,10 +32,7 @@ pub(crate) async fn read<T: DeserializeOwned>(req: Request<Incoming>) -> Result<
 /// # Errors
 ///
 /// Returns an internal error when the body cannot be serialized.
-pub(crate) fn response<T: Serialize>(
-    status: StatusCode,
-    body: &T,
-) -> Result<Response<Body>, ApiError> {
+pub fn response<T: Serialize>(status: StatusCode, body: &T) -> Result<Response<Body>, ApiError> {
     let bytes = serde_json::to_vec(body).map_err(|error| {
         ApiError::internal(format!("failed to serialize JSON response: {error}"))
     })?;
@@ -58,7 +56,7 @@ pub(crate) fn empty_response(status: StatusCode) -> Response<Body> {
 
 /// Builds a `204 No Content` response without a body or content type.
 #[must_use = "the response must be sent to the caller"]
-pub(crate) fn no_content() -> Response<Body> {
+pub fn no_content() -> Response<Body> {
     empty_response(StatusCode::NO_CONTENT)
 }
 
@@ -68,7 +66,7 @@ pub(crate) fn no_content() -> Response<Body> {
 ///
 /// Returns the decoded HTTP error for non-success statuses, or a decoding or
 /// body error for invalid successful responses.
-pub(crate) async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Result<T, ApiError> {
+pub async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Result<T, ApiError> {
     if resp.status().is_success() {
         parse(resp.into_body()).await
     } else {
@@ -81,7 +79,7 @@ pub(crate) async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Res
 /// # Errors
 ///
 /// Returns the decoded HTTP error for non-success statuses.
-pub(crate) async fn expect_empty(resp: Response<Incoming>) -> Result<(), ApiError> {
+pub async fn expect_empty(resp: Response<Incoming>) -> Result<(), ApiError> {
     if resp.status().is_success() {
         Ok(())
     } else {

@@ -13,9 +13,11 @@ mod tests {
 
     use api::error::{ApiError, Code};
     use api::route::Method;
-    use api_http::body::{File, Lines};
+    use api_http::body::{Body, File, Lines};
+    use api_http::client::Client;
+    use api_http::ndjson::{self, JsonLines};
     use api_http::query::Query;
-    use api_http::{Body, Client, JsonLines, MAX_ERROR_BODY, MAX_JSON_BODY};
+    use api_http::{MAX_ERROR_BODY, MAX_JSON_BODY, json};
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
@@ -93,9 +95,9 @@ mod tests {
     }
 
     async fn echo_json(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        let payload: Payload = api_http::read_json(req).await?;
+        let payload: Payload = json::read(req).await?;
 
-        api_http::json_response(
+        json::response(
             StatusCode::CREATED,
             &Reply {
                 message: format!("got {}", payload.value),
@@ -113,7 +115,7 @@ mod tests {
         let bytes = api_http::upload::read_body(req.into_body(), 32).await?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
 
-        api_http::json_response(
+        json::response(
             StatusCode::OK,
             &UploadResult {
                 content_type,
@@ -202,7 +204,7 @@ mod tests {
     async fn slow_headers(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         tokio::time::sleep(Duration::from_millis(200)).await;
 
-        api_http::json_response(
+        json::response(
             StatusCode::OK,
             &Reply {
                 message: "late".to_owned(),
@@ -213,7 +215,7 @@ mod tests {
     async fn delayed_reply(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         tokio::time::sleep(Duration::from_millis(1500)).await;
 
-        api_http::json_response(
+        json::response(
             StatusCode::OK,
             &Reply {
                 message: "delayed".to_owned(),
@@ -222,7 +224,7 @@ mod tests {
     }
 
     async fn no_content_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Ok(api_http::no_content())
+        Ok(json::no_content())
     }
 
     async fn accepted_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -233,7 +235,7 @@ mod tests {
     }
 
     async fn json_ok_handler(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        api_http::json_response(
+        json::response(
             StatusCode::OK,
             &Reply {
                 message: "ok".to_owned(),
@@ -259,7 +261,7 @@ mod tests {
                 .await;
         });
 
-        Ok(api_http::ndjson_response(rx))
+        Ok(ndjson::response(rx))
     }
 
     async fn ndjson_trailing(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -270,14 +272,14 @@ mod tests {
                 .await;
         });
 
-        Ok(api_http::ndjson_response(rx))
+        Ok(ndjson::response(rx))
     }
 
     async fn ndjson_empty(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         drop(tx);
 
-        Ok(api_http::ndjson_response(rx))
+        Ok(ndjson::response(rx))
     }
 
     async fn ndjson_malformed(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -288,11 +290,11 @@ mod tests {
                 .await;
         });
 
-        Ok(api_http::ndjson_response(rx))
+        Ok(ndjson::response(rx))
     }
 
     async fn ndjson_wrong_type(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        api_http::json_response(
+        json::response(
             StatusCode::OK,
             &Reply {
                 message: "not ndjson".to_owned(),
@@ -308,14 +310,14 @@ mod tests {
         let query = Query::parse(req.uri().query(), &["service"])?;
         let value = query.get("service").unwrap_or_default().to_owned();
 
-        api_http::json_response(StatusCode::OK, &QueryValue { value })
+        json::response(StatusCode::OK, &QueryValue { value })
     }
 
     async fn path_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let raw = req.uri().path().strip_prefix("/item/").unwrap_or_default();
         let id = api_http::query::parse_path_param(raw)?;
 
-        api_http::json_response(StatusCode::OK, &PathValue { id })
+        json::response(StatusCode::OK, &PathValue { id })
     }
 
     async fn forward_to_backend(
@@ -348,7 +350,7 @@ mod tests {
         let _sent = started_tx.send(());
         tokio::time::sleep(Duration::from_millis(100)).await;
 
-        api_http::json_response(
+        json::response(
             StatusCode::OK,
             &Reply {
                 message: "drained".to_owned(),
@@ -512,7 +514,7 @@ mod tests {
         // ACT
         let response = client.send(request).await.unwrap();
         let status = response.status();
-        let result = api_http::expect_empty(response).await;
+        let result = json::expect_empty(response).await;
 
         // ASSERT
         assert_eq!(status, StatusCode::ACCEPTED);
@@ -828,7 +830,7 @@ mod tests {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let mut lines: JsonLines = api_http::expect_ndjson(response).await.unwrap();
+        let mut lines: JsonLines = ndjson::expect(response).await.unwrap();
         let first: Line = lines.next().await.unwrap().unwrap();
         let second: Line = lines.next().await.unwrap().unwrap();
         let end: Option<Line> = lines.next().await.unwrap();
@@ -852,7 +854,7 @@ mod tests {
 
         // ACT
         let response = client.send(request).await.unwrap();
-        let mut lines = api_http::expect_ndjson(response).await.unwrap();
+        let mut lines = ndjson::expect(response).await.unwrap();
         let first: Line = lines.next().await.unwrap().unwrap();
         let end: Option<Line> = lines.next().await.unwrap();
 
@@ -872,7 +874,7 @@ mod tests {
 
         // ACT
         let response = client.send(request).await.unwrap();
-        let mut lines = api_http::expect_ndjson(response).await.unwrap();
+        let mut lines = ndjson::expect(response).await.unwrap();
         let end: Option<Line> = lines.next().await.unwrap();
 
         // ASSERT
@@ -890,7 +892,7 @@ mod tests {
 
         // ACT
         let response = client.send(request).await.unwrap();
-        let mut lines = api_http::expect_ndjson(response).await.unwrap();
+        let mut lines = ndjson::expect(response).await.unwrap();
         let first: Line = lines.next().await.unwrap().unwrap();
         let error = lines
             .next::<Line>()
@@ -914,7 +916,7 @@ mod tests {
 
         // ACT
         let response = client.send(request).await.unwrap();
-        let error = api_http::expect_ndjson(response)
+        let error = ndjson::expect(response)
             .await
             .err()
             .expect("wrong content type should fail");
@@ -934,7 +936,7 @@ mod tests {
 
         // ACT
         let response = client.send(request).await.unwrap();
-        let error = api_http::expect_ndjson(response)
+        let error = ndjson::expect(response)
             .await
             .err()
             .expect("error response should fail");
@@ -1187,11 +1189,8 @@ mod tests {
 
         // ACT
         let response = client.send(request).await.unwrap();
-        let result = tokio::time::timeout(
-            Duration::from_millis(100),
-            api_http::expect_json::<Reply>(response),
-        )
-        .await;
+        let result =
+            tokio::time::timeout(Duration::from_millis(100), json::expect::<Reply>(response)).await;
 
         // ASSERT
         result.expect_err("stream should time out");

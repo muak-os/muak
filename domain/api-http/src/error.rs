@@ -6,7 +6,8 @@ use hyper::body::{Bytes, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Response, StatusCode};
 
-use crate::{Body, MAX_ERROR_BODY, json};
+use crate::body::Body;
+use crate::{MAX_ERROR_BODY, json};
 
 /// Builds a JSON error response with the status assigned to the error code.
 #[must_use = "the error response must be sent to the caller"]

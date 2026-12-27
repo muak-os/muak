@@ -8,8 +8,8 @@ use hyper::header::{CONTENT_TYPE, HeaderValue};
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
-use crate::body::Lines;
-use crate::{Body, error};
+use crate::body::{Body, Lines};
+use crate::error;
 
 /// Incremental JSON-lines decoder over an HTTP/2 response body.
 pub struct JsonLines {
@@ -42,7 +42,7 @@ impl JsonLines {
 
 /// Builds an `application/x-ndjson` streaming response.
 #[must_use = "the response must be sent to the caller"]
-pub(crate) fn response(rx: mpsc::Receiver<Bytes>) -> Response<Body> {
+pub fn response(rx: mpsc::Receiver<Bytes>) -> Response<Body> {
     let mut response = Response::new(Body::Lines(Lines::new(rx)));
     response.headers_mut().insert(
         CONTENT_TYPE,
@@ -58,7 +58,7 @@ pub(crate) fn response(rx: mpsc::Receiver<Bytes>) -> Response<Body> {
 ///
 /// Returns an internal error when a successful response is not
 /// `application/x-ndjson`, or the decoded HTTP error for non-success statuses.
-pub(crate) async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError> {
+pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError> {
     if response.status().is_success() {
         if !is_ndjson_content_type(&response) {
             return Err(ApiError::internal("expected application/x-ndjson response"));

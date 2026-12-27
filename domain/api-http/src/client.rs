@@ -15,7 +15,8 @@ use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
 
-use crate::{Body, json};
+use crate::body::Body;
+use crate::json;
 
 /// Cloneable HTTP/2 client with no default request timeout.
 #[derive(Clone)]
