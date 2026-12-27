@@ -73,6 +73,14 @@ mod tests {
     }
 
     fn service(state: netmodel::LinkState) -> Service<Sandbox> {
+        service_with(state, config(false))
+    }
+
+    fn dhcp_service(state: netmodel::LinkState) -> Service<Sandbox> {
+        service_with(state, config(true))
+    }
+
+    fn service_with(state: netmodel::LinkState, config: netmodel::Config) -> Service<Sandbox> {
         let mock = Mock::new(Instant::now(), SystemTime::UNIX_EPOCH);
         mock.set_link(netmodel::Link {
             name: netmodel::Name::new("eth0").expect("valid name"),
@@ -86,10 +94,10 @@ mod tests {
             bond: None,
         });
 
-        Service::new(Sandbox { mock }, config())
+        Service::new(Sandbox { mock }, config)
     }
 
-    fn config() -> netmodel::Config {
+    fn config(dhcp: bool) -> netmodel::Config {
         netmodel::Config {
             ipv6: false,
             dns: Vec::new(),
@@ -97,10 +105,14 @@ mod tests {
                 name: netmodel::Name::new("eth0").expect("valid name"),
                 kind: netmodel::InterfaceKind::Ethernet,
                 ipv4: Some(netmodel::Ipv4Config {
-                    addresses: vec![(core::net::Ipv4Addr::new(10, 0, 0, 2), 24)],
+                    addresses: if dhcp {
+                        Vec::new()
+                    } else {
+                        vec![(core::net::Ipv4Addr::new(10, 0, 0, 2), 24)]
+                    },
                     gateway: None,
                     dns: Vec::new(),
-                    dhcp: false,
+                    dhcp,
                 }),
                 ipv6: None,
                 bridge: None,
@@ -135,6 +147,22 @@ mod tests {
         service.start().await.expect("start");
         let readiness = service
             .wait_ready(Duration::from_millis(10))
+            .await
+            .expect("wait ready");
+
+        // ASSERT
+        assert_eq!(readiness, Readiness::Degraded);
+    }
+
+    #[tokio::test]
+    async fn dhcp_without_a_lease_degrades_after_the_timeout() {
+        // ARRANGE
+        let mut service = dhcp_service(netmodel::LinkState::Up);
+
+        // ACT
+        service.start().await.expect("start");
+        let readiness = service
+            .wait_ready(Duration::ZERO)
             .await
             .expect("wait ready");
 

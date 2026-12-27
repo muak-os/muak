@@ -1002,7 +1002,7 @@ fn port_carrier_down_reaches_the_bridge_owner() {
     assert_eq!(down.owner_link, Some(netmodel::LinkState::Down));
     assert_eq!(down.state, net_supervisor::State::Degraded);
     assert_eq!(up.owner_link, Some(netmodel::LinkState::Up));
-    assert_eq!(up.state, net_supervisor::State::Operational);
+    assert_eq!(up.state, net_supervisor::State::Ready);
 }
 
 #[test]
@@ -1041,7 +1041,7 @@ fn port_carrier_loss_degrades_and_recovers_the_bridge_owner() {
     assert_eq!(lost.owner_link, Some(netmodel::LinkState::NoCarrier));
     assert_eq!(lost.state, net_supervisor::State::Degraded);
     assert_eq!(recovered.owner_link, Some(netmodel::LinkState::Up));
-    assert_eq!(recovered.state, net_supervisor::State::Operational);
+    assert_eq!(recovered.state, net_supervisor::State::Ready);
 }
 
 #[test]
@@ -1232,6 +1232,21 @@ fn dhcp_reply(xid: u32, kind: u8) -> Vec<u8> {
         .len();
 
     frame[..written].to_vec()
+}
+
+#[cfg(feature = "ipv4")]
+#[test]
+fn dhcp_without_a_lease_stays_operational() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mut driver: Loop<Mock> = Loop::new(runtime(), config(vec![dhcp_interface()]));
+
+    // ACT
+    block_on(boot(&mut driver, now, wall));
+
+    // ASSERT
+    assert_eq!(driver.status().state, net_supervisor::State::Operational);
 }
 
 #[cfg(feature = "ipv4")]
