@@ -223,11 +223,11 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tempfile::NamedTempFile;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     const KERNEL_BYTES: &[u8] = b"kernel-bytes";
 
@@ -298,8 +298,8 @@ mod tests {
         // ARRANGE
         let kernel = kernel_file();
         let kernel_path = kernel.path().to_str().expect("kernel path").to_owned();
-        let server = MockHttpServer::start(create_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(create_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
         let spec = VmSpec {
             name: "vm-one".to_owned(),

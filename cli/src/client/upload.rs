@@ -65,10 +65,10 @@ mod tests {
     use api_http::Body as ResponseBody;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tempfile::NamedTempFile;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     const FILE_BYTES: &[u8] = b"kernel-payload";
     const EXPECTED_QUERY: &str = "filename=my%20file%2Ebin";
@@ -143,8 +143,8 @@ mod tests {
         // ARRANGE
         let file = upload_file();
         let path = file.path().to_str().expect("temp path").to_owned();
-        let server = MockHttpServer::start(success_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(success_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let uploaded = upload(&mut client, &path, "vm-1", Some("my file.bin")).await;
@@ -159,8 +159,8 @@ mod tests {
         // ARRANGE
         let file = upload_file();
         let path = file.path().to_str().expect("temp path").to_owned();
-        let server = MockHttpServer::start(error_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(error_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let error = upload(&mut client, &path, "vm-1", Some("kernel"))
@@ -179,8 +179,8 @@ mod tests {
         // ARRANGE
         let file = upload_file();
         let path = file.path().to_str().expect("temp path").to_owned();
-        let server = MockHttpServer::start(stalled_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(stalled_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let error = upload_with_timeout(

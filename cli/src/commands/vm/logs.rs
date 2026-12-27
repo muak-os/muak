@@ -28,10 +28,10 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     async fn log_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         if request.method().as_str() != "GET"
@@ -56,8 +56,8 @@ mod tests {
     #[tokio::test]
     async fn serial_log_reads_typed_output() {
         // ARRANGE
-        let server = MockHttpServer::start(log_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(log_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -71,8 +71,8 @@ mod tests {
     #[tokio::test]
     async fn serial_log_propagates_api_errors() {
         // ARRANGE
-        let server = MockHttpServer::start(missing_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(missing_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT

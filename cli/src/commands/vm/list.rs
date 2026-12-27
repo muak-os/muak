@@ -89,13 +89,13 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
     use tui::screen::ansi::Ansi;
     use tui::size::Size;
     use tui::style::Theme;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn sample_info() -> Info {
         Info {
@@ -203,8 +203,8 @@ mod tests {
     #[tokio::test]
     async fn list_renders_typed_vms() {
         // ARRANGE
-        let server = MockHttpServer::start(list_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(list_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -218,8 +218,8 @@ mod tests {
     #[tokio::test]
     async fn list_handles_no_vms() {
         // ARRANGE
-        let server = MockHttpServer::start(empty_list_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(empty_list_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -233,8 +233,8 @@ mod tests {
     #[tokio::test]
     async fn list_propagates_api_errors() {
         // ARRANGE
-        let server = MockHttpServer::start(failing_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(failing_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
