@@ -169,6 +169,7 @@ mod tests {
         if parts.uri.path() != "/v1/version" {
             return ready(Err(ApiError::invalid_request("unexpected URI")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &api::version::Info {

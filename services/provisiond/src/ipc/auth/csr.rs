@@ -28,6 +28,7 @@ pub(crate) async fn submit(req: Request<Incoming>) -> Result<Response<Body>, Api
             "CSR already pending: {}",
             fingerprint.get(..16).unwrap_or_default()
         );
+
         return api_http::json_response(StatusCode::CREATED, &SubmitCsrResponse { fingerprint });
     }
 
@@ -122,6 +123,7 @@ async fn approve_request(
 
     if let Err(error) = enrollment::users::add(&cert_fingerprint, permissions) {
         let _removed = enrollment::staging::remove(fingerprint).await;
+
         return Err(ApiError::internal(format!(
             "Failed to update auth config: {error}"
         )));
@@ -162,6 +164,7 @@ fn build_state(
     if pending {
         return CsrState::Pending;
     }
+
     CsrState::NotFound
 }
 

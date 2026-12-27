@@ -67,10 +67,12 @@ pub(crate) async fn handle(
         Ok(Ok(outcome)) => outcome,
         Ok(Err(error)) => {
             let _finish_result = steps.finish();
+
             return Err(error);
         }
         Err(_elapsed) => {
             let _finish_result = steps.finish();
+
             return Err(anyhow::Error::new(ApiError::timeout(
                 "update prepare timed out",
             )));
@@ -81,6 +83,7 @@ pub(crate) async fn handle(
         PrepareOutcome::AlreadyCurrent(message) => {
             steps.finish()?;
             console.success(&message)?;
+
             return Ok(());
         }
         PrepareOutcome::Prepared(update_id) => update_id,
@@ -98,6 +101,7 @@ pub(crate) async fn handle(
             let msg = trigger::failure_message(&error);
             steps.fail(&msg);
             let _finish_result = steps.finish();
+
             return Err(anyhow::Error::new(error));
         }
     }
@@ -136,6 +140,7 @@ async fn consume_prepare(
             PrepareEvent::Failed { error } => {
                 let msg = format!("Update preparation failed: {error}");
                 steps.fail(&msg);
+
                 return Err(anyhow::Error::new(error));
             }
             event @ (PrepareEvent::StageStarted { .. }
@@ -149,6 +154,7 @@ async fn consume_prepare(
 
     outcome.ok_or_else(|| {
         steps.fail("Prepare update stream ended without completion");
+
         anyhow::anyhow!("Prepare update stream ended without completion")
     })
 }
@@ -191,6 +197,7 @@ mod tests {
     fn installed_document() -> String {
         let mut config = Config::default();
         config.release.version = "v1.0.0".to_owned();
+
         config::system::serialize(&config).expect("serialize config")
     }
 
@@ -198,6 +205,7 @@ mod tests {
         let body = Document {
             config: installed_document(),
         };
+
         api_http::json_response(StatusCode::OK, &body).expect("config response")
     }
 
@@ -206,6 +214,7 @@ mod tests {
         let _task = tokio::spawn(async move {
             let _sent = tx.send(hyper::body::Bytes::from_static(events)).await;
         });
+
         api_http::ndjson_response(rx)
     }
 
@@ -215,6 +224,7 @@ mod tests {
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
             let key = (parts.method.as_str(), parts.uri.path());
+
             match key {
                 ("GET", "/v1/config") => ready(Ok(config_document())),
                 ("POST", "/v1/updates/prepare") => ready(Ok(prepare_ndjson(events))),

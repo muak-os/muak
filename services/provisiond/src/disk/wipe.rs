@@ -101,6 +101,7 @@ fn drop_entries(target: &Target) -> Result<()> {
     let mut entries = [0_u8; ENTRIES_BYTES];
     if table::read(&file, &mut entries).is_err() {
         kmsg::info!("No GPT on {}, the wipe will remove any table", target.path);
+
         return Ok(());
     }
     drop(file);

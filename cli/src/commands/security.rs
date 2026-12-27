@@ -133,6 +133,7 @@ mod tests {
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/security" {
             return ready(Err(ApiError::invalid_request("unexpected request")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &response(SecureBootState::Enabled, true, SecureBootDeviation::None),

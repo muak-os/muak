@@ -143,6 +143,7 @@ async fn validate_disks(
     tokio::task::spawn_blocking(move || {
         let checks = preflight::checks(&targets, &inventory, force, allow_system_disk, secureboot)?;
         check::enforce(&checks)?;
+
         disk::mount::unmount_targets(&targets)
     })
     .await??;

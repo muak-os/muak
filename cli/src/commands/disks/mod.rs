@@ -84,6 +84,7 @@ async fn list(client: &mut Client, wide: bool, console: &Console) -> Result<()> 
 
     if disks.is_empty() {
         console.line(Role::Warn, "No disks found")?;
+
         return Ok(());
     }
 
@@ -525,6 +526,7 @@ mod tests {
 
     fn list_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("GET", "/v1/disks") => ready(api_http::json_response(
                 StatusCode::OK,

@@ -79,6 +79,7 @@ async fn handle_http_cmd(
         }
         Commands::Auth { action } => {
             let action = action.ok_or_else(|| anyhow::anyhow!("Auth action missing"))?;
+
             auth::handle(&mut client, action, console).await
         }
         Commands::Config { action } => config::handle(&mut client, action, console).await,
@@ -96,6 +97,7 @@ async fn handle_http_cmd(
                 dry_run,
                 allow_system_disk,
             };
+
             install::handle(&mut client, options, &endpoint, console).await
         }
         Commands::Update {
@@ -115,6 +117,7 @@ async fn handle_http_cmd(
                 .ok_or_else(|| anyhow::anyhow!("Context '{ctx_name}' not found."))?
                 .clone();
             ctx.endpoint = endpoint;
+
             update::handle(
                 &Session::Context(ctx),
                 version,

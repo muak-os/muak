@@ -83,6 +83,7 @@ pub(crate) fn reboot_notice(detail: &str) -> String {
 /// Error message for a trigger the server definitely rejected.
 pub(crate) fn failure_message(error: &ApiError) -> String {
     let detail = transport_detail(error);
+
     format!("Update trigger failed ({detail})")
 }
 
@@ -111,6 +112,7 @@ mod tests {
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
             let key = (parts.method.as_str(), parts.uri.path());
+
             match key {
                 ("POST", "/v1/updates/update-1/apply") => ready(Err(error.clone())),
                 (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -121,6 +123,7 @@ mod tests {
     fn success_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         let key = (parts.method.as_str(), parts.uri.path());
+
         match key {
             ("POST", "/v1/updates/update-1/apply") => ready(Ok(api_http::no_content())),
             (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -139,6 +142,7 @@ mod tests {
     fn body_stall_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         let key = (parts.method.as_str(), parts.uri.path());
+
         match key {
             ("POST", "/v1/updates/update-1/apply") => {
                 let (tx, rx) = mpsc::channel(1);
@@ -148,6 +152,7 @@ mod tests {
                 response
                     .headers_mut()
                     .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
                 ready(Ok(response))
             }
             (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -164,6 +169,7 @@ mod tests {
         let client = api_http::client::handshake(client_stream, Duration::from_secs(1))
             .await
             .expect("client handshake");
+
         (Session::Client(client), server)
     }
 

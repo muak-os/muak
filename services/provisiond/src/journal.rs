@@ -226,6 +226,7 @@ pub(crate) fn snapshot_in(dir: &Path, update_id: &str) -> Result<String, Snapsho
         .context("Failed to read journal dir")
         .map_err(SnapshotError::Read)?
         .ok_or(SnapshotError::MissingEntry)?;
+
     std::fs::read_to_string(entry_dir.join("config.toml"))
         .context("Failed to read journal config snapshot")
         .map_err(SnapshotError::Read)
@@ -234,6 +235,7 @@ pub(crate) fn snapshot_in(dir: &Path, update_id: &str) -> Result<String, Snapsho
 /// Returns the rollback reason recorded for `update_id`, if any.
 pub(crate) fn find(update_id: &str) -> Option<Entry> {
     let dir = find_entry_dir_in(Path::new(DIR), update_id).ok()??;
+
     read_entry(&dir).ok()
 }
 
@@ -275,6 +277,7 @@ fn prune() {
 
     dirs.sort_unstable();
     let to_delete = dirs.len().saturating_sub(MAX_ENTRIES);
+
     for dir in dirs.iter().take(to_delete) {
         if let Err(e) = std::fs::remove_dir_all(dir) {
             eprintln!("Failed to prune journal entry {}: {e}", dir.display());
@@ -288,6 +291,7 @@ fn stem(timestamp: i64, update_id: &str) -> String {
 
 pub(crate) fn now() -> i64 {
     let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+
     i64::try_from(since_epoch.unwrap_or_default().as_secs()).unwrap_or(0)
 }
 
@@ -298,6 +302,7 @@ mod tests {
     fn temp_journal() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let journal = dir.path().join("journal");
+
         (dir, journal)
     }
 
@@ -322,6 +327,7 @@ mod tests {
                     .is_some_and(|name| name.ends_with(&format!("-{update_id}")))
             })
             .context("No journal entry found")?;
+
         std::fs::read_to_string(entry_dir.join("config.toml")).context("Failed to read snapshot")
     }
 
@@ -336,6 +342,7 @@ mod tests {
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.ends_with(&format!("-{update_id}")))
             })?;
+
         read_entry(&entry_dir).ok()?.reason().map(str::to_owned)
     }
 
@@ -350,6 +357,7 @@ mod tests {
         }
         dirs.sort_unstable();
         let to_delete = dirs.len().saturating_sub(max);
+
         for path in dirs.iter().take(to_delete) {
             std::fs::remove_dir_all(path).expect("prune");
         }

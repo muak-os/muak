@@ -38,6 +38,7 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
             "Use '{}' to re-enroll.\n",
             console.paint("muakctl context remove <name>", Role::Accent)
         ))?;
+
         return Ok(());
     }
 
@@ -48,6 +49,7 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
                 console.paint(endpoint, Role::Accent)
             ))?;
             let key_pem = pending.key_pem()?;
+
             (
                 pending.fingerprint.clone(),
                 key_pem,
@@ -137,6 +139,7 @@ async fn wait_for_approval(
                     Role::Accent,
                     &format!("Context '{name}' created and set as current."),
                 )?;
+
                 return Ok(());
             }
             CsrState::Rejected => {
@@ -144,6 +147,7 @@ async fn wait_for_approval(
                 let mut config = ClientConfig::load()?;
                 config.cancel_enrollment(endpoint);
                 config.save()?;
+
                 return Ok(());
             }
             CsrState::NotFound => {
@@ -152,6 +156,7 @@ async fn wait_for_approval(
                 let mut config = ClientConfig::load()?;
                 config.cancel_enrollment(endpoint);
                 config.save()?;
+
                 return Ok(());
             }
         }
@@ -182,6 +187,7 @@ async fn check_status(
         Ok(status) => Ok(Some(status)),
         Err(error) if is_transport(&error) => {
             *client = None;
+
             Ok(None)
         }
         Err(error) => Err(error),
@@ -245,6 +251,7 @@ mod tests {
             let (parts, _body) = request.into_parts();
             let method = parts.method.as_str();
             let ready_state = || ready(api_http::json_response(StatusCode::OK, &state));
+
             match (method, parts.uri.path()) {
                 ("GET", "/v1/auth/csrs/fp") => ready_state(),
                 (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -255,6 +262,7 @@ mod tests {
     fn ack_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         let method = parts.method.as_str();
+
         match (method, parts.uri.path()) {
             ("POST", "/v1/auth/enrollments/fp/ack") => ready(Ok(api_http::no_content())),
             (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),

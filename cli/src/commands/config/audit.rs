@@ -18,6 +18,7 @@ pub(crate) async fn history(client: &mut Client, limit: u32, console: &Console) 
 
     if entries.is_empty() {
         console.line(Role::Muted, "No config history found.")?;
+
         return Ok(());
     }
 
@@ -49,6 +50,7 @@ pub(crate) async fn diff(
         (Some(from_id), Some(to_id)) => {
             let before = fetch_snapshot(client, &from_id).await?;
             let after = fetch_snapshot(client, &to_id).await?;
+
             (before, after)
         }
         (None, Some(to_id)) => {
@@ -58,6 +60,7 @@ pub(crate) async fn diff(
                 .skip_while(|entry| entry.update_id != to_id)
                 .nth(1)
                 .map(|entry| entry.update_id.as_str());
+
             if let Some(prev) = predecessor {
                 let before = fetch_snapshot(client, prev).await?;
                 let after = fetch_snapshot(client, &to_id).await?;
@@ -65,6 +68,7 @@ pub(crate) async fn diff(
                 (before, after)
             } else {
                 console.line(Role::Muted, "No previous entry to compare against.")?;
+
                 return Ok(());
             }
         }
@@ -79,6 +83,7 @@ pub(crate) async fn diff(
 
     if changes.is_empty() {
         console.line(Role::Muted, "No differences found.")?;
+
         return Ok(());
     }
 
@@ -124,6 +129,7 @@ mod tests {
         {
             return ready(Err(ApiError::invalid_request("unexpected request")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &History {

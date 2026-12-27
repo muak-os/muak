@@ -44,6 +44,7 @@ pub(super) fn seal_luks_key(
 ) -> Result<()> {
     if !tpm_available {
         println!("TPM2 unavailable, LUKS key written to ESP");
+
         return Ok(());
     }
 
@@ -51,6 +52,7 @@ pub(super) fn seal_luks_key(
         luks_seal::tpm::SealResult::Sealed(token) => {
             luks_seal::token::add_to_devices(&token, &[&partitions.state, &partitions.ephemeral])?;
             println!("LUKS key sealed to TPM2 with PCR#11 values");
+
             Ok(())
         }
         luks_seal::tpm::SealResult::EspKey => bail!("TPM available but seal returned EspKey"),

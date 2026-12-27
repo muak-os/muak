@@ -21,6 +21,7 @@ pub(crate) async fn detail(client: &mut Client, id: &str, console: &Console) -> 
 
     if disk.partitions.is_empty() {
         console.line(Role::Muted, "No partitions")?;
+
         return Ok(());
     }
 

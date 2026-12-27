@@ -59,6 +59,7 @@ mod tests {
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
         let handle = tokio::spawn(serve_tls(listener, acceptor, pool, auth));
+
         (addr, handle)
     }
 
@@ -73,6 +74,7 @@ mod tests {
         )
         .expect("mTLS connector");
         let stream = connector.connect().await.expect("TLS connect");
+
         client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
@@ -82,6 +84,7 @@ mod tests {
         let connector =
             Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
         let stream = connector.connect().await.expect("TLS connect");
+
         client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
@@ -106,6 +109,7 @@ mod tests {
         response
             .headers_mut()
             .insert("grpc-status", HeaderValue::from_static("0"));
+
         response
     }
 

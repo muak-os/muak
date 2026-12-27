@@ -44,6 +44,7 @@ impl PollFeedback {
     fn on_unknown(&mut self, steps: &Steps, update_id: &str) {
         self.unreachable = 0;
         self.unknown = self.unknown.saturating_add(1);
+
         if self.unknown >= UNKNOWN_WARN_THRESHOLD && !self.unknown_warned {
             self.unknown_warned = true;
             steps.start(format!(
@@ -55,6 +56,7 @@ impl PollFeedback {
 
     fn on_unreachable(&mut self, steps: &Steps, err: &str) {
         self.unreachable = self.unreachable.saturating_add(1);
+
         if self.unreachable == 1 || self.unreachable.is_multiple_of(5) {
             steps.start(format!(
                 "Waiting for system ({} failed polls): {err}",
@@ -97,6 +99,7 @@ async fn wait_for_completion_with(
         if start.elapsed() > deadline {
             steps.fail("Timeout waiting for system to come back online after update");
             let _finish_result = steps.finish();
+
             return Err(anyhow::anyhow!(
                 "Timed out waiting for update {update_id} to complete. The machine may \
                  still be booting, or may have rolled back - check `muakctl rollback \
@@ -107,11 +110,13 @@ async fn wait_for_completion_with(
         match poll_status(session, update_id, &steps, POLL_TIMEOUT).await {
             PollOutcome::Done => {
                 steps.finish()?;
+
                 return Ok(());
             }
             PollOutcome::Failed(msg) => {
                 steps.fail(&msg);
                 let _finish_result = steps.finish();
+
                 return Err(anyhow::anyhow!("{msg}"));
             }
             PollOutcome::Pending => feedback.on_pending(&steps),
@@ -137,6 +142,7 @@ async fn poll_status(
             .map_err(|error| format!("connect failed: {error:#}"))?;
         let request = api_http::client::empty_request(Method::Get, &path)
             .map_err(|error| format!("status request failed: {error}"))?;
+
         client
             .call::<State>(request, timeout_duration)
             .await
@@ -152,12 +158,14 @@ async fn poll_status(
         Status::Committed => {
             let msg = format!("Update {update_id} committed successfully!");
             steps.complete(&msg);
+
             PollOutcome::Done
         }
         Status::RolledBack => {
             let reason = state.reason.unwrap_or_else(|| "Unknown error".to_owned());
             let msg = format!("Update {update_id} rolled back: {reason}");
             steps.fail(&msg);
+
             PollOutcome::Failed(msg)
         }
         Status::Pending => PollOutcome::Pending,
@@ -217,6 +225,7 @@ mod tests {
     ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
+
             match (parts.method.as_str(), parts.uri.path()) {
                 ("GET", "/v1/updates/update-1") => ready(Ok(state_response(status, reason))),
                 (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -231,6 +240,7 @@ mod tests {
             .get(index)
             .or_else(|| states.first())
             .expect("at least one state");
+
         api_http::json_response(StatusCode::OK, state).expect("state response")
     }
 
@@ -239,8 +249,10 @@ mod tests {
     ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
         let states = Arc::new(states);
         let calls = Arc::new(AtomicUsize::new(0));
+
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
+
             match (parts.method.as_str(), parts.uri.path()) {
                 ("GET", "/v1/updates/update-1") => ready(Ok(sequence_response(&states, &calls))),
                 (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -265,6 +277,7 @@ mod tests {
         let outcome = poll_status(&session, "update-1", &steps, Duration::from_secs(1)).await;
         let _finished = steps.finish();
         server.shutdown().await;
+
         outcome
     }
 

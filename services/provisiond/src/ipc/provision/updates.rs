@@ -36,6 +36,7 @@ pub(crate) async fn prepare(
                 extensions: installed_config.host.extensions.clone(),
                 secureboot: installed_config.host.secureboot,
             };
+
             (inputs, None)
         }
         Some(raw) => {
@@ -45,6 +46,7 @@ pub(crate) async fn prepare(
             check_against_installed(&raw, installed_config)?;
             config::version::check_no_downgrade(&inputs.version, &installed_config.release.version)
                 .map_err(|error| ApiError::invalid_request(format!("{error:#}")))?;
+
             (inputs, Some(raw.into_bytes()))
         }
     };
@@ -61,6 +63,7 @@ pub(crate) async fn prepare(
         force,
     ) {
         let event = already_current_event(&inputs.version);
+
         return Ok(streaming::single(&event));
     }
 

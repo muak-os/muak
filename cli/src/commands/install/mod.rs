@@ -49,6 +49,7 @@ pub(crate) async fn handle(
 
     if options.dry_run {
         console.info("Dry run: nothing was written")?;
+
         return Ok(());
     }
 
@@ -142,10 +143,12 @@ async fn install(
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
             let _finish_result = steps.finish();
+
             return Err(error);
         }
         Err(_elapsed) => {
             let _finish_result = steps.finish();
+
             return Err(ApiError::timeout("install stream timed out").into());
         }
     };
@@ -200,6 +203,7 @@ async fn consume_install(
             Event::Failed { error } => {
                 let msg = format!("Installation failed: {error}");
                 steps.fail(&msg);
+
                 return Err(Failure::incomplete(format!(
                     "{msg}. The installation may be incomplete."
                 ))
@@ -261,6 +265,7 @@ mod tests {
         let _task = tokio::spawn(async move {
             let _sent = tx.send(hyper::body::Bytes::from_static(events)).await;
         });
+
         api_http::ndjson_response(rx)
     }
 
@@ -270,6 +275,7 @@ mod tests {
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
             let key = (parts.method.as_str(), parts.uri.path());
+
             match key {
                 ("POST", "/v1/install/plan") => ready(api_http::json_response(
                     StatusCode::OK,
@@ -292,6 +298,7 @@ mod tests {
             config::system::serialize_default().replace("version = \"\"", "version = \"v1.0.0\"")
         );
         std::fs::write(&path, raw).expect("write config");
+
         Options {
             force: false,
             config: path,

@@ -66,11 +66,13 @@ mod tests {
             .expect("bind listener");
         let addr = listener.local_addr().expect("local addr").to_string();
         let handle = tokio::spawn(serve_tls(listener, acceptor, maintenance_mode, pool, auth));
+
         (addr, handle)
     }
 
     async fn connect_client(connector: Connector) -> Client {
         let stream = connector.connect().await.expect("TLS connect");
+
         client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
@@ -79,6 +81,7 @@ mod tests {
     async fn http_client(addr: &str) -> Client {
         let connector =
             Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+
         connect_client(connector).await
     }
 
@@ -92,6 +95,7 @@ mod tests {
             ALPN,
         )
         .expect("mTLS connector");
+
         connect_client(connector).await
     }
 
@@ -143,6 +147,7 @@ mod tests {
                 .query()
                 .map_or_else(String::new, |query| format!("?{query}"))
         );
+
         ready(Ok(Response::new(Body::Full(Bytes::from(out)))))
     }
 
@@ -151,6 +156,7 @@ mod tests {
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/version" {
             return ready(Err(ApiError::invalid_request("unexpected version request")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &api::version::Info {
@@ -169,6 +175,7 @@ mod tests {
             let _first = tx.send(Bytes::from_static(INSTALL_LINE_ONE)).await;
             let _second = tx.send(Bytes::from_static(INSTALL_LINE_TWO)).await;
         });
+
         ready(Ok(api_http::ndjson_response(rx)))
     }
 
@@ -186,6 +193,7 @@ mod tests {
         let error = api_http::expect_json::<api::version::Info>(response)
             .await
             .expect_err("expected JSON error response");
+
         (status, error)
     }
 
@@ -208,6 +216,7 @@ mod tests {
             Method::Delete => "DELETE",
         };
         let expected = format!("{method} {path}");
+
         (status != StatusCode::OK || body.as_ref() != expected.as_bytes()).then(|| {
             format!(
                 "{method} {path} -> {status} {}",
@@ -230,6 +239,7 @@ mod tests {
         for route in routes {
             spawn_route_check(&mut tasks, client, route);
         }
+
         tasks
     }
 

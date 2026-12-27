@@ -59,6 +59,7 @@ impl BackendPool {
     pub fn with_provisiond_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
         pool.override_socket(constants::PROVISIOND_SOCKET, socket_path);
+
         pool
     }
 
@@ -76,6 +77,7 @@ impl BackendPool {
     pub fn with_workloadd_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
         pool.override_socket(constants::WORKLOADD_SOCKET, socket_path);
+
         pool
     }
 

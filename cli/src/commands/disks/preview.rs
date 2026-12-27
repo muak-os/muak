@@ -19,6 +19,7 @@ const CHECK_COLUMNS: [&str; 3] = ["CHECK", "RESULT", "DETAIL"];
 pub(crate) fn print(response: &WipePreview, console: &Console) -> io::Result<()> {
     if let Some(disk) = response.disk.as_ref() {
         console.table(&fields_table(disk))?;
+
         if disk.partitions.is_empty() {
             console.line(Role::Muted, "No partitions")?;
         } else {

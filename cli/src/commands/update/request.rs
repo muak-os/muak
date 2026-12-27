@@ -83,6 +83,7 @@ pub(super) fn request_payload(
         Ok(cfg) => {
             cfg.validate_for_update(installed)
                 .with_context(|| format!("config rejected: '{}'", path.display()))?;
+
             None
         }
         Err(error) => Some(format!(

@@ -33,6 +33,7 @@ pub(crate) async fn prepare(
         Ok(update_id) => Ok(update_id),
         Err(error) => {
             failure::record(&inputs.version, author, &error);
+
             Err(error)
         }
     }
@@ -67,6 +68,7 @@ async fn prepare_inner(
     let requested_secureboot = inputs.secureboot;
     if new_config.is_some() && requested_secureboot {
         let state = ::secureboot::query::read(&firmware::system()).unwrap_or_default();
+
         if !state.enabled && !state.setup_mode {
             bail!(
                 "Firmware is not in Setup Mode, cannot enroll Secure Boot keys. \

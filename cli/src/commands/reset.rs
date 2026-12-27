@@ -75,6 +75,7 @@ pub(crate) async fn handle(
     if let Err(error) = client.call_empty(request, REQUEST_TIMEOUT).await {
         steps.fail("Factory reset failed");
         let _finish_result = steps.finish();
+
         return Err(error).context("Failed to send factory reset request");
     }
 
@@ -97,6 +98,7 @@ pub(crate) async fn handle(
 
 async fn config_installed(client: &mut Client) -> Result<bool> {
     let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
+
     match client.call::<Document>(request, REQUEST_TIMEOUT).await {
         Ok(_document) => Ok(true),
         Err(error) if error.code() == Code::NotInstalled => Ok(false),
@@ -311,6 +313,7 @@ mod tests {
 
     fn reset_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("GET", "/v1/config") => ready(api_http::json_response(
                 StatusCode::OK,
@@ -331,6 +334,7 @@ mod tests {
 
     fn uninstalled_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("GET", "/v1/config") => ready(Err(ApiError::not_installed("not installed"))),
             (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
@@ -377,6 +381,7 @@ mod tests {
         request: Request<Incoming>,
     ) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("POST", "/v1/reset") => ready(Err(ApiError::internal("reset failed"))),
             (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),

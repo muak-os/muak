@@ -14,6 +14,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Fetches the server version string over HTTP/2 JSON.
 pub(crate) async fn fetch_server(client: &mut Client) -> Option<String> {
     let request = api_http::client::empty_request(Method::Get, "/v1/version").ok()?;
+
     client
         .call::<api::version::Info>(request, REQUEST_TIMEOUT)
         .await
@@ -103,6 +104,7 @@ mod tests {
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/version" {
             return ready(Err(ApiError::invalid_request("unexpected request")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &api::version::Info {

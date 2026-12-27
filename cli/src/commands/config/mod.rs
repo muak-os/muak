@@ -50,6 +50,7 @@ async fn generate(client: &mut Client, console: &Console) -> Result<()> {
     let Document { config } = client.call(request, REQUEST_TIMEOUT).await?;
 
     console.write(&config)?;
+
     Ok(())
 }
 
@@ -112,6 +113,7 @@ mod tests {
             ("GET", "/v1/config/snapshots/update-1") => "snapshot = true",
             _ => return ready(Err(ApiError::invalid_request("unexpected request"))),
         };
+
         ready(api_http::json_response(
             StatusCode::OK,
             &Document {

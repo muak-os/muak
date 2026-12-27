@@ -50,6 +50,7 @@ async fn requests(client: &mut Client, console: &Console) -> Result<()> {
 
     if csrs.is_empty() {
         console.line(Role::Info, "No pending authentication requests.")?;
+
         return Ok(());
     }
 
@@ -185,6 +186,7 @@ async fn list(client: &mut Client, console: &Console) -> Result<()> {
             "\n{} revoked certificate(s):\n",
             console.paint(&count, Role::Negative)
         ))?;
+
         for fp in &inner.revoked_fingerprints {
             let display_fp = short_fingerprint(fp);
             console.write(&format!("  {}\n", console.paint(display_fp, Role::Muted)))?;
@@ -211,6 +213,7 @@ where
     match matching.len() {
         0 => {
             console.error(&format!("No entry matches '{prefix}'"))?;
+
             Ok(None)
         }
         1 => Ok(matching.first().map(|item| key(item).to_owned())),
@@ -221,6 +224,7 @@ where
             for item in matching {
                 console.line(Role::Info, &format!("  {}", key(item)))?;
             }
+
             Ok(None)
         }
     }
@@ -246,6 +250,7 @@ mod tests {
 
     fn map_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("POST", "/v1/auth/csrs") => ready(api_http::json_response(
                 StatusCode::CREATED,

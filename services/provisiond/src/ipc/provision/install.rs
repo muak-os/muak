@@ -43,6 +43,7 @@ pub(crate) async fn run(req: Request<Incoming>) -> Result<Response<Body>, ApiErr
             if succeeded {
                 power::reboot(1);
             }
+
             event
         },
     );

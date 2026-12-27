@@ -270,6 +270,7 @@ mod tests {
             .await
             .unwrap_or_default();
         server.abort();
+
         (status, body)
     }
 
@@ -290,6 +291,7 @@ mod tests {
     ) -> Vec<u8> {
         let (status, body) = call(installed, request).await;
         assert_eq!(status, expected_status);
+
         body
     }
 

@@ -35,6 +35,7 @@ async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<(
 
     if entries.is_empty() {
         console.line(Role::Muted, "No rollback history found.")?;
+
         return Ok(());
     }
 
@@ -77,6 +78,7 @@ mod tests {
         {
             return ready(Err(ApiError::invalid_request("unexpected request")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &Rollback {

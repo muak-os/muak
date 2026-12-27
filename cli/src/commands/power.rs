@@ -24,6 +24,7 @@ pub(crate) async fn reboot(client: &mut Client, console: &Console) -> Result<()>
         Err(error) => {
             steps.fail("Reboot request failed");
             let _finish_result = steps.finish();
+
             return Err(error).context("Failed to send reboot request");
         }
     }
@@ -48,6 +49,7 @@ pub(crate) async fn shutdown(client: &mut Client, console: &Console, yes: bool) 
         Err(error) => {
             steps.fail("Shutdown request failed");
             let _finish_result = steps.finish();
+
             return Err(error).context("Failed to send shutdown request");
         }
     }
@@ -77,6 +79,7 @@ mod tests {
         if !expected {
             return ready(Err(ApiError::invalid_request("unexpected request")));
         }
+
         ready(Ok(api_http::no_content()))
     }
 

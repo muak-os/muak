@@ -26,6 +26,7 @@ pub(crate) async fn wait(session: &Session, steps: &Steps) -> Result<()> {
     loop {
         if start.elapsed() > WAIT_TIMEOUT {
             steps.fail("Timed out waiting for system to come back online");
+
             return Err(anyhow::anyhow!(
                 "The installation completed but the system did not respond within 5 minutes.\n\
                  Please check the system manually to verify it booted correctly."
@@ -34,6 +35,7 @@ pub(crate) async fn wait(session: &Session, steps: &Steps) -> Result<()> {
 
         if poll_config(session).await {
             steps.complete("System is back online. Installation verified successfully!");
+
             return Ok(());
         }
 
@@ -53,6 +55,7 @@ async fn fetch_config(client: &mut Client) -> Result<Document, api::error::ApiEr
     let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
     let response = tokio::time::timeout(POLL_TIMEOUT, async {
         let response = client.send(request).await?;
+
         api_http::expect_json::<Document>(response).await
     })
     .await
@@ -80,6 +83,7 @@ mod tests {
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/config" {
             return ready(Err(ApiError::invalid_request("unexpected request")));
         }
+
         ready(api_http::json_response(
             StatusCode::OK,
             &Document {

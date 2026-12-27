@@ -89,6 +89,7 @@ pub(crate) async fn handle(client: &mut Client, args: Args, console: &Console) -
         Ok(response) => {
             let message = response.message;
             console.success(&message)?;
+
             Ok(())
         }
         Err(error) => Err(execute_error(error)),
@@ -112,10 +113,12 @@ async fn request_preview(
         "/v1/disk-wipes"
     };
     let request = api_http::client::json_request(HttpMethod::Post, path, &request_body)?;
+
     if dry_run {
         Ok(client.call(request, REQUEST_TIMEOUT).await?)
     } else {
         let response: WipeResult = client.call(request, REQUEST_TIMEOUT).await?;
+
         Ok(WipePreview {
             message: response.message,
             disk: None,
@@ -228,6 +231,7 @@ mod tests {
 
     fn preview_fail_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("POST", "/v1/disk-wipes/preview") => ready(api_http::json_response(
                 StatusCode::OK,
@@ -241,6 +245,7 @@ mod tests {
         request: Request<Incoming>,
     ) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("POST", "/v1/disk-wipes/preview") => ready(api_http::json_response(
                 StatusCode::OK,
@@ -253,6 +258,7 @@ mod tests {
 
     fn execute_ok_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
+
         match (parts.method.as_str(), parts.uri.path()) {
             ("POST", "/v1/disk-wipes/preview") => ready(api_http::json_response(
                 StatusCode::OK,

@@ -38,6 +38,7 @@ pub(crate) fn single<T: Serialize>(event: &T) -> Response<Body> {
     if let Some(line) = encode(event) {
         let _sent = line_tx.try_send(line);
     }
+
     api_http::ndjson_response(line_rx)
 }
 
@@ -51,6 +52,7 @@ async fn pump<T: Serialize>(mut events: mpsc::Receiver<T>, lines: mpsc::Sender<B
         let Some(line) = encode(&event) else {
             break;
         };
+
         if lines.send(line).await.is_err() {
             break;
         }
@@ -61,10 +63,12 @@ fn encode<T: Serialize>(event: &T) -> Option<Bytes> {
     match serde_json::to_vec(event) {
         Ok(mut bytes) => {
             bytes.push(b'\n');
+
             Some(Bytes::from(bytes))
         }
         Err(error) => {
             kmsg::error!("Failed to serialize progress event: {error}");
+
             None
         }
     }
@@ -181,8 +185,10 @@ mod tests {
         response: Response<Body>,
     ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
         let slot = Arc::new(Mutex::new(Some(response)));
+
         move |_request: Request<Incoming>| {
             let response = slot.lock().expect("lock").take().expect("one request");
+
             ready(Ok(response))
         }
     }
@@ -207,6 +213,7 @@ mod tests {
         let second = lines.next::<T>().await.expect("decode second");
         let end = lines.next::<T>().await.expect("decode end");
         server.abort();
+
         first.into_iter().chain(second).chain(end).collect()
     }
 
