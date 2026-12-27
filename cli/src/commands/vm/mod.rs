@@ -1,9 +1,9 @@
 //! Virtual machine management commands.
 
-mod create;
-mod lifecycle;
-mod list;
-mod logs;
+pub mod create;
+pub mod lifecycle;
+pub mod list;
+pub mod logs;
 mod spec;
 
 use core::time::Duration;
@@ -13,7 +13,7 @@ use api_http::client::Client;
 use clap::Subcommand;
 use tui::console::Console;
 
-use self::spec::VmSpec;
+use self::create::VmSpec;
 
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 

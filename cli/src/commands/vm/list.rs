@@ -10,7 +10,11 @@ use super::REQUEST_TIMEOUT;
 use crate::format::{display, time};
 
 /// Lists all VMs.
-pub(super) async fn handle(client: &mut Client, console: &Console) -> Result<()> {
+///
+/// # Errors
+///
+/// Returns an error when the API request or output rendering fails.
+pub async fn handle(client: &mut Client, console: &Console) -> Result<()> {
     let request = api_http::client::empty_request(Method::Get, "/v1/vms")?;
     let List { vms } = client.call(request, REQUEST_TIMEOUT).await?;
 
@@ -84,18 +88,13 @@ fn pid_text(pid: i32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use api::error::{ApiError, Code};
-    use api::vm::{Config, Disk, DiskUsage, Hypervisor, Info, List, State};
-    use api_http::body::Body;
-    use hyper::body::Incoming;
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tui::output::Flags;
+    use api::vm::{Config, Disk, DiskUsage, Hypervisor, Info, State};
     use tui::screen::ansi::Ansi;
     use tui::size::Size;
     use tui::style::Theme;
+    use tui::table::Table;
 
-    use super::*;
+    use super::vm_row;
 
     fn sample_info() -> Info {
         Info {
@@ -127,31 +126,6 @@ mod tests {
                 usage_percent: 10.0,
             }),
         }
-    }
-
-    async fn list_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        if request.method().as_str() != "GET" || request.uri().path() != "/v1/vms" {
-            return Err(ApiError::invalid_request("unexpected request"));
-        }
-
-        api_http::json::response(
-            StatusCode::OK,
-            &List {
-                vms: vec![sample_info()],
-            },
-        )
-    }
-
-    async fn empty_list_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        if request.method().as_str() != "GET" || request.uri().path() != "/v1/vms" {
-            return Err(ApiError::invalid_request("unexpected request"));
-        }
-
-        api_http::json::response(StatusCode::OK, &List { vms: Vec::new() })
-    }
-
-    async fn failing_handler(_request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        Err(ApiError::internal("backend failure"))
     }
 
     fn render_row(info: &Info) -> String {
@@ -198,56 +172,5 @@ mod tests {
                 )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn list_renders_typed_vms() {
-        // ARRANGE
-        let server = MockHttpServer::start(list_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let result = handle(&mut client, &console).await;
-
-        // ASSERT
-        result.expect("list should succeed");
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn list_handles_no_vms() {
-        // ARRANGE
-        let server = MockHttpServer::start(empty_list_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let result = handle(&mut client, &console).await;
-
-        // ASSERT
-        result.expect("empty list should succeed");
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn list_propagates_api_errors() {
-        // ARRANGE
-        let server = MockHttpServer::start(failing_handler).expect("start mock server");
-        let mut client = server.connect().await.expect("connect mock server");
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let error = handle(&mut client, &console)
-            .await
-            .expect_err("backend failure must fail");
-
-        // ASSERT
-        let api_error = error
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<ApiError>())
-            .expect("context-wrapped API error");
-        assert_eq!(api_error.code(), Code::Internal);
-        server.shutdown().await;
     }
 }

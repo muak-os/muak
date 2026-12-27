@@ -4,18 +4,7 @@ use anyhow::Result;
 use api::vm::{Config, Disk, Hypervisor};
 use tui::console::Console;
 
-/// Parameters for creating a new VM.
-pub(super) struct VmSpec {
-    pub name: String,
-    pub cmdline: Option<String>,
-    pub kernel: Option<String>,
-    pub initrd: Option<String>,
-    pub vmm: String,
-    pub cpus: u32,
-    pub memory: u64,
-    pub disk: Vec<String>,
-    pub disk_size: u64,
-}
+use super::create::VmSpec;
 
 /// Validates the kernel file exists and returns its path.
 pub(super) fn validate_kernel(kernel: Option<&str>) -> Result<String> {
