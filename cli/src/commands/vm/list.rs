@@ -18,6 +18,7 @@ pub(super) async fn handle(client: &mut Client, console: &Console) -> Result<()>
 
     if vms.is_empty() {
         console.line(Role::Warn, "No VMs")?;
+
         return Ok(());
     }
 
@@ -133,6 +134,7 @@ mod tests {
         if request.method().as_str() != "GET" || request.uri().path() != "/v1/vms" {
             return Err(ApiError::invalid_request("unexpected request"));
         }
+
         api_http::json_response(
             StatusCode::OK,
             &List {
@@ -145,6 +147,7 @@ mod tests {
         if request.method().as_str() != "GET" || request.uri().path() != "/v1/vms" {
             return Err(ApiError::invalid_request("unexpected request"));
         }
+
         api_http::json_response(StatusCode::OK, &List { vms: Vec::new() })
     }
 
@@ -182,6 +185,7 @@ mod tests {
                     pid,
                     ..sample_info()
                 };
+
                 render_row(&info)
             })
             .collect();

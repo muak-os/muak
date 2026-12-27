@@ -40,6 +40,7 @@ mod tests {
         {
             return Err(ApiError::invalid_request("unexpected request"));
         }
+
         api_http::json_response(
             StatusCode::OK,
             &SerialLog {

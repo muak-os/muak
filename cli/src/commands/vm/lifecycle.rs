@@ -74,6 +74,7 @@ mod tests {
     async fn lifecycle_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let method = request.method().as_str().to_owned();
         let path = request.uri().path().to_owned();
+
         match (method.as_str(), path.as_str()) {
             ("POST", "/v1/vms/vm-1/start") | ("DELETE", "/v1/vms/vm-1") => {
                 Ok(api_http::no_content())
@@ -81,6 +82,7 @@ mod tests {
             ("POST", "/v1/vms/vm-1/stop") => {
                 let stop: StopRequest = api_http::read_json(request).await?;
                 validate_stop(&stop)?;
+
                 Ok(api_http::no_content())
             }
             _ => Err(ApiError::invalid_request("unexpected request")),

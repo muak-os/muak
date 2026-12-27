@@ -77,6 +77,7 @@ mod tests {
 
     async fn connect_client(connector: Connector) -> Client {
         let stream = connector.connect().await.expect("TLS connect");
+
         client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
@@ -85,6 +86,7 @@ mod tests {
     async fn http_client(addr: &str) -> Client {
         let connector =
             Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+
         connect_client(connector).await
     }
 
@@ -156,6 +158,7 @@ mod tests {
         if create.config.name != "vm-one" {
             return Err(ApiError::invalid_request("unexpected config"));
         }
+
         api_http::json_response(
             StatusCode::CREATED,
             &CreateResponse {
@@ -175,6 +178,7 @@ mod tests {
         let response = UploadResponse {
             path: format!("{content_type}|{}", String::from_utf8_lossy(&bytes)),
         };
+
         api_http::json_response(StatusCode::CREATED, &response)
     }
 
@@ -182,9 +186,11 @@ mod tests {
         let method = request.method().as_str().to_owned();
         let path = request.uri().path().to_owned();
         let query = request.uri().query().map(str::to_owned);
+
         match (method.as_str(), path.as_str()) {
             ("POST", "/v1/vms") => {
                 let create: CreateRequest = api_http::read_json(request).await?;
+
                 create_response(&create)
             }
             ("GET", "/v1/vms/vm-1") => api_http::json_response(StatusCode::OK, &sample_info()),
@@ -212,6 +218,7 @@ mod tests {
     async fn no_content_backend(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let method = request.method().as_str();
         let path = request.uri().path();
+
         match (method, path) {
             ("POST", "/v1/vms/vm-1/start" | "/v1/vms/vm-1/stop" | "/v1/vms")
             | ("DELETE", "/v1/vms/vm-1")

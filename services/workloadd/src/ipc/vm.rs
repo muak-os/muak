@@ -160,11 +160,13 @@ mod tests {
             .await
             .unwrap_or_default();
         server.abort();
+
         (status, body)
     }
 
     fn channel_handle(root: PathBuf) -> (VmHandle, mpsc::Receiver<VmCommand>) {
         let (tx, rx) = mpsc::channel(8);
+
         (VmHandle::new(tx, root), rx)
     }
 

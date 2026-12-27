@@ -33,6 +33,7 @@ pub(super) fn validate_initrd(initrd: Option<&str>) -> Result<()> {
     {
         return Err(anyhow::anyhow!("initrd file not found: {path}"));
     }
+
     Ok(())
 }
 
@@ -43,6 +44,7 @@ pub(super) fn validate_disks(disks: &[String]) -> Result<()> {
             return Err(anyhow::anyhow!("disk file not found: {disk_path}"));
         }
     }
+
     Ok(())
 }
 
@@ -54,6 +56,7 @@ pub(super) fn parse_hypervisor(vmm: &str, console: &Console) -> Hypervisor {
         "qemu" | "kvm" => Hypervisor::Qemu,
         other => {
             drop(console.warn(&format!("Unknown hypervisor '{other}', defaulting to QEMU")));
+
             Hypervisor::Qemu
         }
     }
@@ -66,6 +69,7 @@ pub(super) fn build_disk_configs(disks: &[String]) -> Vec<Disk> {
         .enumerate()
         .map(|(i, path)| {
             let readonly = path.to_lowercase().ends_with(".iso");
+
             Disk {
                 path: format!("disk{i}"),
                 readonly,

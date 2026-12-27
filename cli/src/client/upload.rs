@@ -74,6 +74,7 @@ mod tests {
     fn upload_file() -> NamedTempFile {
         let mut file = NamedTempFile::new().expect("temp file");
         std::io::Write::write_all(&mut file, FILE_BYTES).expect("write temp file");
+
         file
     }
 
@@ -100,6 +101,7 @@ mod tests {
         if body != FILE_BYTES {
             return Err(ApiError::invalid_request("unexpected raw upload body"));
         }
+
         api_http::json_response(
             StatusCode::CREATED,
             &UploadResponse {
@@ -110,6 +112,7 @@ mod tests {
 
     async fn error_handler(request: Request<Incoming>) -> Result<Response<ResponseBody>, ApiError> {
         let _body = api_http::upload::read_body(request.into_body(), 1024).await?;
+
         Err(ApiError::not_found("VM directory not found"))
     }
 

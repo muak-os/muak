@@ -325,6 +325,7 @@ fn generate_rust_code(methods: &[RpcMethod]) -> Result<String, FmtError> {
              /// Methods that require no auth in maintenance mode but need a permission when installed.\n\
              #[cfg(test)]\npub const MAINTENANCE_METHODS: &[&str] = &[];\n",
         );
+
         return Ok(code);
     }
 

@@ -256,6 +256,7 @@ impl VmActor {
 
     async fn auto_restart_vm(&mut self, vm_id: &str) {
         println!("Auto-restarting VM {vm_id}");
+
         if let Err(e) = self.handle_start(vm_id).await {
             eprintln!("Failed to auto-restart VM {vm_id}: {e}");
         }
@@ -327,6 +328,7 @@ impl VmActor {
         );
         if let Err(error) = tap::setup(&self.runtime, &tap_name, &self.bridge_name).await {
             entry.state = State::Created;
+
             return Err(error.into());
         }
 
@@ -385,11 +387,13 @@ impl VmActor {
                 save_vm(vm_id, &entry.to_persisted())?;
 
                 println!("VM {} started with PID {}", entry.config.name, process.pid);
+
                 Ok(())
             }
             Err(e) => {
                 eprintln!("Failed to start VM {}: {}", entry.config.name, e);
                 reset_after_failed_start(entry, vm_id).await?;
+
                 Err(e.into())
             }
         }
@@ -419,6 +423,7 @@ impl VmActor {
             entry.pid = None;
             save_vm(vm_id, &entry.to_persisted())?;
             tap::remove(&tap_name).await;
+
             return Ok(());
         }
 
@@ -512,6 +517,7 @@ impl VmActor {
             let start = lines
                 .len()
                 .saturating_sub(usize::try_from(tail_lines).unwrap_or(0));
+
             Ok(lines.get(start..).unwrap_or_default().join("\n"))
         } else {
             Ok(content)
@@ -555,6 +561,7 @@ fn reset_if_running(
     }
     entry.state = State::Stopped;
     entry.tap_device = None;
+
     if auto_restart {
         pending_restarts.push(vm_id.to_owned());
         println!("VM {} was running, will restart", entry.config.name);
@@ -582,6 +589,7 @@ fn resolve_boot_asset(vm_data_dir: &Path, convention_name: &str) -> Result<PathB
 
 fn delete_orphaned_disk(vm_id: &str, workload_dir: &str) {
     kmsg::warn!(@ "workloadd", "Cleaning up orphaned disk: {}", vm_id);
+
     if let Err(e) = delete(vm_id, workload_dir) {
         kmsg::error!(@ "workloadd", "Failed to delete orphaned disk {}: {}", vm_id, e);
     }

@@ -75,6 +75,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         listener,
         move |request: hyper::Request<hyper::body::Incoming>| {
             let handle = request_handle.clone();
+
             async move { ipc::handle_request(&handle, request).await }
         },
         signal::shutdown(),
@@ -93,6 +94,7 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     if let Err(e) = server.await {
         kmsg::error!("Server error: {}", e.message());
+
         return Err(e.into());
     }
 

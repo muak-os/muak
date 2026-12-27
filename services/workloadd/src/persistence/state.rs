@@ -55,6 +55,7 @@ fn load_vms_from_dir(dir: &Path) -> Result<HashMap<String, VmPersisted>> {
         let Some(file_stem) = path.file_stem().and_then(|os_str| os_str.to_str()) else {
             continue;
         };
+
         match load_vm_from_path(&path) {
             Ok(vm) => {
                 vms.insert(file_stem.to_owned(), vm);
@@ -74,6 +75,7 @@ fn load_vm_from_path(path: &Path) -> Result<VmPersisted> {
 
 pub(crate) fn save_vm(vm_id: &str, vm: &VmPersisted) -> Result<()> {
     let path = Path::new(VMS_DIR).join(format!("{vm_id}.json"));
+
     save_vm_to_path(&path, vm)
 }
 

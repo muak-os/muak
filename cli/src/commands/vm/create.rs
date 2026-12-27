@@ -43,6 +43,7 @@ pub(super) async fn handle(client: &mut Client, args: VmSpec, console: &Console)
         steps.fail(format!("Upload failed: {e}"));
         let _finish_result = steps.finish();
         cleanup_vm(client, &vm_id, console).await;
+
         return Err(e);
     }
 
@@ -50,10 +51,12 @@ pub(super) async fn handle(client: &mut Client, args: VmSpec, console: &Console)
         steps.fail(format!("Start failed: {e}"));
         let _finish_result = steps.finish();
         cleanup_vm(client, &vm_id, console).await;
+
         return Err(e);
     }
 
     steps.finish()?;
+
     Ok(())
 }
 
@@ -74,6 +77,7 @@ async fn provision(
         Err(error) => {
             let msg = format!("Error creating VM: {}", error.message());
             steps.fail(msg);
+
             return Err(error.into());
         }
     };
@@ -113,13 +117,16 @@ async fn upload_kernel(
     steps: &Steps,
 ) -> Result<()> {
     steps.start(format!("Uploading kernel: {kernel}"));
+
     match upload(client, kernel, vm_id, Some("kernel")).await {
         Ok(remote_path) => {
             steps.complete(format!("Uploaded kernel to: {remote_path}"));
+
             Ok(())
         }
         Err(e) => {
             steps.fail(format!("Error uploading kernel: {e}"));
+
             Err(e)
         }
     }
@@ -133,13 +140,16 @@ async fn upload_initrd(
     steps: &Steps,
 ) -> Result<()> {
     steps.start(format!("Uploading initrd: {initrd_path}"));
+
     match upload(client, initrd_path, vm_id, Some("initrd")).await {
         Ok(remote_path) => {
             steps.complete(format!("Uploaded initrd to: {remote_path}"));
+
             Ok(())
         }
         Err(e) => {
             steps.fail(format!("Error uploading initrd: {e}"));
+
             Err(e)
         }
     }
@@ -155,16 +165,19 @@ async fn upload_disks(
     for (i, disk_path) in disks.iter().enumerate() {
         let target_name = format!("disk{i}");
         steps.start(format!("Uploading disk: {disk_path}"));
+
         match upload(client, disk_path, vm_id, Some(&target_name)).await {
             Ok(remote_path) => {
                 steps.complete(format!("Uploaded disk to: {remote_path}"));
             }
             Err(e) => {
                 steps.fail(format!("Error uploading disk: {e}"));
+
                 return Err(e);
             }
         }
     }
+
     Ok(())
 }
 
@@ -174,14 +187,17 @@ async fn start_vm(client: &mut Client, vm_id: &str, steps: &Steps) -> Result<()>
 
     let path = format!("/v1/vms/{vm_id}/start");
     let request = api_http::client::empty_request(Method::Post, &path)?;
+
     match client.call_empty(request, CREATE_TIMEOUT).await {
         Ok(()) => {
             steps.complete(format!("Started VM: {vm_id}"));
+
             Ok(())
         }
         Err(error) => {
             let msg = format!("Error starting VM: {}", error.message());
             steps.fail(msg);
+
             Err(error.into())
         }
     }
@@ -194,6 +210,7 @@ async fn cleanup_vm(client: &mut Client, vm_id: &str, console: &Console) {
         Ok(request) => client.call_empty(request, REQUEST_TIMEOUT).await,
         Err(error) => Err(error),
     };
+
     if let Err(error) = result {
         drop(console.warn(&format!("Failed to clean up VM: {error}")));
     }
@@ -219,6 +236,7 @@ mod tests {
     fn kernel_file() -> NamedTempFile {
         let mut file = NamedTempFile::new().expect("temp kernel");
         std::io::Write::write_all(&mut file, KERNEL_BYTES).expect("write kernel");
+
         file
     }
 
@@ -242,10 +260,12 @@ mod tests {
         let method = request.method().as_str().to_owned();
         let path = request.uri().path().to_owned();
         let query = request.uri().query().map(str::to_owned);
+
         match (method.as_str(), path.as_str()) {
             ("POST", "/v1/vms") => {
                 let create: CreateRequest = api_http::read_json(request).await?;
                 validate_create(&create)?;
+
                 api_http::json_response(
                     StatusCode::CREATED,
                     &CreateResponse {
@@ -256,6 +276,7 @@ mod tests {
             ("PUT", "/v1/vms/vm-1/files") if query.as_deref() == Some("filename=kernel") => {
                 let body = api_http::upload::read_body(request.into_body(), 1024).await?;
                 validate_kernel_bytes(&body)?;
+
                 api_http::json_response(
                     StatusCode::CREATED,
                     &UploadResponse {

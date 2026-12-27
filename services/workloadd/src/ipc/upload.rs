@@ -20,6 +20,7 @@ pub(super) async fn upload_with_limit(
     ensure_content_type(&req)?;
     ensure_vm_dir(handle, &vm_id)?;
     let body = api_http::upload::read_body(req.into_body(), limit).await;
+
     store_upload(handle, &vm_id, &safe, body).await
 }
 
@@ -47,6 +48,7 @@ fn filename(query: &Query) -> Result<String, ApiError> {
     if safe.is_empty() || safe == "." || safe == ".." {
         return Err(ApiError::invalid_request("invalid filename"));
     }
+
     Ok(safe)
 }
 
@@ -65,6 +67,7 @@ fn ensure_content_type(req: &Request<Incoming>) -> Result<(), ApiError> {
             "expected application/octet-stream",
         ));
     }
+
     Ok(())
 }
 
@@ -72,6 +75,7 @@ fn ensure_vm_dir(handle: &VmHandle, vm_id: &str) -> Result<(), ApiError> {
     if !handle.workload_dir().join(vm_id).exists() {
         return Err(ApiError::not_found("VM directory not found"));
     }
+
     Ok(())
 }
 
@@ -122,16 +126,19 @@ mod tests {
             .await
             .unwrap_or_default();
         server.abort();
+
         (status, body)
     }
 
     async fn actor_handle(root: &Path) -> VmHandle {
         let runtime = net_runtime_tokio::Tokio::new().expect("runtime");
+
         crate::actor::start_vm(runtime, "br0".to_owned(), true, false, root.to_path_buf()).await
     }
 
     fn dummy_handle(root: PathBuf) -> (VmHandle, mpsc::Receiver<VmCommand>) {
         let (tx, rx) = mpsc::channel(1);
+
         (VmHandle::new(tx, root), rx)
     }
 
@@ -428,6 +435,7 @@ mod tests {
             .map(Response::status)
             .map_err(ApiError::code);
         let _sent = result_tx.send(outcome).await;
+
         result
     }
 
@@ -442,6 +450,7 @@ mod tests {
         let handler = move |req: Request<Incoming>| {
             let handle = handler_handle.clone();
             let result_tx = result_tx.clone();
+
             handle_and_record(handle, req, limit, result_tx)
         };
         let server = tokio::spawn(async move {
@@ -456,6 +465,7 @@ mod tests {
             .expect("handler timed out")
             .expect("handler result");
         server.abort();
+
         outcome
     }
 
