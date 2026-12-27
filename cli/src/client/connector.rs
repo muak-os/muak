@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::error::ApiError;
-use api_http::Client;
+use api_http::client::Client;
 use config::user::ServerContext;
 use tls_client::client::{Connector, Stream};
 use tls_client::tofu::State;
@@ -104,7 +104,7 @@ mod tests {
 
     use api::error::ApiError;
     use api::version::Info;
-    use api_http::Body;
+    use api_http::body::Body;
     use config::user::ServerContext;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
@@ -116,7 +116,7 @@ mod tests {
     use super::CONNECT_TIMEOUT;
 
     fn ok_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Info {
                 version: "test".to_owned(),
