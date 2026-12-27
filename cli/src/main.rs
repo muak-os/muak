@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use anyhow::Error as AnyhowError;
 use api::log::Level;
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use commands::Failure;
 use commands::auth::Action as AuthAction;
 use commands::config::Action as ConfigAction;
@@ -51,7 +51,7 @@ pub struct Cli {
 }
 
 /// Global output flags shared by every subcommand.
-#[derive(clap::Args, Clone, Copy, Debug)]
+#[derive(Args, Clone, Copy, Debug)]
 pub struct OutputFlags {
     /// Suppress progress and decorative success lines.
     #[arg(long, global = true, conflicts_with = "verbose")]

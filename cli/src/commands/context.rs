@@ -3,12 +3,13 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use clap::Subcommand;
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 use tui::style::Role;
 
 /// Context subcommands.
-#[derive(clap::Subcommand)]
+#[derive(Subcommand)]
 pub enum Action {
     List,
     Use {

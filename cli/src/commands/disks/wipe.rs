@@ -1,6 +1,7 @@
 //! Guarded wipe of a whole disk.
 
 use anyhow::Result;
+use clap::{Args as ClapArgs, ValueEnum};
 use tonic::transport::Channel;
 use tui::console::Console;
 use tui::style::Role;
@@ -13,7 +14,7 @@ use crate::client::provision_service::{
 use crate::commands::{Failure, consent};
 
 /// Wipe method selected on the command line.
-#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Method {
     /// Zero the head and tail of the disk.
     #[default]
@@ -23,7 +24,7 @@ pub enum Method {
 }
 
 /// Arguments of the wipe subcommand.
-#[derive(clap::Args)]
+#[derive(ClapArgs)]
 pub struct Args {
     /// Kernel name (sda) or device path (/dev/sda).
     pub id: String,

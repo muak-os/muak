@@ -6,6 +6,7 @@ use anyhow::Result;
 use api::route::Method;
 use api::service::{List, State};
 use api_http::Client;
+use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
@@ -15,7 +16,7 @@ const COLUMNS: [&str; 6] = ["SERVICE", "STATE", "HEALTH", "PID", "RESTARTS", "ME
 const ABSENT: &str = "-";
 
 /// Service subcommands.
-#[derive(clap::Subcommand)]
+#[derive(Subcommand)]
 pub enum Action {
     /// Lists every supervised service.
     List,
