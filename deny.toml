@@ -13,7 +13,6 @@ ignore = [
 [licenses]
 confidence-threshold = 0.9
 allow = [
-    "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "CDLA-Permissive-2.0",
@@ -22,6 +21,13 @@ allow = [
     "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
+]
+exceptions = [
+    { allow = ["Apache-2.0"], crate = "flagset" },
+    # Will be replaced by either `graviola` or `rustls-rustcrypto`
+    { allow = ["Apache-2.0"], crate = "ring" },
+    # See https://github.com/Actyx/sync_wrapper/issues/18
+    { allow = ["Apache-2.0"], crate = "sync_wrapper" },
 ]
 
 [bans]
