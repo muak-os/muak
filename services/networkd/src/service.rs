@@ -21,7 +21,7 @@ pub const DEGRADED_STATUS: &str = "Network degraded";
 /// Outcome of waiting for the network to become usable at startup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Readiness {
-    /// The network reached `Operational` or `Ready` within the timeout.
+    /// The network reached `Ready` within the timeout.
     Ready,
     /// The timeout elapsed while the network was still unavailable.
     Degraded,
@@ -185,19 +185,102 @@ impl<R: Runtime> Service<R> {
     }
 }
 
+// Operational means the uplink is resolved and provisioning is still in progress,
+// so only Ready reports a healthy configured network.
 const fn ready(state: net_supervisor::State) -> bool {
-    matches!(
-        state,
-        net_supervisor::State::Operational | net_supervisor::State::Ready
-    )
+    matches!(state, net_supervisor::State::Ready)
 }
 
 const fn status(state: net_supervisor::State) -> Option<(&'static str, Health)> {
     match state {
-        net_supervisor::State::Operational | net_supervisor::State::Ready => {
-            Some((READY_STATUS, Health::Healthy))
-        }
+        net_supervisor::State::Ready => Some((READY_STATUS, Health::Healthy)),
         net_supervisor::State::Degraded => Some((DEGRADED_STATUS, Health::Degraded)),
-        net_supervisor::State::Initializing | net_supervisor::State::Uninitialized => None,
+        net_supervisor::State::Uninitialized
+        | net_supervisor::State::Initializing
+        | net_supervisor::State::Operational => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+    use std::time::{Instant, SystemTime};
+
+    use granola_service::notify::{Health, Notifier};
+    use net_runtime::mock::Mock;
+
+    use super::{DEGRADED_STATUS, READY_STATUS, Readiness, Service, status};
+
+    #[test]
+    fn operational_has_no_reported_status() {
+        // ARRANGE
+        let cases = [
+            (net_supervisor::State::Uninitialized, None),
+            (net_supervisor::State::Initializing, None),
+            (net_supervisor::State::Operational, None),
+            (
+                net_supervisor::State::Ready,
+                Some((READY_STATUS, Health::Healthy)),
+            ),
+            (
+                net_supervisor::State::Degraded,
+                Some((DEGRADED_STATUS, Health::Degraded)),
+            ),
+        ];
+
+        // ACT / ASSERT
+        for (state, expected) in cases {
+            assert_eq!(status(state), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn report_after_operational_timeout_does_not_overwrite_degraded() {
+        // ARRANGE
+        let mock = Mock::new(Instant::now(), SystemTime::UNIX_EPOCH);
+        mock.set_link(netmodel::Link {
+            name: netmodel::Name::new("eth0").expect("valid name"),
+            id: netmodel::LinkId::new(2),
+            mac: mac::Mac::default(),
+            mtu: 1500,
+            admin: netmodel::LinkState::Up.admin(),
+            carrier: netmodel::LinkState::Up.carrier(),
+            kind: netmodel::LinkKind::Ethernet,
+            master: None,
+            bond: None,
+        });
+        let mut service = Service::new(mock, dhcp_config());
+        let notifier = Notifier::new("networkd").expect("notifier");
+
+        // ACT
+        service.start().await.expect("start");
+        let readiness = service
+            .wait_ready(Duration::ZERO)
+            .await
+            .expect("wait ready");
+        service.report(&notifier).expect("report");
+
+        // ASSERT
+        assert_eq!(readiness, Readiness::Degraded);
+        assert_eq!(service.reported, None);
+    }
+
+    fn dhcp_config() -> netmodel::Config {
+        netmodel::Config {
+            ipv6: false,
+            dns: Vec::new(),
+            interfaces: vec![netmodel::InterfaceConfig {
+                name: netmodel::Name::new("eth0").expect("valid name"),
+                kind: netmodel::InterfaceKind::Ethernet,
+                ipv4: Some(netmodel::Ipv4Config {
+                    dhcp: true,
+                    ..netmodel::Ipv4Config::default()
+                }),
+                ipv6: None,
+                bridge: None,
+                vlan: None,
+                bond: None,
+            }],
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! Feedback from interface controllers, links, and bridge topology.
 
-use crate::{Supervisor, dns, owner, provision, view};
+use crate::{State, Supervisor, dns, owner, provision, view};
 
 /// Stores a controller snapshot and reacts to an owner change.
 pub(crate) fn on_snapshot(
@@ -12,7 +12,8 @@ pub(crate) fn on_snapshot(
         .topology
         .snapshots
         .insert(*name, snapshot.clone());
-    if owner::owner(supervisor).is_none_or(|owner| owner != name) {
+    let is_owner = owner::owner(supervisor) == Some(name);
+    if !is_owner && !owner::is_configured_target(supervisor, name) {
         return;
     }
 
@@ -22,6 +23,7 @@ pub(crate) fn on_snapshot(
     }
     if !failed && view::is_configured(snapshot) && snapshot.link.has_carrier() {
         supervisor.state.ensure_operational();
+        supervisor.state.transition(State::Ready);
     }
     dns::flush(supervisor);
 }

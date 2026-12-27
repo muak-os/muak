@@ -167,6 +167,21 @@ fn bridge_on(port: &str) -> InterfaceConfig {
     }
 }
 
+fn unconfigured_bridge_on(port: &str) -> InterfaceConfig {
+    InterfaceConfig {
+        name: name("br0"),
+        kind: InterfaceKind::Bridge,
+        ipv4: None,
+        ipv6: None,
+        bridge: Some(BridgeConfig {
+            port: vec![name(port)],
+            stp: false,
+        }),
+        vlan: None,
+        bond: None,
+    }
+}
+
 fn vlan(label: &str, parent: &str, id: u16) -> InterfaceConfig {
     InterfaceConfig {
         name: name(label),
@@ -229,6 +244,20 @@ fn configured(link_state: LinkState) -> iface::Snapshot {
                 .expect("view within capacity"),
         )),
         v4_state: netmodel::MethodState::Bound,
+        v6: None,
+        v6_state: netmodel::MethodState::Stopped,
+        notices: Vec::new(),
+    }
+}
+
+fn acquiring(link_state: LinkState) -> iface::Snapshot {
+    iface::Snapshot {
+        link: link_state,
+        v4: Some(iface::V4View::Static(
+            ip_static::View::new(Ipv4Addr::new(10, 0, 0, 2), 24, None, &[])
+                .expect("view within capacity"),
+        )),
+        v4_state: netmodel::MethodState::Acquiring,
         v6: None,
         v6_state: netmodel::MethodState::Stopped,
         notices: Vec::new(),
@@ -364,7 +393,7 @@ fn initialize_discovers_then_probes_then_provisions() {
     assert_eq!(discover.first(), Some(&Seen::Discover));
     assert_eq!(probe, vec![Seen::Probe]);
     assert_eq!(supervisor.status().uplink, Some(name("eth0")));
-    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().state, State::Operational);
     assert_eq!(supervisor.status().owner, Some(name("eth0")));
     assert_eq!(
         provision.first(),
@@ -477,7 +506,7 @@ fn down_links_are_activated_before_the_carrier_probe() {
             Seen::Probe,
         ]
     );
-    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().state, State::Operational);
     assert_eq!(supervisor.status().uplink, Some(name("eth0")));
     assert!(provisioned.contains(&Seen::Configure {
         name: name("eth0"),
@@ -700,7 +729,287 @@ fn active_bridge_owner_reconciles_when_configured() {
 }
 
 #[test]
-fn configured_owner_recovers_operational() {
+fn late_link_added_after_ready_keeps_ready_bridge_uplink() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![bridge(), ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkReady {
+            name: name("br0"),
+            id: LinkId::new(5),
+            mac: Mac::default(),
+            mtu: 1500,
+            state: LinkState::Up,
+        },
+    );
+    run(
+        &mut supervisor,
+        now,
+        Input::Enslaved {
+            port: name("eth0"),
+            master: name("br0"),
+        },
+    );
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("br0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
+
+    // ACT
+    let eth_added = run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Added {
+            name: name("eth0"),
+            id: LinkId::new(2),
+            mac: Mac::default(),
+        }),
+    );
+    let observations = observed(&mut supervisor, now, Input::Links(&links));
+    let effects = run(&mut supervisor, now, Input::Poll);
+    let bridge_added = run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Added {
+            name: name("br0"),
+            id: LinkId::new(5),
+            mac: Mac::default(),
+        }),
+    );
+    let full = [
+        link("eth0", 2, LinkState::Up),
+        Link {
+            kind: LinkKind::Bridge,
+            ..link("br0", 5, LinkState::Up)
+        },
+    ];
+    let bridge_observations = observed(&mut supervisor, now, Input::Links(&full));
+    let bridge_effects = run(&mut supervisor, now, Input::Poll);
+
+    // ASSERT
+    assert_eq!(eth_added.first(), Some(&Seen::Discover));
+    assert_eq!(bridge_added.first(), Some(&Seen::Discover));
+    assert_eq!(transitions(&observations), Vec::new());
+    assert_eq!(transitions(&bridge_observations), Vec::new());
+    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().uplink, Some(name("eth0")));
+    let drained: Vec<Seen> = effects.into_iter().chain(bridge_effects).collect();
+    assert!(!drained.iter().any(|effect| matches!(
+        effect,
+        Seen::Configure { name: target, .. } if target == &name("br0")
+    )));
+    assert!(!drained.iter().any(|effect| matches!(
+        effect,
+        Seen::Link { .. } | Seen::Enslave { .. } | Seen::Probe
+    )));
+}
+
+#[test]
+fn repeat_provisioning_reconciles_an_active_interface() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+    assert_eq!(supervisor.status().state, State::Ready);
+    run(
+        &mut supervisor,
+        now,
+        Input::LinkEvent(netmodel::LinkEvent::Down {
+            name: name("eth0"),
+            id: LinkId::new(2),
+        }),
+    );
+    assert_eq!(supervisor.status().state, State::Degraded);
+
+    // ACT
+    let seen = run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Operational);
+    assert!(seen.contains(&Seen::Reconcile(name("eth0"))));
+    assert!(!seen.iter().any(|effect| matches!(
+        effect,
+        Seen::Configure { name: target, .. } if target == &name("eth0")
+    )));
+}
+
+#[test]
+fn carrier_probe_without_snapshot_is_operational_not_ready() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = Supervisor::new(config(vec![ethernet("auto", true)]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+
+    // ACT
+    run(&mut supervisor, now, Input::Carriers(&links));
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Operational);
+    assert_ne!(supervisor.status().state, State::Ready);
+}
+
+#[test]
+fn configured_snapshot_with_carrier_reaches_ready() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+    assert_eq!(supervisor.status().state, State::Operational);
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Ready);
+}
+
+#[test]
+fn vlan_with_the_only_configuration_reaches_ready() {
+    // ARRANGE
+    let links = [
+        Link {
+            kind: LinkKind::Bridge,
+            ..link("br0", 5, LinkState::Up)
+        },
+        Link {
+            master: Some(LinkId::new(5)),
+            ..link("eth0", 2, LinkState::Up)
+        },
+    ];
+    let mut supervisor = Supervisor::new(config(vec![
+        unconfigured_bridge_on("auto"),
+        vlan("br0.100", "br0", 100),
+    ]));
+    let now = Instant::now();
+    run(&mut supervisor, now, Input::Command(Command::Initialize));
+    run(&mut supervisor, now, Input::Links(&links));
+    run(&mut supervisor, now, Input::Carriers(&links));
+    run(
+        &mut supervisor,
+        now,
+        Input::Enslaved {
+            port: name("eth0"),
+            master: name("br0"),
+        },
+    );
+    assert_eq!(supervisor.status().state, State::Operational);
+    assert_eq!(supervisor.status().owner, Some(name("br0")));
+
+    // ACT
+    let observations = observed(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("br0.100"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().owner, Some(name("br0")));
+    assert!(transitions(&observations).contains(&(
+        net_observe::SupervisorState::Operational,
+        net_observe::SupervisorState::Ready,
+    )));
+}
+
+#[test]
+fn unconfigured_interface_snapshot_stays_operational() {
+    // ARRANGE
+    let links = [
+        link("eth0", 2, LinkState::Up),
+        link("eth1", 3, LinkState::Up),
+    ];
+    let mut supervisor = boot(vec![ethernet("eth0", true)], &links, &links);
+    let now = Instant::now();
+    assert_eq!(supervisor.status().state, State::Operational);
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth1"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Operational);
+}
+
+#[test]
+fn acquiring_owner_snapshot_stays_operational() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+    assert_eq!(supervisor.status().state, State::Operational);
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &acquiring(LinkState::Up),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Operational);
+}
+
+#[test]
+fn configured_snapshot_without_carrier_degrades() {
+    // ARRANGE
+    let links = [link("eth0", 2, LinkState::Up)];
+    let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
+    let now = Instant::now();
+
+    // ACT
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::NoCarrier),
+        },
+    );
+
+    // ASSERT
+    assert_eq!(supervisor.status().state, State::Degraded);
+}
+
+#[test]
+fn configured_owner_recovers_ready() {
     // ARRANGE
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
@@ -726,7 +1035,7 @@ fn configured_owner_recovers_operational() {
     );
 
     // ASSERT
-    assert_eq!(supervisor.status().state, State::Operational);
+    assert_eq!(supervisor.status().state, State::Ready);
 }
 
 #[test]
@@ -1125,6 +1434,15 @@ fn effect_failure_keeps_running_when_provisioned() {
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
     let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+    assert_eq!(supervisor.status().state, State::Ready);
 
     // ACT
     run(
@@ -1275,7 +1593,7 @@ fn existing_bridge_inventory_reaches_ready_after_feedback() {
     run(&mut supervisor, now, Input::Command(Command::Initialize));
     run(&mut supervisor, now, Input::Links(&links));
     run(&mut supervisor, now, Input::Carriers(&links));
-    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().state, State::Operational);
     assert_eq!(supervisor.status().uplink, Some(name("eth0")));
 
     // ACT
@@ -1287,8 +1605,17 @@ fn existing_bridge_inventory_reaches_ready_after_feedback() {
             master: name("br0"),
         },
     );
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("br0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
 
     // ASSERT
+    assert_eq!(supervisor.status().state, State::Ready);
     assert_eq!(supervisor.status().owner, Some(name("br0")));
     assert!(seen.contains(&Seen::Configure {
         name: name("br0"),
@@ -1492,7 +1819,7 @@ fn carrier_probe_records_the_uplink_change() {
 }
 
 #[test]
-fn carrier_probe_records_both_transitions_in_order() {
+fn provisioning_and_snapshot_record_both_transitions_in_order() {
     // ARRANGE
     let mut supervisor = Supervisor::new(config(vec![ethernet("auto", true)]));
     let now = Instant::now();
@@ -1501,7 +1828,15 @@ fn carrier_probe_records_both_transitions_in_order() {
     run(&mut supervisor, now, Input::Links(&links));
 
     // ACT
-    let observations = observed(&mut supervisor, now, Input::Carriers(&links));
+    let mut observations = observed(&mut supervisor, now, Input::Carriers(&links));
+    observations.extend(observed(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    ));
 
     // ASSERT
     assert_eq!(
@@ -1601,6 +1936,15 @@ fn shutdown_from_ready_records_the_reset() {
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
     let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
+    assert_eq!(supervisor.status().state, State::Ready);
 
     // ACT
     let observations = observed(&mut supervisor, now, Input::Command(Command::Shutdown));
@@ -1621,6 +1965,14 @@ fn reinitialize_from_ready_records_ready_to_initializing() {
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
     let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
     assert_eq!(supervisor.status().state, State::Ready);
 
     // ACT
@@ -2320,7 +2672,7 @@ fn bond_is_the_uplink_when_configured() {
 
     // ASSERT
     assert_eq!(status.uplink, Some(name("bond0")));
-    assert_eq!(status.state, State::Ready);
+    assert_eq!(status.state, State::Operational);
 }
 
 #[test]
@@ -2762,7 +3114,7 @@ fn bond_with_no_port_carrier_is_degraded() {
 }
 
 #[test]
-fn bond_with_one_port_up_is_operational() {
+fn bond_with_one_port_up_resolves_the_uplink() {
     // ARRANGE
     let links = [
         link("eno1", 2, LinkState::Up),
@@ -2789,8 +3141,8 @@ fn bond_with_one_port_up_is_operational() {
     assert_eq!(status.uplink, Some(name("bond0")));
     assert_eq!(
         status.state,
-        State::Ready,
-        "a single live port keeps the bond usable"
+        State::Operational,
+        "a single live port keeps the bond selected as the uplink"
     );
 }
 
@@ -2986,7 +3338,7 @@ fn declared_ethernet_is_the_uplink() {
 
     // ASSERT
     assert_eq!(supervisor.status().uplink, Some(name("eth1")));
-    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().state, State::Operational);
 }
 
 #[test]
@@ -3002,7 +3354,7 @@ fn auto_ethernet_resolves_to_the_single_carrier_link() {
 
     // ASSERT
     assert_eq!(supervisor.status().uplink, Some(name("eth0")));
-    assert_eq!(supervisor.status().state, State::Ready);
+    assert_eq!(supervisor.status().state, State::Operational);
 }
 
 #[test]
@@ -3075,6 +3427,14 @@ fn uplink_change_while_ready_degrades() {
     let initial = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![ethernet("auto", true)], &initial, &initial);
     let now = Instant::now();
+    run(
+        &mut supervisor,
+        now,
+        Input::InterfaceSnapshot {
+            name: name("eth0"),
+            snapshot: &configured(LinkState::Up),
+        },
+    );
     assert_eq!(supervisor.status().state, State::Ready);
     let inventory = [
         link("eth0", 2, LinkState::Up),
@@ -3090,7 +3450,7 @@ fn uplink_change_while_ready_degrades() {
 }
 
 #[test]
-fn owner_snapshot_failure_degrades_and_recovery_restores() {
+fn owner_snapshot_failure_degrades_and_recovery_restores_ready() {
     // ARRANGE
     let links = [link("eth0", 2, LinkState::Up)];
     let mut supervisor = boot(vec![ethernet("auto", true)], &links, &links);
@@ -3120,5 +3480,5 @@ fn owner_snapshot_failure_degrades_and_recovery_restores() {
     );
 
     // ASSERT
-    assert_eq!(supervisor.status().state, State::Operational);
+    assert_eq!(supervisor.status().state, State::Ready);
 }

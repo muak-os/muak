@@ -590,6 +590,57 @@ fn bridge_setup_enslaves_the_port_and_takes_ownership() {
 }
 
 #[test]
+fn late_link_added_events_keep_ready_bridge() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mut driver: Loop<Mock> = Loop::new(runtime(), config(vec![bridge(), ethernet()]));
+    block_on(boot(&mut driver, now, wall));
+    assert_eq!(driver.status().state, net_supervisor::State::Ready);
+    assert_eq!(driver.status().uplink, Some(name("eth0")));
+    driver.drain_observations().for_each(drop);
+    let bridge_link = block_on(net_runtime::Link::link(driver.runtime(), &name("br0")))
+        .expect("query bridge")
+        .expect("known bridge");
+
+    // ACT
+    driver.runtime().push_event(netmodel::LinkEvent::Added {
+        name: name("eth0"),
+        id: netmodel::LinkId::new(2),
+        mac: mac::Mac::default(),
+    });
+    block_on(driver.wait_event()).expect("wait event");
+    block_on(settle(&mut driver, now, wall));
+    driver.runtime().push_event(netmodel::LinkEvent::Added {
+        name: name("br0"),
+        id: bridge_link.id,
+        mac: bridge_link.mac,
+    });
+    block_on(driver.wait_event()).expect("wait event");
+    block_on(settle(&mut driver, now, wall));
+    let observations: Vec<net_observe::Observation> = driver.drain_observations().collect();
+
+    // ASSERT
+    assert_eq!(driver.status().state, net_supervisor::State::Ready);
+    assert_eq!(driver.status().uplink, Some(name("eth0")));
+    assert_eq!(addresses(&driver, &name("br0")), vec![assigned()]);
+    assert!(!observations.iter().any(|observation| matches!(
+        observation.event,
+        net_observe::Event::StateChanged {
+            from: net_observe::SupervisorState::Ready,
+            to: net_observe::SupervisorState::Degraded,
+        }
+    )));
+    assert!(!observations.iter().any(|observation| matches!(
+        observation.event,
+        net_observe::Event::EffectStarted {
+            kind: net_observe::EffectKind::ConfigureInterface,
+            target: Some(target),
+        } if target == name("br0")
+    )));
+}
+
+#[test]
 fn vlan_interface_receives_its_static_address() {
     // ARRANGE
     let now = Instant::now();
@@ -1002,7 +1053,7 @@ fn port_carrier_down_reaches_the_bridge_owner() {
     assert_eq!(down.owner_link, Some(netmodel::LinkState::Down));
     assert_eq!(down.state, net_supervisor::State::Degraded);
     assert_eq!(up.owner_link, Some(netmodel::LinkState::Up));
-    assert_eq!(up.state, net_supervisor::State::Operational);
+    assert_eq!(up.state, net_supervisor::State::Ready);
 }
 
 #[test]
@@ -1041,7 +1092,7 @@ fn port_carrier_loss_degrades_and_recovers_the_bridge_owner() {
     assert_eq!(lost.owner_link, Some(netmodel::LinkState::NoCarrier));
     assert_eq!(lost.state, net_supervisor::State::Degraded);
     assert_eq!(recovered.owner_link, Some(netmodel::LinkState::Up));
-    assert_eq!(recovered.state, net_supervisor::State::Operational);
+    assert_eq!(recovered.state, net_supervisor::State::Ready);
 }
 
 #[test]
@@ -1232,6 +1283,21 @@ fn dhcp_reply(xid: u32, kind: u8) -> Vec<u8> {
         .len();
 
     frame[..written].to_vec()
+}
+
+#[cfg(feature = "ipv4")]
+#[test]
+fn dhcp_without_a_lease_stays_operational() {
+    // ARRANGE
+    let now = Instant::now();
+    let wall = SystemTime::UNIX_EPOCH;
+    let mut driver: Loop<Mock> = Loop::new(runtime(), config(vec![dhcp_interface()]));
+
+    // ACT
+    block_on(boot(&mut driver, now, wall));
+
+    // ASSERT
+    assert_eq!(driver.status().state, net_supervisor::State::Operational);
 }
 
 #[cfg(feature = "ipv4")]

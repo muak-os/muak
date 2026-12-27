@@ -1,6 +1,6 @@
 //! Uplink resolution shared by discovery and link events.
 
-use netmodel::{InterfaceKind, Name};
+use netmodel::{InterfaceKind, LinkKind, Name};
 
 use crate::{Supervisor, topology};
 
@@ -18,12 +18,16 @@ pub(crate) fn resolve(supervisor: &Supervisor) -> Option<Name> {
         .topology
         .links
         .iter()
-        .filter(|link| link.has_carrier());
+        .filter(|link| link.kind == LinkKind::Ethernet && link.has_carrier());
     if let (Some(link), None) = (carriers.next(), carriers.next()) {
         return Some(link.name);
     }
 
-    let mut links = supervisor.topology.links.iter();
+    let mut links = supervisor
+        .topology
+        .links
+        .iter()
+        .filter(|link| link.kind == LinkKind::Ethernet);
     match (links.next(), links.next()) {
         (Some(link), None) => Some(link.name),
         _ => None,

@@ -109,7 +109,6 @@ pub(crate) fn on_carriers(supervisor: &mut Supervisor, now: Instant, links: &[Li
     retry::clear(supervisor);
     dns::flush(supervisor);
     provision::all(supervisor);
-    supervisor.state.transition(State::Ready);
 }
 
 fn refresh(

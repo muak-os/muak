@@ -32,9 +32,9 @@ pub enum State {
     Uninitialized,
     /// Supervisor is discovering links and provisioning interfaces.
     Initializing,
-    /// At least one interface is provisioned and usable.
+    /// Uplink resolved and provisioning in progress.
     Operational,
-    /// Every configured interface is provisioned and stable.
+    /// A configured layer 3 target has a bound configuration and carrier.
     Ready,
     /// Provisioning failed or was degraded.
     Degraded,

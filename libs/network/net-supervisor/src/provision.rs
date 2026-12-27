@@ -81,19 +81,6 @@ pub(crate) fn configure_link(supervisor: &mut Supervisor, name: &Name) {
     }
 }
 
-/// Queues address configuration for the interface at `index` through `target`.
-pub(crate) fn queue_configure(supervisor: &mut Supervisor, index: usize, target: Name) {
-    let Some(config) = supervisor.config.interfaces.get(index) else {
-        return;
-    };
-    if !has_config(config) || !supervisor.topology.known.contains(&target) {
-        return;
-    }
-    supervisor
-        .queue
-        .push_back(Action::Configure { index, target });
-}
-
 /// Reconciles an interface through `target`, configuring it when its methods stopped.
 pub(crate) fn queue_reapply(supervisor: &mut Supervisor, index: usize, target: Name) {
     let Some(config) = supervisor.config.interfaces.get(index) else {
@@ -153,7 +140,7 @@ fn addresses(supervisor: &mut Supervisor, index: usize) {
         return;
     }
     let owner = resolve_owner(supervisor, &name);
-    queue_configure(supervisor, index, owner);
+    queue_reapply(supervisor, index, owner);
 }
 
 fn queue_links(supervisor: &mut Supervisor, kind: InterfaceKind) {
