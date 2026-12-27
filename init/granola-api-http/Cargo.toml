@@ -1,6 +1,6 @@
 [package]
-name = "granola-api-grpc"
-description = "gRPC transport exposing the granola API over a Unix socket"
+name = "granola-api-http"
+description = "HTTP/2 JSON transport exposing the granola API over a Unix socket"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,27 +11,24 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["fs", "net", "sync"] }
-tokio-stream = { workspace = true }
-
-# Encoding
-prost = { workspace = true }
+tokio = { workspace = true, features = ["net", "sync", "rt"] }
 
 # Error handling
 anyhow = { workspace = true }
 
-# gRPC
-tonic = { workspace = true }
-tonic-prost = { workspace = true }
+# HTTP
+hyper = { workspace = true }
 
 # Internal
+api = { workspace = true }
+api-http = { workspace = true }
 granola-api = { workspace = true }
 granola-api-io = { workspace = true }
 kmsg = { workspace = true }
 
-[build-dependencies]
-tonic-prost-build = { workspace = true }
-protox = { workspace = true }
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "test-util", "time"] }
 
 [lints]
 workspace = true

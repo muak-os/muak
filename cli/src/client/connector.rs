@@ -7,6 +7,8 @@ use core::time::Duration;
 use std::io::Error as IoError;
 
 use anyhow::{Context as _, Result};
+use api::error::ApiError;
+use api_http::client::Client;
 use config::user::ServerContext;
 use hyper::Uri;
 use hyper_util::rt::TokioIo;
@@ -160,4 +162,85 @@ pub async fn connect_tls_pinned(
         .connect_with_connector(Tls { connector })
         .await
         .with_context(|| format!("Failed to connect to {server} (TLS pinned)"))
+}
+
+/// Connects over mTLS and performs an HTTP/2 handshake for migrated commands.
+///
+/// # Errors
+///
+/// Returns an error when credentials are missing or the TLS/HTTP/2 connection
+/// cannot be established.
+pub async fn connect_http(ctx: &ServerContext) -> Result<Client> {
+    let Some((ca, crt, key)) = ctx.credentials().context("Missing client credentials")? else {
+        anyhow::bail!("Client credentials are required for this operation");
+    };
+
+    let connector = Connector::mtls(&ctx.endpoint, MUAK_SERVER_NAME, &ca, &crt, &key, ALPN)
+        .context("Failed to configure TLS")?;
+    let stream = connect_stream(&connector, &ctx.endpoint).await?;
+
+    Ok(http2_handshake(stream, &ctx.endpoint).await?)
+}
+
+/// Connects over TOFU TLS and returns an HTTP/2 client plus server fingerprint.
+///
+/// # Errors
+///
+/// Returns an error when the TLS connection fails, the HTTP/2 handshake fails,
+/// or the server certificate fingerprint cannot be captured.
+pub async fn connect_http_insecure(server: &str) -> Result<(Client, String)> {
+    let state = State::default();
+    let connector = Connector::tofu(server, state.clone(), None, ALPN)?;
+    let stream = connect_stream(&connector, server).await?;
+    let client = http2_handshake(stream, server).await?;
+    let fingerprint = state
+        .fingerprint()
+        .context("Server certificate fingerprint not captured during TLS handshake")?
+        .to_owned();
+
+    Ok((client, fingerprint))
+}
+
+/// Connects over pinned TLS and returns an HTTP/2 client.
+///
+/// # Errors
+///
+/// Returns an error when the TLS connection, certificate pin check, or HTTP/2
+/// handshake fails.
+pub async fn connect_http_pinned(server: &str, expected_fingerprint: &str) -> Result<Client> {
+    let connector = Connector::tofu(server, State::default(), Some(expected_fingerprint), ALPN)?;
+    let stream = connect_stream(&connector, server).await?;
+
+    Ok(http2_handshake(stream, server).await?)
+}
+
+async fn connect_stream(connector: &Connector, endpoint: &str) -> Result<Stream, ApiError> {
+    match tokio::time::timeout(CONNECT_TIMEOUT, connector.connect()).await {
+        Ok(Ok(stream)) => Ok(stream),
+        Ok(Err(error)) if tls_client::client::is_tls_error(error.as_ref()) => {
+            Err(ApiError::unavailable(format!(
+                "TLS handshake failed with {endpoint}. If the server is in maintenance mode, use --insecure."
+            )))
+        }
+        Ok(Err(error)) => Err(ApiError::unavailable(format!(
+            "Failed to connect to {endpoint}: {error}"
+        ))),
+        Err(_elapsed) => Err(ApiError::timeout(format!(
+            "Connection to {endpoint} timed out"
+        ))),
+    }
+}
+
+async fn http2_handshake(stream: Stream, endpoint: &str) -> Result<Client, ApiError> {
+    api_http::client::handshake(stream, CONNECT_TIMEOUT)
+        .await
+        .map_err(|error| {
+            ApiError::new(
+                error.code(),
+                format!(
+                    "Failed to perform HTTP/2 handshake with {endpoint}: {}",
+                    error.message()
+                ),
+            )
+        })
 }

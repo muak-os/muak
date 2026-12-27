@@ -2,18 +2,21 @@
 
 pub mod client;
 pub mod commands;
+mod error_message;
 mod format;
 
-use std::io;
+use std::io::{Error as IoError, ErrorKind};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use anyhow::Error as AnyhowError;
+use api::log::Level;
+use clap::{Args, Parser, Subcommand};
+use commands::Failure;
 use commands::auth::Action as AuthAction;
 use commands::config::Action as ConfigAction;
 use commands::context::Action as ContextAction;
 use commands::disks::Action as DisksAction;
-use commands::process::Action as ProcessAction;
 use commands::rollback::Action as RollbackAction;
 use commands::security::Action as SecurityAction;
 use commands::service::Action as ServiceAction;
@@ -45,7 +48,7 @@ pub struct Cli {
 }
 
 /// Global output flags shared by every subcommand.
-#[derive(clap::Args, Clone, Copy, Debug)]
+#[derive(Args, Clone, Copy, Debug)]
 pub struct OutputFlags {
     /// Suppress progress and decorative success lines.
     #[arg(long, global = true, conflicts_with = "verbose")]
@@ -75,10 +78,6 @@ pub enum Commands {
     Auth {
         #[command(subcommand)]
         action: Option<AuthAction>,
-    },
-    Process {
-        #[command(subcommand)]
-        action: ProcessAction,
     },
     Security {
         #[command(subcommand)]
@@ -155,7 +154,7 @@ pub enum Commands {
         #[arg(long, short)]
         follow: bool,
         #[arg(long, short, value_parser = commands::logs::parse_level)]
-        level: Option<i32>,
+        level: Option<Level>,
     },
     Version,
 }
@@ -170,68 +169,32 @@ pub async fn run() -> ExitCode {
 
     if error
         .chain()
-        .filter_map(|cause| cause.downcast_ref::<io::Error>())
-        .any(|cause| cause.kind() == io::ErrorKind::BrokenPipe)
+        .filter_map(|cause| cause.downcast_ref::<IoError>())
+        .any(|cause| cause.kind() == ErrorKind::BrokenPipe)
     {
         return ExitCode::SUCCESS;
     }
 
-    handle_error(&error, &console);
+    error_message::handle_error(&error, &console);
     ExitCode::from(u8::try_from(exit_code(&error)).unwrap_or(1))
 }
 
 // Returns the process exit status reported for a failed command.
-fn exit_code(error: &anyhow::Error) -> i32 {
+fn exit_code(error: &AnyhowError) -> i32 {
     error
         .chain()
-        .find_map(|cause| cause.downcast_ref::<commands::Failure>())
-        .map_or(1, commands::Failure::code)
-}
-
-// Handles and displays errors with user-friendly messages.
-fn handle_error(error: &anyhow::Error, console: &Console) {
-    drop(match error.downcast_ref::<tonic::Status>() {
-        Some(status) => console.error(status_message(status)),
-        None => console.error(&format!("{error:#}")),
-    });
-}
-
-// Maps a gRPC status to a user-facing message.
-fn status_message(status: &tonic::Status) -> &str {
-    match status.code() {
-        tonic::Code::FailedPrecondition if status.message() == "Server not installed" => {
-            "Server not installed. Run 'muakctl install --config <path>' to set up."
-        }
-        tonic::Code::Unauthenticated => {
-            "Authentication required. Run 'muakctl auth' to access this resource on the server."
-        }
-        tonic::Code::PermissionDenied => {
-            "Permission denied. You don't have access to this resource."
-        }
-        tonic::Code::Unavailable => "Server unavailable. Check if the server is running.",
-        tonic::Code::DeadlineExceeded => "Request timed out.",
-        tonic::Code::Ok
-        | tonic::Code::Cancelled
-        | tonic::Code::Unknown
-        | tonic::Code::InvalidArgument
-        | tonic::Code::NotFound
-        | tonic::Code::AlreadyExists
-        | tonic::Code::ResourceExhausted
-        | tonic::Code::FailedPrecondition
-        | tonic::Code::Aborted
-        | tonic::Code::OutOfRange
-        | tonic::Code::Unimplemented
-        | tonic::Code::Internal
-        | tonic::Code::DataLoss => status.message(),
-    }
+        .find_map(|cause| cause.downcast_ref::<Failure>())
+        .map_or(1, Failure::code)
 }
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Error as AnyhowError;
+    use api::log::Level;
     use clap::Parser as _;
     use tui::output::Flags;
 
-    use super::{Cli, Commands, DisksAction, OutputFlags, ServiceAction, exit_code};
+    use super::{Cli, Commands, DisksAction, OutputFlags, ServiceAction};
     use crate::commands::Failure;
     use crate::commands::disks::wipe::Method;
 
@@ -539,18 +502,18 @@ mod tests {
     fn install_failures_map_to_their_exit_codes() {
         // ARRANGE
         let cases = [
-            (anyhow::Error::new(Failure::usage("usage")), 2_i32),
-            (anyhow::Error::new(Failure::preflight("preflight")), 3_i32),
+            (AnyhowError::new(Failure::usage("usage")), 2_i32),
+            (AnyhowError::new(Failure::preflight("preflight")), 3_i32),
             (
-                anyhow::Error::new(Failure::declined("declined")).context("Shutdown the system?"),
+                AnyhowError::new(Failure::declined("declined")).context("Shutdown the system?"),
                 4_i32,
             ),
-            (anyhow::Error::new(Failure::incomplete("incomplete")), 5_i32),
+            (AnyhowError::new(Failure::incomplete("incomplete")), 5_i32),
         ];
 
         // ACT & ASSERT
         for (error, expected) in cases {
-            assert_eq!(exit_code(&error), expected);
+            assert_eq!(super::exit_code(&error), expected);
         }
     }
 
@@ -560,7 +523,7 @@ mod tests {
         let error = anyhow::anyhow!("boom");
 
         // ACT
-        let code = exit_code(&error);
+        let code = super::exit_code(&error);
 
         // ASSERT
         assert_eq!(code, 1_i32);
@@ -582,5 +545,32 @@ mod tests {
         assert_eq!(flags.quiet, output.quiet);
         assert_eq!(flags.no_color, output.no_color);
         assert_eq!(flags.verbose, output.verbose);
+    }
+
+    #[test]
+    fn process_command_is_removed() {
+        // ARRANGE
+        let parsed = Cli::try_parse_from(["muakctl", "process", "list"]);
+
+        // ACT
+        let rejected = parsed.err();
+
+        // ASSERT
+        assert!(rejected.is_some(), "process command must not exist");
+    }
+
+    #[test]
+    fn logs_level_parses_to_typed_api_level() {
+        // ARRANGE
+        let cli =
+            Cli::try_parse_from(["muakctl", "logs", "--level", "debug"]).expect("parse logs level");
+
+        // ACT
+        let Commands::Logs { level, .. } = cli.command else {
+            panic!("expected logs command");
+        };
+
+        // ASSERT
+        assert_eq!(level, Some(Level::Debug));
     }
 }

@@ -3,53 +3,70 @@
 extern crate alloc;
 
 use alloc::sync::Arc;
-use core::convert::Infallible;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::future::Future;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use http_body_util::Full;
-use hyper::body::{Bytes, Incoming};
-use hyper::server::conn::http2;
+use anyhow::{Context as _, Result};
+use api::error::ApiError;
+use api_http::body::Body;
+use api_http::client::Client;
+use hyper::body::Incoming;
 use hyper::{Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::task::JoinHandle;
+use tokio::sync::watch;
+use tokio::task::{JoinHandle, JoinSet};
 
 /// Mock backend server that listens on a UNIX socket.
 pub(crate) struct MockBackend {
     socket_path: PathBuf,
-    _temp_dir: TempDir,
-    shutdown: Arc<AtomicBool>,
+    temp_dir: Option<TempDir>,
+    connections: Arc<AtomicUsize>,
+    shutdown: watch::Sender<bool>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl MockBackend {
-    /// Creates a new mock backend with the given response handler.
-    pub(crate) async fn start<F>(handler: F) -> Result<Self>
+    /// Creates a new mock backend with the given async response handler.
+    pub(crate) fn start<F, Fut>(handler: F) -> Result<Self>
     where
-        F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
+        F: Fn(Request<Incoming>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
     {
-        let temp_dir = TempDir::new()?;
+        let temp_dir = TempDir::new().context("create mock temp dir")?;
         let socket_path = temp_dir.path().join("backend.sock");
+        let mut backend = Self::start_at(socket_path, handler)?;
+        backend.temp_dir = Some(temp_dir);
 
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let shutdown_clone = Arc::clone(&shutdown);
-        let socket_path_clone = socket_path.clone();
+        Ok(backend)
+    }
 
-        let listener = UnixListener::bind(&socket_path)?;
-        let handler = Arc::new(handler);
-
-        let handle = tokio::spawn(accept_loop(listener, shutdown_clone, handler));
-
-        // Give the server time to start.
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    /// Creates a new mock backend at an explicit socket path.
+    pub(crate) fn start_at<F, Fut>(socket_path: PathBuf, handler: F) -> Result<Self>
+    where
+        F: Fn(Request<Incoming>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
+    {
+        if socket_path.exists() {
+            std::fs::remove_file(&socket_path).context("remove stale mock socket")?;
+        }
+        let listener = UnixListener::bind(&socket_path).context("bind mock socket")?;
+        let connections = Arc::new(AtomicUsize::new(0));
+        let (shutdown, shutdown_rx) = watch::channel(false);
+        let counter = Arc::clone(&connections);
+        let handle = tokio::spawn(accept_loop(
+            listener,
+            shutdown_rx,
+            Arc::new(handler),
+            counter,
+        ));
 
         Ok(Self {
-            socket_path: socket_path_clone,
-            _temp_dir: temp_dir,
+            socket_path,
+            temp_dir: None,
+            connections,
             shutdown,
             handle: Some(handle),
         })
@@ -61,14 +78,15 @@ impl MockBackend {
         &self.socket_path
     }
 
-    /// Creates a mock backend that always returns a gRPC success response.
-    pub(crate) async fn success() -> Result<Self> {
-        Self::start(|_req| grpc_ok_response()).await
+    /// Returns how many client connections the backend has accepted.
+    #[must_use = "tests assert pooling and reconnect behavior"]
+    pub(crate) fn connections(&self) -> usize {
+        self.connections.load(Ordering::SeqCst)
     }
 
-    /// Shuts down the mock backend.
+    /// Shuts down the mock backend and closes accepted connections.
     pub(crate) async fn shutdown(mut self) {
-        self.shutdown.store(true, Ordering::SeqCst);
+        let _sent = self.shutdown.send(true);
 
         if let Some(handle) = self.handle.take() {
             let _join_result = handle.await;
@@ -78,87 +96,114 @@ impl MockBackend {
 
 impl Drop for MockBackend {
     fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::SeqCst);
+        let _sent = self.shutdown.send(true);
     }
 }
 
-// Accepts connections until shutdown is requested, serving each in a task.
-async fn accept_loop<F>(listener: UnixListener, shutdown: Arc<AtomicBool>, handler: Arc<F>)
-where
-    F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
+async fn accept_loop<F, Fut>(
+    listener: UnixListener,
+    mut shutdown: watch::Receiver<bool>,
+    handler: Arc<F>,
+    connections: Arc<AtomicUsize>,
+) where
+    F: Fn(Request<Incoming>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
 {
+    let mut tasks = JoinSet::new();
     loop {
-        if shutdown.load(Ordering::SeqCst) {
-            break;
+        tokio::select! {
+            biased;
+            _ = shutdown.changed() => break,
+            Some(result) = tasks.join_next(), if !tasks.is_empty() => {
+                let _join_result = result;
+            }
+            accepted = listener.accept() => {
+                let Ok((stream, _address)) = accepted else {
+                    break;
+                };
+                connections.fetch_add(1, Ordering::SeqCst);
+                let handler = Arc::clone(&handler);
+                let child_shutdown = shutdown.clone();
+                tasks.spawn(run_connection(stream, handler, child_shutdown));
+            }
         }
+    }
+    tasks.abort_all();
 
-        let accept_result =
-            tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
-        let Ok(Ok((stream, _))) = accept_result else {
-            continue;
-        };
+    while tasks.join_next().await.is_some() {}
+}
 
+async fn run_connection<F, Fut>(
+    stream: UnixStream,
+    handler: Arc<F>,
+    mut shutdown: watch::Receiver<bool>,
+) where
+    F: Fn(Request<Incoming>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
+{
+    let service = move |request| {
         let handler = Arc::clone(&handler);
-        tokio::spawn(async move {
-            let _serve = serve_connection(stream, handler).await;
-        });
+
+        async move { handler(request).await }
+    };
+
+    tokio::select! {
+        _result = api_http::server::serve_connection(stream, service) => {}
+        () = wait_for_shutdown(&mut shutdown) => {}
     }
 }
 
-// Serves one HTTP/2 connection using the given handler.
-async fn serve_connection<F>(stream: UnixStream, handler: Arc<F>)
-where
-    F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
-{
-    let io = TokioIo::new(stream);
-    let service = hyper::service::service_fn(move |req| {
-        let handler = Arc::clone(&handler);
-
-        async move {
-            let response = handler(req);
-
-            Ok::<_, Infallible>(response)
+async fn wait_for_shutdown(shutdown: &mut watch::Receiver<bool>) {
+    loop {
+        if *shutdown.borrow_and_update() {
+            return;
         }
-    });
 
-    let _serve = http2::Builder::new(TokioExecutor::new())
-        .serve_connection(io, service)
-        .await;
+        if shutdown.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
-// Builds a gRPC success response.
-fn grpc_ok_response() -> Response<Full<Bytes>> {
-    Response::builder()
-        .status(200)
-        .header("content-type", "application/grpc")
-        .header("grpc-status", "0")
-        .header("grpc-message", "OK")
-        .body(Full::new(Bytes::new()))
-        .unwrap_or(Response::new(Full::new(Bytes::new())))
+/// Connects a test client to the mock backend socket.
+pub(crate) async fn connect(backend: &MockBackend) -> Result<Client> {
+    api_http::client::connect_unix(backend.socket_path(), Duration::from_secs(1))
+        .await
+        .context("connect mock backend client")
 }
 
 #[cfg(test)]
 mod tests {
+    use core::future::Ready;
+
+    use api::log::Entries;
+    use api::route::Method;
+    use hyper::StatusCode;
+
     use super::*;
 
-    #[tokio::test]
-    async fn mock_backend_creates_socket() {
-        let backend = MockBackend::success()
-            .await
-            .expect("Failed to create mock backend");
-        assert!(backend.socket_path().exists());
-        backend.shutdown().await;
+    fn ok_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        core::future::ready(api_http::json::response(
+            StatusCode::OK,
+            &Entries { entries: vec![] },
+        ))
     }
 
     #[tokio::test]
-    async fn mock_backend_accepts_connections() {
-        let backend = MockBackend::success()
-            .await
-            .expect("Failed to create mock backend");
+    async fn mock_backend_creates_socket_and_serves() {
+        // ARRANGE
+        let backend = MockBackend::start(ok_handler).expect("mock backend");
+        let mut client = connect(&backend).await.expect("connect");
 
-        let stream = UnixStream::connect(backend.socket_path()).await;
-        assert!(stream.is_ok(), "Should be able to connect to mock backend");
+        // ACT
+        let response = client
+            .send(api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"))
+            .await;
 
+        // ASSERT
+        assert!(backend.socket_path().exists());
+        let _response = response.expect("response");
+        assert_eq!(backend.connections(), 1);
         backend.shutdown().await;
     }
 }

@@ -125,6 +125,8 @@ name = "apid"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "api",
+ "api-http",
  "config",
  "granola-service",
  "http-body-util",
@@ -862,7 +864,7 @@ name = "granola"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "granola-api-grpc",
+ "granola-api-http",
  "granola-api-io",
  "granola-unix",
  "kmsg",
@@ -877,20 +879,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "granola-api-grpc"
+name = "granola-api-http"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "api",
+ "api-http",
  "granola-api",
  "granola-api-io",
+ "hyper",
  "kmsg",
- "prost",
- "protox",
+ "tempfile",
  "tokio",
- "tokio-stream",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
 ]
 
 [[package]]
@@ -1546,10 +1546,13 @@ name = "muakctl"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "api",
+ "api-http",
  "clap",
  "config",
  "hyper",
  "hyper-util",
+ "percent-encoding",
  "pki",
  "prost",
  "protox",
@@ -2127,6 +2130,8 @@ name = "provisiond"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "api",
+ "api-http",
  "blockdev",
  "config",
  "disk",
@@ -2136,6 +2141,7 @@ dependencies = [
  "fs-atomic-linux",
  "gpt",
  "granola-service",
+ "hyper",
  "kmsg",
  "koci",
  "libc",

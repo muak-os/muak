@@ -1,4 +1,4 @@
-//! Muak CLI entry point.
+//! Muak CLI - Command-line interface for managing Muak Linux systems.
 
 use std::process::ExitCode;
 

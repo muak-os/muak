@@ -1,4 +1,6 @@
-//! Static configuration constants for paths and service prefixes.
+//! Static configuration constants for paths and backend routing.
+
+use api::route::Service;
 
 /// Certificate paths.
 pub const CA_CERT_PATH: &str = "/run/state/secrets/ca.crt";
@@ -14,19 +16,25 @@ pub const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
 /// Path to the provisiond service UNIX socket.
 pub const PROVISIOND_SOCKET: &str = "/run/services/provisiond.sock";
 
-/// gRPC service prefixes (used for routing to backends).
+/// gRPC VM service prefix used by the legacy proxy.
 pub const VM_SERVICE_PREFIX: &str = "/muak.vm.v1.VmService/";
-/// gRPC service prefix for process management.
-pub const PROCESS_SERVICE_PREFIX: &str = "/muak.process.v1.ProcessService/";
-/// gRPC service prefix for provisioning.
+/// gRPC provisioning service prefix used by the legacy proxy.
 pub const PROVISION_SERVICE_PREFIX: &str = "/muak.provision.v1.ProvisionService/";
-/// gRPC service prefix for authentication.
+/// gRPC authentication service prefix used by the legacy proxy.
 pub const AUTH_SERVICE_PREFIX: &str = "/muak.auth.v1.AuthService/";
-/// gRPC service prefix for security state.
+/// gRPC security service prefix used by the legacy proxy.
 pub const SECURITY_SERVICE_PREFIX: &str = "/muak.security.v1.SecurityService/";
-/// gRPC service prefix for logging.
-pub const LOG_SERVICE_PREFIX: &str = "/muak.log.v1.LogService/";
-/// gRPC service prefix for version information.
+/// gRPC version service prefix used by the legacy proxy.
 pub const VERSION_SERVICE_PREFIX: &str = "/muak.version.v1.VersionService/";
-/// gRPC service prefix for service state.
-pub const SERVICE_STATE_SERVICE_PREFIX: &str = "/muak.service.v1.ServiceStateService/";
+
+/// Returns the backend socket that serves an API route service.
+#[must_use = "callers need the backend socket for the matched service"]
+pub const fn backend_socket(service: Service) -> &'static str {
+    match service {
+        Service::Auth | Service::Provision | Service::Security | Service::Version => {
+            PROVISIOND_SOCKET
+        }
+        Service::Log | Service::ServiceState => GRANOLA_SOCKET,
+        Service::Vm => WORKLOADD_SOCKET,
+    }
+}

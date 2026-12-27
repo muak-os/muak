@@ -2,6 +2,8 @@
 
 #![cfg(test)]
 
+pub mod http;
+
 use std::io::Write as _;
 
 use tempfile::NamedTempFile;
@@ -10,16 +12,29 @@ use tls_server::server::Acceptor;
 const ALPN_H2: &[u8] = b"h2";
 const ALPN: &[&[u8]] = &[ALPN_H2];
 
-pub(crate) struct Material {
-    pub(crate) ca_pem: String,
-    pub(crate) server_cert_pem: String,
-    pub(crate) server_key_pem: String,
-    pub(crate) client_cert_pem: String,
-    pub(crate) client_key_pem: String,
-    pub(crate) client_fingerprint: String,
+/// PEM-encoded and fingerprint TLS material for a test CA, server, and client.
+pub struct Material {
+    /// PEM-encoded CA certificate.
+    pub ca_pem: String,
+    /// PEM-encoded server certificate.
+    pub server_cert_pem: String,
+    /// PEM-encoded server PKCS#8 private key.
+    pub server_key_pem: String,
+    /// PEM-encoded client certificate.
+    pub client_cert_pem: String,
+    /// PEM-encoded client PKCS#8 private key.
+    pub client_key_pem: String,
+    /// Hex fingerprint of the client certificate.
+    pub client_fingerprint: String,
 }
 
-pub(crate) fn material() -> Material {
+/// Generates the CA, server, and client TLS material used by connector tests.
+///
+/// # Panics
+///
+/// Panics when certificate generation or PEM encoding fails.
+#[must_use = "the test needs the generated TLS material"]
+pub fn material() -> Material {
     let (ca_signer, ca_cert) = pki::cert::generate_ca("Test CA", "Muak").expect("generate CA");
     let ca_pem = pki::pem::encode_cert(&ca_cert).expect("encode CA");
     let ca_key_pem = pki::pem::encode_pkcs8(ca_signer.pkcs8_der()).expect("encode CA key");
@@ -56,7 +71,13 @@ fn path(file: &NamedTempFile) -> &str {
     file.path().to_str().expect("temp path is UTF-8")
 }
 
-pub(crate) fn loaded_acceptor(
+/// Writes the TLS material to temporary files and loads a server acceptor.
+///
+/// # Panics
+///
+/// Panics when the PEM files cannot be written or loaded.
+#[must_use = "the test needs the acceptor and temporary files"]
+pub fn loaded_acceptor(
     material: &Material,
 ) -> (Acceptor, NamedTempFile, NamedTempFile, NamedTempFile) {
     let ca = write_pem(&material.ca_pem);

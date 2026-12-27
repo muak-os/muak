@@ -18,6 +18,7 @@ tokio-stream = { workspace = true }
 clap = { workspace = true, features = ["env"] }
 
 # Encoding
+percent-encoding = { workspace = true }
 prost = { workspace = true }
 
 # Error handling
@@ -32,6 +33,8 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 
 # Internal
+api = { workspace = true }
+api-http = { workspace = true }
 pki = { workspace = true }
 config = { workspace = true }
 tls-client = { workspace = true }
