@@ -1552,6 +1552,7 @@ dependencies = [
  "config",
  "hyper",
  "hyper-util",
+ "muakctl-test-common",
  "percent-encoding",
  "pki",
  "prost",
@@ -1565,6 +1566,20 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "tui",
+]
+
+[[package]]
+name = "muakctl-test-common"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "api",
+ "api-http",
+ "hyper",
+ "pki",
+ "tempfile",
+ "tls-server",
+ "tokio",
 ]
 
 [[package]]

@@ -124,10 +124,10 @@ mod tests {
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn list_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
@@ -355,8 +355,8 @@ mod tests {
     #[tokio::test]
     async fn http_service_list_uses_typed_states() {
         // ARRANGE
-        let server = MockHttpServer::start(list_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(list_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -393,8 +393,8 @@ mod tests {
     #[tokio::test]
     async fn service_timeout_maps_to_api_timeout() {
         // ARRANGE
-        let server = MockHttpServer::start(stalled_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(stalled_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
 
         // ACT
         let error = fetch_with_timeout(&mut client, Duration::from_millis(20))

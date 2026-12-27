@@ -43,6 +43,7 @@ tui = { workspace = true, features = ["live", "prompt", "size"] }
 [dev-dependencies]
 tempfile = { workspace = true }
 tls-server = { workspace = true }
+muakctl-test-common = { workspace = true }
 
 [build-dependencies]
 tonic-prost-build = { workspace = true }

@@ -5,10 +5,6 @@ pub mod commands;
 mod error_message;
 mod format;
 
-#[cfg(test)]
-#[path = "../tests/common/http.rs"]
-mod test_http;
-
 use std::io::{Error as IoError, ErrorKind};
 use std::path::PathBuf;
 

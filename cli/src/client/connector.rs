@@ -228,10 +228,6 @@ async fn http2_handshake(stream: Stream, endpoint: &str) -> Result<Client, ApiEr
 }
 
 #[cfg(test)]
-#[path = "../../tests/common/mod.rs"]
-mod common;
-
-#[cfg(test)]
 mod tests {
     use core::convert::Infallible;
     use std::net::TcpListener as StdTcpListener;
@@ -241,13 +237,13 @@ mod tests {
     use hyper::server::conn::http2 as server_http2;
     use hyper::{Request, Response};
     use hyper_util::rt::{TokioExecutor, TokioIo};
+    use muakctl_test_common as common;
     use tls_server::server::{Acceptor, Stream};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
     use tonic::body::Body;
     use tonic::{Code, Request as TonicRequest};
 
-    use super::common;
     use crate::client::auth_service::ListPendingCsrsRequest;
     use crate::client::auth_service::auth_service_client::AuthServiceClient;
 
@@ -318,8 +314,9 @@ mod tests {
     #[tokio::test]
     async fn http_mtls_connector_returns_ready_client() {
         // ARRANGE
-        let material = common::material();
-        let (acceptor, _ca, _cert, _key) = common::loaded_acceptor(&material);
+        let material = common::material().expect("generate TLS material");
+        let (acceptor, _ca, _cert, _key) =
+            common::loaded_acceptor(&material).expect("load TLS acceptor");
         let (addr, server) = spawn_mtls_server(acceptor).await;
         let ctx = ServerContext::from_pem(
             &addr,
@@ -345,8 +342,9 @@ mod tests {
     #[tokio::test]
     async fn http_tofu_connector_returns_fingerprint_and_enforces_pin() {
         // ARRANGE
-        let material = common::material();
-        let (acceptor, _ca, _cert, _key) = common::loaded_acceptor(&material);
+        let material = common::material().expect("generate TLS material");
+        let (acceptor, _ca, _cert, _key) =
+            common::loaded_acceptor(&material).expect("load TLS acceptor");
         let (addr, server) = spawn_server(acceptor).await;
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -372,8 +370,9 @@ mod tests {
     #[tokio::test]
     async fn mtls_connector_exposes_channel_and_server_sees_fingerprint() {
         // ARRANGE
-        let material = common::material();
-        let (acceptor, _ca, _cert, _key) = common::loaded_acceptor(&material);
+        let material = common::material().expect("generate TLS material");
+        let (acceptor, _ca, _cert, _key) =
+            common::loaded_acceptor(&material).expect("load TLS acceptor");
         let (addr, server) = spawn_mtls_server(acceptor).await;
         let ctx = ServerContext::from_pem(
             &addr,
@@ -403,8 +402,9 @@ mod tests {
     #[tokio::test]
     async fn tofu_connector_returns_fingerprint_and_enforces_pin() {
         // ARRANGE
-        let material = common::material();
-        let (acceptor, _ca, _cert, _key) = common::loaded_acceptor(&material);
+        let material = common::material().expect("generate TLS material");
+        let (acceptor, _ca, _cert, _key) =
+            common::loaded_acceptor(&material).expect("load TLS acceptor");
         let (addr, server) = spawn_server(acceptor).await;
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -440,10 +440,11 @@ mod tests {
     #[tokio::test]
     async fn mtls_connect_classifies_tls_failure() {
         // ARRANGE
-        let server_material = common::material();
-        let (acceptor, _ca, _cert, _key) = common::loaded_acceptor(&server_material);
+        let server_material = common::material().expect("generate TLS material");
+        let (acceptor, _ca, _cert, _key) =
+            common::loaded_acceptor(&server_material).expect("load TLS acceptor");
         let (addr, server) = spawn_server(acceptor).await;
-        let client_material = common::material();
+        let client_material = common::material().expect("generate TLS material");
         let ctx = ServerContext::from_pem(
             &addr,
             &client_material.ca_pem,
@@ -477,7 +478,7 @@ mod tests {
             .expect("closed local addr")
             .to_string();
         drop(listener);
-        let material = common::material();
+        let material = common::material().expect("generate TLS material");
         let ctx = ServerContext::from_pem(
             &addr,
             &material.ca_pem,

@@ -28,11 +28,11 @@ mod tests {
     use api_http::Body;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
+    use muakctl_test_common::http::MockHttpServer;
     use tokio::sync::mpsc;
     use tui::output::Flags;
 
     use super::*;
-    use crate::test_http::MockHttpServer;
 
     fn kernel_get_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
@@ -70,8 +70,8 @@ mod tests {
     #[tokio::test]
     async fn dmesg_requests_kernel_service_logs() {
         // ARRANGE
-        let server = MockHttpServer::start(kernel_get_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(kernel_get_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT
@@ -85,8 +85,8 @@ mod tests {
     #[tokio::test]
     async fn dmesg_follow_requests_kernel_service_stream() {
         // ARRANGE
-        let server = MockHttpServer::start(kernel_follow_handler);
-        let mut client = server.connect().await;
+        let server = MockHttpServer::start(kernel_follow_handler).expect("start mock server");
+        let mut client = server.connect().await.expect("connect mock server");
         let console = Console::detect(Flags::default());
 
         // ACT

@@ -132,6 +132,7 @@ granola-macros = { path = "init/granola-macros" }
 granola-service = { path = "init/granola-service" }
 granola-supervisor = { path = "init/granola-supervisor" }
 granola-unix = { path = "init/granola-unix" }
+muakctl-test-common = { path = "cli/tests/common" }
 sandbox = { path = "libs/sandbox", default-features = false }
 tui = { path = "libs/tui", default-features = false }
 

@@ -1,0 +1,35 @@
+[package]
+name = "muakctl-test-common"
+description = "Shared test fixtures for muakctl tests"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+path = "mod.rs"
+
+[dependencies]
+# Error handling
+anyhow = { workspace = true }
+
+# Asynchronous
+tokio = { workspace = true, features = ["net", "sync", "time", "rt"] }
+
+# HTTP
+hyper = { workspace = true }
+
+# Filesystem
+tempfile = { workspace = true }
+
+# Internal
+api = { workspace = true }
+api-http = { workspace = true }
+pki = { workspace = true }
+tls-server = { workspace = true }
+
+[lints]
+workspace = true
