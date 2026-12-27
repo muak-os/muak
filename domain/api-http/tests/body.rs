@@ -7,7 +7,7 @@ mod tests {
 
     use api::error::{ApiError, Code};
     use api_http::body::{File, Lines};
-    use api_http::{Body, MAX_UPLOAD_BODY};
+    use api_http::{Body, MAX_ERROR_BODY, MAX_JSON_BODY, MAX_UPLOAD_BODY};
     use http_body::Body as HttpBody;
     use http_body_util::BodyExt as _;
     use hyper::body::Bytes;
@@ -166,8 +166,8 @@ mod tests {
 
         // ACT
         let upload = MAX_UPLOAD_BODY;
-        let json = api_http::MAX_JSON_BODY;
-        let error = api_http::MAX_ERROR_BODY;
+        let json = MAX_JSON_BODY;
+        let error = MAX_ERROR_BODY;
 
         // ASSERT
         assert_eq!(upload, expected_upload);

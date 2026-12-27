@@ -48,7 +48,9 @@ where
 mod tests {
     use core::pin::Pin;
     use core::task::{Context, Poll};
+    use std::io::Error;
 
+    use api::error::Code;
     use http_body::Frame;
     use http_body_util::Full;
 
@@ -60,7 +62,7 @@ mod tests {
 
     impl HttpBody for FailingBody {
         type Data = Bytes;
-        type Error = std::io::Error;
+        type Error = Error;
 
         fn poll_frame(
             mut self: Pin<&mut Self>,
@@ -68,7 +70,7 @@ mod tests {
         ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
             match self.first.take() {
                 Some(bytes) => Poll::Ready(Some(Ok(Frame::data(bytes)))),
-                None => Poll::Ready(Some(Err(std::io::Error::other("boom")))),
+                None => Poll::Ready(Some(Err(Error::other("boom")))),
             }
         }
     }
@@ -94,7 +96,7 @@ mod tests {
         let error = collect(body, 4).await.unwrap_err();
 
         // ASSERT
-        assert_eq!(error.code(), api::error::Code::RequestTooLarge);
+        assert_eq!(error.code(), Code::RequestTooLarge);
         assert_eq!(error.code().http_status(), 413);
     }
 
@@ -109,7 +111,7 @@ mod tests {
         let error = collect(body, 32).await.unwrap_err();
 
         // ASSERT
-        assert_eq!(error.code(), api::error::Code::InvalidRequest);
+        assert_eq!(error.code(), Code::InvalidRequest);
         assert_eq!(error.code().http_status(), 400);
         assert!(error.message().contains("failed to read request body"));
     }

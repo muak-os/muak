@@ -8,18 +8,24 @@ mod tests {
     use core::pin::Pin;
     use core::task::{Context, Poll};
     use core::time::Duration;
+    use std::io::Result as IoResult;
     use std::path::PathBuf;
 
     use api::error::{ApiError, Code};
-    use api_http::body::Lines;
-    use api_http::{Body, Client, JsonLines};
+    use api::route::Method;
+    use api_http::body::{File, Lines};
+    use api_http::query::Query;
+    use api_http::{Body, Client, JsonLines, MAX_ERROR_BODY, MAX_JSON_BODY};
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
     use serde::{Deserialize, Serialize};
+    use serde_json::Value;
     use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+    use tokio::net::UnixStream;
     use tokio::sync::mpsc;
     use tokio::sync::mpsc::UnboundedSender;
+    use tokio::time::Instant;
 
     use crate::common::{self, TestServer};
 
@@ -30,7 +36,7 @@ mod tests {
             self: Pin<&mut Self>,
             _cx: &mut Context<'_>,
             _buf: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
+        ) -> Poll<IoResult<()>> {
             Poll::Pending
         }
     }
@@ -40,15 +46,15 @@ mod tests {
             self: Pin<&mut Self>,
             _cx: &mut Context<'_>,
             _buf: &[u8],
-        ) -> Poll<std::io::Result<usize>> {
+        ) -> Poll<IoResult<usize>> {
             Poll::Pending
         }
 
-        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<IoResult<()>> {
             Poll::Pending
         }
 
-        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<IoResult<()>> {
             Poll::Pending
         }
     }
@@ -155,7 +161,7 @@ mod tests {
     async fn bounded_error_body(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         let (tx, rx) = mpsc::channel(1);
         tokio::spawn(async move {
-            let large = Bytes::from(vec![b'x'; api_http::MAX_ERROR_BODY + 1024]);
+            let large = Bytes::from(vec![b'x'; MAX_ERROR_BODY + 1024]);
             let _sent = tx.send(large).await;
             tokio::time::sleep(Duration::from_secs(5)).await;
         });
@@ -299,7 +305,7 @@ mod tests {
     }
 
     async fn query_handler(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
-        let query = api_http::query::Query::parse(req.uri().query(), &["service"])?;
+        let query = Query::parse(req.uri().query(), &["service"])?;
         let value = query.get("service").unwrap_or_default().to_owned();
 
         api_http::json_response(StatusCode::OK, &QueryValue { value })
@@ -318,7 +324,7 @@ mod tests {
     ) -> Result<Response<Body>, ApiError> {
         let mut backend = api_http::client::connect_unix(&path, Duration::from_secs(2)).await?;
         let request = api_http::client::raw_request(
-            api::route::Method::Post,
+            Method::Post,
             "/backend",
             "application/octet-stream",
             Body::Incoming(req.into_body()),
@@ -356,7 +362,7 @@ mod tests {
         timeout: Duration,
     ) -> ApiError {
         client
-            .call::<serde_json::Value>(request, timeout)
+            .call::<Value>(request, timeout)
             .await
             .expect_err("request should fail")
     }
@@ -374,7 +380,7 @@ mod tests {
 
         for bytes in bodies {
             let request = api_http::client::raw_request(
-                api::route::Method::Post,
+                Method::Post,
                 "/v1/test",
                 "application/json",
                 Body::Full(Bytes::from_static(bytes)),
@@ -397,7 +403,7 @@ mod tests {
         ];
 
         for path in paths {
-            let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
+            let request = api_http::client::empty_request(Method::Get, path).unwrap();
             let response = client.send(request).await.unwrap();
             let status = response.status();
             let bytes = api_http::upload::read_body(response.into_body(), 1024)
@@ -420,7 +426,7 @@ mod tests {
         ];
 
         for (path, expected) in cases {
-            let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
+            let request = api_http::client::empty_request(Method::Get, path).unwrap();
             let value: QueryValue = client.call(request, Duration::from_secs(2)).await.unwrap();
             assert_eq!(value.value, expected);
         }
@@ -434,7 +440,7 @@ mod tests {
         ];
 
         for (path, expected) in valid {
-            let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
+            let request = api_http::client::empty_request(Method::Get, path).unwrap();
             let value: PathValue = client.call(request, Duration::from_secs(2)).await.unwrap();
             assert_eq!(value.id, expected);
         }
@@ -452,7 +458,7 @@ mod tests {
         ];
 
         for path in invalid {
-            let request = api_http::client::empty_request(api::route::Method::Get, path).unwrap();
+            let request = api_http::client::empty_request(Method::Get, path).unwrap();
             let error = call_error(client, request, Duration::from_secs(2)).await;
             assert_eq!(error.code(), Code::InvalidRequest);
         }
@@ -469,7 +475,7 @@ mod tests {
     }
 
     async fn wait_closed(client: &Client) {
-        let start = tokio::time::Instant::now();
+        let start = Instant::now();
 
         while client.is_ready() {
             assert!(
@@ -501,7 +507,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(accepted_handler).await;
         let mut client = common::connect(server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/empty").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/empty").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -521,8 +527,7 @@ mod tests {
         let server = TestServer::start(echo_json).await;
         let mut client = common::connect(server.path()).await;
         let payload = Payload { value: 7_u32 };
-        let request =
-            api_http::client::json_request(api::route::Method::Post, "/v1/test", &payload).unwrap();
+        let request = api_http::client::json_request(Method::Post, "/v1/test", &payload).unwrap();
 
         // ACT
         let reply: Reply = client.call(request, Duration::from_secs(2)).await.unwrap();
@@ -538,10 +543,9 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(echo_json).await;
         let mut client = common::connect(server.path()).await;
-        let missing =
-            api_http::client::empty_request(api::route::Method::Post, "/v1/test").unwrap();
+        let missing = api_http::client::empty_request(Method::Post, "/v1/test").unwrap();
         let wrong = api_http::client::raw_request(
-            api::route::Method::Post,
+            Method::Post,
             "/v1/test",
             "text/plain",
             Body::Full(Bytes::from_static(br#"{"value":1}"#)),
@@ -567,7 +571,7 @@ mod tests {
         let server = TestServer::start(echo_json).await;
         let mut client = common::connect(server.path()).await;
         let request = api_http::client::raw_request(
-            api::route::Method::Post,
+            Method::Post,
             "/v1/test",
             "application/json; charset=utf-8",
             Body::Full(Bytes::from_static(br#"{"value":7}"#)),
@@ -602,9 +606,9 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(echo_json).await;
         let mut client = common::connect(server.path()).await;
-        let oversized = vec![b' '; api_http::MAX_JSON_BODY + 1];
+        let oversized = vec![b' '; MAX_JSON_BODY + 1];
         let request = api_http::client::raw_request(
-            api::route::Method::Post,
+            Method::Post,
             "/v1/test",
             "application/json",
             Body::Full(Bytes::from(oversized)),
@@ -626,8 +630,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(fail_not_found).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/missing").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/missing").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -657,8 +660,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(fail_invalid).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/invalid").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/invalid").unwrap();
 
         // ACT
         let error = call_error(&mut client, request, Duration::from_secs(2)).await;
@@ -675,8 +677,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(malformed_error).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/malformed").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/malformed").unwrap();
 
         // ACT
         let error = call_error(&mut client, request, Duration::from_secs(2)).await;
@@ -693,8 +694,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(bounded_error_body).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/huge-error").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/huge-error").unwrap();
 
         // ACT
         let error = call_error(&mut client, request, Duration::from_millis(500)).await;
@@ -711,8 +711,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(fail_permission).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/denied").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/denied").unwrap();
 
         // ACT
         let error = client
@@ -735,9 +734,8 @@ mod tests {
         let json_server = TestServer::start(json_ok_handler).await;
         let mut json_client = common::connect(json_server.path()).await;
         let no_content_request =
-            api_http::client::empty_request(api::route::Method::Delete, "/v1/item").unwrap();
-        let json_request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/item").unwrap();
+            api_http::client::empty_request(Method::Delete, "/v1/item").unwrap();
+        let json_request = api_http::client::empty_request(Method::Get, "/v1/item").unwrap();
 
         // ACT
         let no_content = no_content_client
@@ -761,7 +759,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(invalid_json_success).await;
         let mut client = common::connect(server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/bad").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/bad").unwrap();
 
         // ACT
         let error = call_error(&mut client, request, Duration::from_secs(2)).await;
@@ -820,8 +818,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(ndjson_split).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/events").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -851,8 +848,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(ndjson_trailing).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/events").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -872,8 +868,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(ndjson_empty).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/events").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -891,8 +886,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(ndjson_malformed).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/events").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -916,8 +910,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(ndjson_wrong_type).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/events").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -937,8 +930,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(ndjson_error).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/events").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -960,7 +952,7 @@ mod tests {
         let server = TestServer::start(upload_handler).await;
         let mut client = common::connect(server.path()).await;
         let full_request = api_http::client::raw_request(
-            api::route::Method::Put,
+            Method::Put,
             "/upload",
             "application/octet-stream",
             Body::Full(Bytes::from_static(b"payload")),
@@ -969,9 +961,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("file.bin");
         std::fs::write(&path, b"from-file").unwrap();
-        let file_body = Body::File(api_http::body::File::open(&path).unwrap());
+        let file_body = Body::File(File::open(&path).unwrap());
         let file_request = api_http::client::raw_request(
-            api::route::Method::Put,
+            Method::Put,
             "/upload",
             "application/octet-stream",
             file_body,
@@ -1005,7 +997,7 @@ mod tests {
         let mut client = common::connect(server.path()).await;
         let oversized = vec![b'x'; 33];
         let request = api_http::client::raw_request(
-            api::route::Method::Put,
+            Method::Put,
             "/upload",
             "application/octet-stream",
             Body::Full(Bytes::from(oversized)),
@@ -1039,7 +1031,7 @@ mod tests {
                 .await;
         let mut client = common::connect(proxy.path()).await;
         let request = api_http::client::raw_request(
-            api::route::Method::Put,
+            Method::Put,
             "/proxy",
             "application/octet-stream",
             Body::Full(Bytes::from_static(b"proxy payload")),
@@ -1064,7 +1056,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(fail_internal).await;
         let mut client = common::connect(server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/fail").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/fail").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -1110,17 +1102,17 @@ mod tests {
         // ARRANGE
         let first_server = TestServer::start(json_ok_handler).await;
         let mut client = common::connect(first_server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/ok").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/ok").unwrap();
         let initial: Reply = client.call(request, Duration::from_secs(2)).await.unwrap();
         first_server.abort().await;
 
         // ACT
         wait_closed(&client).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/ok").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/ok").unwrap();
         let error = call_error(&mut client, request, Duration::from_secs(1)).await;
         let second_server = TestServer::start(json_ok_handler).await;
         let mut reconnected = common::connect(second_server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/ok").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/ok").unwrap();
         let reconnected_reply: Reply = reconnected
             .call(request, Duration::from_secs(2))
             .await
@@ -1140,7 +1132,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(slow_headers).await;
         let mut client = common::connect(server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/slow").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/slow").unwrap();
 
         // ACT
         let error = call_error(&mut client, request, Duration::from_millis(50)).await;
@@ -1156,8 +1148,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(stall_body_json).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/stall").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/stall").unwrap();
 
         // ACT
         let error = call_error(&mut client, request, Duration::from_millis(100)).await;
@@ -1173,8 +1164,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(stall_error_body).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/stall").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/stall").unwrap();
 
         // ACT
         let error = client
@@ -1193,8 +1183,7 @@ mod tests {
         // ARRANGE
         let server = TestServer::start(stall_body_json).await;
         let mut client = common::connect(server.path()).await;
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/stall").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/stall").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -1215,9 +1204,7 @@ mod tests {
         // ARRANGE
         let (error_tx, mut error_rx) = mpsc::unbounded_channel::<String>();
         let server = TestServer::start_with(json_ok_handler, error_reporter(error_tx)).await;
-        let mut stream = tokio::net::UnixStream::connect(server.path())
-            .await
-            .unwrap();
+        let mut stream = UnixStream::connect(server.path()).await.unwrap();
         stream.write_all(b"not an h2 preface").await.unwrap();
         drop(stream);
 
@@ -1239,7 +1226,7 @@ mod tests {
         let handler = move |_req: Request<Incoming>| drain_request(started_tx.clone());
         let mut server = TestServer::start(handler).await;
         let client = common::connect(server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/slow").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/slow").unwrap();
         let call = tokio::spawn(call_reply(client, request));
         tokio::time::timeout(Duration::from_secs(2), started_rx.recv())
             .await
@@ -1261,7 +1248,7 @@ mod tests {
         // ARRANGE
         let mut server = TestServer::start(json_ok_handler).await;
         let mut client = common::connect(server.path()).await;
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/ok").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/ok").unwrap();
         let reply: Reply = client.call(request, Duration::from_secs(2)).await.unwrap();
 
         // ACT
@@ -1279,12 +1266,12 @@ mod tests {
     #[tokio::test]
     async fn serve_connection_maps_handler_error_to_json_response() {
         // ARRANGE
-        let (server_io, client_io) = tokio::net::UnixStream::pair().unwrap();
+        let (server_io, client_io) = UnixStream::pair().unwrap();
         let server = tokio::spawn(api_http::server::serve_connection(server_io, fail_internal));
         let mut client = api_http::client::handshake(client_io, Duration::from_secs(2))
             .await
             .unwrap();
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/fail").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/fail").unwrap();
 
         // ACT
         let response = client.send(request).await.unwrap();
@@ -1306,7 +1293,7 @@ mod tests {
     #[tokio::test]
     async fn handshake_timeout_maps_stalled_io_to_timeout() {
         // ARRANGE
-        let start = tokio::time::Instant::now();
+        let start = Instant::now();
 
         // ACT
         let error = api_http::client::handshake(StalledIo, Duration::from_millis(100))
@@ -1323,14 +1310,11 @@ mod tests {
     async fn handshake_timeout_bounds_handshake_only() {
         // ARRANGE
         let server = TestServer::start(delayed_reply).await;
-        let stream = tokio::net::UnixStream::connect(server.path())
-            .await
-            .unwrap();
+        let stream = UnixStream::connect(server.path()).await.unwrap();
         let mut client = api_http::client::handshake(stream, Duration::from_secs(1))
             .await
             .expect("handshake should complete within timeout");
-        let request =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/delayed").unwrap();
+        let request = api_http::client::empty_request(Method::Get, "/v1/delayed").unwrap();
 
         // ACT
         let reply: Reply = client.call(request, Duration::from_secs(5)).await.unwrap();
@@ -1347,9 +1331,8 @@ mod tests {
         let server = TestServer::start(json_ok_handler).await;
         let mut client = common::connect(server.path()).await;
         let mut clone = client.clone();
-        let first = api_http::client::empty_request(api::route::Method::Get, "/v1/first").unwrap();
-        let second =
-            api_http::client::empty_request(api::route::Method::Get, "/v1/second").unwrap();
+        let first = api_http::client::empty_request(Method::Get, "/v1/first").unwrap();
+        let second = api_http::client::empty_request(Method::Get, "/v1/second").unwrap();
 
         // ACT
         let first_reply: Reply = client.call(first, Duration::from_secs(2)).await.unwrap();

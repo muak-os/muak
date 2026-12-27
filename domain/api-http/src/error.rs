@@ -6,7 +6,7 @@ use hyper::body::{Bytes, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Response, StatusCode};
 
-use crate::{Body, MAX_ERROR_BODY};
+use crate::{Body, MAX_ERROR_BODY, json};
 
 /// Builds a JSON error response with the status assigned to the error code.
 #[must_use = "the error response must be sent to the caller"]
@@ -14,7 +14,7 @@ pub(crate) fn response(error: &ApiError) -> Response<Body> {
     let status = StatusCode::from_u16(error.code().http_status())
         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
 
-    match crate::json::response(status, error) {
+    match json::response(status, error) {
         Ok(response) => response,
         Err(_) => fallback_response(),
     }

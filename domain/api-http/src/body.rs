@@ -2,11 +2,14 @@
 
 use core::pin::Pin;
 use core::task::{Context, Poll};
+use std::fs::File as StdFile;
+use std::path::Path;
 
 use api::error::ApiError;
 use http_body::{Body as HttpBody, Frame, SizeHint};
 use hyper::body::{Bytes, Incoming};
-use tokio::io::ReadBuf;
+use tokio::fs::File as TokioFile;
+use tokio::io::{AsyncRead, ReadBuf};
 use tokio::sync::mpsc::Receiver;
 
 const FILE_CHUNK_SIZE: usize = 64 * 1024;
@@ -104,7 +107,7 @@ impl HttpBody for Lines {
 
 /// Streaming body backed by a file read in bounded chunks.
 pub struct File {
-    source: tokio::fs::File,
+    source: TokioFile,
     buffer: Vec<u8>,
     done: bool,
 }
@@ -115,12 +118,12 @@ impl File {
     /// # Errors
     ///
     /// Returns an internal error when the file cannot be opened.
-    pub fn open(path: &std::path::Path) -> Result<Self, ApiError> {
-        let std_file = std::fs::File::open(path)
+    pub fn open(path: &Path) -> Result<Self, ApiError> {
+        let std_file = StdFile::open(path)
             .map_err(|error| ApiError::internal(format!("failed to open upload file: {error}")))?;
 
         Ok(Self {
-            source: tokio::fs::File::from_std(std_file),
+            source: TokioFile::from_std(std_file),
             buffer: vec![0_u8; FILE_CHUNK_SIZE],
             done: false,
         })
@@ -142,8 +145,7 @@ impl HttpBody for File {
 
         let (poll, length) = {
             let mut read_buf = ReadBuf::new(&mut this.buffer);
-            let poll =
-                tokio::io::AsyncRead::poll_read(Pin::new(&mut this.source), cx, &mut read_buf);
+            let poll = AsyncRead::poll_read(Pin::new(&mut this.source), cx, &mut read_buf);
 
             (poll, read_buf.filled().len())
         };

@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use crate::body::Lines;
+use crate::{Body, error};
 
 /// Incremental JSON-lines decoder over an HTTP/2 response body.
 pub struct JsonLines {
@@ -41,8 +42,8 @@ impl JsonLines {
 
 /// Builds an `application/x-ndjson` streaming response.
 #[must_use = "the response must be sent to the caller"]
-pub(crate) fn response(rx: mpsc::Receiver<Bytes>) -> Response<crate::Body> {
-    let mut response = Response::new(crate::Body::Lines(Lines::new(rx)));
+pub(crate) fn response(rx: mpsc::Receiver<Bytes>) -> Response<Body> {
+    let mut response = Response::new(Body::Lines(Lines::new(rx)));
     response.headers_mut().insert(
         CONTENT_TYPE,
         HeaderValue::from_static("application/x-ndjson"),
@@ -65,7 +66,7 @@ pub(crate) async fn expect(response: Response<Incoming>) -> Result<JsonLines, Ap
 
         Ok(JsonLines::new(response.into_body()))
     } else {
-        Err(crate::error::from_response(response).await)
+        Err(error::from_response(response).await)
     }
 }
 
@@ -163,7 +164,7 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("application/x-ndjson")
         );
-        assert!(matches!(response.body(), crate::Body::Lines(_)));
+        assert!(matches!(response.body(), Body::Lines(_)));
         drop(tx);
     }
 

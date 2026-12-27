@@ -1,19 +1,26 @@
 //! HTTP/2 client connections and request builders.
 
 use core::time::Duration;
+use std::path::Path;
 
 use api::error::ApiError;
-use hyper::body::Bytes;
+use api::route::Method;
+use hyper::body::{Bytes, Incoming};
 use hyper::client::conn::http2;
-use hyper::{Request, Response};
+use hyper::header::CONTENT_TYPE;
+use hyper::{Method as HyperMethod, Request, Response};
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::UnixStream;
+
+use crate::{Body, json};
 
 /// Cloneable HTTP/2 client with no default request timeout.
 #[derive(Clone)]
 pub struct Client {
-    sender: http2::SendRequest<crate::Body>,
+    sender: http2::SendRequest<Body>,
 }
 
 impl Client {
@@ -29,10 +36,7 @@ impl Client {
     ///
     /// Returns `Unavailable` when the connection is closed or the request
     /// cannot be sent.
-    pub async fn send(
-        &mut self,
-        req: Request<crate::Body>,
-    ) -> Result<Response<hyper::body::Incoming>, ApiError> {
+    pub async fn send(&mut self, req: Request<Body>) -> Result<Response<Incoming>, ApiError> {
         self.sender
             .send_request(req)
             .await
@@ -48,13 +52,13 @@ impl Client {
     /// non-success responses.
     pub async fn call<T: DeserializeOwned>(
         &mut self,
-        req: Request<crate::Body>,
+        req: Request<Body>,
         timeout: Duration,
     ) -> Result<T, ApiError> {
         let exchange = async {
             let response = self.send(req).await?;
 
-            crate::json::expect(response).await
+            json::expect(response).await
         };
 
         match tokio::time::timeout(timeout, exchange).await {
@@ -73,13 +77,13 @@ impl Client {
     /// responses.
     pub async fn call_empty(
         &mut self,
-        req: Request<crate::Body>,
+        req: Request<Body>,
         timeout: Duration,
     ) -> Result<(), ApiError> {
         let exchange = async {
             let response = self.send(req).await?;
 
-            crate::json::expect_empty(response).await
+            json::expect_empty(response).await
         };
 
         match tokio::time::timeout(timeout, exchange).await {
@@ -112,13 +116,11 @@ where
 ///
 /// Returns `Unavailable` when the connection or handshake fails and `Timeout`
 /// when the deadline elapses.
-pub async fn connect_unix(path: &std::path::Path, timeout: Duration) -> Result<Client, ApiError> {
+pub async fn connect_unix(path: &Path, timeout: Duration) -> Result<Client, ApiError> {
     let connect = async {
-        let stream = tokio::net::UnixStream::connect(path)
-            .await
-            .map_err(|error| {
-                ApiError::unavailable(format!("failed to connect to {}: {error}", path.display()))
-            })?;
+        let stream = UnixStream::connect(path).await.map_err(|error| {
+            ApiError::unavailable(format!("failed to connect to {}: {error}", path.display()))
+        })?;
 
         perform_handshake(stream).await
     };
@@ -136,10 +138,10 @@ pub async fn connect_unix(path: &std::path::Path, timeout: Duration) -> Result<C
 /// Returns an internal error when the body cannot be serialized or an invalid
 /// request error when the request cannot be built.
 pub fn json_request<T: Serialize>(
-    method: api::route::Method,
+    method: Method,
     path: &str,
     body: &T,
-) -> Result<Request<crate::Body>, ApiError> {
+) -> Result<Request<Body>, ApiError> {
     let bytes = serde_json::to_vec(body).map_err(|error| {
         ApiError::internal(format!("failed to serialize request body: {error}"))
     })?;
@@ -148,7 +150,7 @@ pub fn json_request<T: Serialize>(
         method,
         path,
         Some("application/json"),
-        crate::Body::Full(Bytes::from(bytes)),
+        Body::Full(Bytes::from(bytes)),
     )
 }
 
@@ -157,11 +159,8 @@ pub fn json_request<T: Serialize>(
 /// # Errors
 ///
 /// Returns an invalid request error when the request cannot be built.
-pub fn empty_request(
-    method: api::route::Method,
-    path: &str,
-) -> Result<Request<crate::Body>, ApiError> {
-    build(method, path, None, crate::Body::Empty)
+pub fn empty_request(method: Method, path: &str) -> Result<Request<Body>, ApiError> {
+    build(method, path, None, Body::Empty)
 }
 
 /// Builds a request with the given content type and body.
@@ -170,11 +169,11 @@ pub fn empty_request(
 ///
 /// Returns an invalid request error when the request cannot be built.
 pub fn raw_request(
-    method: api::route::Method,
+    method: Method,
     path: &str,
     content_type: &'static str,
-    body: crate::Body,
-) -> Result<Request<crate::Body>, ApiError> {
+    body: Body,
+) -> Result<Request<Body>, ApiError> {
     build(method, path, Some(content_type), body)
 }
 
@@ -182,12 +181,9 @@ async fn perform_handshake<T>(io: T) -> Result<Client, ApiError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (sender, connection) = http2::handshake(
-        hyper_util::rt::TokioExecutor::new(),
-        hyper_util::rt::TokioIo::new(io),
-    )
-    .await
-    .map_err(|error| ApiError::unavailable(format!("HTTP/2 handshake failed: {error}")))?;
+    let (sender, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(io))
+        .await
+        .map_err(|error| ApiError::unavailable(format!("HTTP/2 handshake failed: {error}")))?;
 
     tokio::spawn(async move {
         let _connection_result = connection.await;
@@ -197,14 +193,14 @@ where
 }
 
 fn build(
-    method: api::route::Method,
+    method: Method,
     path: &str,
     content_type: Option<&'static str>,
-    body: crate::Body,
-) -> Result<Request<crate::Body>, ApiError> {
+    body: Body,
+) -> Result<Request<Body>, ApiError> {
     let mut builder = Request::builder().method(http_method(method)).uri(path);
     if let Some(content_type) = content_type {
-        builder = builder.header(hyper::header::CONTENT_TYPE, content_type);
+        builder = builder.header(CONTENT_TYPE, content_type);
     }
 
     builder
@@ -212,12 +208,12 @@ fn build(
         .map_err(|error| ApiError::invalid_request(format!("failed to build request: {error}")))
 }
 
-const fn http_method(method: api::route::Method) -> hyper::Method {
+const fn http_method(method: Method) -> HyperMethod {
     match method {
-        api::route::Method::Get => hyper::Method::GET,
-        api::route::Method::Post => hyper::Method::POST,
-        api::route::Method::Put => hyper::Method::PUT,
-        api::route::Method::Delete => hyper::Method::DELETE,
+        Method::Get => HyperMethod::GET,
+        Method::Post => HyperMethod::POST,
+        Method::Put => HyperMethod::PUT,
+        Method::Delete => HyperMethod::DELETE,
     }
 }
 
@@ -225,7 +221,6 @@ const fn http_method(method: api::route::Method) -> hyper::Method {
 mod tests {
     use api::error::Code;
     use http_body_util::BodyExt as _;
-    use hyper::Method;
 
     use super::*;
 
@@ -235,18 +230,18 @@ mod tests {
         let payload = serde_json::json!({"value": 7_i32});
 
         // ACT
-        let request = json_request(api::route::Method::Post, "/v1/test", &payload).unwrap();
+        let request = json_request(Method::Post, "/v1/test", &payload).unwrap();
         let method = request.method().clone();
         let path = request.uri().path().to_owned();
         let content_type = request
             .headers()
-            .get(hyper::header::CONTENT_TYPE)
+            .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
         let body = request.into_body().collect().await.unwrap().to_bytes();
 
         // ASSERT
-        assert_eq!(method, Method::POST);
+        assert_eq!(method, HyperMethod::POST);
         assert_eq!(path, "/v1/test");
         assert_eq!(content_type.as_deref(), Some("application/json"));
         assert_eq!(body.as_ref(), br#"{"value":7}"#);
@@ -255,41 +250,36 @@ mod tests {
     #[test]
     fn empty_request_has_no_content_type_and_empty_body() {
         // ARRANGE
-        let method = api::route::Method::Delete;
+        let method = Method::Delete;
 
         // ACT
         let request = empty_request(method, "/v1/item").unwrap();
 
         // ASSERT
-        assert_eq!(request.method(), Method::DELETE);
+        assert_eq!(request.method(), HyperMethod::DELETE);
         assert_eq!(request.uri().path(), "/v1/item");
-        assert!(request.headers().get(hyper::header::CONTENT_TYPE).is_none());
-        assert!(matches!(request.body(), crate::Body::Empty));
+        assert!(request.headers().get(CONTENT_TYPE).is_none());
+        assert!(matches!(request.body(), Body::Empty));
     }
 
     #[tokio::test]
     async fn raw_request_accepts_given_content_type_and_body() {
         // ARRANGE
-        let body = crate::Body::Full(Bytes::from_static(b"raw"));
+        let body = Body::Full(Bytes::from_static(b"raw"));
 
         // ACT
-        let request = raw_request(
-            api::route::Method::Put,
-            "/v1/upload",
-            "application/octet-stream",
-            body,
-        )
-        .unwrap();
+        let request =
+            raw_request(Method::Put, "/v1/upload", "application/octet-stream", body).unwrap();
         let method = request.method().clone();
         let content_type = request
             .headers()
-            .get(hyper::header::CONTENT_TYPE)
+            .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
         let bytes = request.into_body().collect().await.unwrap().to_bytes();
 
         // ASSERT
-        assert_eq!(method, Method::PUT);
+        assert_eq!(method, HyperMethod::PUT);
         assert_eq!(content_type.as_deref(), Some("application/octet-stream"));
         assert_eq!(bytes.as_ref(), b"raw");
     }
@@ -300,7 +290,7 @@ mod tests {
         let payload = serde_json::json!({});
 
         // ACT
-        let result = json_request(api::route::Method::Get, "/bad path", &payload);
+        let result = json_request(Method::Get, "/bad path", &payload);
         let Err(error) = result else {
             panic!("invalid path should fail");
         };

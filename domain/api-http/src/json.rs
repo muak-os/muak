@@ -7,7 +7,7 @@ use hyper::{Request, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Body, MAX_JSON_BODY};
+use crate::{Body, MAX_JSON_BODY, error, upload};
 
 /// Reads and decodes a JSON request body.
 ///
@@ -72,7 +72,7 @@ pub(crate) async fn expect<T: DeserializeOwned>(resp: Response<Incoming>) -> Res
     if resp.status().is_success() {
         parse(resp.into_body()).await
     } else {
-        Err(crate::error::from_response(resp).await)
+        Err(error::from_response(resp).await)
     }
 }
 
@@ -85,13 +85,13 @@ pub(crate) async fn expect_empty(resp: Response<Incoming>) -> Result<(), ApiErro
     if resp.status().is_success() {
         Ok(())
     } else {
-        Err(crate::error::from_response(resp).await)
+        Err(error::from_response(resp).await)
     }
 }
 
 async fn parse<T: DeserializeOwned>(body: Incoming) -> Result<T, ApiError> {
     let limit = u64::try_from(MAX_JSON_BODY).unwrap_or(u64::MAX);
-    let bytes = crate::upload::read_body(body, limit).await?;
+    let bytes = upload::read_body(body, limit).await?;
 
     serde_json::from_slice(&bytes)
         .map_err(|error| ApiError::invalid_request(format!("invalid JSON body: {error}")))
@@ -115,8 +115,10 @@ fn is_json_media_type(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
     use http_body_util::BodyExt as _;
     use serde::Serializer;
+    use serde::ser::Error;
 
     use super::*;
 
@@ -127,7 +129,7 @@ mod tests {
         where
             S: Serializer,
         {
-            Err(serde::ser::Error::custom("boom"))
+            Err(Error::custom("boom"))
         }
     }
 
@@ -164,7 +166,7 @@ mod tests {
         };
 
         // ASSERT
-        assert_eq!(error.code(), api::error::Code::Internal);
+        assert_eq!(error.code(), Code::Internal);
         assert!(error.message().contains("boom"));
     }
 

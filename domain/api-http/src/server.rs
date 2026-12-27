@@ -1,12 +1,11 @@
 //! HTTP/2 server connection and Unix listener helpers.
 
 use core::convert::Infallible;
-use core::future::{Future, pending};
+use core::future::Future;
 
 use api::error::ApiError;
 use hyper::body::Incoming;
 use hyper::server::conn::http2;
-use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -15,7 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 
-use crate::Body;
+use crate::{Body, error};
 
 /// Serves one HTTP/2 connection with a JSON-capable handler.
 ///
@@ -28,7 +27,7 @@ where
     H: Fn(Request<Incoming>) -> Fut + Clone + Send + 'static,
     Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
 {
-    serve_connection_with_shutdown(io, handler, pending()).await
+    serve_connection_with_shutdown(io, handler, core::future::pending()).await
 }
 
 /// Accepts Unix socket connections until shutdown and drains them on exit.
@@ -102,13 +101,13 @@ where
     Fut: Future<Output = Result<Response<Body>, ApiError>> + Send + 'static,
     S: Future<Output = ()>,
 {
-    let service = service_fn(move |request| {
+    let service = hyper::service::service_fn(move |request| {
         let handler = handler.clone();
 
         async move {
             let response = match handler(request).await {
                 Ok(response) => response,
-                Err(error) => crate::error::response(&error),
+                Err(error) => error::response(&error),
             };
 
             Ok::<_, Infallible>(response)
