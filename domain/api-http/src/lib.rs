@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 pub mod body;
+mod bounded;
 pub mod client;
 mod error;
 pub mod json;

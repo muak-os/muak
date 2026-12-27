@@ -5,6 +5,7 @@ use http_body_util::BodyExt as _;
 use hyper::Response;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
@@ -15,8 +16,16 @@ use crate::error;
 pub struct JsonLines {
     body: Incoming,
     buffer: Vec<u8>,
+    start: usize,
     line: u64,
     eof: bool,
+}
+
+enum LineOutcome<T> {
+    Value(T),
+    Error(ApiError),
+    Skip,
+    NeedMore,
 }
 
 impl JsonLines {
@@ -24,6 +33,7 @@ impl JsonLines {
         Self {
             body,
             buffer: Vec::new(),
+            start: 0,
             line: 0,
             eof: false,
         }
@@ -52,6 +62,19 @@ pub fn response(rx: mpsc::Receiver<Bytes>) -> Response<Body> {
     response
 }
 
+/// Serializes a value as one compact JSON line terminated by a newline.
+///
+/// # Errors
+///
+/// Returns an internal error when the value cannot be serialized.
+pub fn encode<T: Serialize>(value: &T) -> Result<Bytes, ApiError> {
+    let mut bytes = serde_json::to_vec(value)
+        .map_err(|error| ApiError::internal(format!("failed to serialize NDJSON line: {error}")))?;
+    bytes.push(b'\n');
+
+    Ok(Bytes::from(bytes))
+}
+
 /// Decodes a successful NDJSON response or a bounded JSON error response.
 ///
 /// # Errors
@@ -72,33 +95,52 @@ pub async fn expect(response: Response<Incoming>) -> Result<JsonLines, ApiError>
 
 async fn next_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, ApiError> {
     loop {
-        match take_line(lines) {
-            Some(line) if !line.is_empty() => return decode_line(lines.line, &line).map(Some),
-            Some(_) => {}
-            None if lines.eof => return finish_line(lines),
-            None => fill_line(lines).await?,
+        match take_line::<T>(lines) {
+            LineOutcome::Value(value) => return Ok(Some(value)),
+            LineOutcome::Error(error) => return Err(error),
+            LineOutcome::Skip => {}
+            LineOutcome::NeedMore if lines.eof => return finish_line(lines),
+            LineOutcome::NeedMore => fill_line(lines).await?,
         }
     }
 }
 
-fn take_line(lines: &mut JsonLines) -> Option<Vec<u8>> {
-    let index = lines.buffer.iter().position(|byte| *byte == b'\n')?;
-    let tail = lines.buffer.split_off(index.saturating_add(1));
-    let mut line = core::mem::replace(&mut lines.buffer, tail);
-    line.truncate(index);
+fn take_line<T: DeserializeOwned>(lines: &mut JsonLines) -> LineOutcome<T> {
+    let Some(index) = newline_offset(&lines.buffer, lines.start) else {
+        return LineOutcome::NeedMore;
+    };
+    let end = lines.start.saturating_add(index);
     lines.line = lines.line.saturating_add(1);
+    let line = lines.buffer.get(lines.start..end).unwrap_or_default();
+    let result = if line.is_empty() {
+        None
+    } else {
+        Some(decode_line(lines.line, line))
+    };
+    lines.start = end.saturating_add(1);
+    compact(lines);
+    match result {
+        Some(Ok(value)) => LineOutcome::Value(value),
+        Some(Err(error)) => LineOutcome::Error(error),
+        None => LineOutcome::Skip,
+    }
+}
 
-    Some(line)
+fn newline_offset(buffer: &[u8], start: usize) -> Option<usize> {
+    buffer.get(start..)?.iter().position(|byte| *byte == b'\n')
 }
 
 fn finish_line<T: DeserializeOwned>(lines: &mut JsonLines) -> Result<Option<T>, ApiError> {
-    let line = core::mem::take(&mut lines.buffer);
-    if line.is_empty() {
+    let pending = lines.buffer.get(lines.start..).unwrap_or_default();
+    if pending.is_empty() {
         return Ok(None);
     }
-    lines.line = lines.line.saturating_add(1);
-
-    decode_line(lines.line, &line).map(Some)
+    let line_number = lines.line.saturating_add(1);
+    let result = decode_line(line_number, pending);
+    lines.line = line_number;
+    lines.start = lines.buffer.len();
+    compact(lines);
+    result.map(Some)
 }
 
 async fn fill_line(lines: &mut JsonLines) -> Result<(), ApiError> {
@@ -117,6 +159,15 @@ async fn fill_line(lines: &mut JsonLines) -> Result<(), ApiError> {
     }
 
     Ok(())
+}
+
+fn compact(lines: &mut JsonLines) {
+    if lines.start == 0 || lines.start < lines.buffer.len().saturating_sub(lines.start) {
+        return;
+    }
+    let start = lines.start;
+    lines.buffer.drain(..start);
+    lines.start = 0;
 }
 
 fn decode_line<T: DeserializeOwned>(line: u64, bytes: &[u8]) -> Result<T, ApiError> {
@@ -144,8 +195,21 @@ fn is_ndjson_media_type(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use hyper::StatusCode;
+    use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn encode_appends_newline_to_compact_json() {
+        // ARRANGE
+        let value = json!({"value": 42_i32});
+
+        // ACT
+        let encoded = encode(&value).unwrap();
+
+        // ASSERT
+        assert_eq!(encoded.as_ref(), b"{\"value\":42}\n");
+    }
 
     #[test]
     fn response_sets_ndjson_content_type_and_lines_body() {

@@ -94,21 +94,14 @@ async fn pump(
 }
 
 fn encode(owned: Entry) -> Option<Bytes> {
-    let response = match api_http::json::response(StatusCode::OK, &entry(owned)) {
-        Ok(response) => response,
+    match api_http::ndjson::encode(&entry(owned)) {
+        Ok(bytes) => Some(bytes),
         Err(error) => {
             kmsg::error!("Failed to serialize log entry: {}", error.message());
 
-            return None;
+            None
         }
-    };
-    let Body::Full(bytes) = response.into_body() else {
-        return None;
-    };
-    let mut line = bytes.to_vec();
-    line.push(b'\n');
-
-    Some(Bytes::from(line))
+    }
 }
 
 fn parse_tail(raw: Option<&str>) -> Result<u32, ApiError> {
