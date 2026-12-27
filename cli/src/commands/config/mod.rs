@@ -94,7 +94,7 @@ pub(crate) async fn fetch_snapshot(client: &mut Client, update_id: &str) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api_http::Body;
@@ -111,10 +111,10 @@ mod tests {
             ("GET", "/v1/config") => "current = true",
             ("GET", "/v1/config/default") => "default = true",
             ("GET", "/v1/config/snapshots/update-1") => "snapshot = true",
-            _ => return ready(Err(ApiError::invalid_request("unexpected request"))),
+            _ => return core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         };
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
             &Document {
                 config: body.to_owned(),

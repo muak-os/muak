@@ -1,5 +1,6 @@
 //! HTTP handlers for issued certificates.
 
+use anyhow::Result as AnyhowResult;
 use api::error::ApiError;
 use api_http::Body;
 use hyper::Response;
@@ -30,7 +31,7 @@ pub(crate) async fn ack(fingerprint: &str) -> Result<Response<Body>, ApiError> {
     Ok(response)
 }
 
-fn finish(result: anyhow::Result<()>, context: &str) -> Result<Response<Body>, ApiError> {
+fn finish(result: AnyhowResult<()>, context: &str) -> Result<Response<Body>, ApiError> {
     result
         .map(|()| api_http::no_content())
         .map_err(|error| ApiError::internal(format!("{context}: {error}")))
@@ -45,7 +46,7 @@ mod tests {
     #[test]
     fn finish_returns_no_content_on_success() {
         // ARRANGE
-        let result: anyhow::Result<()> = Ok(());
+        let result: AnyhowResult<()> = Ok(());
 
         // ACT
         let response = finish(result, "context").expect("success response");
@@ -58,7 +59,7 @@ mod tests {
     #[test]
     fn finish_maps_failures_to_internal() {
         // ARRANGE
-        let result: anyhow::Result<()> = Err(anyhow::anyhow!("disk full"));
+        let result: AnyhowResult<()> = Err(anyhow::anyhow!("disk full"));
 
         // ACT
         let Err(error) = finish(result, "Failed to revoke") else {

@@ -1,14 +1,15 @@
 //! HTTP handlers for reset, reboot, and shutdown.
 
+use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api_http::Body;
 use hyper::Response;
-use tokio::task;
+use tokio::task::JoinError;
 
 use crate::{power, reset};
 
 pub(crate) async fn factory_reset() -> Result<Response<Body>, ApiError> {
-    let result = task::spawn_blocking(reset::factory_restore).await;
+    let result = tokio::task::spawn_blocking(reset::factory_restore).await;
     let response = reset_response(result)?;
     power::reboot(1);
 
@@ -28,7 +29,7 @@ pub(crate) fn shutdown() -> Response<Body> {
 }
 
 fn reset_response(
-    result: Result<Result<(), anyhow::Error>, task::JoinError>,
+    result: Result<Result<(), AnyhowError>, JoinError>,
 ) -> Result<Response<Body>, ApiError> {
     match result {
         Ok(Ok(())) => Ok(api_http::no_content()),
@@ -46,8 +47,8 @@ mod tests {
     #[test]
     fn reset_response_maps_success_and_failure() {
         // ARRANGE
-        let success: Result<Result<(), anyhow::Error>, task::JoinError> = Ok(Ok(()));
-        let failure: Result<Result<(), anyhow::Error>, task::JoinError> =
+        let success: Result<Result<(), AnyhowError>, JoinError> = Ok(Ok(()));
+        let failure: Result<Result<(), AnyhowError>, JoinError> =
             Ok(Err(anyhow::anyhow!("partition busy")));
 
         // ACT

@@ -67,7 +67,7 @@ const fn node_title(state: NodeState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::fs::File;
 
     use api::provision::update::{NodeState, PrepareEvent};
     use tui::glyphs::Glyphs;
@@ -77,12 +77,12 @@ mod tests {
     use tui::size::Size;
     use tui::style::Theme;
 
-    use super::{Progress, artifact_index, node_title};
+    use super::Progress;
 
     fn rendered(verbose: bool, report: impl FnOnce(&Progress)) -> String {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("steps");
-        let file = fs::File::create(&path).expect("steps output file");
+        let file = File::create(&path).expect("steps output file");
         let steps = Steps::new(
             Ansi::new(file, Size::new(80, 24)),
             Output {
@@ -99,7 +99,7 @@ mod tests {
         report(&progress);
         steps.finish().expect("finish");
 
-        fs::read_to_string(&path).expect("read steps output")
+        std::fs::read_to_string(&path).expect("read steps output")
     }
 
     #[test]
@@ -187,8 +187,8 @@ mod tests {
 
         // ASSERT
         assert_ne!(text, "");
-        assert_eq!(artifact_index(0), 1);
-        assert_eq!(artifact_index(4), 5);
+        assert_eq!(super::artifact_index(0), 1);
+        assert_eq!(super::artifact_index(4), 5);
     }
 
     #[test]
@@ -203,7 +203,7 @@ mod tests {
 
         // ACT & ASSERT
         for (state, title) in states {
-            assert_eq!(node_title(state), title);
+            assert_eq!(super::node_title(state), title);
         }
     }
 }

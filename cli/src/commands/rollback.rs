@@ -9,7 +9,7 @@ use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
 
-use crate::format::time::format_timestamp;
+use crate::format::time;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -43,7 +43,7 @@ async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<(
         Table::new().header(&["ROLLED BACK AT", "UPDATE ID", "FAILED IMAGE", "REASON"]),
         |table, entry| {
             table.row(&[
-                &format_timestamp(entry.rolled_back_at),
+                &time::format_timestamp(entry.rolled_back_at),
                 &entry.update_id,
                 &entry.failed_version,
                 &entry.reason,
@@ -58,7 +58,7 @@ async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api::provision::config::RollbackEntry;
@@ -76,10 +76,10 @@ mod tests {
             || parts.uri.path() != "/v1/rollback/history"
             || parts.uri.query() != Some("limit=10")
         {
-            return ready(Err(ApiError::invalid_request("unexpected request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
             &Rollback {
                 entries: vec![RollbackEntry {

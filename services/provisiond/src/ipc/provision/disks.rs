@@ -1,12 +1,13 @@
 //! HTTP handlers for disk listing and wiping.
 
+use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api::provision::disks::{List, Method, WipePreview, WipeRequest, WipeResult};
 use api_http::Body;
 use blockdev::model::Disk;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
-use tokio::task;
+use tokio::task::JoinError;
 
 use super::super::{checks, inventory};
 use crate::disk::guard::Verdict;
@@ -50,7 +51,7 @@ pub(crate) async fn execute(req: Request<Incoming>) -> Result<Response<Body>, Ap
         drop_partition: request.drop_partition,
         dry_run: false,
     };
-    let result = task::spawn_blocking(move || disk::wipe::run(&target, options)).await;
+    let result = tokio::task::spawn_blocking(move || disk::wipe::run(&target, options)).await;
 
     finish_wipe(result)
 }
@@ -79,7 +80,7 @@ fn preview_verdict(verdict: &Verdict, method: WipeMethod, drop_partition: bool) 
 }
 
 fn finish_wipe(
-    result: Result<Result<String, anyhow::Error>, task::JoinError>,
+    result: Result<Result<String, AnyhowError>, JoinError>,
 ) -> Result<Response<Body>, ApiError> {
     let message = match result {
         Ok(Ok(message)) => message,
@@ -90,11 +91,11 @@ fn finish_wipe(
     api_http::json_response(StatusCode::OK, &WipeResult { message })
 }
 
-fn list_error(error: &anyhow::Error) -> ApiError {
+fn list_error(error: &AnyhowError) -> ApiError {
     ApiError::internal(format!("Failed to list disks: {error:#}"))
 }
 
-fn guard_error(error: &anyhow::Error) -> ApiError {
+fn guard_error(error: &AnyhowError) -> ApiError {
     ApiError::failed_precondition(format!("{error:#}"))
 }
 
@@ -210,9 +211,9 @@ mod tests {
     #[test]
     fn wipe_results_return_messages_and_runtime_failures_are_internal() {
         // ARRANGE
-        let success: Result<Result<String, anyhow::Error>, task::JoinError> =
+        let success: Result<Result<String, AnyhowError>, JoinError> =
             Ok(Ok("Wiped /dev/sda".to_owned()));
-        let failure: Result<Result<String, anyhow::Error>, task::JoinError> =
+        let failure: Result<Result<String, AnyhowError>, JoinError> =
             Ok(Err(anyhow::anyhow!("write error")));
 
         // ACT

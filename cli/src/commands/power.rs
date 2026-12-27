@@ -61,7 +61,7 @@ pub(crate) async fn shutdown(client: &mut Client, console: &Console, yes: bool) 
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api_http::Body;
@@ -77,10 +77,10 @@ mod tests {
         let expected = parts.method.as_str() == "POST"
             && matches!(parts.uri.path(), "/v1/power/reboot" | "/v1/power/shutdown");
         if !expected {
-            return ready(Err(ApiError::invalid_request("unexpected request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        ready(Ok(api_http::no_content()))
+        core::future::ready(Ok(api_http::no_content()))
     }
 
     #[test]

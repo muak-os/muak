@@ -4,6 +4,7 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::route::Method;
+use api::version::Info;
 use api_http::Client;
 use config::version::CompatibilityStatus;
 use tui::console::Console;
@@ -16,7 +17,7 @@ pub(crate) async fn fetch_server(client: &mut Client) -> Option<String> {
     let request = api_http::client::empty_request(Method::Get, "/v1/version").ok()?;
 
     client
-        .call::<api::version::Info>(request, REQUEST_TIMEOUT)
+        .call::<Info>(request, REQUEST_TIMEOUT)
         .await
         .ok()
         .map(|info| info.version)
@@ -88,7 +89,7 @@ pub(crate) fn print_compat_warning(console: &Console, client_ver: &str, server_v
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::{ApiError, Code};
     use api_http::Body;
@@ -102,19 +103,19 @@ mod tests {
     fn version_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/version" {
-            return ready(Err(ApiError::invalid_request("unexpected request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
-            &api::version::Info {
+            &Info {
                 version: "v1.2.3".to_owned(),
             },
         ))
     }
 
     fn failing_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        ready(Err(ApiError::unavailable("offline")))
+        core::future::ready(Err(ApiError::unavailable("offline")))
     }
 
     #[test]

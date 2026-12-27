@@ -4,10 +4,10 @@ use core::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
+use api::error::ApiError;
 use api::provision::config::Document;
 use api::route::Method;
 use api_http::Client;
-use tokio::time::sleep;
 use tui::live::steps::Steps;
 
 use crate::client::connection::Session;
@@ -39,7 +39,7 @@ pub(crate) async fn wait(session: &Session, steps: &Steps) -> Result<()> {
             return Ok(());
         }
 
-        sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
@@ -51,7 +51,7 @@ async fn poll_config(session: &Session) -> bool {
     fetch_config(&mut client).await.is_ok()
 }
 
-async fn fetch_config(client: &mut Client) -> Result<Document, api::error::ApiError> {
+async fn fetch_config(client: &mut Client) -> Result<Document, ApiError> {
     let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
     let response = tokio::time::timeout(POLL_TIMEOUT, async {
         let response = client.send(request).await?;
@@ -59,20 +59,21 @@ async fn fetch_config(client: &mut Client) -> Result<Document, api::error::ApiEr
         api_http::expect_json::<Document>(response).await
     })
     .await
-    .map_err(|_elapsed| api::error::ApiError::timeout("config poll timed out"))??;
+    .map_err(|_elapsed| ApiError::timeout("config poll timed out"))??;
 
     Ok(response)
 }
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Pending, Ready, pending, ready};
+    use core::future::{Pending, Ready};
     use core::time::Duration;
 
     use api::error::ApiError;
     use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
+    use tui::console::Console;
     use tui::output::Flags;
 
     use super::*;
@@ -81,10 +82,10 @@ mod tests {
     fn config_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/config" {
-            return ready(Err(ApiError::invalid_request("unexpected request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
             &Document {
                 config: "host = {}".to_owned(),
@@ -93,7 +94,7 @@ mod tests {
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
-        pending()
+        core::future::pending()
     }
 
     #[test]
@@ -138,7 +139,7 @@ mod tests {
         let server = MockHttpServer::start(config_handler);
         let client = server.connect().await;
         let session = Session::Client(client);
-        let console = tui::console::Console::detect(Flags::default());
+        let console = Console::detect(Flags::default());
         let steps = console.steps().expect("steps");
 
         // ACT

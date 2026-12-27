@@ -14,6 +14,7 @@ use api::error::ApiError;
 use api::route::{Lookup, Method, Params, Route, Service};
 use api_http::Body;
 use api_http::query::Query;
+use config::system::CONFIG_PATH;
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 
@@ -98,7 +99,7 @@ pub(crate) async fn handle_with_installed(
 
 /// Returns whether the system config file exists, matching daemon startup.
 pub(crate) fn is_installed() -> bool {
-    Path::new(config::system::CONFIG_PATH).exists()
+    Path::new(CONFIG_PATH).exists()
 }
 
 pub(crate) fn not_installed() -> ApiError {
@@ -159,11 +160,17 @@ fn required(value: Option<String>, name: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
+
+    use api::auth::{CsrState, PendingCsrs, SubmitCsrRequest};
     use api::error::Code;
     use api::provision::config::{History, Rollback};
     use api::provision::install::{PlanRequest, Request as InstallRequest};
     use api::provision::update::PrepareRequest;
     use api::route::{Method, Service};
+    use hyper::StatusCode;
+    use hyper::body::Bytes;
+    use tokio::net::UnixStream;
 
     use super::*;
 
@@ -254,16 +261,15 @@ mod tests {
         assert_eq!(default_author, "unknown");
     }
 
-    async fn call(installed: bool, request: Request<Body>) -> (hyper::StatusCode, Vec<u8>) {
-        let (client_stream, server_stream) = tokio::net::UnixStream::pair().expect("unix pair");
+    async fn call(installed: bool, request: Request<Body>) -> (StatusCode, Vec<u8>) {
+        let (client_stream, server_stream) = UnixStream::pair().expect("unix pair");
         let server = tokio::spawn(async move {
             let handler = move |req| handle_with_installed(req, installed);
             let _result = api_http::server::serve_connection(server_stream, handler).await;
         });
-        let mut client =
-            api_http::client::handshake(client_stream, core::time::Duration::from_secs(1))
-                .await
-                .expect("client handshake");
+        let mut client = api_http::client::handshake(client_stream, Duration::from_secs(1))
+            .await
+            .expect("client handshake");
         let response = client.send(request).await.expect("api response");
         let status = response.status();
         let body = api_http::upload::read_body(response.into_body(), 0x0001_0000)
@@ -287,7 +293,7 @@ mod tests {
     async fn assert_ok_request(
         installed: bool,
         request: Request<Body>,
-        expected_status: hyper::StatusCode,
+        expected_status: StatusCode,
     ) -> Vec<u8> {
         let (status, body) = call(installed, request).await;
         assert_eq!(status, expected_status);
@@ -331,13 +337,13 @@ mod tests {
             Method::Post,
             "/v1/install/plan",
             "text/plain",
-            Body::Full(hyper::body::Bytes::from_static(b"{}")),
+            Body::Full(Bytes::from_static(b"{}")),
         )
         .expect("content type request");
         let bad_csr = api_http::client::json_request(
             Method::Post,
             "/v1/auth/csrs",
-            &api::auth::SubmitCsrRequest {
+            &SubmitCsrRequest {
                 csr_pem: "not a csr".to_owned(),
             },
         )
@@ -423,17 +429,16 @@ mod tests {
             .expect("ack request");
 
         // ACT
-        let history_body = assert_ok_request(false, history, hyper::StatusCode::OK).await;
-        let rollback_body = assert_ok_request(false, rollback, hyper::StatusCode::OK).await;
-        let pending_body = assert_ok_request(false, pending, hyper::StatusCode::OK).await;
-        let status_body = assert_ok_request(false, csr_status, hyper::StatusCode::OK).await;
-        let _ack = assert_ok_request(false, ack, hyper::StatusCode::NO_CONTENT).await;
+        let history_body = assert_ok_request(false, history, StatusCode::OK).await;
+        let rollback_body = assert_ok_request(false, rollback, StatusCode::OK).await;
+        let pending_body = assert_ok_request(false, pending, StatusCode::OK).await;
+        let status_body = assert_ok_request(false, csr_status, StatusCode::OK).await;
+        let _ack = assert_ok_request(false, ack, StatusCode::NO_CONTENT).await;
 
         // ASSERT
         let _: History = serde_json::from_slice(&history_body).expect("history json");
         let _: Rollback = serde_json::from_slice(&rollback_body).expect("rollback json");
-        let _: api::auth::PendingCsrs =
-            serde_json::from_slice(&pending_body).expect("pending json");
-        let _: api::auth::CsrState = serde_json::from_slice(&status_body).expect("csr status json");
+        let _: PendingCsrs = serde_json::from_slice(&pending_body).expect("pending json");
+        let _: CsrState = serde_json::from_slice(&status_body).expect("csr status json");
     }
 }

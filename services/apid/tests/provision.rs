@@ -8,24 +8,26 @@ mod fixtures;
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
-    use core::future::{Ready, pending, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
     use api::error::{ApiError, Code};
     use api::provision::install::Event;
     use api::route::{ALL, Method, Route, Service};
-    use api_http::{Body, Client, client};
+    use api::version::Info;
+    use api_http::{Body, Client};
     use apid::proxy::BackendPool;
+    use config::auth::{State, User};
     use config::permission::Permission;
+    use http_body_util::BodyExt;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use tls_client::client::Connector;
-    use tls_client::tofu;
+    use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
     use tokio::sync::mpsc;
     use tokio::task::{JoinHandle, JoinSet};
-    use tokio::time;
 
     use crate::common::{self, Material};
     use crate::fixtures::mock_backend::MockBackend;
@@ -42,12 +44,12 @@ mod tests {
         acceptor: Acceptor,
         maintenance_mode: bool,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) {
         apid::run_with_pool(
             &listener,
             &acceptor,
-            pending::<()>(),
+            core::future::pending::<()>(),
             maintenance_mode,
             pool,
             auth,
@@ -59,7 +61,7 @@ mod tests {
         acceptor: Acceptor,
         maintenance_mode: bool,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -73,14 +75,14 @@ mod tests {
     async fn connect_client(connector: Connector) -> Client {
         let stream = connector.connect().await.expect("TLS connect");
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
 
     async fn http_client(addr: &str) -> Client {
         let connector =
-            Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+            Connector::tofu(addr, TofuState::default(), None, ALPN).expect("TOFU connector");
 
         connect_client(connector).await
     }
@@ -99,9 +101,9 @@ mod tests {
         connect_client(connector).await
     }
 
-    fn admin_auth(material: &Material) -> config::auth::State {
-        config::auth::State {
-            users: vec![config::auth::User {
+    fn admin_auth(material: &Material) -> State {
+        State {
+            users: vec![User {
                 fingerprint: material.client_fingerprint.clone(),
                 permissions: vec![Permission::Admin],
             }],
@@ -148,18 +150,20 @@ mod tests {
                 .map_or_else(String::new, |query| format!("?{query}"))
         );
 
-        ready(Ok(Response::new(Body::Full(Bytes::from(out)))))
+        core::future::ready(Ok(Response::new(Body::Full(Bytes::from(out)))))
     }
 
     fn version_backend(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/version" {
-            return ready(Err(ApiError::invalid_request("unexpected version request")));
+            return core::future::ready(Err(ApiError::invalid_request(
+                "unexpected version request",
+            )));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
-            &api::version::Info {
+            &Info {
                 version: "v1.2.3".to_owned(),
             },
         ))
@@ -168,7 +172,9 @@ mod tests {
     fn install_backend(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         if parts.method.as_str() != "POST" || parts.uri.path() != "/v1/install" {
-            return ready(Err(ApiError::invalid_request("unexpected install request")));
+            return core::future::ready(Err(ApiError::invalid_request(
+                "unexpected install request",
+            )));
         }
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(async move {
@@ -176,7 +182,7 @@ mod tests {
             let _second = tx.send(Bytes::from_static(INSTALL_LINE_TWO)).await;
         });
 
-        ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson_response(rx)))
     }
 
     async fn fetch_error(
@@ -184,13 +190,13 @@ mod tests {
         method: Method,
         path: &str,
     ) -> (StatusCode, ApiError) {
-        let request = client::empty_request(method, path).expect("build request");
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let request = api_http::client::empty_request(method, path).expect("build request");
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send request");
         let status = response.status();
-        let error = api_http::expect_json::<api::version::Info>(response)
+        let error = api_http::expect_json::<Info>(response)
             .await
             .expect_err("expected JSON error response");
 
@@ -199,13 +205,14 @@ mod tests {
 
     async fn proxy_route(client: &mut Client, route: &Route) -> Option<String> {
         let path = concrete_path(route.pattern);
-        let request = client::empty_request(route.method, &path).expect("build route request");
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let request =
+            api_http::client::empty_request(route.method, &path).expect("build route request");
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send route request");
         let status = response.status();
-        let body = http_body_util::BodyExt::collect(response.into_body())
+        let body = BodyExt::collect(response.into_body())
             .await
             .expect("collect body")
             .to_bytes();
@@ -276,10 +283,11 @@ mod tests {
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
-        let request = client::empty_request(Method::Post, "/v1/install").expect("install request");
+        let request =
+            api_http::client::empty_request(Method::Post, "/v1/install").expect("install request");
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send install request");
@@ -329,10 +337,11 @@ mod tests {
         let acceptor = apid::setup_tls(true).expect("ephemeral TLS");
         let server = tokio::spawn(serve_tls(listener, acceptor, true, pool, None));
         let mut client = http_client(&addr).await;
-        let request = client::empty_request(Method::Get, "/v1/version").expect("version request");
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/version").expect("version request");
 
         // ACT
-        let info: api::version::Info = client.call(request, TIMEOUT).await.expect("version");
+        let info: Info = client.call(request, TIMEOUT).await.expect("version");
 
         // ASSERT
         assert_eq!(info.version, "v1.2.3");

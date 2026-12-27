@@ -6,6 +6,7 @@ use api::auth::{
 };
 use api::error::ApiError;
 use api_http::Body;
+use config::permission::Permission;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 
@@ -168,9 +169,7 @@ fn build_state(
     CsrState::NotFound
 }
 
-fn expanded_permissions(
-    patterns: &[String],
-) -> Result<Vec<config::permission::Permission>, ApiError> {
+fn expanded_permissions(patterns: &[String]) -> Result<Vec<Permission>, ApiError> {
     enrollment::users::expand_permissions(patterns)
         .map_err(|error| ApiError::invalid_request(error.to_string()))
 }
@@ -241,7 +240,7 @@ mod tests {
         let expanded = expanded_permissions(&patterns).expect("admin permission must expand");
 
         // ASSERT
-        assert_eq!(expanded, [config::permission::Permission::Admin]);
+        assert_eq!(expanded, [Permission::Admin]);
     }
 
     #[tokio::test]

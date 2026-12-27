@@ -6,19 +6,18 @@ mod trigger;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::provision::config::Document;
 use api::provision::update::PrepareEvent;
 use api::route::Method;
-use api_http::Client;
+use api_http::{Body, Client};
 use config::system::Config;
-use tokio::time::timeout;
+use hyper::Request;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
 use self::progress::Progress;
-use self::request::{prepare_request, request_payload};
 use self::trigger::TriggerOutcome;
 use crate::client::connection::Session;
 
@@ -40,11 +39,11 @@ pub(crate) async fn handle(
 ) -> Result<()> {
     ensure_target(version.as_deref(), config_path.as_deref())?;
 
-    let mut client = timeout(UPDATE_TIMEOUT, session.connect())
+    let mut client = tokio::time::timeout(UPDATE_TIMEOUT, session.connect())
         .await
-        .map_err(|_elapsed| anyhow::Error::new(ApiError::timeout("connection timed out")))??;
+        .map_err(|_elapsed| AnyhowError::new(ApiError::timeout("connection timed out")))??;
     let installed = fetch_installed_config(&mut client).await?;
-    let payload = request_payload(version, config_path.as_deref(), &installed)?;
+    let payload = request::request_payload(version, config_path.as_deref(), &installed)?;
     if let Some(warning) = payload.warning.as_deref() {
         console.warn(warning)?;
     }
@@ -55,10 +54,10 @@ pub(crate) async fn handle(
     let request = api_http::client::json_request(
         Method::Post,
         "/v1/updates/prepare",
-        &prepare_request(&payload, force, offline)?,
+        &request::prepare_request(&payload, force, offline)?,
     )?;
 
-    let outcome_result = timeout(
+    let outcome_result = tokio::time::timeout(
         UPDATE_TIMEOUT,
         consume_prepare(&mut client, request, &steps, &reporter),
     )
@@ -73,7 +72,7 @@ pub(crate) async fn handle(
         Err(_elapsed) => {
             let _finish_result = steps.finish();
 
-            return Err(anyhow::Error::new(ApiError::timeout(
+            return Err(AnyhowError::new(ApiError::timeout(
                 "update prepare timed out",
             )));
         }
@@ -102,7 +101,7 @@ pub(crate) async fn handle(
             steps.fail(&msg);
             let _finish_result = steps.finish();
 
-            return Err(anyhow::Error::new(error));
+            return Err(AnyhowError::new(error));
         }
     }
 
@@ -117,7 +116,7 @@ pub(crate) async fn handle(
 
 async fn consume_prepare(
     client: &mut Client,
-    request: hyper::Request<api_http::Body>,
+    request: Request<Body>,
     steps: &Steps,
     reporter: &Progress,
 ) -> Result<PrepareOutcome> {
@@ -141,7 +140,7 @@ async fn consume_prepare(
                 let msg = format!("Update preparation failed: {error}");
                 steps.fail(&msg);
 
-                return Err(anyhow::Error::new(error));
+                return Err(AnyhowError::new(error));
             }
             event @ (PrepareEvent::StageStarted { .. }
             | PrepareEvent::StageCompleted { .. }
@@ -162,7 +161,7 @@ async fn consume_prepare(
 /// Requires the update target to be given as `--version`, `--config`, or both.
 pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Result<()> {
     match (version, config) {
-        (None, None) => bail!("one of --version or --config must be specified!"),
+        (None, None) => anyhow::bail!("one of --version or --config must be specified!"),
         _ => Ok(()),
     }
 }
@@ -179,13 +178,13 @@ async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use std::path::Path;
 
     use api::error::{ApiError, Code};
     use api_http::Body;
     use config::system::Config;
-    use hyper::body::Incoming;
+    use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use tokio::sync::mpsc;
     use tui::output::Flags;
@@ -212,7 +211,7 @@ mod tests {
     fn prepare_ndjson(events: &'static [u8]) -> Response<Body> {
         let (tx, rx) = mpsc::channel(1);
         let _task = tokio::spawn(async move {
-            let _sent = tx.send(hyper::body::Bytes::from_static(events)).await;
+            let _sent = tx.send(Bytes::from_static(events)).await;
         });
 
         api_http::ndjson_response(rx)
@@ -226,9 +225,9 @@ mod tests {
             let key = (parts.method.as_str(), parts.uri.path());
 
             match key {
-                ("GET", "/v1/config") => ready(Ok(config_document())),
-                ("POST", "/v1/updates/prepare") => ready(Ok(prepare_ndjson(events))),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+                ("GET", "/v1/config") => core::future::ready(Ok(config_document())),
+                ("POST", "/v1/updates/prepare") => core::future::ready(Ok(prepare_ndjson(events))),
+                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
             }
         }
     }

@@ -1,9 +1,13 @@
 //! Journal of configuration changes.
 
-use std::io::Write as _;
+use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::result::Result as CoreResult;
+use std::io::{Error as IoError, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Error as AnyhowError, Result};
+use config::system::CONFIG_PATH;
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +24,7 @@ pub(crate) const API_VERSION: &str = "muak.dev/journal/v1-beta";
 #[derive(Debug)]
 pub(crate) enum SnapshotError {
     MissingEntry,
-    Read(anyhow::Error),
+    Read(AnyhowError),
 }
 
 /// The kind of operation that produced a journal entry.
@@ -34,8 +38,8 @@ pub(crate) enum ChangeKind {
     PrepareFailed,
 }
 
-impl core::fmt::Display for ChangeKind {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Display for ChangeKind {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         match *self {
             ChangeKind::Install => write!(f, "install"),
             ChangeKind::Update => write!(f, "update"),
@@ -100,7 +104,7 @@ impl Entry {
         let entry: Self = toml::from_str(bytes).context("Failed to parse journal entry")?;
 
         if entry.api_version != API_VERSION {
-            bail!("unsupported api_version: {}", entry.api_version);
+            anyhow::bail!("unsupported api_version: {}", entry.api_version);
         }
 
         Ok(entry)
@@ -189,7 +193,7 @@ pub(crate) fn list(limit: usize) -> Result<Vec<Entry>> {
 
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(DIR)
         .context("Failed to read journal dir")?
-        .filter_map(core::result::Result::ok)
+        .filter_map(CoreResult::ok)
         .map(|entry| entry.path())
         .collect();
     dirs.sort_unstable();
@@ -217,7 +221,7 @@ pub(crate) fn snapshot(update_id: &str) -> Result<String, SnapshotError> {
 /// Returns the config snapshot recorded for `update_id` under `dir`.
 pub(crate) fn snapshot_in(dir: &Path, update_id: &str) -> Result<String, SnapshotError> {
     if update_id.is_empty() {
-        return std::fs::read_to_string(config::system::CONFIG_PATH)
+        return std::fs::read_to_string(CONFIG_PATH)
             .context("Failed to read current config")
             .map_err(SnapshotError::Read);
     }
@@ -245,14 +249,14 @@ fn read_entry(dir: &Path) -> Result<Entry> {
     )
 }
 
-fn find_entry_dir_in(dir: &Path, update_id: &str) -> Result<Option<PathBuf>, std::io::Error> {
+fn find_entry_dir_in(dir: &Path, update_id: &str) -> Result<Option<PathBuf>, IoError> {
     let entries = match std::fs::read_dir(dir) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
 
     Ok(entries
-        .filter_map(core::result::Result::ok)
+        .filter_map(CoreResult::ok)
         .map(|entry| entry.path())
         .find(|entry| {
             entry
@@ -267,7 +271,7 @@ fn prune() {
         return;
     };
     let mut dirs: Vec<PathBuf> = entries
-        .filter_map(core::result::Result::ok)
+        .filter_map(CoreResult::ok)
         .map(|entry| entry.path())
         .collect();
 
@@ -290,16 +294,18 @@ fn stem(timestamp: i64, update_id: &str) -> String {
 }
 
 pub(crate) fn now() -> i64 {
-    let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
 
     i64::try_from(since_epoch.unwrap_or_default().as_secs()).unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
 
-    fn temp_journal() -> (tempfile::TempDir, PathBuf) {
+    fn temp_journal() -> (TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let journal = dir.path().join("journal");
 
@@ -319,7 +325,7 @@ mod tests {
     fn snapshot_from(dir: &Path, update_id: &str) -> Result<String> {
         let entry_dir = dir
             .read_dir()?
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .find(|path| {
                 path.file_name()
@@ -335,7 +341,7 @@ mod tests {
         let entry_dir = dir
             .read_dir()
             .ok()?
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .find(|path| {
                 path.file_name()
@@ -349,7 +355,7 @@ mod tests {
     fn prune_from(dir: &Path, max: usize) {
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
             .expect("read dir")
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .collect();
         if dirs.len() <= max {
@@ -365,7 +371,7 @@ mod tests {
 
     fn list_from(dir: &Path, limit: usize) -> Result<Vec<Entry>> {
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)?
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .collect();
         dirs.sort_unstable();
@@ -536,7 +542,7 @@ mod tests {
         // ASSERT
         let remaining: Vec<_> = std::fs::read_dir(&dir)
             .expect("read dir")
-            .filter_map(core::result::Result::ok)
+            .filter_map(CoreResult::ok)
             .map(|entry| entry.path())
             .collect();
         assert_eq!(remaining.len(), 3, "oldest entries must be pruned");

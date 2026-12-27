@@ -1,8 +1,9 @@
 //! Guarded wipe of a whole disk.
 
+use core::result::Result as CoreResult;
 use core::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Error as AnyhowError, Result};
 use api::error::{ApiError, Code};
 use api::provision::disks::{
     Info as DiskInfo, Method as WipeMethod, PreflightCheck, WipePreview, WipeRequest, WipeResult,
@@ -100,7 +101,7 @@ async fn request_preview(
     client: &mut Client,
     args: &Args,
     dry_run: bool,
-) -> core::result::Result<WipePreview, ApiError> {
+) -> CoreResult<WipePreview, ApiError> {
     let request_body = WipeRequest {
         disk: args.id.clone(),
         method: wipe_method(args.method),
@@ -137,7 +138,7 @@ fn failed_checks(checks: &[PreflightCheck]) -> Option<String> {
     (!details.is_empty()).then(|| details.join("; "))
 }
 
-fn execute_error(error: ApiError) -> anyhow::Error {
+fn execute_error(error: ApiError) -> AnyhowError {
     match error.code() {
         Code::FailedPrecondition => Failure::preflight(error.message().to_owned()).into(),
         Code::Internal | Code::Unavailable => {
@@ -154,7 +155,7 @@ fn execute_error(error: ApiError) -> anyhow::Error {
         | Code::RequestTooLarge
         | Code::UnsupportedMediaType
         | Code::Unimplemented
-        | Code::Timeout => anyhow::Error::new(error),
+        | Code::Timeout => AnyhowError::new(error),
     }
 }
 
@@ -171,7 +172,7 @@ const fn wipe_method(value: Method) -> WipeMethod {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
     use api_http::Body;
@@ -213,7 +214,7 @@ mod tests {
         }
     }
 
-    fn failure_code(error: &anyhow::Error) -> Option<i32> {
+    fn failure_code(error: &AnyhowError) -> Option<i32> {
         error.downcast_ref::<Failure>().map(Failure::code)
     }
 
@@ -233,11 +234,11 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/disk-wipes/preview") => ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &preview_preview(true),
             )),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
@@ -247,12 +248,14 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/disk-wipes/preview") => ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &preview_preview(false),
             )),
-            ("POST", "/v1/disk-wipes") => ready(Err(ApiError::internal("disk error"))),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("POST", "/v1/disk-wipes") => {
+                core::future::ready(Err(ApiError::internal("disk error")))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
@@ -260,17 +263,17 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/disk-wipes/preview") => ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes/preview") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &preview_preview(false),
             )),
-            ("POST", "/v1/disk-wipes") => ready(api_http::json_response(
+            ("POST", "/v1/disk-wipes") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &WipeResult {
                     message: "Wiped /dev/nvme0n1".to_owned(),
                 },
             )),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 

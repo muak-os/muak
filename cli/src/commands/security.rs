@@ -89,7 +89,7 @@ const fn deviation_warning(deviation: SecureBootDeviation) -> Option<&'static st
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api_http::Body;
@@ -131,10 +131,10 @@ mod tests {
     fn state_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         if parts.method.as_str() != "GET" || parts.uri.path() != "/v1/security" {
-            return ready(Err(ApiError::invalid_request("unexpected request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
             &response(SecureBootState::Enabled, true, SecureBootDeviation::None),
         ))

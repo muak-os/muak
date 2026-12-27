@@ -1,13 +1,12 @@
 use std::fs::OpenOptions;
 
 use ::disk::role::Role;
-use anyhow::Result;
+use anyhow::{Error as AnyhowError, Result};
 use blockdev::kernel::Kernel;
 use gpt::table::ENTRIES_BYTES;
-use partdev::{clear, kernel, manage, table};
 
 use super::guard::Target;
-use super::mount::{get_disk_mounts, unmount_all};
+use super::mount;
 
 /// How much of the disk the wipe overwrites.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,14 +42,14 @@ pub(crate) fn run(target: &Target, options: Options) -> Result<String> {
     }
 
     kmsg::info!("Preflight table re-read of {} before wiping", target.path);
-    kernel::rescan(&target.path)?;
+    partdev::kernel::rescan(&target.path)?;
     write(&target.path, options.method)?;
 
     kmsg::info!(
         "Re-reading partition table of {} after the wipe",
         target.path
     );
-    kernel::rescan(&target.path)?;
+    partdev::kernel::rescan(&target.path)?;
 
     Ok(summary)
 }
@@ -74,12 +73,12 @@ pub(crate) fn summary(target: &Target, options: Options) -> String {
 }
 
 fn needs_release<K: Kernel>(kernel: &K, target: &Target) -> bool {
-    !get_disk_mounts(kernel, &target.path).is_empty() || target.is_system
+    !mount::get_disk_mounts(kernel, &target.path).is_empty() || target.is_system
 }
 
 fn release<K: Kernel>(kernel: &K, target: &Target) -> Result<()> {
-    let mounts = get_disk_mounts(kernel, &target.path);
-    unmount_all(&mounts)?;
+    let mounts = mount::get_disk_mounts(kernel, &target.path);
+    mount::unmount_all(&mounts)?;
 
     if target.is_system {
         close_mapping(Role::State);
@@ -91,7 +90,7 @@ fn release<K: Kernel>(kernel: &K, target: &Target) -> Result<()> {
 
 fn close_mapping(role: Role) {
     if let Err(error) = volume::luks::close(role) {
-        let error = anyhow::Error::from(error);
+        let error = AnyhowError::from(error);
         kmsg::warn!("Failed to close LUKS {} mapping: {error:#}", role.dm_name());
     }
 }
@@ -99,7 +98,7 @@ fn close_mapping(role: Role) {
 fn drop_entries(target: &Target) -> Result<()> {
     let file = OpenOptions::new().read(true).open(&target.path)?;
     let mut entries = [0_u8; ENTRIES_BYTES];
-    if table::read(&file, &mut entries).is_err() {
+    if partdev::table::read(&file, &mut entries).is_err() {
         kmsg::info!("No GPT on {}, the wipe will remove any table", target.path);
 
         return Ok(());
@@ -111,15 +110,15 @@ fn drop_entries(target: &Target) -> Result<()> {
         target.partitions,
         target.path
     );
-    manage::delete_partitions(&target.path, &target.partitions)?;
+    partdev::manage::delete_partitions(&target.path, &target.partitions)?;
 
     Ok(())
 }
 
 fn write(disk: &str, method: Method) -> Result<()> {
     match method {
-        Method::Fast => clear::fast(disk)?,
-        Method::Zeroes => clear::zero(disk)?,
+        Method::Fast => partdev::clear::fast(disk)?,
+        Method::Zeroes => partdev::clear::zero(disk)?,
     }
 
     Ok(())

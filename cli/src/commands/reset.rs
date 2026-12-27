@@ -10,10 +10,8 @@ use config::user::ClientConfig;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
 
-use crate::commands::consent;
-use crate::commands::disks::{self, text};
+use crate::commands::{consent, disks};
 
 const CONFIRM_PHRASE: &str = "FACTORY RESET";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
@@ -127,8 +125,8 @@ fn plan_row(part: &PartitionInfo) -> [String; 4] {
     [
         part.path.clone(),
         part.gpt_name.clone(),
-        units::bytes(part.size_bytes),
-        text(&part.mount_point),
+        tui::units::bytes(part.size_bytes),
+        disks::text(&part.mount_point),
     ]
 }
 
@@ -153,16 +151,19 @@ fn print_plan(plan: &Plan<'_>, console: &Console) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api::provision::config::Document;
     use api::provision::disks::List;
     use api_http::Body;
+    use config::user::ServerContext;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use tui::output::Flags;
     use tui::screen::ansi::Ansi;
+    use tui::size::Size;
+    use tui::style::Theme;
 
     use super::*;
     use crate::test_http::MockHttpServer;
@@ -204,10 +205,8 @@ mod tests {
     }
 
     fn render(table: &Table) -> String {
-        let mut screen = Ansi::new(Vec::new(), tui::size::Size::default());
-        table
-            .render(&mut screen, tui::style::Theme::plain())
-            .unwrap();
+        let mut screen = Ansi::new(Vec::new(), Size::default());
+        table.render(&mut screen, Theme::plain()).unwrap();
 
         String::from_utf8(screen.into_inner()).unwrap()
     }
@@ -232,7 +231,7 @@ mod tests {
         assert_eq!(plan.rows.len(), 2);
         assert_eq!(plan.rows[0][0], "/dev/sda2");
         assert_eq!(plan.rows[0][1], "STATE");
-        assert_eq!(plan.rows[0][2], units::bytes(GIB));
+        assert_eq!(plan.rows[0][2], tui::units::bytes(GIB));
         assert_eq!(plan.rows[0][3], "/run/muak");
         assert_eq!(plan.rows[1][0], "/dev/sda3");
         assert_eq!(plan.rows[1][1], "EPHEMERAL");
@@ -315,20 +314,20 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("GET", "/v1/config") => ready(api_http::json_response(
+            ("GET", "/v1/config") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &Document {
                     config: "host = {}".to_owned(),
                 },
             )),
-            ("GET", "/v1/disks") => ready(api_http::json_response(
+            ("GET", "/v1/disks") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &List {
                     disks: vec![disk("sda", vec![partition("sda2", "STATE", "")])],
                 },
             )),
-            ("POST", "/v1/reset") => ready(Ok(api_http::no_content())),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("POST", "/v1/reset") => core::future::ready(Ok(api_http::no_content())),
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
@@ -336,8 +335,10 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("GET", "/v1/config") => ready(Err(ApiError::not_installed("not installed"))),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("GET", "/v1/config") => {
+                core::future::ready(Err(ApiError::not_installed("not installed")))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
@@ -383,8 +384,8 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/reset") => ready(Err(ApiError::internal("reset failed"))),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("POST", "/v1/reset") => core::future::ready(Err(ApiError::internal("reset failed"))),
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
@@ -429,7 +430,7 @@ mod tests {
         let mut config = ClientConfig::default();
         config.add_context(
             "edge",
-            config::user::ServerContext {
+            ServerContext {
                 endpoint: "edge:50051".to_owned(),
                 ca: None,
                 crt: None,

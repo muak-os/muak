@@ -1,6 +1,6 @@
 //! Rendering of the resolved wipe target and its safety checks.
 
-use std::io;
+use std::io::Result as IoResult;
 
 use api::provision::disks::{
     Info as DiskInfo, Partition as PartitionInfo, PreflightCheck, WipePreview,
@@ -8,15 +8,12 @@ use api::provision::disks::{
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
-
-use super::{field_table, mount, text};
 
 const PARTITION_COLUMNS: [&str; 3] = ["GPT NAME", "SIZE", "MOUNT"];
 const CHECK_COLUMNS: [&str; 3] = ["CHECK", "RESULT", "DETAIL"];
 
 /// Prints the resolved disk identity, its partitions and every check.
-pub(crate) fn print(response: &WipePreview, console: &Console) -> io::Result<()> {
+pub(crate) fn print(response: &WipePreview, console: &Console) -> IoResult<()> {
     if let Some(disk) = response.disk.as_ref() {
         console.table(&fields_table(disk))?;
 
@@ -31,7 +28,7 @@ pub(crate) fn print(response: &WipePreview, console: &Console) -> io::Result<()>
 }
 
 fn fields_table(disk: &DiskInfo) -> Table {
-    field_table(identity_rows(disk))
+    super::field_table(identity_rows(disk))
 }
 
 fn partitions_table(disk: &DiskInfo) -> Table {
@@ -53,10 +50,10 @@ fn checks_table(checks: &[PreflightCheck]) -> Table {
 fn identity_rows(disk: &DiskInfo) -> Vec<(&'static str, String)> {
     vec![
         ("PATH", disk.path.clone()),
-        ("SIZE", units::bytes(disk.size_bytes)),
-        ("MODEL", text(&disk.model)),
-        ("SERIAL", text(&disk.serial)),
-        ("WWID", text(&disk.wwid)),
+        ("SIZE", tui::units::bytes(disk.size_bytes)),
+        ("MODEL", super::text(&disk.model)),
+        ("SERIAL", super::text(&disk.serial)),
+        ("WWID", super::text(&disk.wwid)),
     ]
 }
 
@@ -66,9 +63,9 @@ fn partition_rows(disk: &DiskInfo) -> Vec<Vec<String>> {
 
 fn partition_row(part: &PartitionInfo) -> Vec<String> {
     vec![
-        text(&part.gpt_name),
-        units::bytes(part.size_bytes),
-        mount(part),
+        super::text(&part.gpt_name),
+        tui::units::bytes(part.size_bytes),
+        super::mount(part),
     ]
 }
 
@@ -138,7 +135,7 @@ mod tests {
         assert_eq!(rows.len(), 5);
         assert_eq!(rows[0].0, "PATH");
         assert_eq!(rows[0].1, "/dev/nvme0n1");
-        assert_eq!(rows[1].1, units::bytes(1024));
+        assert_eq!(rows[1].1, tui::units::bytes(1024));
         assert_eq!(rows[2].1, "Model");
         assert_eq!(rows[3].1, "SN123");
         assert_eq!(rows[4].1, "naa.5000");
@@ -156,7 +153,7 @@ mod tests {
         // ASSERT
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0][0], "STATE");
-        assert_eq!(rows[0][1], units::bytes(512));
+        assert_eq!(rows[0][1], tui::units::bytes(512));
         assert_eq!(rows[0][2], "/run/muak");
     }
 

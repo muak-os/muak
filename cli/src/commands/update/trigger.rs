@@ -2,6 +2,7 @@ use core::time::Duration;
 
 use api::error::{ApiError, Code};
 use api::route::Method;
+use tokio::time::Instant;
 
 use crate::client::connection::Session;
 
@@ -25,7 +26,7 @@ pub(crate) async fn trigger(
     update_id: &str,
     timeout: Duration,
 ) -> TriggerOutcome {
-    let start = tokio::time::Instant::now();
+    let start = Instant::now();
     let remaining = || timeout.saturating_sub(start.elapsed());
     let path = format!("/v1/updates/{update_id}/apply");
     let request = match api_http::client::empty_request(Method::Post, &path) {
@@ -89,17 +90,17 @@ pub(crate) fn failure_message(error: &ApiError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Pending, Ready, pending, ready};
+    use core::future::{Pending, Ready};
     use core::time::Duration;
 
     use api_http::Body;
-    use hyper::body::Incoming;
+    use api_http::body::Lines;
+    use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
-    use tokio::time::sleep;
 
     use super::*;
     use crate::test_http::MockHttpServer;
@@ -114,8 +115,8 @@ mod tests {
             let key = (parts.method.as_str(), parts.uri.path());
 
             match key {
-                ("POST", "/v1/updates/update-1/apply") => ready(Err(error.clone())),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+                ("POST", "/v1/updates/update-1/apply") => core::future::ready(Err(error.clone())),
+                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
             }
         }
     }
@@ -125,17 +126,19 @@ mod tests {
         let key = (parts.method.as_str(), parts.uri.path());
 
         match key {
-            ("POST", "/v1/updates/update-1/apply") => ready(Ok(api_http::no_content())),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("POST", "/v1/updates/update-1/apply") => {
+                core::future::ready(Ok(api_http::no_content()))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
-        pending()
+        core::future::pending()
     }
 
-    async fn hold_stall_sender(tx: mpsc::Sender<hyper::body::Bytes>) {
-        sleep(Duration::from_secs(30)).await;
+    async fn hold_stall_sender(tx: mpsc::Sender<Bytes>) {
+        tokio::time::sleep(Duration::from_secs(30)).await;
         drop(tx);
     }
 
@@ -147,24 +150,22 @@ mod tests {
             ("POST", "/v1/updates/update-1/apply") => {
                 let (tx, rx) = mpsc::channel(1);
                 let _task = tokio::spawn(hold_stall_sender(tx));
-                let mut response = Response::new(Body::Lines(api_http::body::Lines::new(rx)));
+                let mut response = Response::new(Body::Lines(Lines::new(rx)));
                 *response.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
                 response
                     .headers_mut()
                     .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
-                ready(Ok(response))
+                core::future::ready(Ok(response))
             }
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
     async fn pair_session() -> (Session, JoinHandle<()>) {
         let (client_stream, server_stream) = UnixStream::pair().expect("unix pair");
         let server = tokio::spawn(async move {
-            let handler =
-                |_request: Request<Incoming>| pending::<Result<Response<Body>, ApiError>>();
-            let _result = api_http::server::serve_connection(server_stream, handler).await;
+            let _result = api_http::server::serve_connection(server_stream, stalled_handler).await;
         });
         let client = api_http::client::handshake(client_stream, Duration::from_secs(1))
             .await
@@ -174,7 +175,7 @@ mod tests {
     }
 
     async fn abort_after(server: JoinHandle<()>) {
-        sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
         server.abort();
     }
 

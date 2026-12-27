@@ -3,6 +3,7 @@
 use api::auth::{User, Users};
 use api::error::ApiError;
 use api_http::Body;
+use config::auth::State;
 use hyper::{Response, StatusCode};
 
 use crate::enrollment;
@@ -25,7 +26,7 @@ pub(crate) fn list(installed: bool) -> Result<Response<Body>, ApiError> {
     api_http::json_response(StatusCode::OK, &users_from(&auth))
 }
 
-fn users_from(auth: &config::auth::State) -> Users {
+fn users_from(auth: &State) -> Users {
     let users = auth
         .users
         .iter()
@@ -44,6 +45,7 @@ fn users_from(auth: &config::auth::State) -> Users {
 #[cfg(test)]
 mod tests {
     use api::error::Code;
+    use config::auth::User as AuthUser;
     use config::permission::Permission;
 
     use super::*;
@@ -61,8 +63,8 @@ mod tests {
     #[test]
     fn users_collapse_permissions_and_keep_revoked() {
         // ARRANGE
-        let auth = config::auth::State {
-            users: vec![config::auth::User {
+        let auth = State {
+            users: vec![AuthUser {
                 fingerprint: "aa".to_owned(),
                 permissions: vec![Permission::SystemRead, Permission::SystemUpdate],
             }],

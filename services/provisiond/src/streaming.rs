@@ -2,6 +2,7 @@
 
 use core::future::Future;
 
+use anyhow::Result as AnyhowResult;
 use api_http::Body;
 use hyper::Response;
 use hyper::body::Bytes;
@@ -14,8 +15,8 @@ where
     T: Serialize + Send + 'static,
     R: Send + 'static,
     F: FnOnce(mpsc::Sender<T>) -> Fut + Send + 'static,
-    Fut: Future<Output = anyhow::Result<R>> + Send + 'static,
-    C: FnOnce(anyhow::Result<R>) -> T + Send + 'static,
+    Fut: Future<Output = AnyhowResult<R>> + Send + 'static,
+    C: FnOnce(AnyhowResult<R>) -> T + Send + 'static,
 {
     let (event_tx, event_rx) = mpsc::channel::<T>(32);
     let (line_tx, line_rx) = mpsc::channel::<Bytes>(32);
@@ -79,15 +80,17 @@ mod tests {
     extern crate alloc;
 
     use alloc::sync::Arc;
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use core::time::Duration;
     use std::sync::Mutex;
 
     use api::error::ApiError;
     use api::provision::install::Event;
     use api::provision::update::PrepareEvent;
+    use api::route::Method;
     use hyper::Request;
     use hyper::body::Incoming;
+    use hyper::header::CONTENT_TYPE;
     use serde::de::DeserializeOwned;
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
@@ -174,7 +177,7 @@ mod tests {
         assert_eq!(
             response
                 .headers()
-                .get(hyper::header::CONTENT_TYPE)
+                .get(CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok()),
             Some("application/x-ndjson")
         );
@@ -189,7 +192,7 @@ mod tests {
         move |_request: Request<Incoming>| {
             let response = slot.lock().expect("lock").take().expect("one request");
 
-            ready(Ok(response))
+            core::future::ready(Ok(response))
         }
     }
 
@@ -205,8 +208,7 @@ mod tests {
         let mut client = api_http::client::handshake(client_stream, Duration::from_secs(1))
             .await
             .expect("client handshake");
-        let request = api_http::client::empty_request(api::route::Method::Get, "/v1/stream")
-            .expect("request");
+        let request = api_http::client::empty_request(Method::Get, "/v1/stream").expect("request");
         let response = client.send(request).await.expect("stream response");
         let mut lines = api_http::expect_ndjson(response).await.expect("ndjson");
         let first = lines.next::<T>().await.expect("decode first");
@@ -217,7 +219,7 @@ mod tests {
         first.into_iter().chain(second).chain(end).collect()
     }
 
-    async fn send_installing(tx: mpsc::Sender<Event>) -> anyhow::Result<()> {
+    async fn send_installing(tx: mpsc::Sender<Event>) -> AnyhowResult<()> {
         send_progress(
             &tx,
             Event::Message {
@@ -229,7 +231,7 @@ mod tests {
         Ok(())
     }
 
-    async fn fail_installing(tx: mpsc::Sender<Event>) -> anyhow::Result<()> {
+    async fn fail_installing(tx: mpsc::Sender<Event>) -> AnyhowResult<()> {
         send_progress(
             &tx,
             Event::Message {
@@ -241,7 +243,7 @@ mod tests {
         Err(anyhow::anyhow!("disk failure"))
     }
 
-    fn install_terminal(result: anyhow::Result<()>) -> Event {
+    fn install_terminal(result: AnyhowResult<()>) -> Event {
         match result {
             Ok(()) => Event::Completed {
                 ca_pem: "ca".to_owned(),

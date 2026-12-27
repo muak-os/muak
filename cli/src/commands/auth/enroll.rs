@@ -2,19 +2,17 @@
 
 use core::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
 use api::error::{ApiError, Code};
 use api::route::Method;
 use api_http::Client;
 use config::user::ClientConfig;
-use pki::csr;
-use tokio::time::sleep;
 use tui::console::Console;
 use tui::style::Role;
 
 use super::REQUEST_TIMEOUT;
-use crate::client::connector::{connect_http_insecure, connect_http_pinned};
+use crate::client::connector;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -57,11 +55,11 @@ pub(crate) async fn enroll(endpoint: &str, console: &Console) -> Result<()> {
             )
         } else {
             console.line(Role::Info, "Generating key pair...")?;
-            let (key_pem, csr_pem) = csr::generate("muak-client", "Muak")?;
-            let fingerprint = csr::compute_fingerprint(&csr_pem)?;
+            let (key_pem, csr_pem) = pki::csr::generate("muak-client", "Muak")?;
+            let fingerprint = pki::csr::compute_fingerprint(&csr_pem)?;
 
             console.line(Role::Info, "Submitting certificate request...")?;
-            let (mut client, server_fp) = connect_http_insecure(endpoint).await?;
+            let (mut client, server_fp) = connector::connect_http_insecure(endpoint).await?;
             let _submitted = submit_csr(&mut client, csr_pem)
                 .await
                 .context("Failed to submit CSR")?;
@@ -108,7 +106,7 @@ async fn wait_for_approval(
             match check_status(&mut client, endpoint, server_fingerprint, fingerprint).await {
                 Ok(Some(status)) => status,
                 Ok(None) => {
-                    sleep(POLL_INTERVAL).await;
+                    tokio::time::sleep(POLL_INTERVAL).await;
                     continue;
                 }
                 Err(error) => return Err(error).context("Failed to check CSR status"),
@@ -161,7 +159,7 @@ async fn wait_for_approval(
             }
         }
 
-        sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
@@ -172,7 +170,7 @@ async fn check_status(
     fingerprint: &str,
 ) -> Result<Option<CsrState>> {
     if client.is_none() {
-        match connect_http_pinned(endpoint, server_fingerprint).await {
+        match connector::connect_http_pinned(endpoint, server_fingerprint).await {
             Ok(connected) => *client = Some(connected),
             Err(error) if is_transport(&error) => return Ok(None),
             Err(error) => return Err(error),
@@ -194,7 +192,7 @@ async fn check_status(
     }
 }
 
-fn is_transport(error: &anyhow::Error) -> bool {
+fn is_transport(error: &AnyhowError) -> bool {
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<ApiError>())
@@ -229,7 +227,7 @@ fn short_fingerprint(fp: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
     use api::auth::CsrState;
@@ -238,7 +236,7 @@ mod tests {
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use tls_server::server::Acceptor;
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
 
     use super::*;
@@ -250,11 +248,12 @@ mod tests {
         move |request: Request<Incoming>| {
             let (parts, _body) = request.into_parts();
             let method = parts.method.as_str();
-            let ready_state = || ready(api_http::json_response(StatusCode::OK, &state));
+            let ready_state =
+                || core::future::ready(api_http::json_response(StatusCode::OK, &state));
 
             match (method, parts.uri.path()) {
                 ("GET", "/v1/auth/csrs/fp") => ready_state(),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
             }
         }
     }
@@ -264,8 +263,10 @@ mod tests {
         let method = parts.method.as_str();
 
         match (method, parts.uri.path()) {
-            ("POST", "/v1/auth/enrollments/fp/ack") => ready(Ok(api_http::no_content())),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("POST", "/v1/auth/enrollments/fp/ack") => {
+                core::future::ready(Ok(api_http::no_content()))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 
@@ -324,7 +325,7 @@ mod tests {
         assert_eq!(Code::NotFound.http_status(), 404);
     }
 
-    async fn serve_pending(stream: tokio::net::TcpStream, acceptor: Acceptor) {
+    async fn serve_pending(stream: TcpStream, acceptor: Acceptor) {
         let Ok(tls) = acceptor.accept(stream).await else {
             return;
         };
@@ -396,10 +397,10 @@ mod tests {
     #[test]
     fn transport_classification_only_retries_unavailable_and_timeout() {
         // ARRANGE
-        let unavailable = anyhow::Error::new(ApiError::unavailable("down"));
-        let timed_out = anyhow::Error::new(ApiError::timeout("slow"));
-        let not_found = anyhow::Error::new(ApiError::not_found("missing"));
-        let invalid = anyhow::Error::new(ApiError::invalid_request("bad"));
+        let unavailable = AnyhowError::new(ApiError::unavailable("down"));
+        let timed_out = AnyhowError::new(ApiError::timeout("slow"));
+        let not_found = AnyhowError::new(ApiError::not_found("missing"));
+        let invalid = AnyhowError::new(ApiError::invalid_request("bad"));
 
         // ACT
         let retry_unavailable = is_transport(&unavailable);

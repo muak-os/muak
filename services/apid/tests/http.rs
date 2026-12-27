@@ -8,7 +8,7 @@ mod tests {
     use core::time::Duration;
 
     use api::error::{ApiError, Code};
-    use api::log::Entries as ApiEntries;
+    use api::log::Entries;
     use api::route::Method;
     use api_http::client::Client;
     use apid::proxy::BackendPool;
@@ -75,7 +75,7 @@ mod tests {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let error = api_http::json::expect::<ApiEntries>(response)
+        let error = api_http::json::expect::<Entries>(response)
             .await
             .expect_err("expected JSON error response");
         assert_eq!(content_type.as_deref(), Some("application/json"));

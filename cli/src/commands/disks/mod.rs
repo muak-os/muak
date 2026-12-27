@@ -11,7 +11,6 @@ use api_http::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -111,7 +110,7 @@ fn render(table: Table, disk: &DiskInfo, wide: bool) -> Table {
 fn row_cells(disk: &DiskInfo, wide: bool) -> Vec<String> {
     let mut row = vec![
         disk.name.clone(),
-        units::bytes(disk.size_bytes),
+        tui::units::bytes(disk.size_bytes),
         transport(disk).to_owned(),
         yes_no(disk.rotational),
         disk.serial.clone(),
@@ -180,7 +179,7 @@ fn partition_rows(mut table: Table, disk: &DiskInfo, wide: bool) -> Table {
 }
 
 fn partition_cells(part: &PartitionInfo, wide: bool) -> Vec<String> {
-    let mut row = vec![part.path.clone(), units::bytes(part.size_bytes)];
+    let mut row = vec![part.path.clone(), tui::units::bytes(part.size_bytes)];
 
     row.resize(COLUMNS.len(), String::new());
     if wide {
@@ -236,7 +235,7 @@ pub(crate) fn headers(wide: bool) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api_http::Body;
@@ -295,7 +294,7 @@ mod tests {
         // ASSERT
         assert_eq!(cells.len(), headers(false).len());
         assert_eq!(cells[0], "sda");
-        assert_eq!(cells[1], units::bytes(GIB));
+        assert_eq!(cells[1], tui::units::bytes(GIB));
         assert_eq!(cells[3], "Yes");
         assert_eq!(cells[4], "Serial");
         assert_eq!(cells[5], "Model");
@@ -405,7 +404,7 @@ mod tests {
         // ASSERT
         assert_eq!(cells.len(), headers(false).len());
         assert_eq!(cells[0], "/dev/sda1");
-        assert_eq!(cells[1], units::bytes(GIB));
+        assert_eq!(cells[1], tui::units::bytes(GIB));
         assert_eq!(headers(false)[base], "FS");
         assert_eq!(cells[base], "ext4");
         assert_eq!(cells[base + 1], "STATE");
@@ -528,13 +527,13 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("GET", "/v1/disks") => ready(api_http::json_response(
+            ("GET", "/v1/disks") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &List {
                     disks: vec![disk("sda")],
                 },
             )),
-            (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 

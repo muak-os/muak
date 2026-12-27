@@ -8,8 +8,8 @@ use tui::console::Console;
 use tui::style::Role;
 use tui::table::{Cell, Table};
 
-use crate::commands::config::{REQUEST_TIMEOUT, fetch_snapshot};
-use crate::format::time::format_timestamp;
+use crate::commands::config::REQUEST_TIMEOUT;
+use crate::format::time;
 
 pub(crate) async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
     let path = format!("/v1/config/history?limit={limit}");
@@ -26,7 +26,7 @@ pub(crate) async fn history(client: &mut Client, limit: u32, console: &Console) 
         Table::new().header(&["TIMESTAMP", "UPDATE ID", "KIND", "AUTHOR", "REASON"]),
         |table, entry| {
             table.row(&[
-                &format_timestamp(entry.timestamp),
+                &time::format_timestamp(entry.timestamp),
                 &entry.update_id,
                 &entry.change_kind,
                 &entry.author,
@@ -48,8 +48,8 @@ pub(crate) async fn diff(
 ) -> Result<()> {
     let (from, to) = match (from, to) {
         (Some(from_id), Some(to_id)) => {
-            let before = fetch_snapshot(client, &from_id).await?;
-            let after = fetch_snapshot(client, &to_id).await?;
+            let before = super::fetch_snapshot(client, &from_id).await?;
+            let after = super::fetch_snapshot(client, &to_id).await?;
 
             (before, after)
         }
@@ -62,8 +62,8 @@ pub(crate) async fn diff(
                 .map(|entry| entry.update_id.as_str());
 
             if let Some(prev) = predecessor {
-                let before = fetch_snapshot(client, prev).await?;
-                let after = fetch_snapshot(client, &to_id).await?;
+                let before = super::fetch_snapshot(client, prev).await?;
+                let after = super::fetch_snapshot(client, &to_id).await?;
 
                 (before, after)
             } else {
@@ -110,7 +110,7 @@ async fn fetch_history(client: &mut Client) -> Result<Vec<HistoryEntry>> {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
     use api_http::Body;
@@ -127,10 +127,10 @@ mod tests {
             || parts.uri.path() != "/v1/config/history"
             || parts.uri.query() != Some("limit=5")
         {
-            return ready(Err(ApiError::invalid_request("unexpected request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
             &History {
                 entries: vec![HistoryEntry {

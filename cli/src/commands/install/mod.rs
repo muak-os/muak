@@ -4,14 +4,12 @@ mod reboot;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::{ApiError, Code};
 use api::provision::install::{Event, Plan, PlanRequest, Request as InstallRequest};
 use api::route::Method;
 use api_http::Client;
 use config::user::{ClientConfig, ServerContext};
-use pki::csr;
-use tokio::time;
 use tui::console::Console;
 use tui::live::steps::Steps;
 
@@ -92,7 +90,7 @@ async fn request_plan(client: &mut Client, config: &str, options: &Options) -> R
         .map_err(plan_error)
 }
 
-fn plan_error(error: ApiError) -> anyhow::Error {
+fn plan_error(error: ApiError) -> AnyhowError {
     match error.code() {
         Code::FailedPrecondition => {
             Failure::preflight(format!("Install preflight failed: {}", error.message())).into()
@@ -110,7 +108,7 @@ fn plan_error(error: ApiError) -> anyhow::Error {
         | Code::Unimplemented
         | Code::Unavailable
         | Code::Timeout
-        | Code::Internal => anyhow::Error::new(error),
+        | Code::Internal => AnyhowError::new(error),
     }
 }
 
@@ -123,7 +121,7 @@ async fn install(
     console: &Console,
 ) -> Result<()> {
     let mut client_config = ClientConfig::load()?;
-    let (key_pem, csr_pem) = csr::generate("muak-admin", "Muak")?;
+    let (key_pem, csr_pem) = pki::csr::generate("muak-admin", "Muak")?;
 
     let body = InstallRequest {
         force: options.force,
@@ -138,7 +136,8 @@ async fn install(
 
     let steps = console.steps()?;
 
-    let result = time::timeout(REQUEST_TIMEOUT, consume_install(client, &body, &steps)).await;
+    let result =
+        tokio::time::timeout(REQUEST_TIMEOUT, consume_install(client, &body, &steps)).await;
     let result = match result {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
@@ -230,19 +229,20 @@ async fn consume_install(
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::provision::install::{Plan, PlanRequest, PlannedPartition, Request as InstallRequest};
     use api_http::Body;
-    use hyper::body::Incoming;
+    use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
+    use tempfile::TempDir;
     use tokio::sync::mpsc;
     use tui::output::Flags;
 
     use super::*;
     use crate::test_http::MockHttpServer;
 
-    fn failure_code(error: &anyhow::Error) -> Option<i32> {
+    fn failure_code(error: &AnyhowError) -> Option<i32> {
         error.downcast_ref::<Failure>().map(Failure::code)
     }
 
@@ -263,7 +263,7 @@ mod tests {
     fn ndjson_events(events: &'static [u8]) -> Response<Body> {
         let (tx, rx) = mpsc::channel(1);
         let _task = tokio::spawn(async move {
-            let _sent = tx.send(hyper::body::Bytes::from_static(events)).await;
+            let _sent = tx.send(Bytes::from_static(events)).await;
         });
 
         api_http::ndjson_response(rx)
@@ -277,7 +277,7 @@ mod tests {
             let key = (parts.method.as_str(), parts.uri.path());
 
             match key {
-                ("POST", "/v1/install/plan") => ready(api_http::json_response(
+                ("POST", "/v1/install/plan") => core::future::ready(api_http::json_response(
                     StatusCode::OK,
                     &Plan {
                         system_disk: None,
@@ -285,13 +285,13 @@ mod tests {
                         partitions: Vec::<PlannedPartition>::new(),
                     },
                 )),
-                ("POST", "/v1/install") => ready(Ok(ndjson_events(events))),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
+                ("POST", "/v1/install") => core::future::ready(Ok(ndjson_events(events))),
+                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
             }
         }
     }
 
-    fn install_args(dir: &tempfile::TempDir) -> Options {
+    fn install_args(dir: &TempDir) -> Options {
         let path = dir.path().join("config.toml");
         let raw = format!(
             "{}\n[disk]\ndevice = \"/dev/sda\"\n",

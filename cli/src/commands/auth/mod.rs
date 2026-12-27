@@ -236,9 +236,9 @@ fn short_fingerprint(fp: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
-    use api::auth::User;
+    use api::auth::{PendingCsr, SubmitCsrResponse, User};
     use api::error::ApiError;
     use api_http::Body;
     use hyper::body::Incoming;
@@ -252,28 +252,30 @@ mod tests {
         let (parts, _body) = request.into_parts();
 
         match (parts.method.as_str(), parts.uri.path()) {
-            ("POST", "/v1/auth/csrs") => ready(api_http::json_response(
+            ("POST", "/v1/auth/csrs") => core::future::ready(api_http::json_response(
                 StatusCode::CREATED,
-                &api::auth::SubmitCsrResponse {
+                &SubmitCsrResponse {
                     fingerprint: "fp".to_owned(),
                 },
             )),
-            ("GET", "/v1/auth/csrs") => ready(api_http::json_response(
+            ("GET", "/v1/auth/csrs") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &PendingCsrs {
-                    csrs: vec![api::auth::PendingCsr {
+                    csrs: vec![PendingCsr {
                         fingerprint: "abcdef1234567890".to_owned(),
                         submitted_at: "1".to_owned(),
                     }],
                 },
             )),
-            ("POST", "/v1/auth/csrs/abcdef1234567890/approve") => ready(api_http::json_response(
-                StatusCode::OK,
-                &ApproveCsrResponse {
-                    cert_pem: "cert".to_owned(),
-                },
-            )),
-            ("GET", "/v1/auth/users") => ready(api_http::json_response(
+            ("POST", "/v1/auth/csrs/abcdef1234567890/approve") => {
+                core::future::ready(api_http::json_response(
+                    StatusCode::OK,
+                    &ApproveCsrResponse {
+                        cert_pem: "cert".to_owned(),
+                    },
+                ))
+            }
+            ("GET", "/v1/auth/users") => core::future::ready(api_http::json_response(
                 StatusCode::OK,
                 &Users {
                     users: vec![User {
@@ -283,8 +285,10 @@ mod tests {
                     revoked_fingerprints: vec![],
                 },
             )),
-            ("DELETE", "/v1/auth/users/abcdef1234567890") => ready(Ok(api_http::no_content())),
-            _ => ready(Err(ApiError::invalid_request("unexpected request"))),
+            ("DELETE", "/v1/auth/users/abcdef1234567890") => {
+                core::future::ready(Ok(api_http::no_content()))
+            }
+            _ => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
     }
 

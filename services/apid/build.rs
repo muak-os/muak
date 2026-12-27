@@ -23,6 +23,7 @@ use alloc::collections::BTreeMap;
 use core::error::Error;
 use core::fmt::{Error as FmtError, Write as _};
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::Write as _;
 use std::path::Path;
 
@@ -114,7 +115,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let generated = generate_rust_code(&all_methods)?;
     let out_path = Path::new(&out_dir).join("rbac_rules.rs");
-    let mut file = std::fs::File::create(&out_path)?;
+    let mut file = File::create(&out_path)?;
     file.write_all(generated.as_bytes())?;
 
     Ok(())

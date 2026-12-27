@@ -3,13 +3,13 @@
 use ::disk::plan::Size;
 use api::provision::install::{Plan as ApiPlan, PlannedPartition as ApiPartition};
 
-use super::inventory::to_disk_info;
+use super::inventory;
 use crate::install::plan::{Plan as DomainPlan, PlannedPartition as DomainPartition};
 
 /// Converts an install plan into its API representation.
 pub(crate) fn to_api(plan: &DomainPlan) -> ApiPlan {
     ApiPlan {
-        system_disk: Some(to_disk_info(&plan.system)),
+        system_disk: Some(inventory::to_disk_info(&plan.system)),
         wipe: plan.wipe,
         partitions: plan.partitions.iter().map(to_planned_partition).collect(),
     }

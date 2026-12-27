@@ -7,13 +7,14 @@ use alloc::sync::Arc;
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route, Service};
 use api_http::Body;
+use config::auth::State;
 use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
-use tokio::fs;
 
+use crate::constants::{VM_SERVICE_PREFIX, WORKLOADD_SOCKET};
 use crate::proxy::{self, BackendPool};
-use crate::{constants, rbac};
+use crate::rbac;
 
 /// Handles an incoming API request over HTTP/2.
 ///
@@ -39,7 +40,7 @@ pub(crate) async fn handle_request_with_auth(
     req: Request<Incoming>,
     client_fingerprint: Option<Arc<str>>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     if grpc_request(&req) {
         handle_grpc(pool, req, client_fingerprint.as_deref(), auth).await
@@ -57,8 +58,8 @@ pub(crate) async fn handle_request_with_auth(
 
 /// Routes a legacy gRPC request path to the appropriate backend socket.
 pub async fn route_request(path: &str) -> Option<&'static str> {
-    let vm_socket_exists = if path.starts_with(constants::VM_SERVICE_PREFIX) {
-        let exists = fs::try_exists(constants::WORKLOADD_SOCKET)
+    let vm_socket_exists = if path.starts_with(VM_SERVICE_PREFIX) {
+        let exists = tokio::fs::try_exists(WORKLOADD_SOCKET)
             .await
             .unwrap_or(false);
         if !exists {
@@ -94,7 +95,7 @@ async fn handle_http(
     req: Request<Incoming>,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let method = parse_method(req.method().as_str(), path)?;
@@ -128,7 +129,7 @@ async fn handle_grpc(
     pool: &BackendPool,
     req: Request<Incoming>,
     client_fingerprint: Option<&str>,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     if let Err(error) = rbac::check_access_with_state(path, client_fingerprint, auth) {
@@ -176,7 +177,7 @@ fn authorize(
     route: &Route,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
 
@@ -207,12 +208,12 @@ fn grpc_request(req: &Request<Incoming>) -> bool {
 }
 
 async fn route_request_for_pool<'a>(pool: &'a BackendPool, path: &str) -> Option<&'a str> {
-    if !path.starts_with(constants::VM_SERVICE_PREFIX) {
+    if !path.starts_with(VM_SERVICE_PREFIX) {
         return None;
     }
 
     let socket_path = pool.socket_for(Service::Vm);
-    let exists = fs::try_exists(socket_path).await.unwrap_or(false);
+    let exists = tokio::fs::try_exists(socket_path).await.unwrap_or(false);
     if !exists {
         kmsg::warn!("VM service not available in maintenance mode");
     }
@@ -221,8 +222,8 @@ async fn route_request_for_pool<'a>(pool: &'a BackendPool, path: &str) -> Option
 }
 
 fn route_request_with(path: &str, vm_socket_exists: bool) -> Option<&'static str> {
-    if path.starts_with(constants::VM_SERVICE_PREFIX) && vm_socket_exists {
-        return Some(constants::WORKLOADD_SOCKET);
+    if path.starts_with(VM_SERVICE_PREFIX) && vm_socket_exists {
+        return Some(WORKLOADD_SOCKET);
     }
 
     None
@@ -230,6 +231,8 @@ fn route_request_with(path: &str, vm_socket_exists: bool) -> Option<&'static str
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
+
     use super::*;
 
     fn header_value<'a>(response: &'a Response<Body>, name: &str) -> Option<&'a str> {
@@ -266,7 +269,7 @@ mod tests {
         let absent = route_request_with(path, false);
 
         // ASSERT
-        assert_eq!(present, Some(constants::WORKLOADD_SOCKET));
+        assert_eq!(present, Some(WORKLOADD_SOCKET));
         assert_eq!(absent, None);
     }
 
@@ -285,11 +288,11 @@ mod tests {
         assert_eq!(supported, Ok(Method::Get));
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
-            Some(api::error::Code::MethodNotAllowed)
+            Some(Code::MethodNotAllowed)
         );
         assert_eq!(
             unsupported_unknown.err().map(|error| error.code()),
-            Some(api::error::Code::NotFound)
+            Some(Code::NotFound)
         );
     }
 
@@ -342,7 +345,7 @@ mod tests {
     #[test]
     fn only_vm_service_prefix_remains() {
         // ARRANGE & ACT & ASSERT
-        assert!(constants::VM_SERVICE_PREFIX.ends_with('/'));
-        assert!(constants::VM_SERVICE_PREFIX.starts_with('/'));
+        assert!(VM_SERVICE_PREFIX.ends_with('/'));
+        assert!(VM_SERVICE_PREFIX.starts_with('/'));
     }
 }

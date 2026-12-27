@@ -4,6 +4,7 @@ use api::error::ApiError;
 use api::version::Info;
 use api_http::Body;
 use hyper::{Response, StatusCode};
+use medium::error::MediumError;
 
 pub(super) fn get() -> Result<Response<Body>, ApiError> {
     let info = info_from(medium::version())?;
@@ -11,7 +12,7 @@ pub(super) fn get() -> Result<Response<Body>, ApiError> {
     api_http::json_response(StatusCode::OK, &info)
 }
 
-fn info_from(result: Result<String, medium::error::MediumError>) -> Result<Info, ApiError> {
+fn info_from(result: Result<String, MediumError>) -> Result<Info, ApiError> {
     let version = result.map_err(|error| {
         ApiError::failed_precondition(format!("booted version unavailable: {error:#}"))
     })?;
@@ -28,8 +29,7 @@ mod tests {
     #[test]
     fn version_failure_is_a_failed_precondition() {
         // ARRANGE
-        let failure: Result<String, medium::error::MediumError> =
-            Err(medium::error::MediumError::Empty { path: "/x".into() });
+        let failure: Result<String, MediumError> = Err(MediumError::Empty { path: "/x".into() });
 
         // ACT
         let error = info_from(failure).expect_err("missing version must fail");

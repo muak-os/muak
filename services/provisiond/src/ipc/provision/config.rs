@@ -5,9 +5,9 @@ use api::provision::config::{Document, History, HistoryEntry, Rollback, Rollback
 use api_http::Body;
 use api_http::query::Query;
 use hyper::{Response, StatusCode};
-use tokio::task;
+use tokio::task::JoinError;
 
-use crate::journal::{self, ChangeKind};
+use crate::journal::{self, ChangeKind, Entry, SnapshotError};
 use crate::template;
 
 pub(crate) fn get(installed: bool) -> Result<Response<Body>, ApiError> {
@@ -49,7 +49,7 @@ pub(crate) async fn history(query: &Query) -> Result<Response<Body>, ApiError> {
 }
 
 pub(crate) async fn snapshot(update_id: String) -> Result<Response<Body>, ApiError> {
-    let result = task::spawn_blocking(move || journal::snapshot(&update_id)).await;
+    let result = tokio::task::spawn_blocking(move || journal::snapshot(&update_id)).await;
 
     snapshot_response(result)
 }
@@ -83,22 +83,22 @@ fn parse_limit(query: &Query) -> Result<usize, ApiError> {
     Ok(if limit == 0 { 100 } else { limit })
 }
 
-async fn load_entries(limit: usize) -> Result<Vec<journal::Entry>, ApiError> {
-    task::spawn_blocking(move || journal::list(limit))
+async fn load_entries(limit: usize) -> Result<Vec<Entry>, ApiError> {
+    tokio::task::spawn_blocking(move || journal::list(limit))
         .await
         .map_err(|error| ApiError::internal(format!("Task panicked: {error}")))?
         .map_err(|error| ApiError::internal(format!("{error:#}")))
 }
 
 fn snapshot_response(
-    result: Result<Result<String, journal::SnapshotError>, task::JoinError>,
+    result: Result<Result<String, SnapshotError>, JoinError>,
 ) -> Result<Response<Body>, ApiError> {
     let config = match result {
         Ok(Ok(config)) => config,
-        Ok(Err(journal::SnapshotError::MissingEntry)) => {
+        Ok(Err(SnapshotError::MissingEntry)) => {
             return Err(ApiError::not_found("Config snapshot not found"));
         }
-        Ok(Err(journal::SnapshotError::Read(error))) => {
+        Ok(Err(SnapshotError::Read(error))) => {
             return Err(ApiError::internal(format!("{error:#}")));
         }
         Err(error) => return Err(ApiError::internal(format!("Task panicked: {error}"))),
@@ -140,10 +140,10 @@ mod tests {
     #[test]
     fn snapshot_missing_entry_is_not_found_and_read_failure_is_internal() {
         // ARRANGE
-        let missing: Result<Result<String, journal::SnapshotError>, task::JoinError> =
-            Ok(Err(journal::SnapshotError::MissingEntry));
-        let unreadable: Result<Result<String, journal::SnapshotError>, task::JoinError> = Ok(Err(
-            journal::SnapshotError::Read(anyhow::anyhow!("permission denied")),
+        let missing: Result<Result<String, SnapshotError>, JoinError> =
+            Ok(Err(SnapshotError::MissingEntry));
+        let unreadable: Result<Result<String, SnapshotError>, JoinError> = Ok(Err(
+            SnapshotError::Read(anyhow::anyhow!("permission denied")),
         ));
 
         // ACT
@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn snapshot_success_returns_document() {
         // ARRANGE
-        let result: Result<Result<String, journal::SnapshotError>, task::JoinError> =
+        let result: Result<Result<String, SnapshotError>, JoinError> =
             Ok(Ok("host = {}".to_owned()));
 
         // ACT

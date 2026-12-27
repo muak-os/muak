@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use tonic::transport::Channel;
 use tui::console::Console;
 
@@ -27,6 +27,6 @@ pub(super) async fn handle(cli: Cli, channel: Channel, console: &Console) -> Res
         | Commands::Service { .. }
         | Commands::Dmesg { .. }
         | Commands::Logs { .. }
-        | Commands::Context { .. } => bail!("Command not handled"),
+        | Commands::Context { .. } => anyhow::bail!("Command not handled"),
     }
 }

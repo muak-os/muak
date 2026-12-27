@@ -1,13 +1,16 @@
 //! HTTP handlers for update preparation, application, and status.
 
+use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api::provision::update::{PrepareEvent, PrepareRequest, State, Status};
 use api_http::Body;
+use config::document::BuildSpec;
+use config::system::{CONFIG_PATH, Config};
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
-use tokio::task;
+use tokio::task::JoinError;
 
-use super::super::extract_author;
+use crate::update::State as UpdateState;
 use crate::{streaming, update};
 
 pub(crate) async fn prepare(
@@ -18,7 +21,7 @@ pub(crate) async fn prepare(
         return Err(super::super::not_installed());
     }
 
-    let author = extract_author(&req);
+    let author = super::super::extract_author(&req);
     let request: PrepareRequest = api_http::read_json(req).await?;
     let force = request.force;
     let strategy = update::strategy(request.offline);
@@ -30,7 +33,7 @@ pub(crate) async fn prepare(
             let version =
                 update::resolve_target(&installed_config.release.version, &request.version)
                     .map_err(|error| ApiError::invalid_request(format!("{error:#}")))?;
-            let inputs = config::document::BuildSpec {
+            let inputs = BuildSpec {
                 registry: installed_config.release.registry.clone(),
                 version,
                 extensions: installed_config.host.extensions.clone(),
@@ -51,7 +54,7 @@ pub(crate) async fn prepare(
         }
     };
 
-    let current_config = std::fs::read(config::system::CONFIG_PATH).map_err(|error| {
+    let current_config = std::fs::read(CONFIG_PATH).map_err(|error| {
         ApiError::internal(format!("Failed to read the current config: {error}"))
     })?;
 
@@ -78,38 +81,38 @@ pub(crate) async fn prepare(
 }
 
 pub(crate) async fn apply(update_id: String) -> Result<Response<Body>, ApiError> {
-    let result = task::spawn_blocking(move || update::kexec::run(&update_id)).await;
+    let result = tokio::task::spawn_blocking(move || update::kexec::run(&update_id)).await;
 
     apply_result(result)
 }
 
 pub(crate) async fn status(update_id: String) -> Result<Response<Body>, ApiError> {
-    let status = task::spawn_blocking(move || update::status(&update_id))
+    let status = tokio::task::spawn_blocking(move || update::status(&update_id))
         .await
         .map_err(|error| ApiError::internal(format!("Task failed: {error}")))?;
 
-    if status == update::State::Pending {
+    if status == UpdateState::Pending {
         update::signal_cli_contact();
     }
 
     api_http::json_response(StatusCode::OK, &map_status(status))
 }
 
-fn map_status(status: update::State) -> State {
+fn map_status(status: UpdateState) -> State {
     match status {
-        update::State::Unknown => State {
+        UpdateState::Unknown => State {
             status: Status::Unknown,
             reason: None,
         },
-        update::State::Pending => State {
+        UpdateState::Pending => State {
             status: Status::Pending,
             reason: None,
         },
-        update::State::Committed => State {
+        UpdateState::Committed => State {
             status: Status::Committed,
             reason: None,
         },
-        update::State::RolledBack(reason) => State {
+        UpdateState::RolledBack(reason) => State {
             status: Status::RolledBack,
             reason: Some(reason),
         },
@@ -117,7 +120,7 @@ fn map_status(status: update::State) -> State {
 }
 
 fn apply_result(
-    result: Result<Result<(), anyhow::Error>, task::JoinError>,
+    result: Result<Result<(), AnyhowError>, JoinError>,
 ) -> Result<Response<Body>, ApiError> {
     match result {
         Ok(Ok(())) => Ok(api_http::no_content()),
@@ -132,7 +135,7 @@ fn already_current_event(version: &str) -> PrepareEvent {
     }
 }
 
-fn prepare_event(result: Result<String, anyhow::Error>) -> PrepareEvent {
+fn prepare_event(result: Result<String, AnyhowError>) -> PrepareEvent {
     match result {
         Ok(update_id) => PrepareEvent::Prepared { update_id },
         Err(error) => PrepareEvent::Failed {
@@ -141,7 +144,7 @@ fn prepare_event(result: Result<String, anyhow::Error>) -> PrepareEvent {
     }
 }
 
-fn check_against_installed(raw: &str, installed: &config::system::Config) -> Result<(), ApiError> {
+fn check_against_installed(raw: &str, installed: &Config) -> Result<(), ApiError> {
     let Ok(candidate) = config::system::parse_from_str(raw) else {
         return Ok(());
     };
@@ -154,16 +157,17 @@ fn check_against_installed(raw: &str, installed: &config::system::Config) -> Res
 #[cfg(test)]
 mod tests {
     use api::error::Code;
+    use config::system::API_VERSION;
 
     use super::*;
 
     #[test]
     fn update_status_maps_every_variant() {
         // ARRANGE / ACT
-        let unknown = map_status(update::State::Unknown);
-        let pending = map_status(update::State::Pending);
-        let committed = map_status(update::State::Committed);
-        let rolled_back = map_status(update::State::RolledBack("health failed".to_owned()));
+        let unknown = map_status(UpdateState::Unknown);
+        let pending = map_status(UpdateState::Pending);
+        let committed = map_status(UpdateState::Committed);
+        let rolled_back = map_status(UpdateState::RolledBack("health failed".to_owned()));
 
         // ASSERT
         assert_eq!(
@@ -199,8 +203,8 @@ mod tests {
     #[test]
     fn apply_returned_is_no_content_and_error_is_internal() {
         // ARRANGE
-        let returned: Result<Result<(), anyhow::Error>, task::JoinError> = Ok(Ok(()));
-        let failed: Result<Result<(), anyhow::Error>, task::JoinError> =
+        let returned: Result<Result<(), AnyhowError>, JoinError> = Ok(Ok(()));
+        let failed: Result<Result<(), AnyhowError>, JoinError> =
             Ok(Err(anyhow::anyhow!("kexec failed")));
 
         // ACT
@@ -218,7 +222,7 @@ mod tests {
     #[test]
     fn undecodable_documents_skip_the_installed_check() {
         // ARRANGE
-        let installed = config::system::Config::default();
+        let installed = Config::default();
         let raw = "api_version = \"muak.dev/config/v9-future\"\n\n[host]\nname = \"muak\"\n";
 
         // ACT
@@ -258,12 +262,11 @@ mod tests {
     #[test]
     fn immutable_disk_changes_are_rejected() {
         // ARRANGE
-        let installed = config::system::Config::default();
+        let installed = Config::default();
         let raw = format!(
-            "api_version = \"{}\"\n\n[host]\nname = \"muak\"\nport = 50051\n\
+            "api_version = \"{API_VERSION}\"\n\n[host]\nname = \"muak\"\nport = 50051\n\
              ntp = \"pool.ntp.org\"\n\n[release]\nversion = \"v2.0.0\"\n\n\
-             [disk]\nwwid = \"eui.0025385b71a1c7d4\"\n",
-            config::system::API_VERSION
+             [disk]\nwwid = \"eui.0025385b71a1c7d4\"\n"
         );
 
         // ACT

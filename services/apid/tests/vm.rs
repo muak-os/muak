@@ -12,18 +12,19 @@ mod tests {
 
     use api::error::ApiError;
     use api::route::Method;
-    use api_http::{Body, Client, client};
+    use api_http::{Body, Client};
     use apid::proxy::BackendPool;
+    use config::auth::{State, User};
     use config::permission::Permission;
-    use hyper::body::Incoming;
+    use http_body_util::BodyExt;
+    use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response};
     use tls_client::client::Connector;
-    use tls_client::tofu;
+    use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
     use tokio::task::JoinHandle;
-    use tokio::time;
 
     use crate::common::{self, Material};
     use crate::fixtures::mock_backend::MockBackend;
@@ -36,7 +37,7 @@ mod tests {
         listener: TcpListener,
         acceptor: Acceptor,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) {
         apid::run_with_pool(
             &listener,
@@ -52,7 +53,7 @@ mod tests {
     async fn start_server(
         acceptor: Acceptor,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -75,24 +76,24 @@ mod tests {
         .expect("mTLS connector");
         let stream = connector.connect().await.expect("TLS connect");
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
 
     async fn anonymous_client(addr: &str) -> Client {
         let connector =
-            Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+            Connector::tofu(addr, TofuState::default(), None, ALPN).expect("TOFU connector");
         let stream = connector.connect().await.expect("TLS connect");
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
 
-    fn admin_auth(material: &Material) -> config::auth::State {
-        config::auth::State {
-            users: vec![config::auth::User {
+    fn admin_auth(material: &Material) -> State {
+        State {
+            users: vec![User {
                 fingerprint: material.client_fingerprint.clone(),
                 permissions: vec![Permission::Admin],
             }],
@@ -101,8 +102,7 @@ mod tests {
     }
 
     fn grpc_backend() -> Response<Body> {
-        let mut response =
-            Response::new(Body::Full(hyper::body::Bytes::from_static(b"grpc-vm-ok")));
+        let mut response = Response::new(Body::Full(Bytes::from_static(b"grpc-vm-ok")));
         response
             .headers_mut()
             .insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
@@ -118,7 +118,7 @@ mod tests {
     }
 
     fn grpc_request() -> Request<Body> {
-        client::raw_request(
+        api_http::client::raw_request(
             Method::Post,
             "/muak.vm.v1.VmService/CreateVm",
             "application/grpc",
@@ -146,13 +146,13 @@ mod tests {
         let mut client = mtls_client(&addr, &material).await;
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(grpc_request()))
+        let response = tokio::time::timeout(TIMEOUT, client.send(grpc_request()))
             .await
             .expect("send timed out")
             .expect("grpc proxy request");
         let status = response.status();
         let header_status = grpc_status(&response).map(str::to_owned);
-        let body = http_body_util::BodyExt::collect(response.into_body())
+        let body = BodyExt::collect(response.into_body())
             .await
             .expect("collect body")
             .to_bytes();
@@ -177,7 +177,7 @@ mod tests {
         let mut client = anonymous_client(&addr).await;
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(grpc_request()))
+        let response = tokio::time::timeout(TIMEOUT, client.send(grpc_request()))
             .await
             .expect("send timed out")
             .expect("grpc proxy request");

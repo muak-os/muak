@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use api::provision::update::PrepareRequest;
 use config::system::Config;
 
@@ -60,7 +60,7 @@ pub(super) fn request_payload(
             if let Some(explicit) = version
                 && explicit != doc_version
             {
-                bail!(
+                anyhow::bail!(
                     "--version '{explicit}' does not match release.version '{doc_version}' in '{}'",
                     path.display()
                 );
@@ -105,15 +105,12 @@ fn desired_version(raw: &str) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
-    use config::system::Config;
-
-    use super::{desired_version, request_payload};
+    use config::system::{API_VERSION, Config};
 
     fn document(version: &str) -> String {
         format!(
-            "api_version = \"{}\"\n\n[host]\nname = \"muak\"\n\
-             port = 50051\nntp = \"pool.ntp.org\"\n\n[release]\nversion = \"{version}\"\n",
-            config::system::API_VERSION
+            "api_version = \"{API_VERSION}\"\n\n[host]\nname = \"muak\"\n\
+             port = 50051\nntp = \"pool.ntp.org\"\n\n[release]\nversion = \"{version}\"\n"
         )
     }
 
@@ -130,7 +127,7 @@ mod tests {
         let raw = "[release]\nversion = \"v1.2.0\"\n\nfuture = { nested = true }\n";
 
         // ACT
-        let version = desired_version(raw).expect("unknown keys must not matter");
+        let version = super::desired_version(raw).expect("unknown keys must not matter");
 
         // ASSERT
         assert_eq!(version.as_deref(), Some("v1.2.0"));
@@ -143,7 +140,7 @@ mod tests {
                    [release]\nversion = \"v2.0.0\"\n";
 
         // ACT
-        let version = desired_version(raw).expect("the api_version must not matter");
+        let version = super::desired_version(raw).expect("the api_version must not matter");
 
         // ASSERT
         assert_eq!(version.as_deref(), Some("v2.0.0"));
@@ -157,8 +154,8 @@ mod tests {
 
         // ACT
         let versions = [
-            desired_version(missing).expect("a missing version is tolerated"),
-            desired_version(empty).expect("an empty version is tolerated"),
+            super::desired_version(missing).expect("a missing version is tolerated"),
+            super::desired_version(empty).expect("an empty version is tolerated"),
         ];
 
         // ASSERT
@@ -171,7 +168,7 @@ mod tests {
         let raw = "[release]\nversion = 3\n";
 
         // ACT
-        let error = desired_version(raw).expect_err("a mistyped version must fail");
+        let error = super::desired_version(raw).expect_err("a mistyped version must fail");
 
         // ASSERT
         let message = error.to_string();
@@ -185,7 +182,7 @@ mod tests {
         let raw = "this is not a toml document";
 
         // ACT
-        let error = desired_version(raw).expect_err("invalid TOML must fail");
+        let error = super::desired_version(raw).expect_err("invalid TOML must fail");
 
         // ASSERT
         assert!(error.to_string().contains("parse"), "{error}");
@@ -202,8 +199,9 @@ mod tests {
         std::fs::write(&path, raw).unwrap();
 
         // ACT
-        let payload = request_payload(Some("v1.2.0".to_owned()), Some(&path), &installed("v1.0.0"))
-            .expect("the explicit version must be used");
+        let payload =
+            super::request_payload(Some("v1.2.0".to_owned()), Some(&path), &installed("v1.0.0"))
+                .expect("the explicit version must be used");
 
         // ASSERT
         assert_eq!(payload.version, "v1.2.0");
@@ -218,7 +216,7 @@ mod tests {
         std::fs::write(&path, document("")).unwrap();
 
         // ACT
-        let error = request_payload(None, Some(&path), &installed("v1.0.0"))
+        let error = super::request_payload(None, Some(&path), &installed("v1.0.0"))
             .expect_err("neither source provides a version");
 
         // ASSERT
@@ -235,8 +233,9 @@ mod tests {
         std::fs::write(&path, document("v1.2.0")).unwrap();
 
         // ACT
-        let error = request_payload(Some("v1.3.0".to_owned()), Some(&path), &installed("v1.0.0"))
-            .expect_err("a disagreeing version must be rejected");
+        let error =
+            super::request_payload(Some("v1.3.0".to_owned()), Some(&path), &installed("v1.0.0"))
+                .expect_err("a disagreeing version must be rejected");
 
         // ASSERT
         let message = error.to_string();
@@ -253,7 +252,7 @@ mod tests {
         std::fs::write(&path, &raw).unwrap();
 
         // ACT
-        let payload = request_payload(None, Some(&path), &installed("v1.0.0")).unwrap();
+        let payload = super::request_payload(None, Some(&path), &installed("v1.0.0")).unwrap();
 
         // ASSERT
         assert_eq!(payload.version, "v1.2.0");
@@ -269,14 +268,11 @@ mod tests {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        let raw = document("v2.0.0").replace(
-            config::system::API_VERSION,
-            "muak.dev/config/v9-experimental",
-        );
+        let raw = document("v2.0.0").replace(API_VERSION, "muak.dev/config/v9-experimental");
         std::fs::write(&path, &raw).unwrap();
 
         // ACT
-        let payload = request_payload(None, Some(&path), &installed("v1.0.0")).unwrap();
+        let payload = super::request_payload(None, Some(&path), &installed("v1.0.0")).unwrap();
 
         // ASSERT
         assert_eq!(payload.version, "v2.0.0");

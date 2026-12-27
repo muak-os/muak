@@ -58,7 +58,7 @@ impl BackendPool {
     #[must_use = "dropping it discards the proxy routing table"]
     pub fn with_provisiond_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
-        pool.override_socket(constants::PROVISIOND_SOCKET, socket_path);
+        pool.override_socket(PROVISIOND_SOCKET, socket_path);
 
         pool
     }
@@ -76,7 +76,7 @@ impl BackendPool {
     #[must_use = "dropping it discards the proxy routing table"]
     pub fn with_workloadd_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
-        pool.override_socket(constants::WORKLOADD_SOCKET, socket_path);
+        pool.override_socket(WORKLOADD_SOCKET, socket_path);
 
         pool
     }
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(pool.socket_for(Service::Provision), overridden);
         assert_eq!(pool.socket_for(Service::Security), overridden);
         assert_eq!(pool.socket_for(Service::Version), overridden);
-        assert_eq!(pool.socket_for(Service::Log), constants::GRANOLA_SOCKET);
+        assert_eq!(pool.socket_for(Service::Log), GRANOLA_SOCKET);
     }
 
     #[test]
@@ -250,8 +250,8 @@ mod tests {
 
         // ACT & ASSERT
         assert_eq!(pool.socket_for(Service::Vm), overridden);
-        assert_eq!(pool.socket_for(Service::Log), constants::GRANOLA_SOCKET);
-        assert_eq!(pool.socket_for(Service::Auth), constants::PROVISIOND_SOCKET);
+        assert_eq!(pool.socket_for(Service::Log), GRANOLA_SOCKET);
+        assert_eq!(pool.socket_for(Service::Auth), PROVISIOND_SOCKET);
     }
 
     #[tokio::test]

@@ -1,12 +1,12 @@
 //! Conversion of the disk inventory into its API representation.
 
 use api::provision::disks::{Info, Partition};
-use blockdev::model;
+use blockdev::model::{Disk, Partition as DiskPartition};
 
 use crate::disk::roles;
 
 /// Converts a discovered disk into its API representation.
-pub(crate) fn to_disk_info(disk: &model::Disk) -> Info {
+pub(crate) fn to_disk_info(disk: &Disk) -> Info {
     Info {
         is_system: roles::is_system(disk),
         cdrom: false,
@@ -27,7 +27,7 @@ pub(crate) fn to_disk_info(disk: &model::Disk) -> Info {
 }
 
 /// Converts a discovered partition into its API representation.
-pub(crate) fn to_partition_info(partition: &model::Partition) -> Partition {
+pub(crate) fn to_partition_info(partition: &DiskPartition) -> Partition {
     Partition {
         in_use: roles::in_use(partition),
         number: partition.number(),
@@ -52,7 +52,7 @@ mod tests {
     #[test]
     fn to_disk_info_maps_the_inventory_fields() {
         // ARRANGE
-        let disk = model::Disk::new(
+        let disk = Disk::new(
             "sda".to_owned(),
             PathBuf::from("/dev/sda"),
             4096,
@@ -65,7 +65,7 @@ mod tests {
         .with_rotational(true)
         .with_read_only(true)
         .with_partitions(vec![
-            model::Partition::new(1, 2048, 1024, "sda1".to_owned(), PathBuf::from("/dev/sda1"))
+            DiskPartition::new(1, 2048, 1024, "sda1".to_owned(), PathBuf::from("/dev/sda1"))
                 .with_fstype(Some("ext4".to_owned()))
                 .with_gpt_name(Some(Role::State.gpt_name().to_owned()))
                 .with_mount_point(Some("/mnt".to_owned())),
@@ -93,13 +93,13 @@ mod tests {
     #[test]
     fn absent_optional_facts_map_to_empty_strings_at_the_boundary() {
         // ARRANGE
-        let disk = model::Disk::new(
+        let disk = Disk::new(
             "sda".to_owned(),
             PathBuf::from("/dev/sda"),
             4096,
             "Model".to_owned(),
         )
-        .with_partitions(vec![model::Partition::new(
+        .with_partitions(vec![DiskPartition::new(
             1,
             2048,
             1024,

@@ -1,19 +1,18 @@
 //! Rendering of the resolved install plan.
 
-use std::io;
+use std::io::Result as IoResult;
 
 use api::provision::disks::Info as DiskInfo;
 use api::provision::install::{Plan, PlannedPartition};
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
-use tui::units;
 
 const DISK_COLUMNS: [&str; 7] = ["ROLE", "DEVICE", "SIZE", "SERIAL", "WWID", "MODEL", "WIPE"];
 const PARTITION_COLUMNS: [&str; 4] = ["DISK", "ROLE", "NAME", "SIZE"];
 
 /// Prints the resolved disks, the data that will be destroyed and the partitions.
-pub(crate) fn print(plan: &Plan, console: &Console) -> io::Result<()> {
+pub(crate) fn print(plan: &Plan, console: &Console) -> IoResult<()> {
     console.table(&table(&DISK_COLUMNS, disk_rows(plan)))?;
 
     if plan.wipe {
@@ -67,7 +66,7 @@ fn disk_row(disk: Option<&DiskInfo>, role: &str, plan: &Plan) -> Vec<String> {
     vec![
         role.to_owned(),
         disk.path.clone(),
-        units::bytes(disk.size_bytes),
+        tui::units::bytes(disk.size_bytes),
         disk.serial.clone(),
         disk.wwid.clone(),
         disk.model.clone(),
@@ -99,7 +98,7 @@ fn partition_size(partition: &PlannedPartition) -> String {
     if partition.fill {
         "remaining".to_owned()
     } else {
-        units::bytes(partition.size_bytes)
+        tui::units::bytes(partition.size_bytes)
     }
 }
 

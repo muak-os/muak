@@ -1,12 +1,14 @@
 //! HTTP handlers for install planning and execution.
 
+use anyhow::Error as AnyhowError;
 use api::error::ApiError;
 use api::provision::install::{Event, PlanRequest, Request as InstallRequest};
 use api_http::Body;
+use config::system::Config;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 
-use super::super::plan::to_api;
+use crate::install::pki::InstallResult;
 use crate::{install, power, streaming};
 
 pub(crate) async fn plan(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -17,7 +19,7 @@ pub(crate) async fn plan(req: Request<Incoming>) -> Result<Response<Body>, ApiEr
         .await
         .map_err(|error| plan_error(&error))?;
 
-    api_http::json_response(StatusCode::OK, &to_api(&plan))
+    api_http::json_response(StatusCode::OK, &super::super::plan::to_api(&plan))
 }
 
 pub(crate) async fn run(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -51,8 +53,8 @@ pub(crate) async fn run(req: Request<Incoming>) -> Result<Response<Body>, ApiErr
     Ok(response)
 }
 
-fn parse_config(raw: &str) -> Result<config::system::Config, ApiError> {
-    let config: config::system::Config = config::system::parse_from_str(raw)
+fn parse_config(raw: &str) -> Result<Config, ApiError> {
+    let config: Config = config::system::parse_from_str(raw)
         .map_err(|error| ApiError::invalid_request(format!("Invalid config: {error}")))?;
 
     config.validate_for_install().map_err(|error| {
@@ -62,14 +64,11 @@ fn parse_config(raw: &str) -> Result<config::system::Config, ApiError> {
     Ok(config)
 }
 
-fn plan_error(error: &anyhow::Error) -> ApiError {
+fn plan_error(error: &AnyhowError) -> ApiError {
     ApiError::failed_precondition(format!("{error:#}"))
 }
 
-fn install_event(
-    result: Result<install::pki::InstallResult, anyhow::Error>,
-    server_name: String,
-) -> Event {
+fn install_event(result: Result<InstallResult, AnyhowError>, server_name: String) -> Event {
     match result {
         Ok(result) => Event::Completed {
             ca_pem: result.ca_pem,
@@ -116,7 +115,7 @@ mod tests {
     #[test]
     fn install_result_maps_to_a_completed_terminal_event() {
         // ARRANGE
-        let result = Ok(install::pki::InstallResult {
+        let result = Ok(InstallResult {
             ca_pem: "ca".to_owned(),
             admin_cert_pem: "cert".to_owned(),
         });

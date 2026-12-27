@@ -6,7 +6,6 @@ use std::time::Instant;
 use anyhow::Result;
 use api::provision::update::{State, Status};
 use api::route::Method;
-use tokio::time::{sleep, timeout};
 use tui::live::steps::Steps;
 
 use crate::client::connection::Session;
@@ -124,7 +123,7 @@ async fn wait_for_completion_with(
             PollOutcome::Unreachable(err) => feedback.on_unreachable(&steps, &err),
         }
 
-        sleep(poll_interval).await;
+        tokio::time::sleep(poll_interval).await;
     }
 }
 
@@ -148,7 +147,7 @@ async fn poll_status(
             .await
             .map_err(|error| format!("status request failed: {error}"))
     };
-    let state = match timeout(timeout_duration, exchange).await {
+    let state = match tokio::time::timeout(timeout_duration, exchange).await {
         Ok(Ok(state)) => state,
         Ok(Err(error)) => return PollOutcome::Unreachable(error),
         Err(_elapsed) => return PollOutcome::Unreachable("status poll timed out".to_owned()),
@@ -178,7 +177,7 @@ mod tests {
     extern crate alloc;
 
     use alloc::sync::Arc;
-    use core::future::{Pending, Ready, pending, ready};
+    use core::future::{Pending, Ready};
     use core::sync::atomic::{AtomicUsize, Ordering};
 
     use api::error::ApiError;
@@ -219,18 +218,26 @@ mod tests {
         .expect("state response")
     }
 
+    fn state_reply(
+        request: Request<Incoming>,
+        status: Status,
+        reason: Option<&str>,
+    ) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+
+        match (parts.method.as_str(), parts.uri.path()) {
+            ("GET", "/v1/updates/update-1") => {
+                core::future::ready(Ok(state_response(status, reason)))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
+        }
+    }
+
     fn state_handler(
         status: Status,
         reason: Option<&'static str>,
     ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
-        move |request: Request<Incoming>| {
-            let (parts, _body) = request.into_parts();
-
-            match (parts.method.as_str(), parts.uri.path()) {
-                ("GET", "/v1/updates/update-1") => ready(Ok(state_response(status, reason))),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
-            }
-        }
+        move |request: Request<Incoming>| state_reply(request, status, reason)
     }
 
     fn sequence_response(states: &[State], calls: &AtomicUsize) -> Response<Body> {
@@ -244,24 +251,32 @@ mod tests {
         api_http::json_response(StatusCode::OK, state).expect("state response")
     }
 
+    fn sequence_reply(
+        request: Request<Incoming>,
+        states: &[State],
+        calls: &AtomicUsize,
+    ) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+
+        match (parts.method.as_str(), parts.uri.path()) {
+            ("GET", "/v1/updates/update-1") => {
+                core::future::ready(Ok(sequence_response(states, calls)))
+            }
+            (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
+        }
+    }
+
     fn sequence_handler(
         states: Vec<State>,
     ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
         let states = Arc::new(states);
         let calls = Arc::new(AtomicUsize::new(0));
 
-        move |request: Request<Incoming>| {
-            let (parts, _body) = request.into_parts();
-
-            match (parts.method.as_str(), parts.uri.path()) {
-                ("GET", "/v1/updates/update-1") => ready(Ok(sequence_response(&states, &calls))),
-                (_, _) => ready(Err(ApiError::invalid_request("unexpected request"))),
-            }
-        }
+        move |request: Request<Incoming>| sequence_reply(request, &states, &calls)
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
-        pending()
+        core::future::pending()
     }
 
     #[test]

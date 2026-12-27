@@ -1,16 +1,17 @@
 //! HTTP handler for security queries.
 
-use ::secureboot::{Mismatch, State as FirmwareState, mismatch, query, status};
+use ::secureboot::{Mismatch, State as FirmwareState, Status as FirmwareStatus};
 use api::error::ApiError;
 use api::security::{SecureBootDeviation, SecureBootState, State};
 use api_http::Body;
+use firmware::variable::Store;
 use hyper::{Response, StatusCode};
 
 use crate::secrets;
 
 pub(super) fn get() -> Result<Response<Body>, ApiError> {
     let store = firmware::system();
-    let state = query::read(&store).map_err(|error| {
+    let state = ::secureboot::query::read(&store).map_err(|error| {
         ApiError::internal(format!("Failed to read Secure Boot state: {error}"))
     })?;
     let config_enabled = config::system::host()
@@ -21,12 +22,12 @@ pub(super) fn get() -> Result<Response<Body>, ApiError> {
     api_http::json_response(StatusCode::OK, &to_state(state, config_enabled, ours))
 }
 
-fn platform_key_matches<S: ::firmware::variable::Store>(store: &S) -> bool {
+fn platform_key_matches<S: Store>(store: &S) -> bool {
     let Ok(certificate) = std::fs::read(secrets::secureboot_dir().join("pk.der")) else {
         return false;
     };
 
-    query::platform_key_matches(store, &certificate).unwrap_or(false)
+    ::secureboot::query::platform_key_matches(store, &certificate).unwrap_or(false)
 }
 
 const fn to_state(state: FirmwareState, config_enabled: bool, ours: bool) -> State {
@@ -39,10 +40,10 @@ const fn to_state(state: FirmwareState, config_enabled: bool, ours: bool) -> Sta
 }
 
 const fn status_value(state: FirmwareState, ours: bool) -> SecureBootState {
-    match status(&state, ours) {
-        ::secureboot::Status::Enabled => SecureBootState::Enabled,
-        ::secureboot::Status::Pending => SecureBootState::Pending,
-        ::secureboot::Status::Disabled => SecureBootState::Disabled,
+    match ::secureboot::status(&state, ours) {
+        FirmwareStatus::Enabled => SecureBootState::Enabled,
+        FirmwareStatus::Pending => SecureBootState::Pending,
+        FirmwareStatus::Disabled => SecureBootState::Disabled,
     }
 }
 
@@ -51,7 +52,7 @@ const fn deviation_value(
     state: FirmwareState,
     ours: bool,
 ) -> SecureBootDeviation {
-    match mismatch(config_enabled, &state, ours) {
+    match ::secureboot::mismatch(config_enabled, &state, ours) {
         None => SecureBootDeviation::None,
         Some(Mismatch::NotEnrolled) => SecureBootDeviation::ConfigEnabledNoKeys,
         Some(Mismatch::KeysRemain) => SecureBootDeviation::KeysRemain,
