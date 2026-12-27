@@ -195,5 +195,20 @@ impl AsyncWrite for Stream {
 /// refusal.
 #[must_use = "callers must branch on the error kind"]
 pub fn is_tls_error(error: &(dyn Error + 'static)) -> bool {
-    crate::is_tls_error(error)
+    let mut current = Some(error);
+    while let Some(cause) = current {
+        let message = cause.to_string().to_lowercase();
+        if message.contains("certificate")
+            || message.contains("handshake")
+            || message.contains("tls")
+            || message.contains("ssl")
+            || message.contains("unknownca")
+            || message.contains("unknown ca")
+        {
+            return true;
+        }
+        current = cause.source();
+    }
+
+    false
 }

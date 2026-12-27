@@ -15,11 +15,13 @@ tokio = { workspace = true, features = ["net"] }
 tokio-rustls = { workspace = true }
 
 # Cryptography
-pki = { workspace = true }
 rustls = { workspace = true }
 
 # Error handling
 anyhow = { workspace = true }
+
+# Internal
+pki = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
