@@ -8,6 +8,7 @@ use anyhow::Result;
 use api::provision::disks::{Info as DiskInfo, List, Partition as PartitionInfo};
 use api::route::Method;
 use api_http::Client;
+use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
@@ -30,7 +31,7 @@ const PARTITION_COLUMNS: [&str; 3] = ["FS", "NAME", "MOUNT"];
 const FIELD_COLUMNS: [&str; 2] = ["FIELD", "VALUE"];
 
 /// Disk subcommands.
-#[derive(clap::Subcommand)]
+#[derive(Subcommand)]
 pub enum Action {
     /// Lists available disks on the system.
     List,

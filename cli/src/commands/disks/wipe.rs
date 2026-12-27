@@ -10,6 +10,7 @@ use api::provision::disks::{
 };
 use api::route::Method as HttpMethod;
 use api_http::Client;
+use clap::{Args as ClapArgs, ValueEnum};
 use tui::console::Console;
 use tui::style::Role;
 
@@ -19,7 +20,7 @@ use crate::commands::{Failure, consent};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Wipe method selected on the command line.
-#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Method {
     /// Zero the head and tail of the disk.
     #[default]
@@ -29,7 +30,7 @@ pub enum Method {
 }
 
 /// Arguments of the wipe subcommand.
-#[derive(clap::Args)]
+#[derive(ClapArgs)]
 pub struct Args {
     /// Kernel name (sda) or device path (/dev/sda).
     pub id: String,
