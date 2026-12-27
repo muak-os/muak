@@ -266,6 +266,7 @@ mod tests {
             failures.push(format!("method parse failed for {key:?}"));
         }
         let path = concrete_path(route.pattern);
+
         match route::resolve(route.method, &path) {
             Lookup::Found { route: found, .. } if found == route => {}
             Lookup::Found { route: found, .. } => {

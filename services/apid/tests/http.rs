@@ -144,6 +144,7 @@ mod tests {
             .await
             .expect("collect body")
             .to_bytes();
+
         (
             status,
             content_type,
