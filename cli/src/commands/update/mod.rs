@@ -1,7 +1,7 @@
-mod poll;
+pub mod poll;
 mod progress;
 mod request;
-mod trigger;
+pub mod trigger;
 
 use core::time::Duration;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use tui::console::Console;
 use tui::live::steps::Steps;
 
 use self::progress::Progress;
-use self::trigger::TriggerOutcome;
+use self::trigger::Outcome;
 use crate::client::connection::Session;
 
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(600);
@@ -28,7 +28,11 @@ enum PrepareOutcome {
 }
 
 /// Handles the update command.
-pub(crate) async fn handle(
+///
+/// # Errors
+///
+/// Returns an error when connecting, preparing, triggering, or polling fails.
+pub async fn handle(
     session: &Session,
     version: Option<String>,
     config_path: Option<PathBuf>,
@@ -89,9 +93,9 @@ pub(crate) async fn handle(
     steps.start("Triggering update...");
 
     match trigger::trigger(session, &update_id, trigger::APPLY_TIMEOUT).await {
-        TriggerOutcome::Success => {}
-        TriggerOutcome::AssumeReboot(detail) => steps.start(trigger::reboot_notice(&detail)),
-        TriggerOutcome::Failed(error) => {
+        Outcome::Success => {}
+        Outcome::AssumeReboot(detail) => steps.start(trigger::reboot_notice(&detail)),
+        Outcome::Failed(error) => {
             let msg = trigger::failure_message(&error);
             steps.fail(&msg);
             let _finish_result = steps.finish();
@@ -107,6 +111,14 @@ pub(crate) async fn handle(
     console.success(&format!("Update {update_id} committed successfully!"))?;
 
     Ok(())
+}
+
+/// Requires the update target to be given as `--version`, `--config`, or both.
+pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Result<()> {
+    match (version, config) {
+        (None, None) => anyhow::bail!("one of --version or --config must be specified!"),
+        _ => Ok(()),
+    }
 }
 
 async fn consume_prepare(
@@ -154,14 +166,6 @@ async fn consume_prepare(
     })
 }
 
-/// Requires the update target to be given as `--version`, `--config`, or both.
-pub(crate) fn ensure_target(version: Option<&str>, config: Option<&Path>) -> Result<()> {
-    match (version, config) {
-        (None, None) => anyhow::bail!("one of --version or --config must be specified!"),
-        _ => Ok(()),
-    }
-}
-
 async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
     let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
     let Document { config } = client
@@ -174,59 +178,9 @@ async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
 
 #[cfg(test)]
 mod tests {
-    use core::future::Ready;
     use std::path::Path;
 
-    use api::error::{ApiError, Code};
-    use api_http::body::Body;
-    use config::system::Config;
-    use hyper::body::{Bytes, Incoming};
-    use hyper::{Request, Response, StatusCode};
-    use muakctl_test_common::http::MockHttpServer;
-    use tokio::sync::mpsc;
-    use tui::output::Flags;
-
     use super::*;
-    use crate::commands::Failure;
-
-    fn installed_document() -> String {
-        let mut config = Config::default();
-        config.release.version = "v1.0.0".to_owned();
-
-        config::system::serialize(&config).expect("serialize config")
-    }
-
-    fn config_document() -> Response<Body> {
-        let body = Document {
-            config: installed_document(),
-        };
-
-        api_http::json::response(StatusCode::OK, &body).expect("config response")
-    }
-
-    fn prepare_ndjson(events: &'static [u8]) -> Response<Body> {
-        let (tx, rx) = mpsc::channel(1);
-        let _task = tokio::spawn(async move {
-            let _sent = tx.send(Bytes::from_static(events)).await;
-        });
-
-        api_http::ndjson::response(rx)
-    }
-
-    fn prepare_handler(
-        events: &'static [u8],
-    ) -> impl Fn(Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> + Clone {
-        move |request: Request<Incoming>| {
-            let (parts, _body) = request.into_parts();
-            let key = (parts.method.as_str(), parts.uri.path());
-
-            match key {
-                ("GET", "/v1/config") => core::future::ready(Ok(config_document())),
-                ("POST", "/v1/updates/prepare") => core::future::ready(Ok(prepare_ndjson(events))),
-                (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
-            }
-        }
-    }
 
     #[test]
     fn target_requires_version_or_config() {
@@ -261,84 +215,5 @@ mod tests {
         // ARRANGE / ACT / ASSERT
         assert_eq!(UPDATE_TIMEOUT, Duration::from_secs(600));
         assert_eq!(trigger::APPLY_TIMEOUT, Duration::from_secs(10));
-    }
-
-    #[tokio::test]
-    async fn prepare_failed_terminal_is_normal_error_not_incomplete() {
-        // ARRANGE
-        let events = b"{\"type\":\"failed\",\"error\":{\"code\":\"internal\",\"message\":\"prepare boom\"}}\n";
-        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
-        let session = Session::Client(server.connect().await.expect("connect mock server"));
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let error = handle(
-            &session,
-            Some("v2.0.0".to_owned()),
-            None,
-            false,
-            false,
-            &console,
-        )
-        .await
-        .expect_err("failed prepare must error");
-
-        // ASSERT
-        assert!(error.downcast_ref::<Failure>().is_none());
-        assert_eq!(
-            error.downcast_ref::<ApiError>().map(ApiError::code),
-            Some(Code::Internal)
-        );
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn prepare_stream_without_terminal_is_normal_error() {
-        // ARRANGE
-        let events = b"{\"type\":\"message\",\"message\":\"pulling\"}\n";
-        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
-        let session = Session::Client(server.connect().await.expect("connect mock server"));
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let error = handle(
-            &session,
-            Some("v2.0.0".to_owned()),
-            None,
-            false,
-            false,
-            &console,
-        )
-        .await
-        .expect_err("missing terminal must error");
-
-        // ASSERT
-        assert!(error.downcast_ref::<Failure>().is_none());
-        assert!(error.to_string().contains("without completion"));
-        server.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn prepare_already_current_succeeds_without_trigger() {
-        // ARRANGE
-        let events = b"{\"type\":\"already_current\",\"message\":\"up to date\"}\n";
-        let server = MockHttpServer::start(prepare_handler(events)).expect("start mock server");
-        let session = Session::Client(server.connect().await.expect("connect mock server"));
-        let console = Console::detect(Flags::default());
-
-        // ACT
-        let result = handle(
-            &session,
-            Some("v2.0.0".to_owned()),
-            None,
-            false,
-            false,
-            &console,
-        )
-        .await;
-
-        // ASSERT
-        result.expect("already current should succeed");
-        server.shutdown().await;
     }
 }

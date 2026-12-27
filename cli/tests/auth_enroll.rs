@@ -6,12 +6,14 @@ pub mod common;
 mod tests {
     use core::future::Ready;
 
+    use anyhow::Error as AnyhowError;
     use api::auth::CsrState;
-    use api::error::ApiError;
+    use api::error::{ApiError, Code};
     use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
-    use muakctl::commands::auth::enroll::{ack, check_status, fetch_status};
+    use muakctl::client::connection::{Session, is_transport_error};
+    use muakctl::commands::auth::enroll::{ack, ack_if_connected, check_status, fetch_status};
     use tls_server::server::Acceptor;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
@@ -44,6 +46,10 @@ mod tests {
             }
             (_, _) => core::future::ready(Err(ApiError::invalid_request("unexpected request"))),
         }
+    }
+
+    fn ack_failure_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        core::future::ready(Err(ApiError::unavailable("ack unavailable")))
     }
 
     async fn assert_status_decodes(state: CsrState) {
@@ -82,6 +88,54 @@ mod tests {
         // ASSERT
         result.expect("ack should succeed");
         server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn ack_if_connected_ignores_ack_failures() {
+        // ARRANGE
+        let server = MockHttpServer::start(ack_failure_handler);
+        let client = server.connect().await;
+        let mut connected = Some(client);
+
+        // ACT
+        ack_if_connected(&mut connected, "fp").await;
+        let still_connected = connected.is_some();
+
+        // ASSERT
+        assert!(still_connected);
+        server.shutdown().await;
+    }
+
+    #[test]
+    fn csr_state_rejection_and_missing_are_distinct() {
+        // ARRANGE
+        let rejected = CsrState::Rejected;
+        let missing = CsrState::NotFound;
+
+        // ACT / ASSERT
+        assert_ne!(rejected, missing);
+        assert_eq!(Code::NotFound.http_status(), 404);
+    }
+
+    #[test]
+    fn transport_classification_only_retries_unavailable_and_timeout() {
+        // ARRANGE
+        let unavailable = AnyhowError::new(ApiError::unavailable("down"));
+        let timed_out = AnyhowError::new(ApiError::timeout("slow"));
+        let not_found = AnyhowError::new(ApiError::not_found("missing"));
+        let invalid = AnyhowError::new(ApiError::invalid_request("bad"));
+
+        // ACT
+        let retry_unavailable = is_transport_error(&unavailable);
+        let retry_timeout = is_transport_error(&timed_out);
+        let retry_not_found = is_transport_error(&not_found);
+        let retry_invalid = is_transport_error(&invalid);
+
+        // ASSERT
+        assert!(retry_unavailable);
+        assert!(retry_timeout);
+        assert!(!retry_not_found);
+        assert!(!retry_invalid);
     }
 
     async fn serve_pending(stream: TcpStream, acceptor: Acceptor) {
@@ -138,12 +192,20 @@ mod tests {
             .expect("bind closed port");
         let closed_addr = closed.local_addr().expect("closed addr").to_string();
         drop(closed);
+        let closed_session = Session::Pinned {
+            endpoint: closed_addr,
+            server_fingerprint: pin.clone(),
+        };
+        let session = Session::Pinned {
+            endpoint: addr,
+            server_fingerprint: pin,
+        };
         let mut client = None;
 
         // ACT
-        let retry = check_status(&mut client, &closed_addr, &pin, "fp").await;
+        let retry = check_status(&mut client, &closed_session, "fp").await;
         let dropped_after_failure = client.is_none();
-        let connected = check_status(&mut client, &addr, &pin, "fp").await;
+        let connected = check_status(&mut client, &session, "fp").await;
 
         // ASSERT
         assert!(retry.expect("transport failure is retryable").is_none());

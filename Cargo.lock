@@ -1320,7 +1320,6 @@ dependencies = [
  "clap",
  "config",
  "hyper",
- "muakctl-test-common",
  "percent-encoding",
  "pki",
  "tempfile",
@@ -1328,20 +1327,6 @@ dependencies = [
  "tls-server",
  "tokio",
  "tui",
-]
-
-[[package]]
-name = "muakctl-test-common"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "api",
- "api-http",
- "hyper",
- "pki",
- "tempfile",
- "tls-server",
- "tokio",
 ]
 
 [[package]]
