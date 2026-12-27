@@ -3,25 +3,32 @@
 extern crate alloc;
 
 mod common;
+mod fixtures;
 
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
+    use core::future::Ready;
     use core::time::Duration;
 
-    use api::error::Code;
+    use api::error::{ApiError, Code};
     use api::route::Method;
     use api::vm::List;
+    use api_http::body::Body;
     use api_http::client::Client;
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;
+    use hyper::body::Incoming;
+    use hyper::header::HeaderValue;
+    use hyper::{Request, Response, StatusCode};
     use tls_client::client::{Connector, Stream};
     use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
 
     use crate::common::{self, Material};
+    use crate::fixtures::mock_backend::MockBackend;
 
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
@@ -49,6 +56,7 @@ mod tests {
     async fn serve(
         listener: TcpListener,
         acceptor: Acceptor,
+        maintenance_mode: bool,
         pool: Arc<BackendPool>,
         auth: Option<State>,
     ) {
@@ -56,11 +64,40 @@ mod tests {
             &listener,
             &acceptor,
             core::future::pending::<()>(),
-            false,
+            maintenance_mode,
             pool,
             auth,
         )
         .await;
+    }
+
+    fn header_echo_backend(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
+        let (parts, _body) = request.into_parts();
+        let shared = parts
+            .headers
+            .get(api_http::header::CLIENT_FINGERPRINT)
+            .cloned()
+            .unwrap_or_else(|| HeaderValue::from_static("none"));
+        let shared_count = parts
+            .headers
+            .get_all(api_http::header::CLIENT_FINGERPRINT)
+            .iter()
+            .count();
+        let legacy = parts
+            .headers
+            .get("x-client-fingerprint")
+            .cloned()
+            .unwrap_or_else(|| HeaderValue::from_static("none"));
+        let mut response = Response::new(Body::Empty);
+        let headers = response.headers_mut();
+        headers.insert("x-backend-shared", shared);
+        headers.insert(
+            "x-backend-shared-count",
+            HeaderValue::from_str(&shared_count.to_string()).expect("count header"),
+        );
+        headers.insert("x-backend-legacy", legacy);
+
+        core::future::ready(Ok(response))
     }
 
     async fn handshake_over_tls(stream: Stream) -> Client {
@@ -82,6 +119,7 @@ mod tests {
         let server = tokio::spawn(serve(
             listener,
             acceptor,
+            false,
             Arc::new(BackendPool::new()),
             None,
         ));
@@ -123,7 +161,7 @@ mod tests {
             }],
             revoked: Vec::new(),
         };
-        let server = tokio::spawn(serve(listener, acceptor.clone(), pool, Some(auth)));
+        let server = tokio::spawn(serve(listener, acceptor.clone(), false, pool, Some(auth)));
         let probe_listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind probe listener");
@@ -169,5 +207,136 @@ mod tests {
         assert_eq!(authenticated_status, Code::Unavailable);
         assert_eq!(anonymous_status, Code::Unauthenticated);
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn gateway_forwards_authenticated_fingerprint_and_ignores_spoofed_headers() {
+        // ARRANGE
+        let backend = MockBackend::start(header_echo_backend).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let pool = Arc::new(BackendPool::with_workloadd_socket(socket_path));
+        let material = common::material();
+        let (acceptor, _files) = common::loaded_acceptor(&material);
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let auth = State {
+            users: vec![User {
+                fingerprint: material.client_fingerprint.clone(),
+                permissions: vec![Permission::VmRead],
+            }],
+            revoked: Vec::new(),
+        };
+        let server = tokio::spawn(serve(listener, acceptor, false, pool, Some(auth)));
+        let connector = mtls_connector(&addr, &material);
+        let stream = connector.connect().await.expect("mTLS connect");
+        let mut client = handshake_over_tls(stream).await;
+        let mut request =
+            api_http::client::empty_request(Method::Get, "/v1/vms").expect("vms request");
+        request.headers_mut().append(
+            api_http::header::CLIENT_FINGERPRINT,
+            HeaderValue::from_static("spoofed"),
+        );
+        request.headers_mut().append(
+            api_http::header::CLIENT_FINGERPRINT,
+            HeaderValue::from_static("spoofed-again"),
+        );
+        request.headers_mut().append(
+            "x-client-fingerprint",
+            HeaderValue::from_static("legacy-spoofed"),
+        );
+
+        // ACT
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
+            .await
+            .expect("send timed out")
+            .expect("proxy response");
+
+        // ASSERT
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-shared")
+                .and_then(|value| value.to_str().ok()),
+            Some(material.client_fingerprint.as_str())
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-shared-count")
+                .and_then(|value| value.to_str().ok()),
+            Some("1")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-legacy")
+                .and_then(|value| value.to_str().ok()),
+            Some("none")
+        );
+        server.abort();
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn gateway_forwards_no_identity_header_without_client_certificate() {
+        // ARRANGE
+        let backend = MockBackend::start(header_echo_backend).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let pool = Arc::new(BackendPool::with_provisiond_socket(socket_path));
+        let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let server = tokio::spawn(serve(listener, acceptor, true, pool, None));
+        let connector = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
+        let stream = connector.connect().await.expect("TLS connect");
+        let mut client = handshake_over_tls(stream).await;
+        let mut request =
+            api_http::client::empty_request(Method::Get, "/v1/version").expect("version request");
+        request.headers_mut().append(
+            api_http::header::CLIENT_FINGERPRINT,
+            HeaderValue::from_static("spoofed"),
+        );
+        request.headers_mut().append(
+            "x-client-fingerprint",
+            HeaderValue::from_static("legacy-spoofed"),
+        );
+
+        // ACT
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
+            .await
+            .expect("send timed out")
+            .expect("proxy response");
+
+        // ASSERT
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-shared")
+                .and_then(|value| value.to_str().ok()),
+            Some("none")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-shared-count")
+                .and_then(|value| value.to_str().ok()),
+            Some("0")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-legacy")
+                .and_then(|value| value.to_str().ok()),
+            Some("none")
+        );
+        server.abort();
+        backend.shutdown().await;
     }
 }

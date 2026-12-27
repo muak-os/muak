@@ -118,7 +118,7 @@ pub(crate) fn not_installed() -> ApiError {
 
 pub(crate) fn extract_author<T>(req: &Request<T>) -> String {
     req.headers()
-        .get("x-client-fingerprint")
+        .get(api_http::header::CLIENT_FINGERPRINT)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("unknown")
         .to_owned()
@@ -148,6 +148,7 @@ mod tests {
     use api::route::{Lookup, Method, Service};
     use hyper::StatusCode;
     use hyper::body::Bytes;
+    use hyper::header::HeaderValue;
     use tokio::net::UnixStream;
 
     use super::*;
@@ -215,21 +216,43 @@ mod tests {
     }
 
     #[test]
-    fn extract_author_uses_header_or_unknown() {
+    fn extract_author_uses_shared_header_or_unknown() {
         // ARRANGE
         let with_header = Request::builder()
-            .header("x-client-fingerprint", "abc")
+            .header(api_http::header::CLIENT_FINGERPRINT, "abc")
+            .body(())
+            .expect("request");
+        let legacy_header = Request::builder()
+            .header("x-client-fingerprint", "legacy")
             .body(())
             .expect("request");
         let without_header = Request::builder().body(()).expect("request");
 
         // ACT
         let author = extract_author(&with_header);
+        let legacy_author = extract_author(&legacy_header);
         let default_author = extract_author(&without_header);
 
         // ASSERT
         assert_eq!(author, "abc");
+        assert_eq!(legacy_author, "unknown");
         assert_eq!(default_author, "unknown");
+    }
+
+    #[test]
+    fn extract_author_falls_back_to_unknown_for_non_utf8_header() {
+        // ARRANGE
+        let non_utf8 = HeaderValue::from_bytes(b"\xff\xfe").expect("non-UTF8 header value");
+        let request = Request::builder()
+            .header(api_http::header::CLIENT_FINGERPRINT, non_utf8)
+            .body(())
+            .expect("request");
+
+        // ACT
+        let author = extract_author(&request);
+
+        // ASSERT
+        assert_eq!(author, "unknown");
     }
 
     async fn call(installed: bool, request: Request<Body>) -> (StatusCode, Vec<u8>) {

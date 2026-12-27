@@ -5,6 +5,7 @@
 pub mod body;
 pub mod client;
 mod error;
+pub mod header;
 pub mod json;
 pub mod ndjson;
 pub mod query;
