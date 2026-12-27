@@ -1,89 +1,59 @@
-//! TLS connectors for TOFU (Trust On First Use) enrollment model.
+//! Tonic connector adapter around shared TLS/TOFU policy.
 
-extern crate alloc;
-
-use alloc::sync::Arc;
-use core::net::SocketAddr;
+use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context as TaskContext, Poll};
+use core::time::Duration;
 use std::io::Error as IoError;
-use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result};
+use config::user::ServerContext;
 use hyper::Uri;
 use hyper_util::rt::TokioIo;
-use pki::cert;
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::ring;
-use rustls::pki_types::{CertificateDer, IpAddr, ServerName, UnixTime};
-use rustls::{DigitallySignedStruct, SignatureScheme};
-use tokio::net::TcpStream;
-use tokio_rustls::client::TlsStream;
+use tls_client::client::{Connector, Stream};
+use tls_client::tofu::State;
+use tokio::task::JoinHandle;
 use tonic::codegen::Service;
+use tonic::transport::{Channel, Endpoint};
 
-/// Shared state for capturing the server certificate fingerprint during TOFU.
-#[derive(Clone, Debug, Default)]
-pub(super) struct TofuState {
-    inner: Arc<OnceLock<String>>,
+const MUAK_SERVER_NAME: &str = "muak-server";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const ALPN_H2: &[u8] = b"h2";
+const ALPN: &[&[u8]] = &[ALPN_H2];
+
+type ConnectOutput = Result<TokioIo<Stream>, IoError>;
+
+struct ConnectTask {
+    handle: JoinHandle<ConnectOutput>,
 }
 
-impl TofuState {
-    /// Returns the captured server fingerprint, if one has been recorded.
-    pub(super) fn fingerprint(&self) -> Option<&str> {
-        self.inner.get().map(String::as_str)
+impl Future for ConnectTask {
+    type Output = ConnectOutput;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<Self::Output> {
+        match Pin::new(&mut self.handle).poll(cx) {
+            Poll::Ready(Ok(result)) => Poll::Ready(result),
+            Poll::Ready(Err(error)) => Poll::Ready(Err(IoError::other(error))),
+            Poll::Pending => Poll::Pending,
+        }
     }
 }
 
-/// TLS connector that captures the server certificate fingerprint on first use
-/// and optionally pins it to an expected value.
+impl Drop for ConnectTask {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
 #[derive(Clone)]
-pub(super) struct Tls {
-    connector: tokio_rustls::TlsConnector,
-    server_name: ServerName<'static>,
-    server_addr: SocketAddr,
-}
-
-impl Tls {
-    pub(super) fn new(
-        server: &str,
-        state: TofuState,
-        pinned_fingerprint: Option<&str>,
-    ) -> Result<Self> {
-        let server_addr: SocketAddr = server
-            .parse()
-            .with_context(|| format!("Invalid server address: {server}"))?;
-
-        let verifier = TofuServerCertVerifier {
-            state,
-            pinned_fingerprint: pinned_fingerprint.map(str::to_owned),
-        };
-
-        let mut tls_config = rustls::ClientConfig::builder_with_provider(crypto_provider())
-            .with_safe_default_protocol_versions()
-            .context("Failed to select TLS protocol versions")?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(verifier))
-            .with_no_client_auth();
-
-        tls_config.alpn_protocols = vec![b"h2".to_vec()];
-
-        let connector = tokio_rustls::TlsConnector::from(Arc::new(tls_config));
-
-        let server_name = ServerName::IpAddress(IpAddr::from(server_addr.ip()));
-
-        Ok(Self {
-            connector,
-            server_name,
-            server_addr,
-        })
-    }
+struct Tls {
+    connector: Connector,
 }
 
 impl Service<Uri> for Tls {
-    type Response = TokioIo<TlsStream<TcpStream>>;
+    type Response = TokioIo<Stream>;
     type Error = IoError;
-    type Future =
-        Pin<Box<dyn core::future::Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+    type Future = ConnectTask;
 
     fn poll_ready(&mut self, _cx: &mut TaskContext<'_>) -> Poll<Result<(), Self::Error>> {
         Poll::Ready(Ok(()))
@@ -91,83 +61,103 @@ impl Service<Uri> for Tls {
 
     fn call(&mut self, _uri: Uri) -> Self::Future {
         let connector = self.connector.clone();
-        let server_name = self.server_name.clone();
-        let server_addr = self.server_addr;
-
-        Box::pin(async move {
-            let tcp_stream = TcpStream::connect(server_addr).await?;
-
-            let tls_stream = connector
-                .connect(server_name, tcp_stream)
+        let handle = tokio::spawn(async move {
+            connector
+                .connect()
                 .await
-                .map_err(IoError::other)?;
+                .map_err(IoError::other)
+                .map(TokioIo::new)
+        });
 
-            Ok(TokioIo::new(tls_stream))
+        ConnectTask { handle }
+    }
+}
+
+/// Connects using a server context with mTLS.
+///
+/// # Errors
+///
+/// Returns an error when credentials are missing, the endpoint is invalid, or
+/// the TLS connection cannot be established.
+pub async fn connect(ctx: &ServerContext, timeout_secs: u64) -> Result<Channel> {
+    let Some((ca, crt, key)) = ctx.credentials().context("Missing client credentials")? else {
+        anyhow::bail!("Client credentials are required for this operation");
+    };
+
+    let connector = Connector::mtls(&ctx.endpoint, MUAK_SERVER_NAME, &ca, &crt, &key, ALPN)
+        .context("Failed to configure TLS")?;
+
+    let endpoint = Endpoint::from_shared(format!("http://{}", ctx.endpoint))
+        .context("Invalid endpoint")?
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(Duration::from_secs(timeout_secs));
+
+    endpoint
+        .connect_with_connector(Tls { connector })
+        .await
+        .map_err(|error| {
+            if tls_client::client::is_tls_error(&error) {
+                anyhow::anyhow!(
+                    "TLS handshake failed with {}. \
+                     If the server is in maintenance mode, use --insecure.",
+                    ctx.endpoint,
+                )
+            } else {
+                anyhow::anyhow!("Failed to connect to {}: {}", ctx.endpoint, error)
+            }
         })
-    }
 }
 
-// Server certificate verifier implementing TOFU semantics.
-#[derive(Debug)]
-struct TofuServerCertVerifier {
-    state: TofuState,
-    pinned_fingerprint: Option<String>,
+/// Connects via TLS without verifying the server certificate (TOFU model).
+///
+/// # Errors
+///
+/// Returns an error when the server address is invalid, the connection fails,
+/// or the server certificate fingerprint cannot be captured.
+pub async fn connect_tls_insecure(server: &str, timeout_secs: u64) -> Result<(Channel, String)> {
+    let state = State::default();
+    let connector = Connector::tofu(server, state.clone(), None, ALPN)?;
+
+    // Use http:// scheme to bypass tonic's TLS check - our connector handles TLS internally
+    let endpoint = Endpoint::from_shared(format!("http://{server}"))
+        .context("Invalid server address")?
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(Duration::from_secs(timeout_secs));
+
+    let channel = endpoint
+        .connect_with_connector(Tls { connector })
+        .await
+        .with_context(|| format!("Failed to connect to {server} (TLS)"))?;
+
+    let fingerprint = state
+        .fingerprint()
+        .context("Server certificate fingerprint not captured during TLS handshake")?
+        .to_owned();
+
+    Ok((channel, fingerprint))
 }
 
-impl ServerCertVerifier for TofuServerCertVerifier {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        let fingerprint = cert::compute_fingerprint_der(end_entity.as_ref());
+/// Connects via TLS with certificate pinning: only accepts a server whose
+/// certificate fingerprint matches the provided value.
+///
+/// # Errors
+///
+/// Returns an error when the server address is invalid, the connection fails,
+/// or the server certificate fingerprint does not match the expected pin.
+pub async fn connect_tls_pinned(
+    server: &str,
+    timeout_secs: u64,
+    expected_fingerprint: &str,
+) -> Result<Channel> {
+    let connector = Connector::tofu(server, State::default(), Some(expected_fingerprint), ALPN)?;
 
-        if let Some(pinned) = self.pinned_fingerprint.as_deref()
-            && fingerprint != *pinned
-        {
-            return Err(rustls::Error::General(format!(
-                "Server certificate fingerprint mismatch: expected {}, got {}",
-                pinned.get(..16).unwrap_or_default(),
-                fingerprint.get(..16).unwrap_or_default(),
-            )));
-        }
+    let endpoint = Endpoint::from_shared(format!("http://{server}"))
+        .context("Invalid server address")?
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(Duration::from_secs(timeout_secs));
 
-        drop(self.state.inner.set(fingerprint));
-
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        vec![SignatureScheme::ECDSA_NISTP384_SHA384]
-    }
-}
-
-// rustls deprecates the ring provider only for lacking post-quantum support, while ring is the provider the whole graph compiles.
-#[expect(
-    deprecated,
-    reason = "ring is the graph-wide provider; rustls only deprecates it for lacking post-quantum support"
-)]
-fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(ring::default_provider())
+    endpoint
+        .connect_with_connector(Tls { connector })
+        .await
+        .with_context(|| format!("Failed to connect to {server} (TLS pinned)"))
 }

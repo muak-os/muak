@@ -3,20 +3,20 @@
 extern crate alloc;
 
 use alloc::sync::Arc;
+use core::convert::Infallible;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
 use http_body_util::Full;
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http2;
-use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
 
 /// Mock backend server that listens on a UNIX socket.
 pub(crate) struct MockBackend {
@@ -28,7 +28,7 @@ pub(crate) struct MockBackend {
 
 impl MockBackend {
     /// Creates a new mock backend with the given response handler.
-    pub(crate) async fn start<F>(handler: F) -> anyhow::Result<Self>
+    pub(crate) async fn start<F>(handler: F) -> Result<Self>
     where
         F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
     {
@@ -45,7 +45,7 @@ impl MockBackend {
         let handle = tokio::spawn(accept_loop(listener, shutdown_clone, handler));
 
         // Give the server time to start.
-        sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
 
         Ok(Self {
             socket_path: socket_path_clone,
@@ -62,13 +62,14 @@ impl MockBackend {
     }
 
     /// Creates a mock backend that always returns a gRPC success response.
-    pub(crate) async fn success() -> anyhow::Result<Self> {
+    pub(crate) async fn success() -> Result<Self> {
         Self::start(|_req| grpc_ok_response()).await
     }
 
     /// Shuts down the mock backend.
     pub(crate) async fn shutdown(mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
+
         if let Some(handle) = self.handle.take() {
             let _join_result = handle.await;
         }
@@ -91,7 +92,8 @@ where
             break;
         }
 
-        let accept_result = timeout(Duration::from_millis(100), listener.accept()).await;
+        let accept_result =
+            tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
         let Ok(Ok((stream, _))) = accept_result else {
             continue;
         };
@@ -109,11 +111,13 @@ where
     F: Fn(Request<Incoming>) -> Response<Full<Bytes>> + Send + Sync + 'static,
 {
     let io = TokioIo::new(stream);
-    let service = service_fn(move |req| {
+    let service = hyper::service::service_fn(move |req| {
         let handler = Arc::clone(&handler);
+
         async move {
             let response = handler(req);
-            Ok::<_, core::convert::Infallible>(response)
+
+            Ok::<_, Infallible>(response)
         }
     });
 
