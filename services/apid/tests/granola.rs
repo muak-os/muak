@@ -17,6 +17,7 @@ mod tests {
     use api::service::{Health, List, State as ApiState, Status};
     use api_http::body::Body;
     use api_http::client::Client;
+    use apid::constants::{Backend, SocketPaths};
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;
@@ -226,8 +227,9 @@ mod tests {
 
     fn granola_pool(backend: &MockBackend) -> Arc<BackendPool> {
         let socket_path = backend.socket_path().to_str().expect("socket path");
+        let sockets = SocketPaths::default().with_socket(Backend::Granola, socket_path);
 
-        Arc::new(BackendPool::with_granola_socket(socket_path))
+        Arc::new(BackendPool::with_sockets(sockets))
     }
 
     fn authorized_auth(material: &Material) -> State {
@@ -447,7 +449,8 @@ mod tests {
         let listener = UnixListener::bind(&socket_path).expect("bind dropped socket");
         let stalled = tokio::spawn(accept_and_drop(listener));
         let socket_text = socket_path.to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_granola_socket(socket_text));
+        let sockets = SocketPaths::default().with_socket(Backend::Granola, socket_text);
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
         let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
         let (addr, server) = start_server(acceptor, true, pool, None).await;
         let mut client = http_client(&addr).await;

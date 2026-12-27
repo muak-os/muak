@@ -14,6 +14,7 @@ mod tests {
     use api::log::{Entries, Entry, Level, Stream};
     use api::route::Method;
     use api_http::body::Body;
+    use apid::constants::{Backend, SocketPaths};
     use apid::proxy::BackendPool;
     use http_body_util::BodyExt as _;
     use hyper::body::{Bytes, Incoming};
@@ -157,9 +158,12 @@ mod tests {
             .to_bytes()
     }
 
+    fn pool_for(socket_path: &str) -> BackendPool {
+        BackendPool::with_sockets(SocketPaths::default().with_socket(Backend::Granola, socket_path))
+    }
+
     async fn join_requests(
         pool: &BackendPool,
-        socket_path: &str,
     ) -> (
         Result<Response<Body>, ApiError>,
         Result<Response<Body>, ApiError>,
@@ -167,12 +171,12 @@ mod tests {
         let first = apid::proxy::forward(
             pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            socket_path,
+            Backend::Granola,
         );
         let second = apid::proxy::forward(
             pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            socket_path,
+            Backend::Granola,
         );
 
         tokio::join!(first, second)
@@ -182,8 +186,8 @@ mod tests {
     async fn proxy_preserves_json_path_query_headers_and_status() {
         // ARRANGE
         let backend = MockBackend::start(echo_log_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
         let mut request =
             api_http::client::empty_request(Method::Get, "/v1/logs?service=kernel&tail=5")
                 .expect("request");
@@ -192,7 +196,7 @@ mod tests {
             .insert("x-custom", HeaderValue::from_static("echo-me"));
 
         // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, Backend::Granola)
             .await
             .expect("proxy success");
 
@@ -225,8 +229,8 @@ mod tests {
     async fn proxy_strips_hop_by_hop_and_connection_nominated_headers() {
         // ARRANGE
         let backend = MockBackend::start(header_names_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
         let mut request =
             api_http::client::empty_request(Method::Post, "/v1/install/plan").expect("request");
         let headers = request.headers_mut();
@@ -248,7 +252,7 @@ mod tests {
         headers.insert("host", HeaderValue::from_static("spoofed.example"));
 
         // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, Backend::Granola)
             .await
             .expect("proxy success");
         let body = body_bytes(response).await;
@@ -287,8 +291,8 @@ mod tests {
     async fn proxy_keeps_identity_header_when_connection_nominates_it() {
         // ARRANGE
         let backend = MockBackend::start(proxy_inspection_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
         let mut request =
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request");
         let headers = request.headers_mut();
@@ -302,7 +306,7 @@ mod tests {
         );
 
         // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, Backend::Granola)
             .await
             .expect("proxy success");
         let body = body_bytes(response).await;
@@ -319,8 +323,8 @@ mod tests {
     async fn proxy_clears_forwarded_uri_authority_and_host() {
         // ARRANGE
         let backend = MockBackend::start(proxy_inspection_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
         let mut request =
             api_http::client::empty_request(Method::Get, "/v1/logs?tail=5").expect("request");
         request
@@ -331,7 +335,7 @@ mod tests {
             .expect("absolute URI");
 
         // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, Backend::Granola)
             .await
             .expect("proxy success");
         let body = body_bytes(response).await;
@@ -348,8 +352,8 @@ mod tests {
     async fn proxy_parses_only_valid_tokens_from_non_utf8_connection_header() {
         // ARRANGE
         let backend = MockBackend::start(header_names_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
         let mut request =
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request");
         let headers = request.headers_mut();
@@ -362,7 +366,7 @@ mod tests {
         headers.insert("x-custom", HeaderValue::from_static("keep-me"));
 
         // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, Backend::Granola)
             .await
             .expect("proxy success");
         let body = body_bytes(response).await;
@@ -381,8 +385,8 @@ mod tests {
     async fn proxy_streams_ndjson_frames_without_waiting_for_completion() {
         // ARRANGE
         let backend = MockBackend::start(ndjson_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
 
         // ACT
         let response = tokio::time::timeout(
@@ -390,7 +394,7 @@ mod tests {
             apid::proxy::forward(
                 &pool,
                 api_http::client::empty_request(Method::Get, "/v1/logs/follow").expect("request"),
-                &socket_path,
+                Backend::Granola,
             ),
         )
         .await
@@ -430,8 +434,8 @@ mod tests {
     async fn proxy_preserves_raw_upload_body_path_query_and_content_type() {
         // ARRANGE
         let backend = MockBackend::start(upload_echo_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
         let request = api_http::client::raw_request(
             Method::Put,
             "/v1/vms/vm-1/files?filename=foo%20bar",
@@ -441,7 +445,7 @@ mod tests {
         .expect("request");
 
         // ACT
-        let response = apid::proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, Backend::Granola)
             .await
             .expect("proxy success");
         let body = body_bytes(response).await;
@@ -460,21 +464,21 @@ mod tests {
         let dir = TempDir::new().expect("temp dir");
         let path = dir.path().join("backend.sock");
         let first_backend = MockBackend::start_at(path.clone(), json_ok).expect("first backend");
-        let socket_path = path.to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = path.to_str().unwrap();
+        let pool = pool_for(socket_path);
 
         // ACT
         let first = apid::proxy::forward(
             &pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            &socket_path,
+            Backend::Granola,
         )
         .await
         .expect("first request");
         let second = apid::proxy::forward(
             &pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            &socket_path,
+            Backend::Granola,
         )
         .await
         .expect("pooled request");
@@ -483,7 +487,7 @@ mod tests {
         let failed = apid::proxy::forward(
             &pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            &socket_path,
+            Backend::Granola,
         )
         .await
         .err()
@@ -492,7 +496,7 @@ mod tests {
         let reconnected = apid::proxy::forward(
             &pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            &socket_path,
+            Backend::Granola,
         )
         .await
         .expect("reconnect after failure");
@@ -515,12 +519,11 @@ mod tests {
         let backend =
             MockBackend::start(move |request| barrier_handler(Arc::clone(&handler), request))
                 .expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
 
         // ACT
-        let outcome =
-            tokio::time::timeout(REQUEST_TIMEOUT, join_requests(&pool, &socket_path)).await;
+        let outcome = tokio::time::timeout(REQUEST_TIMEOUT, join_requests(&pool)).await;
 
         // ASSERT
         let (first_result, second_result) =
@@ -540,14 +543,14 @@ mod tests {
     async fn proxy_passes_backend_errors_through_unchanged() {
         // ARRANGE
         let backend = MockBackend::start(backend_error_handler).expect("mock backend");
-        let socket_path = backend.socket_path().to_str().unwrap().to_owned();
-        let pool = BackendPool::from_socket(&socket_path);
+        let socket_path = backend.socket_path().to_str().unwrap();
+        let pool = pool_for(socket_path);
 
         // ACT
         let response = apid::proxy::forward(
             &pool,
             api_http::client::empty_request(Method::Post, "/v1/install/plan").expect("request"),
-            &socket_path,
+            Backend::Granola,
         )
         .await
         .expect("backend error response must be forwarded");
@@ -573,13 +576,13 @@ mod tests {
     async fn proxy_unavailable_backend_returns_unavailable_error() {
         // ARRANGE
         let socket_path = "/tmp/apid-missing-backend-12345.sock";
-        let pool = BackendPool::from_socket(socket_path);
+        let pool = pool_for(socket_path);
 
         // ACT
         let result = apid::proxy::forward(
             &pool,
             api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
-            socket_path,
+            Backend::Granola,
         )
         .await;
 

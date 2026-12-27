@@ -18,6 +18,7 @@ mod tests {
     };
     use api_http::body::{Body, Lines};
     use api_http::client::Client;
+    use apid::constants::{Backend, SocketPaths};
     use apid::proxy::BackendPool;
     use config::auth::{State as AuthState, User};
     use config::permission::Permission;
@@ -51,6 +52,13 @@ mod tests {
         (Method::Get, "/v1/vms/vm-1/serial-log", Permission::VmRead),
     ];
     type RouteSpec = (Method, &'static str, Permission);
+
+    fn vm_pool(backend: &MockBackend) -> Arc<BackendPool> {
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let sockets = SocketPaths::default().with_socket(Backend::Workloadd, socket_path);
+
+        Arc::new(BackendPool::with_sockets(sockets))
+    }
 
     async fn serve_tls(
         listener: TcpListener,
@@ -284,9 +292,7 @@ mod tests {
     async fn vm_json_routes_proxy_typed_responses() {
         // ARRANGE
         let backend = MockBackend::start(typed_backend).expect("mock backend");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(
-            backend.socket_path().to_str().expect("socket path"),
-        ));
+        let pool = vm_pool(&backend);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, pool, Some(admin_auth(&material))).await;
@@ -322,9 +328,7 @@ mod tests {
     async fn vm_no_content_routes_proxy_204() {
         // ARRANGE
         let backend = MockBackend::start(no_content_backend).expect("mock backend");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(
-            backend.socket_path().to_str().expect("socket path"),
-        ));
+        let pool = vm_pool(&backend);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, pool, Some(admin_auth(&material))).await;
@@ -355,9 +359,7 @@ mod tests {
     async fn vm_upload_streams_raw_body_and_query_through_rbac() {
         // ARRANGE
         let backend = MockBackend::start(typed_backend).expect("mock backend");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(
-            backend.socket_path().to_str().expect("socket path"),
-        ));
+        let pool = vm_pool(&backend);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, pool, Some(admin_auth(&material))).await;
@@ -391,9 +393,7 @@ mod tests {
     async fn vm_routes_deny_unauthenticated_and_missing_permissions() {
         // ARRANGE
         let backend = MockBackend::start(no_content_backend).expect("mock backend");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(
-            backend.socket_path().to_str().expect("socket path"),
-        ));
+        let pool = vm_pool(&backend);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let denied_auth = auth_state(&material, vec![Permission::SecurityRead]);
@@ -432,9 +432,7 @@ mod tests {
     async fn vm_routes_allow_matching_permissions() {
         // ARRANGE
         let backend = MockBackend::start(no_content_backend).expect("mock backend");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(
-            backend.socket_path().to_str().expect("socket path"),
-        ));
+        let pool = vm_pool(&backend);
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
 

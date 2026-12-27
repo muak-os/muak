@@ -108,7 +108,7 @@ mod tests {
     use config::auth::User;
 
     use super::*;
-    use crate::constants::{GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
+    use crate::constants::{Backend, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
         "admin",
@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn backend_socket_mapping_matches_route_services() {
+    fn backend_slot_mapping_matches_route_services() {
         // ARRANGE
         let expected: Vec<&str> = ALL
             .iter()
@@ -333,7 +333,7 @@ mod tests {
         // ACT
         let actual: Vec<&str> = ALL
             .iter()
-            .map(|route| crate::constants::backend_socket(route.service))
+            .map(|route| Backend::for_service(route.service).default_socket())
             .collect();
 
         // ASSERT

@@ -16,6 +16,7 @@ mod tests {
     use api::vm::List;
     use api_http::body::Body;
     use api_http::client::Client;
+    use apid::constants::{Backend, SocketPaths};
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;
@@ -145,9 +146,11 @@ mod tests {
         let addr = listener.local_addr().expect("local addr").to_string();
         let dir = tempfile::tempdir().expect("temp dir");
         let missing_socket = dir.path().join("missing-workloadd.sock");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(
+        let sockets = SocketPaths::default().with_socket(
+            Backend::Workloadd,
             missing_socket.to_str().expect("socket path"),
-        ));
+        );
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
         let auth = State {
             users: vec![User {
                 fingerprint: material.client_fingerprint.clone(),
@@ -208,7 +211,8 @@ mod tests {
         // ARRANGE
         let backend = MockBackend::start(header_echo_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_workloadd_socket(socket_path));
+        let sockets = SocketPaths::default().with_socket(Backend::Workloadd, socket_path);
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
         let material = common::material();
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -264,11 +268,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn gateway_allows_maintenance_route_with_injected_auth_state() {
+        // ARRANGE
+        let backend = MockBackend::start(header_echo_backend).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let sockets = SocketPaths::default().with_socket(Backend::Granola, socket_path);
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
+        let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind listener");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let server = tokio::spawn(serve(
+            listener,
+            acceptor,
+            true,
+            pool,
+            Some(State::default()),
+        ));
+        let connector = Connector::tofu(&addr, TofuState::default(), None, ALPN)
+            .expect("TOFU client connector");
+        let stream = connector.connect().await.expect("TLS connect");
+        let mut client = handshake_over_tls(stream).await;
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("logs request");
+
+        // ACT
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
+            .await
+            .expect("send timed out")
+            .expect("proxy response");
+
+        // ASSERT
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-shared")
+                .and_then(|value| value.to_str().ok()),
+            Some("none")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("x-backend-shared-count")
+                .and_then(|value| value.to_str().ok()),
+            Some("0")
+        );
+        server.abort();
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn gateway_forwards_no_identity_header_without_client_certificate() {
         // ARRANGE
         let backend = MockBackend::start(header_echo_backend).expect("mock backend");
         let socket_path = backend.socket_path().to_str().expect("socket path");
-        let pool = Arc::new(BackendPool::with_provisiond_socket(socket_path));
+        let sockets = SocketPaths::default().with_socket(Backend::Provisiond, socket_path);
+        let pool = Arc::new(BackendPool::with_sockets(sockets));
         let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
