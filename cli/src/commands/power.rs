@@ -3,8 +3,7 @@
 use core::time::Duration;
 
 use anyhow::{Context as _, Result};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use tui::console::Console;
 
 use crate::commands::consent;
@@ -21,9 +20,7 @@ pub async fn reboot(client: &mut Client, console: &Console) -> Result<()> {
 
     steps.start("Requesting reboot...");
 
-    let request = api_http::client::empty_request(Method::Post, "/v1/power/reboot")?;
-
-    match client.call_empty(request, REQUEST_TIMEOUT).await {
+    match provision::reboot(client, REQUEST_TIMEOUT).await {
         Ok(()) => steps.complete("Reboot scheduled, the system will restart shortly"),
         Err(error) => {
             steps.fail("Reboot request failed");
@@ -50,9 +47,7 @@ pub async fn shutdown(client: &mut Client, console: &Console, yes: bool) -> Resu
 
     steps.start("Requesting shutdown...");
 
-    let request = api_http::client::empty_request(Method::Post, "/v1/power/shutdown")?;
-
-    match client.call_empty(request, REQUEST_TIMEOUT).await {
+    match provision::shutdown(client, REQUEST_TIMEOUT).await {
         Ok(()) => steps.complete("Shutdown scheduled, the system will power off shortly"),
         Err(error) => {
             steps.fail("Shutdown request failed");

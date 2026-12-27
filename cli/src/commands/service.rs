@@ -3,9 +3,8 @@
 use core::time::Duration;
 
 use anyhow::Result;
-use api::route::Method;
 use api::service::{List, State};
-use api_http::client::Client;
+use api_http::client::{Client, system};
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -50,9 +49,7 @@ pub(crate) fn action(action: Option<Action>, name: Option<String>) -> Action {
 ///
 /// Returns an error when the request fails or the timeout expires.
 pub async fn fetch_with_timeout(client: &mut Client, timeout: Duration) -> Result<Vec<State>> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/services")?;
-
-    let List { states } = client.call(request, timeout).await?;
+    let List { states } = system::services(client, timeout).await?;
 
     Ok(states)
 }

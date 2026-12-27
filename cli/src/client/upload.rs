@@ -4,11 +4,9 @@ use core::time::Duration;
 use std::path::Path;
 
 use anyhow::Result;
-use api::route::Method;
 use api::vm::UploadResponse;
 use api_http::body::{Body, File};
-use api_http::client::Client;
-use percent_encoding::NON_ALPHANUMERIC;
+use api_http::client::{Client, vm};
 
 pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(3600);
 
@@ -50,12 +48,8 @@ pub async fn send_with_timeout(
         },
         str::to_owned,
     );
-    let encoded = percent_encoding::utf8_percent_encode(&filename, NON_ALPHANUMERIC);
-    let path = format!("/v1/vms/{vm_id}/files?filename={encoded}");
     let body = Body::File(File::open(Path::new(file_path))?);
-    let request =
-        api_http::client::raw_request(Method::Put, &path, "application/octet-stream", body)?;
-    let response: UploadResponse = client.call(request, timeout).await?;
+    let response: UploadResponse = vm::upload_file(client, vm_id, &filename, body, timeout).await?;
 
     Ok(response.path)
 }

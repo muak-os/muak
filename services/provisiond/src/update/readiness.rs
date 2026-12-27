@@ -5,16 +5,14 @@ use core::time::Duration;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
-use api::route::Method;
 use api::service::{List, State, Status};
-use api_http::client::Client;
+use api_http::client::{Client, system};
 use tokio::time::Instant;
 
 const WINDOW: Duration = Duration::from_mins(4);
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
-const SERVICES_PATH: &str = "/v1/services";
 
 /// Source of the supervised service states reported by granola.
 pub(crate) trait States {
@@ -49,10 +47,8 @@ impl Granola {
 
 impl States for Granola {
     async fn list(&mut self) -> Result<Vec<State>> {
-        let request = api_http::client::empty_request(Method::Get, SERVICES_PATH)
-            .context("Build service state request")?;
         let result = match self.connected().await {
-            Ok(client) => client.call::<List>(request, REQUEST_TIMEOUT).await,
+            Ok(client) => system::services(client, REQUEST_TIMEOUT).await,
             Err(error) => return Err(error),
         };
 
@@ -269,7 +265,7 @@ mod tests {
         response: Result<List, ApiError>,
     ) -> Result<Response<Body>, ApiError> {
         let expected_request = request.method().as_str() == "GET"
-            && request.uri().path() == SERVICES_PATH
+            && request.uri().path() == api::endpoint::Endpoint::Services.pattern()
             && matches!(request.uri().query(), None | Some(""));
         if !expected_request {
             return Err(ApiError::invalid_request(

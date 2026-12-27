@@ -4,8 +4,7 @@ use core::time::Duration;
 
 use anyhow::{Context as _, Result};
 use api::auth::{CsrState, SubmitCsrRequest, SubmitCsrResponse};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, auth};
 use config::user::ClientConfig;
 use tui::console::Console;
 use tui::style::Role;
@@ -22,13 +21,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(3);
 ///
 /// Returns an error when the CSR cannot be encoded or the request fails.
 pub async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<SubmitCsrResponse> {
-    let request = api_http::client::json_request(
-        Method::Post,
-        "/v1/auth/csrs",
-        &SubmitCsrRequest { csr_pem },
-    )?;
-
-    Ok(client.call(request, REQUEST_TIMEOUT).await?)
+    Ok(auth::submit_csr(client, &SubmitCsrRequest { csr_pem }, REQUEST_TIMEOUT).await?)
 }
 
 /// Fetches the enrollment status for a CSR fingerprint.
@@ -37,9 +30,7 @@ pub async fn submit_csr(client: &mut Client, csr_pem: String) -> Result<SubmitCs
 ///
 /// Returns an error when the request cannot be built or fails.
 pub async fn fetch_status(client: &mut Client, fingerprint: &str) -> Result<CsrState> {
-    let path = format!("/v1/auth/csrs/{fingerprint}");
-    let request = api_http::client::empty_request(Method::Get, &path)?;
-    let status = client.call(request, REQUEST_TIMEOUT).await?;
+    let status = auth::csr_status(client, fingerprint, REQUEST_TIMEOUT).await?;
 
     Ok(status)
 }
@@ -83,9 +74,7 @@ pub async fn check_status(
 ///
 /// Returns an error when the request cannot be built or fails.
 pub async fn ack(client: &mut Client, fingerprint: &str) -> Result<()> {
-    let path = format!("/v1/auth/enrollments/{fingerprint}/ack");
-    let request = api_http::client::empty_request(Method::Post, &path)?;
-    client.call_empty(request, REQUEST_TIMEOUT).await?;
+    auth::ack_enrollment(client, fingerprint, REQUEST_TIMEOUT).await?;
 
     Ok(())
 }

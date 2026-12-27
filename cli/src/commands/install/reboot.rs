@@ -6,8 +6,7 @@ use std::time::Instant;
 use anyhow::Result;
 use api::error::ApiError;
 use api::provision::config::Document;
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use tui::live::steps::Steps;
 
 use crate::client::connection::Session;
@@ -53,16 +52,7 @@ pub async fn wait(session: &Session, steps: &Steps) -> Result<()> {
 ///
 /// Returns an error when the request cannot be built, times out, or fails.
 pub async fn fetch_config(client: &mut Client) -> Result<Document, ApiError> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
-    let response = tokio::time::timeout(POLL_TIMEOUT, async {
-        let response = client.send(request).await?;
-
-        api_http::json::expect::<Document>(response).await
-    })
-    .await
-    .map_err(|_elapsed| ApiError::timeout("config poll timed out"))??;
-
-    Ok(response)
+    provision::config(client, POLL_TIMEOUT).await
 }
 
 async fn poll_config(session: &Session) -> bool {

@@ -1,7 +1,6 @@
 use anyhow::Result;
-use api::route::Method;
 use api::vm::{Info, List};
-use api_http::client::Client;
+use api_http::client::{Client, vm};
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
@@ -15,8 +14,7 @@ use crate::format::{display, time};
 ///
 /// Returns an error when the API request or output rendering fails.
 pub async fn handle(client: &mut Client, console: &Console) -> Result<()> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/vms")?;
-    let List { vms } = client.call(request, REQUEST_TIMEOUT).await?;
+    let List { vms } = vm::list(client, REQUEST_TIMEOUT).await?;
 
     if vms.is_empty() {
         console.line(Role::Warn, "No VMs")?;

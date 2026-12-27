@@ -1,9 +1,8 @@
 use core::time::Duration;
 
 use anyhow::Result;
-use api::route::Method;
 use api::vm::{Config, CreateRequest, CreateResponse};
-use api_http::client::Client;
+use api_http::client::{Client, vm};
 use tui::console::Console;
 use tui::live::steps::Steps;
 
@@ -92,18 +91,16 @@ async fn provision(
 ) -> Result<String> {
     steps.start(format!("Creating VM '{name}'..."));
 
-    let request =
-        api_http::client::json_request(Method::Post, "/v1/vms", &CreateRequest { config })?;
+    let response: CreateResponse =
+        match vm::create(client, &CreateRequest { config }, CREATE_TIMEOUT).await {
+            Ok(response) => response,
+            Err(error) => {
+                let msg = format!("Error creating VM: {}", error.message());
+                steps.fail(msg);
 
-    let response: CreateResponse = match client.call(request, CREATE_TIMEOUT).await {
-        Ok(response) => response,
-        Err(error) => {
-            let msg = format!("Error creating VM: {}", error.message());
-            steps.fail(msg);
-
-            return Err(error.into());
-        }
-    };
+                return Err(error.into());
+            }
+        };
 
     let vm_id = response.vm_id;
     let msg = format!("Created VM: {name} (ID: {vm_id})");
@@ -208,10 +205,7 @@ async fn upload_disks(
 async fn start_vm(client: &mut Client, vm_id: &str, steps: &Steps) -> Result<()> {
     steps.start(format!("Starting VM {vm_id}..."));
 
-    let path = format!("/v1/vms/{vm_id}/start");
-    let request = api_http::client::empty_request(Method::Post, &path)?;
-
-    match client.call_empty(request, CREATE_TIMEOUT).await {
+    match vm::start(client, vm_id, CREATE_TIMEOUT).await {
         Ok(()) => {
             steps.complete(format!("Started VM: {vm_id}"));
 
@@ -228,13 +222,7 @@ async fn start_vm(client: &mut Client, vm_id: &str, steps: &Steps) -> Result<()>
 
 // Cleans up VM on failure.
 async fn cleanup_vm(client: &mut Client, vm_id: &str, console: &Console) {
-    let path = format!("/v1/vms/{vm_id}");
-    let result = match api_http::client::empty_request(Method::Delete, &path) {
-        Ok(request) => client.call_empty(request, REQUEST_TIMEOUT).await,
-        Err(error) => Err(error),
-    };
-
-    if let Err(error) = result {
+    if let Err(error) = vm::delete(client, vm_id, REQUEST_TIMEOUT).await {
         drop(console.warn(&format!("Failed to clean up VM: {error}")));
     }
 }

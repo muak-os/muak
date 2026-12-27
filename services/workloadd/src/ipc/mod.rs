@@ -3,8 +3,9 @@
 mod upload;
 mod vm;
 
+use api::endpoint::Endpoint;
 use api::error::ApiError;
-use api::route::{Lookup, Method, Params, Route, Service};
+use api::route::{Lookup, Service};
 use api_http::MAX_UPLOAD_BODY;
 use api_http::body::Body;
 use api_http::query::Query;
@@ -27,8 +28,16 @@ pub(crate) async fn handle_with_limit(
     upload_limit: u64,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path().to_owned();
-    let (route, params) = lookup(req.method().as_str(), &path)?;
-    let query = Query::parse(req.uri().query(), allowed_query(route.pattern))?;
+    let (route, params) = match api::route::resolve_request(req.method().as_str(), &path) {
+        Lookup::Found { route, params } if route.service == Service::Vm => (route, params),
+        Lookup::Found { .. } | Lookup::NotFound => {
+            return Err(ApiError::not_found("route not found"));
+        }
+        Lookup::MethodNotAllowed => {
+            return Err(ApiError::method_not_allowed("method not allowed"));
+        }
+    };
+    let query = Query::parse(req.uri().query(), route.endpoint.allowed_query())?;
     let vm_id = params
         .get("vm_id")
         .map(api_http::query::parse_path_param)
@@ -37,20 +46,45 @@ pub(crate) async fn handle_with_limit(
         return Err(ApiError::invalid_request("invalid vm_id"));
     }
 
-    match (route.method, route.pattern) {
-        (Method::Post, "/v1/vms") => vm::create(handle, req).await,
-        (Method::Post, "/v1/vms/{vm_id}/start") => vm::start(handle, required(vm_id)?).await,
-        (Method::Post, "/v1/vms/{vm_id}/stop") => vm::stop(handle, required(vm_id)?, req).await,
-        (Method::Delete, "/v1/vms/{vm_id}") => vm::delete(handle, required(vm_id)?).await,
-        (Method::Get, "/v1/vms/{vm_id}") => vm::get(handle, required(vm_id)?).await,
-        (Method::Get, "/v1/vms") => vm::list(handle).await,
-        (Method::Put, "/v1/vms/{vm_id}/files") => {
+    match route.endpoint {
+        Endpoint::VmCreate => vm::create(handle, req).await,
+        Endpoint::VmStart => vm::start(handle, required(vm_id)?).await,
+        Endpoint::VmStop => vm::stop(handle, required(vm_id)?, req).await,
+        Endpoint::VmDelete => vm::delete(handle, required(vm_id)?).await,
+        Endpoint::VmGet => vm::get(handle, required(vm_id)?).await,
+        Endpoint::VmList => vm::list(handle).await,
+        Endpoint::VmUpload => {
             upload::upload_with_limit(handle, required(vm_id)?, &query, req, upload_limit).await
         }
-        (Method::Get, "/v1/vms/{vm_id}/serial-log") => {
-            vm::serial_log(handle, required(vm_id)?, &query).await
-        }
-        _ => Err(ApiError::not_found("route not found")),
+        Endpoint::VmSerialLog => vm::serial_log(handle, required(vm_id)?, &query).await,
+        Endpoint::Version
+        | Endpoint::AuthCsrSubmit
+        | Endpoint::AuthCsrStatus
+        | Endpoint::AuthCsrList
+        | Endpoint::AuthCsrApprove
+        | Endpoint::AuthUserRevoke
+        | Endpoint::AuthUserList
+        | Endpoint::AuthEnrollmentAck
+        | Endpoint::Logs
+        | Endpoint::LogsFollow
+        | Endpoint::Security
+        | Endpoint::Services
+        | Endpoint::InstallPlan
+        | Endpoint::Install
+        | Endpoint::UpdatePrepare
+        | Endpoint::UpdateApply
+        | Endpoint::UpdateStatus
+        | Endpoint::Disks
+        | Endpoint::DiskWipePreview
+        | Endpoint::DiskWipe
+        | Endpoint::Config
+        | Endpoint::ConfigDefault
+        | Endpoint::ConfigHistory
+        | Endpoint::ConfigSnapshot
+        | Endpoint::RollbackHistory
+        | Endpoint::Reset
+        | Endpoint::PowerReboot
+        | Endpoint::PowerShutdown => Err(ApiError::not_found("route not found")),
     }
 }
 
@@ -60,38 +94,6 @@ pub(super) fn map_actor_error(error: ActorError) -> ApiError {
         ActorError::Conflict(message) => ApiError::conflict(message),
         ActorError::Precondition(message) => ApiError::failed_precondition(message),
         ActorError::Internal(error) => ApiError::internal(format!("{error:#}")),
-    }
-}
-
-fn lookup<'a>(method_text: &str, path: &'a str) -> Result<(&'static Route, Params<'a>), ApiError> {
-    let Some(method) = Method::parse(method_text) else {
-        return Err(method_error(path));
-    };
-
-    match api::route::resolve(method, path) {
-        Lookup::Found { route, params } if route.service == Service::Vm => Ok((route, params)),
-        Lookup::Found { .. } | Lookup::NotFound => Err(ApiError::not_found("route not found")),
-        Lookup::MethodNotAllowed => Err(ApiError::method_not_allowed("method not allowed")),
-    }
-}
-
-fn method_error(path: &str) -> ApiError {
-    let known = [Method::Get, Method::Post, Method::Put, Method::Delete]
-        .into_iter()
-        .any(|candidate| matches!(api::route::resolve(candidate, path), Lookup::Found { .. }));
-
-    if known {
-        ApiError::method_not_allowed("method not allowed")
-    } else {
-        ApiError::not_found("route not found")
-    }
-}
-
-fn allowed_query(pattern: &str) -> &'static [&'static str] {
-    match pattern {
-        "/v1/vms/{vm_id}/files" => &["filename"],
-        "/v1/vms/{vm_id}/serial-log" => &["tail_lines"],
-        _ => &[],
     }
 }
 

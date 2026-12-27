@@ -5,7 +5,7 @@ extern crate alloc;
 use alloc::sync::Arc;
 
 use api::error::ApiError;
-use api::route::{Lookup, Method, Route};
+use api::route::{Lookup, Route};
 use api_http::body::Body;
 use config::auth::State;
 use hyper::body::Incoming;
@@ -37,15 +37,7 @@ pub(crate) async fn handle_request_with_auth(
     maintenance_mode: bool,
     auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
-    let path = req.uri().path();
-    let method = parse_method(req.method().as_str(), path)?;
-    let route = match api::route::resolve(method, path) {
-        Lookup::Found { route, .. } => route,
-        Lookup::MethodNotAllowed => {
-            return Err(ApiError::method_not_allowed("method not allowed"));
-        }
-        Lookup::NotFound => return Err(ApiError::not_found("route not found")),
-    };
+    let route = resolve_route(req.method().as_str(), req.uri().path())?;
     authorize(route, client_fingerprint.as_deref(), maintenance_mode, auth)?;
 
     let socket_path = pool.socket_for(route.service);
@@ -62,18 +54,12 @@ pub(crate) async fn handle_request_with_auth(
     }
 }
 
-fn parse_method(method: &str, path: &str) -> Result<Method, ApiError> {
-    Method::parse(method).ok_or_else(|| {
-        let known = [Method::Get, Method::Post, Method::Put, Method::Delete]
-            .into_iter()
-            .any(|candidate| matches!(api::route::resolve(candidate, path), Lookup::Found { .. }));
-
-        if known {
-            ApiError::method_not_allowed("method not allowed")
-        } else {
-            ApiError::not_found("route not found")
-        }
-    })
+fn resolve_route(method: &str, path: &str) -> Result<&'static Route, ApiError> {
+    match api::route::resolve_request(method, path) {
+        Lookup::Found { route, .. } => Ok(route),
+        Lookup::MethodNotAllowed => Err(ApiError::method_not_allowed("method not allowed")),
+        Lookup::NotFound => Err(ApiError::not_found("route not found")),
+    }
 }
 
 fn authorize(
@@ -100,18 +86,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_method_returns_not_found_and_method_not_allowed() {
+    fn resolve_route_returns_not_found_and_method_not_allowed() {
         // ARRANGE
         let known_path = "/v1/logs";
         let unknown_path = "/v1/does-not-exist";
 
         // ACT
-        let supported = parse_method("GET", known_path);
-        let unsupported_known = parse_method("PATCH", known_path);
-        let unsupported_unknown = parse_method("PATCH", unknown_path);
+        let supported = resolve_route("GET", known_path);
+        let unsupported_known = resolve_route("PATCH", known_path);
+        let unsupported_unknown = resolve_route("PATCH", unknown_path);
 
         // ASSERT
-        assert_eq!(supported, Ok(Method::Get));
+        assert_eq!(
+            supported.map(|route| route.endpoint),
+            Ok(api::endpoint::Endpoint::Logs)
+        );
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
             Some(Code::MethodNotAllowed)

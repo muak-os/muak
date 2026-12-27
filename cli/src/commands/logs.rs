@@ -6,9 +6,7 @@ use std::io::Result as IoResult;
 use anyhow::{Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::log::{Entries, Entry, Level};
-use api::route::Method;
-use api_http::client::Client;
-use percent_encoding::NON_ALPHANUMERIC;
+use api_http::client::{Client, logs};
 use tui::console::Console;
 use tui::style::Role;
 
@@ -56,12 +54,17 @@ pub async fn handle(
 /// or output cannot be written.
 pub async fn follow_with_timeout(
     client: &mut Client,
-    path: &str,
+    service: Option<&str>,
     level: Option<Level>,
     console: &Console,
     follow_timeout: Duration,
 ) -> Result<()> {
-    match tokio::time::timeout(follow_timeout, consume_follow(client, path, level, console)).await {
+    match tokio::time::timeout(
+        follow_timeout,
+        consume_follow(client, service, level, console),
+    )
+    .await
+    {
         Ok(result) => result,
         Err(_elapsed) => Err(AnyhowError::new(ApiError::timeout("log follow timed out"))),
     }
@@ -75,9 +78,7 @@ async fn handle_get(
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
-    let path = path_for(service.as_deref(), tail);
-    let request = api_http::client::empty_request(Method::Get, &path)?;
-    let entries: Entries = client.call(request, REQUEST_TIMEOUT).await?;
+    let entries: Entries = logs::list(client, service.as_deref(), tail, REQUEST_TIMEOUT).await?;
 
     for entry in &entries.entries {
         if should_display(entry, level) {
@@ -95,19 +96,16 @@ async fn handle_follow(
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
-    let path = follow_path(service.as_deref());
-
-    follow_with_timeout(client, &path, level, console, FOLLOW_TIMEOUT).await
+    follow_with_timeout(client, service.as_deref(), level, console, FOLLOW_TIMEOUT).await
 }
 
 async fn consume_follow(
     client: &mut Client,
-    path: &str,
+    service: Option<&str>,
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
-    let request = api_http::client::empty_request(Method::Get, path)?;
-    let response = client.send(request).await?;
+    let response = logs::follow(client, service).await?;
     let mut lines = api_http::ndjson::expect(response).await?;
 
     while let Some(entry) = lines.next::<Entry>().await? {
@@ -117,35 +115,6 @@ async fn consume_follow(
     }
 
     Ok(())
-}
-
-fn path_for(service: Option<&str>, tail: u32) -> String {
-    let mut pairs = Vec::new();
-    if let Some(service) = service {
-        pairs.push(format!(
-            "service={}",
-            percent_encoding::utf8_percent_encode(service, NON_ALPHANUMERIC)
-        ));
-    }
-    if tail != 0 {
-        pairs.push(format!("tail={tail}"));
-    }
-
-    if pairs.is_empty() {
-        "/v1/logs".to_owned()
-    } else {
-        format!("/v1/logs?{}", pairs.join("&"))
-    }
-}
-
-fn follow_path(service: Option<&str>) -> String {
-    match service {
-        Some(service) => format!(
-            "/v1/logs/follow?service={}",
-            percent_encoding::utf8_percent_encode(service, NON_ALPHANUMERIC)
-        ),
-        None => "/v1/logs/follow".to_owned(),
-    }
 }
 
 // Returns true if the entry's level is at or below the threshold.
@@ -260,21 +229,6 @@ mod tests {
         assert!(should_display(&make_entry(Level::Warn), threshold));
         assert!(!should_display(&make_entry(Level::Info), threshold));
         assert!(!should_display(&make_entry(Level::Debug), threshold));
-    }
-
-    #[test]
-    fn path_for_encodes_service_and_omits_zero_tail() {
-        // ARRANGE & ACT
-        let encoded = path_for(Some("api gateway"), 0);
-        let all = path_for(None, 0);
-        let tailed = path_for(Some("kernel"), 5);
-        let follow = follow_path(Some("api gateway"));
-
-        // ASSERT
-        assert_eq!(encoded, "/v1/logs?service=api%20gateway");
-        assert_eq!(all, "/v1/logs");
-        assert_eq!(tailed, "/v1/logs?service=kernel&tail=5");
-        assert_eq!(follow, "/v1/logs/follow?service=api%20gateway");
     }
 
     #[test]

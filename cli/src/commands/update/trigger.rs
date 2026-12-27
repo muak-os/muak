@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use api::error::{ApiError, Code};
-use api::route::Method;
+use api_http::client::provision;
 use tokio::time::Instant;
 
 use crate::client::connection::Session;
@@ -26,8 +26,7 @@ pub enum Outcome {
 pub async fn trigger(session: &Session, update_id: &str, timeout: Duration) -> Outcome {
     let start = Instant::now();
     let remaining = || timeout.saturating_sub(start.elapsed());
-    let path = format!("/v1/updates/{update_id}/apply");
-    let request = match api_http::client::empty_request(Method::Post, &path) {
+    let request = match provision::apply_update_request(update_id) {
         Ok(request) => request,
         Err(error) => return Outcome::Failed(error),
     };

@@ -10,8 +10,7 @@ use anyhow::{Context as _, Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::provision::config::Document;
 use api::provision::update::{PrepareEvent, PrepareRequest};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use config::system::Config;
 use tui::console::Console;
 use tui::live::steps::Steps;
@@ -127,9 +126,7 @@ async fn consume_prepare(
     steps: &Steps,
     reporter: &Progress,
 ) -> Result<PrepareOutcome> {
-    let request = api_http::client::json_request(Method::Post, "/v1/updates/prepare", prepare)?;
-    let response = client
-        .send(request)
+    let response = provision::prepare_update(client, prepare)
         .await
         .context("Failed to send prepare_update request")?;
     let mut lines = api_http::ndjson::expect(response).await?;
@@ -167,9 +164,7 @@ async fn consume_prepare(
 }
 
 async fn fetch_installed_config(client: &mut Client) -> Result<Config> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/config")?;
-    let Document { config } = client
-        .call(request, UPDATE_TIMEOUT)
+    let Document { config } = provision::config(client, UPDATE_TIMEOUT)
         .await
         .context("Failed to fetch installed config from server")?;
 

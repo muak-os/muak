@@ -103,6 +103,7 @@ fn authorize(auth: &State, fingerprint: &str, required: Permission) -> Result<()
 #[cfg(test)]
 mod tests {
     use api::error::Code;
+    use api::route;
     use api::route::{ALL, Lookup, Method, Route, Service};
     use config::auth::User;
 
@@ -218,7 +219,7 @@ mod tests {
     #[test]
     fn process_route_is_absent_and_resolves_not_found() {
         // ARRANGE & ACT
-        let process = api::route::resolve(Method::Get, "/v1/processes");
+        let process = route::resolve(Method::Get, "/v1/processes");
         let absent = ALL.iter().all(|route| route.pattern != "/v1/processes");
 
         // ASSERT
@@ -236,7 +237,7 @@ mod tests {
     }
 
     fn concrete_segment(segment: &str) -> &str {
-        if segment.starts_with('{') && segment.ends_with('}') {
+        if route::placeholder(segment).is_some() {
             "sample"
         } else {
             segment
@@ -267,7 +268,7 @@ mod tests {
         }
         let path = concrete_path(route.pattern);
 
-        match api::route::resolve(route.method, &path) {
+        match route::resolve(route.method, &path) {
             Lookup::Found { route: found, .. } if found == route => {}
             Lookup::Found { route: found, .. } => {
                 failures.push(format!("found wrong route for {key:?}: {found:?}"));
@@ -299,10 +300,10 @@ mod tests {
     #[test]
     fn unknown_paths_and_method_mismatches_resolve_as_expected() {
         // ARRANGE & ACT
-        let unknown = api::route::resolve(Method::Get, "/v1/does-not-exist");
-        let wrong_method = api::route::resolve(Method::Post, "/v1/version");
+        let unknown = route::resolve(Method::Get, "/v1/does-not-exist");
+        let wrong_method = route::resolve(Method::Post, "/v1/version");
         let unsupported = Method::parse("PATCH");
-        let process_wrong_method = api::route::resolve(Method::Post, "/v1/processes");
+        let process_wrong_method = route::resolve(Method::Post, "/v1/processes");
 
         // ASSERT
         assert_eq!(unknown, Lookup::NotFound);

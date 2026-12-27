@@ -2,8 +2,7 @@ use core::time::Duration;
 
 use anyhow::Result;
 use api::provision::config::Rollback;
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -33,9 +32,7 @@ pub async fn handle(client: &mut Client, action: Action, console: &Console) -> R
 }
 
 async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
-    let path = format!("/v1/rollback/history?limit={limit}");
-    let request = api_http::client::empty_request(Method::Get, &path)?;
-    let Rollback { entries } = client.call(request, REQUEST_TIMEOUT).await?;
+    let Rollback { entries } = provision::rollback_history(client, limit, REQUEST_TIMEOUT).await?;
 
     if entries.is_empty() {
         console.line(Role::Muted, "No rollback history found.")?;

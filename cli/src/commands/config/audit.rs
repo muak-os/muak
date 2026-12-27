@@ -2,8 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use api::provision::config::{History, HistoryEntry};
-use api::route::Method;
-use api_http::client::Client;
+use api_http::client::{Client, provision};
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::{Cell, Table};
@@ -17,9 +16,7 @@ use crate::format::time;
 ///
 /// Returns an error when the request fails or output cannot be written.
 pub async fn history(client: &mut Client, limit: u32, console: &Console) -> Result<()> {
-    let path = format!("/v1/config/history?limit={limit}");
-    let request = api_http::client::empty_request(Method::Get, &path)?;
-    let History { entries } = client.call(request, REQUEST_TIMEOUT).await?;
+    let History { entries } = provision::config_history(client, limit, REQUEST_TIMEOUT).await?;
 
     if entries.is_empty() {
         console.line(Role::Muted, "No config history found.")?;
@@ -107,8 +104,7 @@ pub(crate) async fn diff(
 }
 
 async fn fetch_history(client: &mut Client) -> Result<Vec<HistoryEntry>> {
-    let request = api_http::client::empty_request(Method::Get, "/v1/config/history?limit=0")?;
-    let History { entries } = client.call(request, REQUEST_TIMEOUT).await?;
+    let History { entries } = provision::config_history(client, 0, REQUEST_TIMEOUT).await?;
 
     Ok(entries)
 }

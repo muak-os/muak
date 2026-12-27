@@ -1,9 +1,8 @@
 use core::time::Duration;
 
 use anyhow::Result;
-use api::route::Method;
 use api::security::{SecureBootDeviation, SecureBootState, State};
-use api_http::client::Client;
+use api_http::client::{Client, system};
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -23,8 +22,7 @@ pub enum Action {
 pub async fn handle(client: &mut Client, action: Action, console: &Console) -> Result<()> {
     match action {
         Action::State => {
-            let request = api_http::client::empty_request(Method::Get, "/v1/security")?;
-            let state: State = client.call(request, REQUEST_TIMEOUT).await?;
+            let state: State = system::security(client, REQUEST_TIMEOUT).await?;
 
             console.line(Role::Header, "Security State")?;
 

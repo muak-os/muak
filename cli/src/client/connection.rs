@@ -4,9 +4,7 @@ use core::time::Duration;
 
 use anyhow::{Error as AnyhowError, Result};
 use api::error::{ApiError, Code};
-use api::route::Method;
-use api::version::Info;
-use api_http::client::Client;
+use api_http::client::{Client, system};
 use config::user::{ClientConfig, ServerContext};
 use tui::console::Console;
 
@@ -119,12 +117,7 @@ fn resolve_context(cli: &Cli, config: &ClientConfig) -> Result<(String, ServerCo
 
 /// Checks CLI vs server version over HTTP/2 JSON, ignoring fetch errors.
 pub async fn run_http_version_preflight(mut client: Client, console: &Console) {
-    let request = match api_http::client::empty_request(Method::Get, "/v1/version") {
-        Ok(request) => request,
-        Err(_error) => return,
-    };
-
-    if let Ok(info) = client.call::<Info>(request, PREFLIGHT_TIMEOUT).await {
+    if let Ok(info) = system::version(&mut client, PREFLIGHT_TIMEOUT).await {
         version::print_compat_warning(console, env!("CARGO_PKG_VERSION"), &info.version);
     }
 }
