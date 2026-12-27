@@ -4,10 +4,11 @@ use core::future::Future;
 use core::time::Duration;
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
+use api::route::Method;
 use api::service::{List, State, Status};
 use api_http::Client;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::Instant;
 
 const WINDOW: Duration = Duration::from_mins(4);
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -48,7 +49,7 @@ impl Granola {
 
 impl States for Granola {
     async fn list(&mut self) -> Result<Vec<State>> {
-        let request = api_http::client::empty_request(api::route::Method::Get, SERVICES_PATH)
+        let request = api_http::client::empty_request(Method::Get, SERVICES_PATH)
             .context("Build service state request")?;
         let result = match self.connected().await {
             Ok(client) => client.call::<List>(request, REQUEST_TIMEOUT).await,
@@ -100,7 +101,7 @@ pub(crate) async fn wait_until_ready<S: States>(states: &mut S, window: Duration
         }
 
         let budget = POLL_INTERVAL.min(remaining);
-        match timeout(budget, states.list()).await {
+        match tokio::time::timeout(budget, states.list()).await {
             Ok(Ok(observed)) => match assess(&observed) {
                 Ok(()) => return Ok(()),
                 Err(e) => last_offenders = Some(format!("{e:#}")),
@@ -110,7 +111,7 @@ pub(crate) async fn wait_until_ready<S: States>(states: &mut S, window: Duration
         }
 
         let remaining = deadline.saturating_duration_since(Instant::now());
-        sleep(POLL_INTERVAL.min(remaining)).await;
+        tokio::time::sleep(POLL_INTERVAL.min(remaining)).await;
     }
 }
 
@@ -122,7 +123,7 @@ pub(crate) async fn wait_until_ready<S: States>(states: &mut S, window: Duration
 /// that stopped after any restart still fails the gate.
 pub(crate) fn assess(states: &[State]) -> Result<()> {
     if states.is_empty() {
-        bail!("no services reported");
+        anyhow::bail!("no services reported");
     }
 
     let offenders = offenders(states);
@@ -130,7 +131,7 @@ pub(crate) fn assess(states: &[State]) -> Result<()> {
         return Ok(());
     }
 
-    bail!("{}", offenders.join(", "))
+    anyhow::bail!("{}", offenders.join(", "))
 }
 
 fn offenders(states: &[State]) -> Vec<String> {
@@ -159,7 +160,7 @@ fn window_expired(
         reason = format!("{reason}; last error: {error}");
     }
 
-    bail!("Services not ready within {window:?}: {reason}")
+    anyhow::bail!("Services not ready within {window:?}: {reason}")
 }
 
 #[cfg(test)]
@@ -167,13 +168,11 @@ mod tests {
     extern crate alloc;
 
     use alloc::collections::VecDeque;
-    use core::future::{pending, ready};
     use std::path::PathBuf;
 
-    use anyhow::anyhow;
     use api::error::ApiError;
     use api::service::List;
-    use api_http::{Body, server};
+    use api_http::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use tempfile::TempDir;
@@ -202,10 +201,10 @@ mod tests {
         fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> {
             let poll = match self.polls.pop_front() {
                 Some(poll) => poll,
-                None => Err(anyhow!("Fake polls exhausted")),
+                None => Err(anyhow::anyhow!("Fake polls exhausted")),
             };
 
-            ready(poll)
+            core::future::ready(poll)
         }
     }
 
@@ -213,7 +212,7 @@ mod tests {
 
     impl States for Stalled {
         fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> + Send {
-            pending()
+            core::future::pending()
         }
     }
 
@@ -221,7 +220,7 @@ mod tests {
 
     impl States for Unreachable {
         fn list(&mut self) -> impl Future<Output = Result<Vec<State>>> + Send {
-            ready(Err(anyhow!("granola unreachable")))
+            core::future::ready(Err(anyhow::anyhow!("granola unreachable")))
         }
     }
 
@@ -253,9 +252,16 @@ mod tests {
     }
 
     async fn serve_mock(listener: UnixListener, response: Result<List, ApiError>) {
-        let handler =
-            move |request: Request<Incoming>| ready(render_checked(&request, response.clone()));
-        let _result = server::serve_unix(listener, handler, pending::<()>(), |_message| {}).await;
+        let handler = move |request: Request<Incoming>| {
+            core::future::ready(render_checked(&request, response.clone()))
+        };
+        let _result = api_http::server::serve_unix(
+            listener,
+            handler,
+            core::future::pending::<()>(),
+            |_message| {},
+        )
+        .await;
     }
 
     fn render_checked(
@@ -419,7 +425,7 @@ mod tests {
     async fn wait_until_ready_expires_naming_offenders_and_last_error() {
         // ARRANGE
         let mut fake = Fake::new(vec![
-            Err(anyhow!("granola unreachable")),
+            Err(anyhow::anyhow!("granola unreachable")),
             Ok(vec![state("apid", Status::Degraded)]),
         ]);
 
@@ -448,7 +454,7 @@ mod tests {
     async fn wait_until_ready_retries_connection_errors() {
         // ARRANGE
         let mut fake = Fake::new(vec![
-            Err(anyhow!("granola unreachable")),
+            Err(anyhow::anyhow!("granola unreachable")),
             Ok(vec![state("apid", Status::Ready)]),
         ]);
 
@@ -466,7 +472,7 @@ mod tests {
         let mut stalled = Stalled;
 
         // ACT
-        let outcome = timeout(
+        let outcome = tokio::time::timeout(
             Duration::from_secs(2),
             wait_until_ready(&mut stalled, Duration::from_millis(150)),
         )

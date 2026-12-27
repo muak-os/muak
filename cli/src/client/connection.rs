@@ -3,11 +3,14 @@
 use core::time::Duration;
 
 use anyhow::Result;
+use api::route::Method;
+use api::version::Info;
+use api_http::Client;
 use config::user::{ClientConfig, ServerContext};
 use tonic::transport::Channel;
 use tui::console::Console;
 
-use super::connector::{connect, connect_http, connect_http_insecure, connect_tls_insecure};
+use super::connector;
 use crate::Cli;
 use crate::client::version_service::GetVersionRequest;
 use crate::client::version_service::version_service_client::VersionServiceClient;
@@ -33,7 +36,9 @@ pub(crate) async fn resolve(
         let endpoint = cli.endpoint.as_ref().ok_or_else(|| {
             anyhow::anyhow!("--insecure requires --endpoint to specify the server address.")
         })?;
-        let channel = connect_tls_insecure(endpoint, timeout_secs).await?.0;
+        let channel = connector::connect_tls_insecure(endpoint, timeout_secs)
+            .await?
+            .0;
         if !skip_preflight {
             run_version_preflight(channel.clone(), console).await;
         }
@@ -43,7 +48,7 @@ pub(crate) async fn resolve(
 
     let config = ClientConfig::load()?;
     let (context, ctx, endpoint) = resolve_context(cli, &config)?;
-    let channel = connect(&ctx, timeout_secs).await?;
+    let channel = connector::connect(&ctx, timeout_secs).await?;
     if !skip_preflight {
         run_version_preflight(channel.clone(), console).await;
     }
@@ -61,12 +66,12 @@ pub(crate) async fn resolve_http(
     cli: &Cli,
     skip_preflight: bool,
     console: &Console,
-) -> Result<(api_http::Client, String, Option<String>)> {
+) -> Result<(Client, String, Option<String>)> {
     if cli.insecure {
         let endpoint = cli.endpoint.as_ref().ok_or_else(|| {
             anyhow::anyhow!("--insecure requires --endpoint to specify the server address.")
         })?;
-        let (client, _fingerprint) = connect_http_insecure(endpoint).await?;
+        let (client, _fingerprint) = connector::connect_http_insecure(endpoint).await?;
         if !skip_preflight {
             run_http_version_preflight(client.clone(), console).await;
         }
@@ -76,7 +81,7 @@ pub(crate) async fn resolve_http(
 
     let config = ClientConfig::load()?;
     let (context, ctx, endpoint) = resolve_context(cli, &config)?;
-    let client = connect_http(&ctx).await?;
+    let client = connector::connect_http(&ctx).await?;
     if !skip_preflight {
         run_http_version_preflight(client.clone(), console).await;
     }
@@ -120,16 +125,13 @@ async fn run_version_preflight(channel: Channel, console: &Console) {
 }
 
 // Checks CLI vs server version over HTTP/2 JSON, ignoring fetch errors.
-async fn run_http_version_preflight(mut client: api_http::Client, console: &Console) {
-    let request = match api_http::client::empty_request(api::route::Method::Get, "/v1/version") {
+async fn run_http_version_preflight(mut client: Client, console: &Console) {
+    let request = match api_http::client::empty_request(Method::Get, "/v1/version") {
         Ok(request) => request,
         Err(_error) => return,
     };
 
-    if let Ok(info) = client
-        .call::<api::version::Info>(request, PREFLIGHT_TIMEOUT)
-        .await
-    {
+    if let Ok(info) = client.call::<Info>(request, PREFLIGHT_TIMEOUT).await {
         version::print_compat_warning(console, env!("CARGO_PKG_VERSION"), &info.version);
     }
 }

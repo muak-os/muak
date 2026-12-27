@@ -21,6 +21,7 @@ use core::net::SocketAddr;
 use core::time::Duration;
 
 use anyhow::Result;
+use config::auth::State;
 use tls_server::server::Acceptor;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -125,7 +126,7 @@ pub async fn run_with_pool<S>(
     shutdown: S,
     maintenance_mode: bool,
     pool: Arc<BackendPool>,
-    auth: Option<config::auth::State>,
+    auth: Option<State>,
 ) where
     S: Future<Output = ()> + Send + 'static,
 {
@@ -175,7 +176,7 @@ async fn handle_tls_connection(
     stream: TcpStream,
     peer_addr: SocketAddr,
     maintenance_mode: bool,
-    auth: Option<config::auth::State>,
+    auth: Option<State>,
 ) {
     match acceptor.accept(stream).await {
         Ok(tls_stream) => {

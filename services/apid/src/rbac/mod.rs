@@ -15,11 +15,12 @@ mod generated {
 
 use api::error::ApiError;
 use api::route::Access;
+use config::auth::State;
 use config::permission::Permission;
 use error::RbacError;
+pub(crate) use generated::MethodRequirement;
 #[cfg(test)]
 use generated::{KNOWN_METHODS, MAINTENANCE_METHODS, UNAUTHENTICATED_METHODS};
-pub(crate) use generated::{MethodRequirement, method_permission};
 use user::Authenticated;
 
 /// Access requirement derived from a static API route entry.
@@ -50,6 +51,12 @@ pub fn check_access(path: &str, client_fingerprint: Option<&str>) -> Result<(), 
     };
 
     enforce(requirement, client_fingerprint, false)
+}
+
+/// Returns the permission requirement for a gRPC method path.
+#[must_use = "callers must branch on the required permission"]
+pub(crate) fn method_permission(path: &str) -> MethodRequirement {
+    generated::method_permission(path)
 }
 
 /// Maps a static route access rule to a validated RBAC requirement.
@@ -96,7 +103,7 @@ pub(crate) fn enforce_with_state(
     requirement: Requirement,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<(), RbacError> {
     match requirement {
         Requirement::Public => Ok(()),
@@ -110,7 +117,7 @@ pub(crate) fn enforce_with_state(
 fn authorize_credentials(
     client_fingerprint: Option<&str>,
     required: Permission,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<(), RbacError> {
     let fingerprint = client_fingerprint.ok_or(RbacError::Unauthenticated)?;
 
@@ -123,11 +130,7 @@ fn authorize_credentials(
     }
 }
 
-fn authorize(
-    auth: &config::auth::State,
-    fingerprint: &str,
-    required: Permission,
-) -> Result<(), RbacError> {
+fn authorize(auth: &State, fingerprint: &str, required: Permission) -> Result<(), RbacError> {
     if auth
         .revoked
         .iter()
@@ -151,9 +154,12 @@ fn authorize(
 
 #[cfg(test)]
 mod tests {
-    use api::route::{self, ALL, Lookup, Method, Route, Service};
+    use api::error::Code;
+    use api::route::{ALL, Lookup, Method, Route, Service};
+    use config::auth::User;
 
     use super::*;
+    use crate::constants::{GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
         "admin",
@@ -377,10 +383,10 @@ mod tests {
         // ARRANGE
 
         // ACT
-        let process = route::resolve(Method::Get, "/v1/processes");
+        let process = api::route::resolve(Method::Get, "/v1/processes");
         let absent = ALL.iter().all(|route| route.pattern != "/v1/processes");
-        let log = route::resolve(Method::Get, "/v1/logs");
-        let services = route::resolve(Method::Get, "/v1/services");
+        let log = api::route::resolve(Method::Get, "/v1/logs");
+        let services = api::route::resolve(Method::Get, "/v1/services");
 
         // ASSERT
         assert_eq!(process, Lookup::NotFound);
@@ -398,10 +404,10 @@ mod tests {
     const fn expected_socket(service: Service) -> &'static str {
         match service {
             Service::Auth | Service::Provision | Service::Security | Service::Version => {
-                crate::constants::PROVISIOND_SOCKET
+                PROVISIOND_SOCKET
             }
-            Service::Log | Service::ServiceState => crate::constants::GRANOLA_SOCKET,
-            Service::Vm => crate::constants::WORKLOADD_SOCKET,
+            Service::Log | Service::ServiceState => GRANOLA_SOCKET,
+            Service::Vm => WORKLOADD_SOCKET,
         }
     }
 
@@ -455,17 +461,14 @@ mod tests {
         let result = requirement(access);
 
         // ASSERT
-        assert_eq!(
-            result.err().map(|error| error.code()),
-            Some(api::error::Code::Internal)
-        );
+        assert_eq!(result.err().map(|error| error.code()), Some(Code::Internal));
     }
 
-    fn state(users: &[(&str, &[Permission])], revoked: &[&str]) -> config::auth::State {
-        config::auth::State {
+    fn state(users: &[(&str, &[Permission])], revoked: &[&str]) -> State {
+        State {
             users: users
                 .iter()
-                .map(|&(fingerprint, permissions)| config::auth::User {
+                .map(|&(fingerprint, permissions)| User {
                     fingerprint: fingerprint.to_owned(),
                     permissions: permissions.to_vec(),
                 })

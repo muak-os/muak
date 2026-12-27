@@ -21,11 +21,10 @@ extern crate alloc;
 
 use alloc::collections::BTreeMap;
 use core::error::Error;
-use core::fmt::Write as _;
+use core::fmt::{Error as FmtError, Write as _};
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::Path;
-use std::{env, fs};
 
 // Valid permission strings that map to Permission enum variants.
 const VALID_PERMISSIONS: &[(&str, &str)] = &[
@@ -69,8 +68,8 @@ struct ProtoParser<'a> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let manifest_dir = env::var("CARGO_MANIFEST_DIR")?;
-    let out_dir = env::var("OUT_DIR")?;
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
+    let out_dir = std::env::var("OUT_DIR")?;
 
     let proto_dir = Path::new(&manifest_dir).join("../../api");
     let proto_files = [
@@ -90,7 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let proto_path = proto_dir.join(proto_file);
         println!("cargo:rerun-if-changed={}", proto_path.display());
 
-        let content = match fs::read_to_string(&proto_path) {
+        let content = match std::fs::read_to_string(&proto_path) {
             Ok(content) => content,
             Err(e) => {
                 errors.push(format!("Failed to read {proto_file}: {e}"));
@@ -121,7 +120,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let generated = generate_rust_code(&all_methods)?;
     let out_path = Path::new(&out_dir).join("rbac_rules.rs");
-    let mut file = fs::File::create(&out_path)?;
+    let mut file = std::fs::File::create(&out_path)?;
     file.write_all(generated.as_bytes())?;
 
     Ok(())
@@ -308,7 +307,7 @@ fn parse_rbac_annotation(
 }
 
 // Generates the Rust code for RBAC rules.
-fn generate_rust_code(methods: &[RpcMethod]) -> Result<String, core::fmt::Error> {
+fn generate_rust_code(methods: &[RpcMethod]) -> Result<String, FmtError> {
     let mut code = String::new();
 
     code.push_str(

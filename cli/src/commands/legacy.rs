@@ -1,11 +1,12 @@
 use ::config::user::ClientConfig;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use tonic::transport::Channel;
 use tui::console::Console;
 
 use crate::client::provision_service::provision_service_client::ProvisionServiceClient;
 use crate::client::security_service::security_service_client::SecurityServiceClient;
 use crate::client::vm_service::vm_service_client::VmServiceClient;
+use crate::commands::install::Options;
 use crate::commands::{
     auth, config, disks, install, power, reset, rollback, security, update, version, vm,
 };
@@ -44,7 +45,7 @@ pub(super) async fn handle(
             allow_system_disk,
         } => {
             let mut client = ProvisionServiceClient::new(channel);
-            let options = install::Options {
+            let options = Options {
                 force,
                 config,
                 dry_run,
@@ -97,6 +98,6 @@ pub(super) async fn handle(
         Commands::Service { .. }
         | Commands::Dmesg { .. }
         | Commands::Logs { .. }
-        | Commands::Context { .. } => bail!("Command not handled"),
+        | Commands::Context { .. } => anyhow::bail!("Command not handled"),
     }
 }

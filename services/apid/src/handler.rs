@@ -7,13 +7,17 @@ use alloc::sync::Arc;
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route, Service};
 use api_http::Body;
+use config::auth::State;
 use hyper::body::Incoming;
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
-use tokio::fs;
 
+use crate::constants::{
+    AUTH_SERVICE_PREFIX, PROVISION_SERVICE_PREFIX, PROVISIOND_SOCKET, SECURITY_SERVICE_PREFIX,
+    VERSION_SERVICE_PREFIX, VM_SERVICE_PREFIX, WORKLOADD_SOCKET,
+};
 use crate::proxy::{self, BackendPool};
-use crate::{constants, rbac};
+use crate::rbac::{self, MethodRequirement};
 
 /// Handles an incoming API request over HTTP/2.
 ///
@@ -39,7 +43,7 @@ pub(crate) async fn handle_request_with_auth(
     req: Request<Incoming>,
     client_fingerprint: Option<Arc<str>>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     if grpc_request(&req) {
         handle_grpc(pool, req, client_fingerprint.as_deref(), maintenance_mode).await
@@ -57,8 +61,8 @@ pub(crate) async fn handle_request_with_auth(
 
 /// Routes a legacy gRPC request path to the appropriate backend socket.
 pub async fn route_request(path: &str) -> Option<&'static str> {
-    if path.starts_with(constants::VM_SERVICE_PREFIX) {
-        let socket_exists = fs::try_exists(constants::WORKLOADD_SOCKET)
+    if path.starts_with(VM_SERVICE_PREFIX) {
+        let socket_exists = tokio::fs::try_exists(WORKLOADD_SOCKET)
             .await
             .unwrap_or(false);
         if !socket_exists {
@@ -67,13 +71,13 @@ pub async fn route_request(path: &str) -> Option<&'static str> {
             return None;
         }
 
-        Some(constants::WORKLOADD_SOCKET)
-    } else if path.starts_with(constants::PROVISION_SERVICE_PREFIX)
-        || path.starts_with(constants::AUTH_SERVICE_PREFIX)
-        || path.starts_with(constants::SECURITY_SERVICE_PREFIX)
-        || path.starts_with(constants::VERSION_SERVICE_PREFIX)
+        Some(WORKLOADD_SOCKET)
+    } else if path.starts_with(PROVISION_SERVICE_PREFIX)
+        || path.starts_with(AUTH_SERVICE_PREFIX)
+        || path.starts_with(SECURITY_SERVICE_PREFIX)
+        || path.starts_with(VERSION_SERVICE_PREFIX)
     {
-        Some(constants::PROVISIOND_SOCKET)
+        Some(PROVISIOND_SOCKET)
     } else {
         None
     }
@@ -100,7 +104,7 @@ async fn handle_http(
     req: Request<Incoming>,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let method = parse_method(req.method().as_str(), path)?;
@@ -138,12 +142,9 @@ async fn handle_grpc(
 ) -> Result<Response<Body>, ApiError> {
     let path = req.uri().path();
     let requirement = rbac::method_permission(path);
-    let skip_rbac = matches!(requirement, rbac::MethodRequirement::Unauthenticated)
+    let skip_rbac = matches!(requirement, MethodRequirement::Unauthenticated)
         || (maintenance_mode
-            && matches!(
-                requirement,
-                rbac::MethodRequirement::MaintenanceOrPermission(_)
-            ));
+            && matches!(requirement, MethodRequirement::MaintenanceOrPermission(_)));
 
     if !skip_rbac && let Err(error) = rbac::check_access(path, client_fingerprint) {
         kmsg::warn!("Access denied for {}: {error}", path);
@@ -190,7 +191,7 @@ fn authorize(
     route: &Route,
     client_fingerprint: Option<&str>,
     maintenance_mode: bool,
-    auth: Option<&config::auth::State>,
+    auth: Option<&State>,
 ) -> Result<(), ApiError> {
     let requirement = rbac::requirement(route.access)?;
 
@@ -222,6 +223,8 @@ fn grpc_request(req: &Request<Incoming>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
+
     use super::*;
 
     fn header_value<'a>(response: &'a Response<Body>, name: &str) -> Option<&'a str> {
@@ -258,7 +261,7 @@ mod tests {
         let socket = route_request(path).await;
 
         // ASSERT
-        assert_eq!(socket, Some(constants::PROVISIOND_SOCKET));
+        assert_eq!(socket, Some(PROVISIOND_SOCKET));
     }
 
     #[tokio::test]
@@ -270,7 +273,7 @@ mod tests {
         let socket = route_request(path).await;
 
         // ASSERT
-        assert_eq!(socket, Some(constants::PROVISIOND_SOCKET));
+        assert_eq!(socket, Some(PROVISIOND_SOCKET));
     }
 
     #[tokio::test]
@@ -282,7 +285,7 @@ mod tests {
         let socket = route_request(path).await;
 
         // ASSERT
-        assert_eq!(socket, Some(constants::PROVISIOND_SOCKET));
+        assert_eq!(socket, Some(PROVISIOND_SOCKET));
     }
 
     #[tokio::test]
@@ -294,7 +297,7 @@ mod tests {
         let socket = route_request(path).await;
 
         // ASSERT
-        assert_eq!(socket, Some(constants::PROVISIOND_SOCKET));
+        assert_eq!(socket, Some(PROVISIOND_SOCKET));
     }
 
     #[tokio::test]
@@ -372,11 +375,11 @@ mod tests {
         assert_eq!(supported, Ok(Method::Get));
         assert_eq!(
             unsupported_known.err().map(|error| error.code()),
-            Some(api::error::Code::MethodNotAllowed)
+            Some(Code::MethodNotAllowed)
         );
         assert_eq!(
             unsupported_unknown.err().map(|error| error.code()),
-            Some(api::error::Code::NotFound)
+            Some(Code::NotFound)
         );
     }
 
@@ -429,15 +432,15 @@ mod tests {
     #[test]
     fn legacy_service_prefixes_are_retained_without_granola_prefixes() {
         // ARRANGE & ACT & ASSERT
-        assert!(constants::VM_SERVICE_PREFIX.ends_with('/'));
-        assert!(constants::PROVISION_SERVICE_PREFIX.ends_with('/'));
-        assert!(constants::AUTH_SERVICE_PREFIX.ends_with('/'));
-        assert!(constants::SECURITY_SERVICE_PREFIX.ends_with('/'));
-        assert!(constants::VERSION_SERVICE_PREFIX.ends_with('/'));
-        assert!(constants::VM_SERVICE_PREFIX.starts_with('/'));
-        assert!(constants::PROVISION_SERVICE_PREFIX.starts_with('/'));
-        assert!(constants::AUTH_SERVICE_PREFIX.starts_with('/'));
-        assert!(constants::SECURITY_SERVICE_PREFIX.starts_with('/'));
-        assert!(constants::VERSION_SERVICE_PREFIX.starts_with('/'));
+        assert!(VM_SERVICE_PREFIX.ends_with('/'));
+        assert!(PROVISION_SERVICE_PREFIX.ends_with('/'));
+        assert!(AUTH_SERVICE_PREFIX.ends_with('/'));
+        assert!(SECURITY_SERVICE_PREFIX.ends_with('/'));
+        assert!(VERSION_SERVICE_PREFIX.ends_with('/'));
+        assert!(VM_SERVICE_PREFIX.starts_with('/'));
+        assert!(PROVISION_SERVICE_PREFIX.starts_with('/'));
+        assert!(AUTH_SERVICE_PREFIX.starts_with('/'));
+        assert!(SECURITY_SERVICE_PREFIX.starts_with('/'));
+        assert!(VERSION_SERVICE_PREFIX.starts_with('/'));
     }
 }

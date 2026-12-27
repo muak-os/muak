@@ -1,15 +1,16 @@
 use ::config::user::ClientConfig;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use tui::console::Console;
 use tui::style::Role;
 
-use crate::commands::{auth, config, context, update};
+use crate::commands::config::Action as ConfigAction;
+use crate::commands::{auth, context, update};
 use crate::{Cli, Commands};
 
 pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
     match cli.command {
         Commands::Config {
-            action: config::Action::Generate,
+            action: ConfigAction::Generate,
         } if !cli.insecure => {
             console.write(&::config::system::serialize_default())?;
 
@@ -27,7 +28,7 @@ pub(super) async fn handle(cli: &Cli, console: &Console) -> Result<bool> {
                 )
             })?;
             if !cli.insecure {
-                bail!(
+                anyhow::bail!(
                     "Authentication enrollment requires --insecure. Use 'muakctl auth --endpoint <ip>:<port> --insecure'."
                 );
             }

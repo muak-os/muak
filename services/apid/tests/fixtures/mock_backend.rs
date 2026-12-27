@@ -5,11 +5,12 @@ extern crate alloc;
 use alloc::sync::Arc;
 use core::future::Future;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use api::error::ApiError;
-use api_http::{Body, Client, client, server};
+use api_http::{Body, Client};
 use hyper::body::Incoming;
 use hyper::{Request, Response};
 use tempfile::TempDir;
@@ -146,7 +147,7 @@ async fn run_connection<F, Fut>(
     };
 
     tokio::select! {
-        _result = server::serve_connection(stream, service) => {}
+        _result = api_http::server::serve_connection(stream, service) => {}
         () = wait_for_shutdown(&mut shutdown) => {}
     }
 }
@@ -165,24 +166,25 @@ async fn wait_for_shutdown(shutdown: &mut watch::Receiver<bool>) {
 
 /// Connects a test client to the mock backend socket.
 pub(crate) async fn connect(backend: &MockBackend) -> Result<Client> {
-    client::connect_unix(backend.socket_path(), core::time::Duration::from_secs(1))
+    api_http::client::connect_unix(backend.socket_path(), Duration::from_secs(1))
         .await
         .context("connect mock backend client")
 }
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
+    use api::log::Entries;
     use api::route::Method;
     use hyper::StatusCode;
 
     use super::*;
 
     fn ok_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
-            &api::log::Entries { entries: vec![] },
+            &Entries { entries: vec![] },
         ))
     }
 
@@ -194,7 +196,7 @@ mod tests {
 
         // ACT
         let response = client
-            .send(client::empty_request(Method::Get, "/v1/logs").expect("request"))
+            .send(api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"))
             .await;
 
         // ASSERT

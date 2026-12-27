@@ -18,11 +18,13 @@ pub mod update;
 pub mod version;
 pub mod vm;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
+use api_http::Client;
 pub(crate) use failure::Failure;
 use tui::console::Console;
 
-use crate::client::connection::{resolve, resolve_http};
+use crate::client::connection;
+use crate::commands::vm::Action as VmAction;
 use crate::{Cli, Commands};
 
 /// Routes CLI commands to their handlers.
@@ -39,7 +41,7 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     } else if matches!(
         &cli.command,
         Commands::Vm {
-            action: vm::Action::Create { .. },
+            action: VmAction::Create { .. },
         }
     ) {
         3600
@@ -54,13 +56,13 @@ pub(crate) async fn run(cli: Cli, console: &Console) -> Result<()> {
     let skip_preflight = cli.skip_version_check || matches!(cli.command, Commands::Version);
     if uses_http(&cli.command) {
         let (client, _endpoint, _context_name) =
-            resolve_http(&cli, skip_preflight, console).await?;
+            connection::resolve_http(&cli, skip_preflight, console).await?;
 
         return handle_http_cmd(cli, client, console).await;
     }
 
     let (channel, endpoint, context_name) =
-        resolve(&cli, timeout_secs, skip_preflight, console).await?;
+        connection::resolve(&cli, timeout_secs, skip_preflight, console).await?;
 
     legacy::handle(cli, channel, endpoint, context_name, console).await
 }
@@ -72,7 +74,7 @@ const fn uses_http(command: &Commands) -> bool {
     )
 }
 
-async fn handle_http_cmd(cli: Cli, mut client: api_http::Client, console: &Console) -> Result<()> {
+async fn handle_http_cmd(cli: Cli, mut client: Client, console: &Console) -> Result<()> {
     match cli.command {
         Commands::Logs {
             service,
@@ -96,6 +98,6 @@ async fn handle_http_cmd(cli: Cli, mut client: api_http::Client, console: &Conso
         | Commands::Reboot
         | Commands::Shutdown { .. }
         | Commands::Disks { .. }
-        | Commands::Version => bail!("Command not handled"),
+        | Commands::Version => anyhow::bail!("Command not handled"),
     }
 }

@@ -8,24 +8,27 @@ mod fixtures;
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
-    use core::future::{Ready, pending, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
     use api::error::{ApiError, Code};
+    use api::log::{Entries, Entry, Level, Stream};
     use api::route::Method;
-    use api_http::{Body, Client, client};
+    use api::service::{Health, List, State as ApiState, Status};
+    use api_http::{Body, Client};
     use apid::proxy::BackendPool;
+    use config::auth::{State, User};
     use config::permission::Permission;
     use hyper::body::{Bytes, Incoming};
     use hyper::header::CONTENT_TYPE;
     use hyper::{Request, Response, StatusCode};
+    use tempfile::TempDir;
     use tls_client::client::Connector;
-    use tls_client::tofu;
+    use tls_client::tofu::State as TofuState;
     use tls_server::server::Acceptor;
     use tokio::net::{TcpListener, UnixListener};
     use tokio::sync::{Notify, mpsc};
     use tokio::task::JoinHandle;
-    use tokio::time;
 
     use crate::common::{self, Material};
     use crate::fixtures::mock_backend::MockBackend;
@@ -46,12 +49,12 @@ mod tests {
         acceptor: Acceptor,
         maintenance_mode: bool,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) {
         apid::run_with_pool(
             &listener,
             &acceptor,
-            pending::<()>(),
+            core::future::pending::<()>(),
             maintenance_mode,
             pool,
             auth,
@@ -63,7 +66,7 @@ mod tests {
         acceptor: Acceptor,
         maintenance_mode: bool,
         pool: Arc<BackendPool>,
-        auth: Option<config::auth::State>,
+        auth: Option<State>,
     ) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -77,14 +80,14 @@ mod tests {
     async fn connect_client(connector: Connector) -> Client {
         let stream = connector.connect().await.expect("TLS connect");
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
 
     async fn http_client(addr: &str) -> Client {
         let connector =
-            Connector::tofu(addr, tofu::State::default(), None, ALPN).expect("TOFU connector");
+            Connector::tofu(addr, TofuState::default(), None, ALPN).expect("TOFU connector");
 
         connect_client(connector).await
     }
@@ -103,9 +106,9 @@ mod tests {
         connect_client(connector).await
     }
 
-    fn auth_state(fingerprint: &str, permissions: Vec<Permission>) -> config::auth::State {
-        config::auth::State {
-            users: vec![config::auth::User {
+    fn auth_state(fingerprint: &str, permissions: Vec<Permission>) -> State {
+        State {
+            users: vec![User {
                 fingerprint: fingerprint.to_owned(),
                 permissions,
             }],
@@ -113,26 +116,26 @@ mod tests {
         }
     }
 
-    fn log_entries() -> api::log::Entries {
-        api::log::Entries {
-            entries: vec![api::log::Entry {
+    fn log_entries() -> Entries {
+        Entries {
+            entries: vec![Entry {
                 timestamp: 42,
                 service: "kernel".to_owned(),
-                stream: api::log::Stream::Stderr,
+                stream: Stream::Stderr,
                 message: "boom".to_owned(),
-                level: api::log::Level::Error,
+                level: Level::Error,
             }],
         }
     }
 
-    fn service_list() -> api::service::List {
-        api::service::List {
-            states: vec![api::service::State {
+    fn service_list() -> List {
+        List {
+            states: vec![ApiState {
                 name: "apid".to_owned(),
-                status: api::service::Status::Ready,
+                status: Status::Ready,
                 restarts: 1,
                 pid: Some(7),
-                health: Some(api::service::Health::Degraded),
+                health: Some(Health::Degraded),
                 last_message: Some(String::new()),
             }],
         }
@@ -144,10 +147,10 @@ mod tests {
             && parts.uri.path() == "/v1/logs"
             && parts.uri.query() == Some("service=kernel&tail=2");
         if !expected {
-            return ready(Err(ApiError::invalid_request("unexpected logs request")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected logs request")));
         }
 
-        ready(api_http::json_response(StatusCode::OK, &log_entries()))
+        core::future::ready(api_http::json_response(StatusCode::OK, &log_entries()))
     }
 
     fn services_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
@@ -156,12 +159,12 @@ mod tests {
             && parts.uri.path() == "/v1/services"
             && parts.uri.query().is_none();
         if !expected {
-            return ready(Err(ApiError::invalid_request(
+            return core::future::ready(Err(ApiError::invalid_request(
                 "unexpected services request",
             )));
         }
 
-        ready(api_http::json_response(StatusCode::OK, &service_list()))
+        core::future::ready(api_http::json_response(StatusCode::OK, &service_list()))
     }
 
     fn follow_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
@@ -170,7 +173,9 @@ mod tests {
             && parts.uri.path() == "/v1/logs/follow"
             && parts.uri.query() == Some("service=kernel");
         if !expected {
-            return ready(Err(ApiError::invalid_request("unexpected follow request")));
+            return core::future::ready(Err(ApiError::invalid_request(
+                "unexpected follow request",
+            )));
         }
         let (tx, rx) = mpsc::channel(2);
         tokio::spawn(async move {
@@ -178,7 +183,7 @@ mod tests {
             let _second = tx.send(Bytes::from_static(STREAM_LINE_TWO)).await;
         });
 
-        ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson_response(rx)))
     }
 
     fn slow_follow_handler(
@@ -190,7 +195,7 @@ mod tests {
             && parts.uri.path() == "/v1/logs/follow"
             && parts.uri.query().is_none();
         if !expected {
-            return ready(Err(ApiError::invalid_request(
+            return core::future::ready(Err(ApiError::invalid_request(
                 "unexpected slow follow request",
             )));
         }
@@ -200,12 +205,12 @@ mod tests {
             let _sent = tx.send(Bytes::from_static(SLOW_LINE)).await;
         });
 
-        ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson_response(rx)))
     }
 
     async fn accept_and_drop(listener: UnixListener) {
         let (stream, _peer) = listener.accept().await.expect("accept stalled client");
-        time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
         drop(stream);
     }
 
@@ -224,7 +229,7 @@ mod tests {
         Arc::new(BackendPool::with_granola_socket(socket_path))
     }
 
-    fn authorized_auth(material: &Material) -> config::auth::State {
+    fn authorized_auth(material: &Material) -> State {
         auth_state(&material.client_fingerprint, vec![Permission::SystemRead])
     }
 
@@ -238,11 +243,12 @@ mod tests {
         let (addr, server) =
             start_server(acceptor, false, pool, Some(authorized_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
-        let request = client::empty_request(Method::Get, "/v1/logs?service=kernel&tail=2")
-            .expect("build logs request");
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/logs?service=kernel&tail=2")
+                .expect("build logs request");
 
         // ACT
-        let result = client.call::<api::log::Entries>(request, TIMEOUT).await;
+        let result = client.call::<Entries>(request, TIMEOUT).await;
 
         // ASSERT
         assert_eq!(result.expect("logs passthrough"), log_entries());
@@ -261,11 +267,11 @@ mod tests {
         let (addr, server) =
             start_server(acceptor, false, pool, Some(authorized_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
-        let request =
-            client::empty_request(Method::Get, "/v1/services").expect("build services request");
+        let request = api_http::client::empty_request(Method::Get, "/v1/services")
+            .expect("build services request");
 
         // ACT
-        let result = client.call::<api::service::List>(request, TIMEOUT).await;
+        let result = client.call::<List>(request, TIMEOUT).await;
 
         // ASSERT
         assert_eq!(result.expect("services passthrough"), service_list());
@@ -283,11 +289,12 @@ mod tests {
         let (addr, server) =
             start_server(acceptor, false, pool, Some(authorized_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
-        let request = client::empty_request(Method::Get, "/v1/logs/follow?service=kernel")
-            .expect("build follow request");
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/logs/follow?service=kernel")
+                .expect("build follow request");
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send follow request");
@@ -300,17 +307,17 @@ mod tests {
         let mut lines = api_http::expect_ndjson(response)
             .await
             .expect("ndjson response");
-        let first = time::timeout(TIMEOUT, lines.next::<api::log::Entry>())
+        let first = tokio::time::timeout(TIMEOUT, lines.next::<Entry>())
             .await
             .expect("first frame timed out")
             .expect("decode first frame")
             .expect("first entry");
-        let second = time::timeout(TIMEOUT, lines.next::<api::log::Entry>())
+        let second = tokio::time::timeout(TIMEOUT, lines.next::<Entry>())
             .await
             .expect("second frame timed out")
             .expect("decode second frame")
             .expect("second entry");
-        let end = time::timeout(TIMEOUT, lines.next::<api::log::Entry>())
+        let end = tokio::time::timeout(TIMEOUT, lines.next::<Entry>())
             .await
             .expect("end timed out")
             .expect("decode end");
@@ -319,9 +326,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("application/x-ndjson"));
         assert_eq!(first.message, "first");
-        assert_eq!(first.level, api::log::Level::Info);
+        assert_eq!(first.level, Level::Info);
         assert_eq!(second.message, "second");
-        assert_eq!(second.level, api::log::Level::Warn);
+        assert_eq!(second.level, Level::Warn);
         assert!(end.is_none());
         server.abort();
         backend.shutdown().await;
@@ -338,26 +345,26 @@ mod tests {
         let (addr, server) =
             start_server(acceptor, false, pool, Some(authorized_auth(&material))).await;
         let mut client = mtls_client(&addr, &material).await;
-        let request =
-            client::empty_request(Method::Get, "/v1/logs/follow").expect("build follow request");
+        let request = api_http::client::empty_request(Method::Get, "/v1/logs/follow")
+            .expect("build follow request");
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send follow request");
         let mut lines = api_http::expect_ndjson(response)
             .await
             .expect("ndjson response");
-        let early = time::timeout(SHORT_TIMEOUT, lines.next::<api::log::Entry>()).await;
-        time::sleep(Duration::from_millis(100)).await;
+        let early = tokio::time::timeout(SHORT_TIMEOUT, lines.next::<Entry>()).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
         release.notify_one();
-        let entry = time::timeout(TIMEOUT, lines.next::<api::log::Entry>())
+        let entry = tokio::time::timeout(TIMEOUT, lines.next::<Entry>())
             .await
             .expect("stream did not deliver after short timeout")
             .expect("decode entry")
             .expect("entry");
-        let end = time::timeout(TIMEOUT, lines.next::<api::log::Entry>())
+        let end = tokio::time::timeout(TIMEOUT, lines.next::<Entry>())
             .await
             .expect("end timed out")
             .expect("decode end");
@@ -365,7 +372,7 @@ mod tests {
         // ASSERT
         assert!(early.is_err(), "stream must stay open beyond short timeout");
         assert_eq!(entry.message, "late");
-        assert_eq!(entry.level, api::log::Level::Error);
+        assert_eq!(entry.level, Level::Error);
         assert!(end.is_none());
         server.abort();
         backend.shutdown().await;
@@ -403,18 +410,19 @@ mod tests {
 
         // ACT
         let allowed = allowed_client
-            .call::<api::service::List>(
-                client::empty_request(Method::Get, "/v1/services").expect("request"),
+            .call::<List>(
+                api_http::client::empty_request(Method::Get, "/v1/services").expect("request"),
                 TIMEOUT,
             )
             .await;
-        let denied_request = client::empty_request(Method::Get, "/v1/services").expect("request");
-        let denied_response = time::timeout(TIMEOUT, denied_client.send(denied_request))
+        let denied_request =
+            api_http::client::empty_request(Method::Get, "/v1/services").expect("request");
+        let denied_response = tokio::time::timeout(TIMEOUT, denied_client.send(denied_request))
             .await
             .expect("denied send timed out")
             .expect("send denied request");
         let denied_status = denied_response.status();
-        let denied_error = api_http::expect_json::<api::service::List>(denied_response)
+        let denied_error = api_http::expect_json::<List>(denied_response)
             .await
             .expect_err("denied request must return JSON error");
 
@@ -433,7 +441,7 @@ mod tests {
     #[tokio::test]
     async fn connection_dropped_granola_backend_returns_503_json_unavailable() {
         // ARRANGE
-        let dir = tempfile::TempDir::new().expect("temp dir");
+        let dir = TempDir::new().expect("temp dir");
         let socket_path = dir.path().join("dropped.sock");
         let listener = UnixListener::bind(&socket_path).expect("bind dropped socket");
         let stalled = tokio::spawn(accept_and_drop(listener));
@@ -442,15 +450,16 @@ mod tests {
         let acceptor = apid::setup_tls(true).expect("ephemeral TLS config");
         let (addr, server) = start_server(acceptor, true, pool, None).await;
         let mut client = http_client(&addr).await;
-        let request = client::empty_request(Method::Get, "/v1/logs").expect("build logs request");
+        let request =
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("build logs request");
 
         // ACT
-        let response = time::timeout(TIMEOUT, client.send(request))
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("stalled backend request timed out")
             .expect("send request");
         let status = response.status();
-        let error = api_http::expect_json::<api::log::Entries>(response)
+        let error = api_http::expect_json::<Entries>(response)
             .await
             .expect_err("stalled backend must return JSON error");
 

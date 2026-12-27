@@ -5,17 +5,19 @@
 extern crate alloc;
 
 use alloc::sync::Arc;
-use core::future::{Future, ready};
+use core::future::Future;
 use core::time::Duration;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use api_http::Client;
+use granola_api::Health;
 use granola_api::log::{Level, Stream};
+use granola_api::service::Status;
 use granola_api_io::{Entry, Snapshot, Source, State};
 use tempfile::TempDir;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
 
 /// Broadcast sender controller shared with [`FakeSource`].
 #[derive(Clone)]
@@ -96,7 +98,7 @@ impl Source for FakeSource {
             matching.into_iter().skip(skip).collect()
         };
 
-        ready(selected)
+        core::future::ready(selected)
     }
 
     fn subscribe(&self) -> impl Future<Output = Option<broadcast::Receiver<Entry>>> + Send {
@@ -106,7 +108,7 @@ impl Source for FakeSource {
             guard.as_ref().map(broadcast::Sender::subscribe)
         });
 
-        ready(receiver)
+        core::future::ready(receiver)
     }
 }
 
@@ -142,7 +144,7 @@ impl TestServer {
     }
 
     /// Connects a client once the server has bound its socket.
-    pub(crate) async fn client(&self) -> api_http::Client {
+    pub(crate) async fn client(&self) -> Client {
         connect_retry(&self.path)
             .await
             .unwrap_or_else(|| panic!("server did not bind {}", self.path.display()))
@@ -155,12 +157,12 @@ impl Drop for TestServer {
     }
 }
 
-async fn connect_retry(path: &std::path::Path) -> Option<api_http::Client> {
+async fn connect_retry(path: &Path) -> Option<Client> {
     for _ in 0_usize..100 {
         if let Ok(client) = api_http::client::connect_unix(path, Duration::from_millis(500)).await {
             return Some(client);
         }
-        sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
     None
@@ -178,17 +180,13 @@ pub(crate) fn entry(service: &str, message: &str, timestamp: u64) -> Entry {
 }
 
 /// Builds an owned state with explicit optional fields.
-pub(crate) fn state(
-    name: &str,
-    status: granola_api::service::Status,
-    last_message: Option<&str>,
-) -> State {
+pub(crate) fn state(name: &str, status: Status, last_message: Option<&str>) -> State {
     State {
         name: name.to_owned(),
         status,
         restarts: 0,
         pid: Some(10_i32),
-        health: Some(granola_api::Health::Healthy),
+        health: Some(Health::Healthy),
         last_message: last_message.map(str::to_owned),
     }
 }

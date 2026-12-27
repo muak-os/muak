@@ -1,13 +1,14 @@
 //! `logs` command implementation over the HTTP/2 JSON API.
 
 use core::time::Duration;
+use std::io::Result as IoResult;
 
-use anyhow::Result;
+use anyhow::{Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::log::{Entries, Entry, Level};
 use api::route::Method;
-use api_http::{Client, client};
-use tokio::time;
+use api_http::Client;
+use percent_encoding::NON_ALPHANUMERIC;
 use tui::console::Console;
 use tui::style::Role;
 
@@ -52,7 +53,7 @@ async fn handle_get(
     console: &Console,
 ) -> Result<()> {
     let path = path_for(service.as_deref(), tail);
-    let request = client::empty_request(Method::Get, &path)?;
+    let request = api_http::client::empty_request(Method::Get, &path)?;
     let entries: Entries = client.call(request, REQUEST_TIMEOUT).await?;
 
     for entry in &entries.entries {
@@ -83,11 +84,9 @@ async fn follow_with_timeout(
     console: &Console,
     follow_timeout: Duration,
 ) -> Result<()> {
-    match time::timeout(follow_timeout, consume_follow(client, path, level, console)).await {
+    match tokio::time::timeout(follow_timeout, consume_follow(client, path, level, console)).await {
         Ok(result) => result,
-        Err(_elapsed) => Err(anyhow::Error::new(ApiError::timeout(
-            "log follow timed out",
-        ))),
+        Err(_elapsed) => Err(AnyhowError::new(ApiError::timeout("log follow timed out"))),
     }
 }
 
@@ -97,7 +96,7 @@ async fn consume_follow(
     level: Option<Level>,
     console: &Console,
 ) -> Result<()> {
-    let request = client::empty_request(Method::Get, path)?;
+    let request = api_http::client::empty_request(Method::Get, path)?;
     let response = client.send(request).await?;
     let mut lines = api_http::expect_ndjson(response).await?;
 
@@ -115,7 +114,7 @@ fn path_for(service: Option<&str>, tail: u32) -> String {
     if let Some(service) = service {
         pairs.push(format!(
             "service={}",
-            percent_encoding::utf8_percent_encode(service, percent_encoding::NON_ALPHANUMERIC)
+            percent_encoding::utf8_percent_encode(service, NON_ALPHANUMERIC)
         ));
     }
     if tail != 0 {
@@ -133,7 +132,7 @@ fn follow_path(service: Option<&str>) -> String {
     match service {
         Some(service) => format!(
             "/v1/logs/follow?service={}",
-            percent_encoding::utf8_percent_encode(service, percent_encoding::NON_ALPHANUMERIC)
+            percent_encoding::utf8_percent_encode(service, NON_ALPHANUMERIC)
         ),
         None => "/v1/logs/follow".to_owned(),
     }
@@ -148,7 +147,7 @@ fn should_display(entry: &Entry, max_level: Option<Level>) -> bool {
 }
 
 // Formats and prints a single log entry with level-based coloring.
-fn print_entry(console: &Console, entry: &Entry) -> std::io::Result<()> {
+fn print_entry(console: &Console, entry: &Entry) -> IoResult<()> {
     let line = format!("[{}] {}", entry.service, entry.message);
 
     match entry.level {
@@ -161,14 +160,15 @@ fn print_entry(console: &Console, entry: &Entry) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Pending, Ready, pending, ready};
+    use core::future::{Pending, Ready};
     use core::time::Duration;
 
+    use api::error::Code;
+    use api::log::Stream;
     use api_http::Body;
-    use hyper::body::Incoming;
+    use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use tokio::sync::mpsc;
-    use tokio::time::sleep;
     use tui::output::Flags;
 
     use super::*;
@@ -178,26 +178,26 @@ mod tests {
         let (parts, _body) = request.into_parts();
         let uri = parts.uri;
         if uri.path() != "/v1/logs" || uri.query() != Some("service=kernel&tail=2") {
-            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
         let entries = vec![
             Entry {
                 timestamp: 1,
                 service: "kernel".to_owned(),
-                stream: api::log::Stream::Stdout,
+                stream: Stream::Stdout,
                 message: "first".to_owned(),
                 level: Level::Debug,
             },
             Entry {
                 timestamp: 2,
                 service: "kernel".to_owned(),
-                stream: api::log::Stream::Stderr,
+                stream: Stream::Stderr,
                 message: "second".to_owned(),
                 level: Level::Info,
             },
         ];
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
             &Entries { entries },
         ))
@@ -207,28 +207,28 @@ mod tests {
         let (parts, _body) = request.into_parts();
         let uri = parts.uri;
         if uri.path() != "/v1/logs/follow" || uri.query() != Some("service=kernel") {
-            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
         let (tx, rx) = mpsc::channel(4);
         tokio::spawn(async move {
             let _first = tx
-                .send(hyper::body::Bytes::from_static(
+                .send(Bytes::from_static(
                     b"{\"timestamp\":1,\"service\":\"kernel\",\"stream\":\"stdout\",\"message\":\"live\",\"level\":\"info\"}\n",
                 ))
                 .await;
-            sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(Duration::from_millis(10)).await;
             let _second = tx
-                .send(hyper::body::Bytes::from_static(
+                .send(Bytes::from_static(
                     b"{\"timestamp\":2,\"service\":\"kernel\",\"stream\":\"stdout\",\"message\":\"live2\",\"level\":\"warn\"}\n",
                 ))
                 .await;
         });
 
-        ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson_response(rx)))
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
-        pending()
+        core::future::pending()
     }
 
     #[test]
@@ -260,7 +260,7 @@ mod tests {
         Entry {
             timestamp: 0,
             service: "svc".to_owned(),
-            stream: api::log::Stream::Stdout,
+            stream: Stream::Stdout,
             message: "msg".to_owned(),
             level,
         }
@@ -414,6 +414,6 @@ mod tests {
             .chain()
             .find_map(|cause| cause.downcast_ref::<ApiError>())
             .expect("context-wrapped API error");
-        assert_eq!(api_error.code(), api::error::Code::Timeout);
+        assert_eq!(api_error.code(), Code::Timeout);
     }
 }

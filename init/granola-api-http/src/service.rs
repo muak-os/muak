@@ -1,7 +1,9 @@
 //! Service snapshot HTTP handler.
 
 use api::error::ApiError;
+use api::service::{Health as ApiHealth, List as ApiList, State as ApiState, Status as ApiStatus};
 use api_http::Body;
+use api_http::query::Query;
 use granola_api::Health;
 use granola_api::service::Status;
 use granola_api_io::{Snapshot, State};
@@ -12,15 +14,15 @@ pub(crate) fn list(
     status: &watch::Receiver<Snapshot>,
     raw_query: Option<&str>,
 ) -> Result<Response<Body>, ApiError> {
-    drop(api_http::query::Query::parse(raw_query, &[])?);
+    drop(Query::parse(raw_query, &[])?);
     let snapshot = status.borrow().clone();
     let mapped = snapshot.into_iter().map(state).collect();
 
-    api_http::json_response(StatusCode::OK, &api::service::List { states: mapped })
+    api_http::json_response(StatusCode::OK, &ApiList { states: mapped })
 }
 
-fn state(owned: State) -> api::service::State {
-    api::service::State {
+fn state(owned: State) -> ApiState {
+    ApiState {
         name: owned.name,
         status: status(owned.status),
         restarts: owned.restarts,
@@ -30,22 +32,22 @@ fn state(owned: State) -> api::service::State {
     }
 }
 
-const fn status(value: Status) -> api::service::Status {
+const fn status(value: Status) -> ApiStatus {
     match value {
-        Status::Pending => api::service::Status::Pending,
-        Status::Starting => api::service::Status::Starting,
-        Status::Ready => api::service::Status::Ready,
-        Status::Degraded => api::service::Status::Degraded,
-        Status::Stopping => api::service::Status::Stopping,
-        Status::Failed => api::service::Status::Failed,
+        Status::Pending => ApiStatus::Pending,
+        Status::Starting => ApiStatus::Starting,
+        Status::Ready => ApiStatus::Ready,
+        Status::Degraded => ApiStatus::Degraded,
+        Status::Stopping => ApiStatus::Stopping,
+        Status::Failed => ApiStatus::Failed,
     }
 }
 
-const fn health(value: Health) -> api::service::Health {
+const fn health(value: Health) -> ApiHealth {
     match value {
-        Health::Healthy => api::service::Health::Healthy,
-        Health::Degraded => api::service::Health::Degraded,
-        Health::Unhealthy => api::service::Health::Unhealthy,
+        Health::Healthy => ApiHealth::Healthy,
+        Health::Degraded => ApiHealth::Degraded,
+        Health::Unhealthy => ApiHealth::Unhealthy,
     }
 }
 
@@ -71,12 +73,12 @@ mod tests {
         // ASSERT
         assert_eq!(
             mapped,
-            api::service::State {
+            ApiState {
                 name: "alpha".to_owned(),
-                status: api::service::Status::Stopping,
+                status: ApiStatus::Stopping,
                 restarts: 3,
                 pid: Some(42_i32),
-                health: Some(api::service::Health::Degraded),
+                health: Some(ApiHealth::Degraded),
                 last_message: Some(String::new()),
             }
         );
@@ -86,17 +88,17 @@ mod tests {
     fn state_maps_every_status_and_health() {
         // ARRANGE
         let statuses = [
-            (Status::Pending, api::service::Status::Pending),
-            (Status::Starting, api::service::Status::Starting),
-            (Status::Ready, api::service::Status::Ready),
-            (Status::Degraded, api::service::Status::Degraded),
-            (Status::Stopping, api::service::Status::Stopping),
-            (Status::Failed, api::service::Status::Failed),
+            (Status::Pending, ApiStatus::Pending),
+            (Status::Starting, ApiStatus::Starting),
+            (Status::Ready, ApiStatus::Ready),
+            (Status::Degraded, ApiStatus::Degraded),
+            (Status::Stopping, ApiStatus::Stopping),
+            (Status::Failed, ApiStatus::Failed),
         ];
         let healths = [
-            (Health::Healthy, api::service::Health::Healthy),
-            (Health::Degraded, api::service::Health::Degraded),
-            (Health::Unhealthy, api::service::Health::Unhealthy),
+            (Health::Healthy, ApiHealth::Healthy),
+            (Health::Degraded, ApiHealth::Degraded),
+            (Health::Unhealthy, ApiHealth::Unhealthy),
         ];
 
         // ACT & ASSERT

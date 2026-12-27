@@ -3,21 +3,23 @@
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context as TaskContext, Poll};
+use core::time::Duration;
 use std::io::Error as IoError;
 
 use anyhow::{Context as _, Result};
 use api::error::ApiError;
+use api_http::Client;
 use config::user::ServerContext;
 use hyper::Uri;
 use hyper_util::rt::TokioIo;
-use tls_client::client::{self, Connector, Stream};
-use tls_client::tofu;
+use tls_client::client::{Connector, Stream};
+use tls_client::tofu::State;
 use tokio::task::JoinHandle;
 use tonic::codegen::Service;
 use tonic::transport::{Channel, Endpoint};
 
 const MUAK_SERVER_NAME: &str = "muak-server";
-const CONNECT_TIMEOUT: core::time::Duration = core::time::Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const ALPN_H2: &[u8] = b"h2";
 const ALPN: &[&[u8]] = &[ALPN_H2];
 
@@ -85,13 +87,13 @@ pub(crate) async fn connect(ctx: &ServerContext, timeout_secs: u64) -> Result<Ch
     let endpoint = Endpoint::from_shared(format!("http://{}", ctx.endpoint))
         .context("Invalid endpoint")?
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(core::time::Duration::from_secs(timeout_secs));
+        .timeout(Duration::from_secs(timeout_secs));
 
     endpoint
         .connect_with_connector(Tls { connector })
         .await
         .map_err(|error| {
-            if client::is_tls_error(&error) {
+            if tls_client::client::is_tls_error(&error) {
                 anyhow::anyhow!(
                     "TLS handshake failed with {}. \
                      If the server is in maintenance mode, use --insecure.",
@@ -108,14 +110,14 @@ pub(crate) async fn connect_tls_insecure(
     server: &str,
     timeout_secs: u64,
 ) -> Result<(Channel, String)> {
-    let state = tofu::State::default();
+    let state = State::default();
     let connector = Connector::tofu(server, state.clone(), None, ALPN)?;
 
     // Use http:// scheme to bypass tonic's TLS check - our connector handles TLS internally
     let endpoint = Endpoint::from_shared(format!("http://{server}"))
         .context("Invalid server address")?
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(core::time::Duration::from_secs(timeout_secs));
+        .timeout(Duration::from_secs(timeout_secs));
 
     let channel = endpoint
         .connect_with_connector(Tls { connector })
@@ -137,17 +139,12 @@ pub(crate) async fn connect_tls_pinned(
     timeout_secs: u64,
     expected_fingerprint: &str,
 ) -> Result<Channel> {
-    let connector = Connector::tofu(
-        server,
-        tofu::State::default(),
-        Some(expected_fingerprint),
-        ALPN,
-    )?;
+    let connector = Connector::tofu(server, State::default(), Some(expected_fingerprint), ALPN)?;
 
     let endpoint = Endpoint::from_shared(format!("http://{server}"))
         .context("Invalid server address")?
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(core::time::Duration::from_secs(timeout_secs));
+        .timeout(Duration::from_secs(timeout_secs));
 
     endpoint
         .connect_with_connector(Tls { connector })
@@ -156,7 +153,7 @@ pub(crate) async fn connect_tls_pinned(
 }
 
 /// Connects over mTLS and performs an HTTP/2 handshake for migrated commands.
-pub(crate) async fn connect_http(ctx: &ServerContext) -> Result<api_http::Client> {
+pub(crate) async fn connect_http(ctx: &ServerContext) -> Result<Client> {
     let Some((ca, crt, key)) = ctx.credentials().context("Missing client credentials")? else {
         anyhow::bail!("Client credentials are required for this operation");
     };
@@ -169,8 +166,8 @@ pub(crate) async fn connect_http(ctx: &ServerContext) -> Result<api_http::Client
 }
 
 /// Connects over TOFU TLS and returns an HTTP/2 client plus server fingerprint.
-pub(crate) async fn connect_http_insecure(server: &str) -> Result<(api_http::Client, String)> {
-    let state = tofu::State::default();
+pub(crate) async fn connect_http_insecure(server: &str) -> Result<(Client, String)> {
+    let state = State::default();
     let connector = Connector::tofu(server, state.clone(), None, ALPN)?;
     let stream = connect_stream(&connector, server).await?;
     let client = http2_handshake(stream, server).await?;
@@ -192,13 +189,8 @@ pub(crate) async fn connect_http_insecure(server: &str) -> Result<(api_http::Cli
 pub(crate) async fn connect_http_pinned(
     server: &str,
     expected_fingerprint: &str,
-) -> Result<api_http::Client> {
-    let connector = Connector::tofu(
-        server,
-        tofu::State::default(),
-        Some(expected_fingerprint),
-        ALPN,
-    )?;
+) -> Result<Client> {
+    let connector = Connector::tofu(server, State::default(), Some(expected_fingerprint), ALPN)?;
     let stream = connect_stream(&connector, server).await?;
 
     Ok(http2_handshake(stream, server).await?)
@@ -207,7 +199,7 @@ pub(crate) async fn connect_http_pinned(
 async fn connect_stream(connector: &Connector, endpoint: &str) -> Result<Stream, ApiError> {
     match tokio::time::timeout(CONNECT_TIMEOUT, connector.connect()).await {
         Ok(Ok(stream)) => Ok(stream),
-        Ok(Err(error)) if client::is_tls_error(error.as_ref()) => {
+        Ok(Err(error)) if tls_client::client::is_tls_error(error.as_ref()) => {
             Err(ApiError::unavailable(format!(
                 "TLS handshake failed with {endpoint}. If the server is in maintenance mode, use --insecure."
             )))
@@ -221,7 +213,7 @@ async fn connect_stream(connector: &Connector, endpoint: &str) -> Result<Stream,
     }
 }
 
-async fn http2_handshake(stream: Stream, endpoint: &str) -> Result<api_http::Client, ApiError> {
+async fn http2_handshake(stream: Stream, endpoint: &str) -> Result<Client, ApiError> {
     api_http::client::handshake(stream, CONNECT_TIMEOUT)
         .await
         .map_err(|error| {
@@ -242,32 +234,32 @@ mod common;
 #[cfg(test)]
 mod tests {
     use core::convert::Infallible;
+    use std::net::TcpListener as StdTcpListener;
 
     use config::user::ServerContext;
     use hyper::body::Incoming;
     use hyper::server::conn::http2 as server_http2;
-    use hyper::{Request, Response, service};
+    use hyper::{Request, Response};
     use hyper_util::rt::{TokioExecutor, TokioIo};
     use tls_server::server::{Acceptor, Stream};
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
+    use tonic::body::Body;
+    use tonic::{Code, Request as TonicRequest};
 
-    use super::{
-        common, connect, connect_http, connect_http_insecure, connect_http_pinned,
-        connect_tls_insecure, connect_tls_pinned,
-    };
+    use super::common;
     use crate::client::auth_service::ListPendingCsrsRequest;
     use crate::client::auth_service::auth_service_client::AuthServiceClient;
 
     async fn serve_stream(stream: Stream) {
-        let service = service::service_fn(|_req: Request<Incoming>| async {
+        let service = hyper::service::service_fn(|_req: Request<Incoming>| async {
             Ok::<_, Infallible>(
                 Response::builder()
                     .status(200)
                     .header("content-type", "application/grpc")
                     .header("grpc-status", "12")
                     .header("grpc-message", "Unimplemented")
-                    .body(tonic::body::Body::empty())
+                    .body(Body::empty())
                     .expect("build gRPC response"),
             )
         });
@@ -277,7 +269,7 @@ mod tests {
             .await;
     }
 
-    async fn serve_connection(acceptor: Acceptor, stream: tokio::net::TcpStream) {
+    async fn serve_connection(acceptor: Acceptor, stream: TcpStream) {
         if let Ok(tls_stream) = acceptor.accept(stream).await {
             serve_stream(tls_stream).await;
         }
@@ -337,7 +329,9 @@ mod tests {
         );
 
         // ACT
-        let client = connect_http(&ctx).await.expect("mTLS HTTP/2 connect");
+        let client = super::connect_http(&ctx)
+            .await
+            .expect("mTLS HTTP/2 connect");
         let fingerprint = server.await.expect("server task");
 
         // ASSERT
@@ -357,11 +351,11 @@ mod tests {
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
 
         // ACT
-        let (client, fingerprint) = connect_http_insecure(&addr)
+        let (client, fingerprint) = super::connect_http_insecure(&addr)
             .await
             .expect("TOFU HTTP/2 connect");
-        let pinned = connect_http_pinned(&addr, &fingerprint).await;
-        let mismatch = connect_http_pinned(&addr, wrong).await;
+        let pinned = super::connect_http_pinned(&addr, &fingerprint).await;
+        let mismatch = super::connect_http_pinned(&addr, wrong).await;
 
         // ASSERT
         assert!(client.is_ready());
@@ -389,7 +383,7 @@ mod tests {
         );
 
         // ACT
-        let result = connect(&ctx, 5).await;
+        let result = super::connect(&ctx, 5).await;
 
         // ASSERT
         let channel = result.expect("mTLS connect should succeed");
@@ -400,10 +394,10 @@ mod tests {
         );
         let mut client = AuthServiceClient::new(channel);
         let status = client
-            .list_pending_csrs(tonic::Request::new(ListPendingCsrsRequest {}))
+            .list_pending_csrs(TonicRequest::new(ListPendingCsrsRequest {}))
             .await
             .expect_err("mock server returns unimplemented");
-        assert_eq!(status.code(), tonic::Code::Unimplemented);
+        assert_eq!(status.code(), Code::Unimplemented);
     }
 
     #[tokio::test]
@@ -415,12 +409,12 @@ mod tests {
         let wrong = "0000000000000000000000000000000000000000000000000000000000000000";
 
         // ACT
-        let (channel, fingerprint) = connect_tls_insecure(&addr, 5)
+        let (channel, fingerprint) = super::connect_tls_insecure(&addr, 5)
             .await
             .expect("TOFU connect should succeed");
-        let pinned = connect_tls_pinned(&addr, 5, &fingerprint).await;
+        let pinned = super::connect_tls_pinned(&addr, 5, &fingerprint).await;
         drop(channel);
-        let mismatch_result = connect_tls_pinned(&addr, 5, wrong).await;
+        let mismatch_result = super::connect_tls_pinned(&addr, 5, wrong).await;
 
         // ASSERT
         assert_eq!(fingerprint.len(), 64);
@@ -458,7 +452,7 @@ mod tests {
         );
 
         // ACT
-        let result = connect(&ctx, 5).await;
+        let result = super::connect(&ctx, 5).await;
 
         // ASSERT
         let error = result.expect_err("untrusted server certificate must fail");
@@ -477,7 +471,7 @@ mod tests {
     #[tokio::test]
     async fn mtls_connect_classifies_transport_failure() {
         // ARRANGE
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind closed port");
+        let listener = StdTcpListener::bind("127.0.0.1:0").expect("bind closed port");
         let addr = listener
             .local_addr()
             .expect("closed local addr")
@@ -492,7 +486,7 @@ mod tests {
         );
 
         // ACT
-        let result = connect(&ctx, 5).await;
+        let result = super::connect(&ctx, 5).await;
 
         // ASSERT
         let error = result.expect_err("closed port must fail");

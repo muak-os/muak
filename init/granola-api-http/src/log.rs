@@ -1,7 +1,9 @@
 //! Log query and live follow HTTP handlers.
 
 use api::error::ApiError;
+use api::log::{Entries as ApiEntries, Entry as ApiEntry, Level as ApiLevel, Stream as ApiStream};
 use api_http::Body;
+use api_http::query::Query;
 use granola_api::log::{Level, Stream};
 use granola_api_io::{Entry, Source};
 use hyper::body::Bytes;
@@ -15,7 +17,7 @@ pub(crate) async fn list<R: Source>(
     reader: &R,
     raw_query: Option<&str>,
 ) -> Result<Response<Body>, ApiError> {
-    let query = api_http::query::Query::parse(raw_query, &["service", "tail"])?;
+    let query = Query::parse(raw_query, &["service", "tail"])?;
     let service = query
         .get("service")
         .filter(|value| !value.is_empty())
@@ -28,14 +30,14 @@ pub(crate) async fn list<R: Source>(
         .map(entry)
         .collect();
 
-    api_http::json_response(StatusCode::OK, &api::log::Entries { entries })
+    api_http::json_response(StatusCode::OK, &ApiEntries { entries })
 }
 
 pub(crate) async fn follow<R: Source>(
     reader: &R,
     raw_query: Option<&str>,
 ) -> Result<Response<Body>, ApiError> {
-    let query = api_http::query::Query::parse(raw_query, &["service"])?;
+    let query = Query::parse(raw_query, &["service"])?;
     let service = query
         .get("service")
         .filter(|value| !value.is_empty())
@@ -50,8 +52,8 @@ pub(crate) async fn follow<R: Source>(
     Ok(api_http::ndjson_response(lines_rx))
 }
 
-pub(crate) fn entry(owned: Entry) -> api::log::Entry {
-    api::log::Entry {
+pub(crate) fn entry(owned: Entry) -> ApiEntry {
+    ApiEntry {
         timestamp: owned.timestamp_nanos,
         service: owned.service,
         stream: stream(owned.stream),
@@ -117,24 +119,26 @@ fn parse_tail(raw: Option<&str>) -> Result<u32, ApiError> {
     }
 }
 
-const fn stream(value: Stream) -> api::log::Stream {
+const fn stream(value: Stream) -> ApiStream {
     match value {
-        Stream::Stdout => api::log::Stream::Stdout,
-        Stream::Stderr => api::log::Stream::Stderr,
+        Stream::Stdout => ApiStream::Stdout,
+        Stream::Stderr => ApiStream::Stderr,
     }
 }
 
-const fn level(value: Level) -> api::log::Level {
+const fn level(value: Level) -> ApiLevel {
     match value {
-        Level::Error => api::log::Level::Error,
-        Level::Warn => api::log::Level::Warn,
-        Level::Info => api::log::Level::Info,
-        Level::Debug => api::log::Level::Debug,
+        Level::Error => ApiLevel::Error,
+        Level::Warn => ApiLevel::Warn,
+        Level::Info => ApiLevel::Info,
+        Level::Debug => ApiLevel::Debug,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
+
     use super::*;
 
     #[test]
@@ -154,12 +158,12 @@ mod tests {
         // ASSERT
         assert_eq!(
             mapped,
-            api::log::Entry {
+            ApiEntry {
                 timestamp: 123,
                 service: "svc".to_owned(),
-                stream: api::log::Stream::Stderr,
+                stream: ApiStream::Stderr,
                 message: "line".to_owned(),
-                level: api::log::Level::Debug,
+                level: ApiLevel::Debug,
             }
         );
     }
@@ -168,14 +172,14 @@ mod tests {
     fn entry_maps_every_level_and_stream() {
         // ARRANGE
         let levels = [
-            (Level::Error, api::log::Level::Error),
-            (Level::Warn, api::log::Level::Warn),
-            (Level::Info, api::log::Level::Info),
-            (Level::Debug, api::log::Level::Debug),
+            (Level::Error, ApiLevel::Error),
+            (Level::Warn, ApiLevel::Warn),
+            (Level::Info, ApiLevel::Info),
+            (Level::Debug, ApiLevel::Debug),
         ];
         let streams = [
-            (Stream::Stdout, api::log::Stream::Stdout),
-            (Stream::Stderr, api::log::Stream::Stderr),
+            (Stream::Stdout, ApiStream::Stdout),
+            (Stream::Stderr, ApiStream::Stderr),
         ];
 
         // ACT
@@ -218,13 +222,7 @@ mod tests {
         // ASSERT
         assert_eq!(missing.unwrap(), 0);
         assert_eq!(parsed.unwrap(), 42);
-        assert_eq!(
-            invalid.unwrap_err().code(),
-            api::error::Code::InvalidRequest
-        );
-        assert_eq!(
-            overflow.unwrap_err().code(),
-            api::error::Code::InvalidRequest
-        );
+        assert_eq!(invalid.unwrap_err().code(), Code::InvalidRequest);
+        assert_eq!(overflow.unwrap_err().code(), Code::InvalidRequest);
     }
 }

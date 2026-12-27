@@ -5,7 +5,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::route::Method;
 use api::service::{List, State};
-use api_http::{Client, client};
+use api_http::Client;
 use tui::console::Console;
 use tui::style::Role;
 use tui::table::Table;
@@ -65,7 +65,7 @@ async fn fetch(client: &mut Client) -> Result<Vec<State>> {
 }
 
 async fn fetch_with_timeout(client: &mut Client, timeout: Duration) -> Result<Vec<State>> {
-    let request = client::empty_request(Method::Get, "/v1/services")?;
+    let request = api_http::client::empty_request(Method::Get, "/v1/services")?;
 
     let List { states } = client.call(request, timeout).await?;
 
@@ -115,10 +115,10 @@ fn row(state: &State) -> [String; 6] {
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Pending, Ready, pending, ready};
+    use core::future::{Pending, Ready};
     use core::time::Duration;
 
-    use api::error::ApiError;
+    use api::error::{ApiError, Code};
     use api::service::{Health, Status};
     use api_http::Body;
     use hyper::body::Incoming;
@@ -132,15 +132,15 @@ mod tests {
         let (parts, _body) = request.into_parts();
         let uri = parts.uri;
         if uri.path() != "/v1/services" || uri.query().is_some() {
-            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
         let states = vec![state("alpha", Status::Ready, 0), unreported("beta")];
 
-        ready(api_http::json_response(StatusCode::OK, &List { states }))
+        core::future::ready(api_http::json_response(StatusCode::OK, &List { states }))
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {
-        pending()
+        core::future::pending()
     }
 
     fn state(name: &str, status: Status, restarts: u32) -> State {
@@ -406,6 +406,6 @@ mod tests {
             .chain()
             .find_map(|cause| cause.downcast_ref::<ApiError>())
             .expect("API error in chain");
-        assert_eq!(api_error.code(), api::error::Code::Timeout);
+        assert_eq!(api_error.code(), Code::Timeout);
     }
 }

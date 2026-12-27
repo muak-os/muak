@@ -7,44 +7,44 @@ mod fixtures;
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
-    use core::future::{Ready, ready};
+    use core::future::Ready;
     use core::time::Duration;
 
     use api::error::{ApiError, Code};
+    use api::log::{Entries, Entry, Level, Stream};
     use api::route::Method;
-    use api_http::{Body, client};
-    use apid::proxy::{self, BackendPool};
+    use api_http::Body;
+    use apid::proxy::BackendPool;
     use http_body_util::BodyExt as _;
     use hyper::body::{Bytes, Incoming};
     use hyper::header::{CONTENT_TYPE, HeaderValue};
     use hyper::{Request, Response, StatusCode};
     use tempfile::TempDir;
     use tokio::sync::{Barrier, mpsc};
-    use tokio::time::{sleep, timeout};
 
     use super::fixtures::mock_backend::MockBackend;
 
     const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
 
     fn json_ok(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
-            &api::log::Entries { entries: vec![] },
+            &Entries { entries: vec![] },
         ))
     }
 
     fn echo_log_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
-        let entry = api::log::Entry {
+        let entry = Entry {
             timestamp: 7,
             service: parts.uri.path().to_owned(),
-            stream: api::log::Stream::Stdout,
+            stream: Stream::Stdout,
             message: parts.uri.query().unwrap_or_default().to_owned(),
-            level: api::log::Level::Info,
+            level: Level::Info,
         };
         let mut response = api_http::json_response(
             StatusCode::OK,
-            &api::log::Entries {
+            &Entries {
                 entries: vec![entry],
             },
         )
@@ -53,7 +53,7 @@ mod tests {
             response.headers_mut().insert("x-echo", value.clone());
         }
 
-        ready(Ok(response))
+        core::future::ready(Ok(response))
     }
 
     fn ndjson_handler(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
@@ -62,13 +62,13 @@ mod tests {
             let _first = tx
                 .send(Bytes::from_static(b"{\"message\":\"one\"}\n"))
                 .await;
-            sleep(Duration::from_millis(40)).await;
+            tokio::time::sleep(Duration::from_millis(40)).await;
             let _second = tx
                 .send(Bytes::from_static(b"{\"message\":\"two\"}\n"))
                 .await;
         });
 
-        ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson_response(rx)))
     }
 
     async fn upload_echo_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -98,7 +98,7 @@ mod tests {
             .headers_mut()
             .insert("grpc-status", HeaderValue::from_static("0"));
 
-        ready(Ok(response))
+        core::future::ready(Ok(response))
     }
 
     async fn barrier_handler(
@@ -107,7 +107,7 @@ mod tests {
     ) -> Result<Response<Body>, ApiError> {
         let _wait = barrier.wait().await;
 
-        api_http::json_response(StatusCode::OK, &api::log::Entries { entries: vec![] })
+        api_http::json_response(StatusCode::OK, &Entries { entries: vec![] })
     }
 
     async fn body_bytes(response: Response<Body>) -> Bytes {
@@ -126,14 +126,14 @@ mod tests {
         Result<Response<Body>, ApiError>,
         Result<Response<Body>, ApiError>,
     ) {
-        let first = proxy::forward(
+        let first = apid::proxy::forward(
             pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             socket_path,
         );
-        let second = proxy::forward(
+        let second = apid::proxy::forward(
             pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             socket_path,
         );
 
@@ -147,13 +147,14 @@ mod tests {
         let socket_path = backend.socket_path().to_str().unwrap().to_owned();
         let pool = BackendPool::from_socket(&socket_path);
         let mut request =
-            client::empty_request(Method::Get, "/v1/logs?service=kernel&tail=5").expect("request");
+            api_http::client::empty_request(Method::Get, "/v1/logs?service=kernel&tail=5")
+                .expect("request");
         request
             .headers_mut()
             .insert("x-custom", HeaderValue::from_static("echo-me"));
 
         // ACT
-        let response = proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, &socket_path)
             .await
             .expect("proxy success");
 
@@ -190,11 +191,11 @@ mod tests {
         let pool = BackendPool::from_socket(&socket_path);
 
         // ACT
-        let response = timeout(
+        let response = tokio::time::timeout(
             REQUEST_TIMEOUT,
-            proxy::forward(
+            apid::proxy::forward(
                 &pool,
-                client::empty_request(Method::Get, "/v1/logs/follow").expect("request"),
+                api_http::client::empty_request(Method::Get, "/v1/logs/follow").expect("request"),
                 &socket_path,
             ),
         )
@@ -202,17 +203,17 @@ mod tests {
         .expect("headers must not wait for stream completion")
         .expect("proxy success");
         let mut body = response.into_body();
-        let first = timeout(REQUEST_TIMEOUT, body.frame())
+        let first = tokio::time::timeout(REQUEST_TIMEOUT, body.frame())
             .await
             .expect("first frame timed out")
             .expect("missing first frame")
             .expect("first frame error");
-        let second = timeout(REQUEST_TIMEOUT, body.frame())
+        let second = tokio::time::timeout(REQUEST_TIMEOUT, body.frame())
             .await
             .expect("second frame timed out")
             .expect("missing second frame")
             .expect("second frame error");
-        let trailing = timeout(REQUEST_TIMEOUT, body.collect())
+        let trailing = tokio::time::timeout(REQUEST_TIMEOUT, body.collect())
             .await
             .expect("end timed out")
             .expect("body error")
@@ -237,7 +238,7 @@ mod tests {
         let backend = MockBackend::start(upload_echo_handler).expect("mock backend");
         let socket_path = backend.socket_path().to_str().unwrap().to_owned();
         let pool = BackendPool::from_socket(&socket_path);
-        let request = client::raw_request(
+        let request = api_http::client::raw_request(
             Method::Put,
             "/v1/vms/vm-1/files?filename=foo%20bar",
             "application/octet-stream",
@@ -246,7 +247,7 @@ mod tests {
         .expect("request");
 
         // ACT
-        let response = proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, &socket_path)
             .await
             .expect("proxy success");
         let body = body_bytes(response).await;
@@ -265,7 +266,7 @@ mod tests {
         let backend = MockBackend::start(grpc_handler).expect("mock backend");
         let socket_path = backend.socket_path().to_str().unwrap().to_owned();
         let pool = BackendPool::from_socket(&socket_path);
-        let request = client::raw_request(
+        let request = api_http::client::raw_request(
             Method::Post,
             "/muak.provision.v1.ProvisionService/Install",
             "application/grpc",
@@ -274,7 +275,7 @@ mod tests {
         .expect("request");
 
         // ACT
-        let response = proxy::forward(&pool, request, &socket_path)
+        let response = apid::proxy::forward(&pool, request, &socket_path)
             .await
             .expect("legacy proxy success");
 
@@ -308,34 +309,34 @@ mod tests {
         let pool = BackendPool::from_socket(&socket_path);
 
         // ACT
-        let first = proxy::forward(
+        let first = apid::proxy::forward(
             &pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             &socket_path,
         )
         .await
         .expect("first request");
-        let second = proxy::forward(
+        let second = apid::proxy::forward(
             &pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             &socket_path,
         )
         .await
         .expect("pooled request");
         let reused_connections = first_backend.connections();
         first_backend.shutdown().await;
-        let failed = proxy::forward(
+        let failed = apid::proxy::forward(
             &pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             &socket_path,
         )
         .await
         .err()
         .expect("shutdown must invalidate pooled connection");
         let second_backend = MockBackend::start_at(path.clone(), json_ok).expect("second backend");
-        let reconnected = proxy::forward(
+        let reconnected = apid::proxy::forward(
             &pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             &socket_path,
         )
         .await
@@ -363,7 +364,8 @@ mod tests {
         let pool = BackendPool::from_socket(&socket_path);
 
         // ACT
-        let outcome = timeout(REQUEST_TIMEOUT, join_requests(&pool, &socket_path)).await;
+        let outcome =
+            tokio::time::timeout(REQUEST_TIMEOUT, join_requests(&pool, &socket_path)).await;
 
         // ASSERT
         let (first_result, second_result) =
@@ -386,9 +388,9 @@ mod tests {
         let pool = BackendPool::from_socket(socket_path);
 
         // ACT
-        let result = proxy::forward(
+        let result = apid::proxy::forward(
             &pool,
-            client::empty_request(Method::Get, "/v1/logs").expect("request"),
+            api_http::client::empty_request(Method::Get, "/v1/logs").expect("request"),
             socket_path,
         )
         .await;

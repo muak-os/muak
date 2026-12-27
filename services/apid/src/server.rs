@@ -5,7 +5,7 @@ extern crate alloc;
 use alloc::sync::Arc;
 use core::net::SocketAddr;
 
-use api_http::server;
+use config::auth::State;
 use tls_server::server::Stream;
 
 use crate::handler;
@@ -17,7 +17,7 @@ pub async fn serve_tls_connection(
     tls_stream: Stream,
     peer_addr: SocketAddr,
     maintenance_mode: bool,
-    auth: Option<config::auth::State>,
+    auth: Option<State>,
 ) {
     let client_fingerprint: Option<Arc<str>> = tls_stream.client_fingerprint().map(Arc::from);
     let server = move |request| {
@@ -37,7 +37,7 @@ pub async fn serve_tls_connection(
         }
     };
 
-    if let Err(error) = server::serve_connection(tls_stream, server).await {
+    if let Err(error) = api_http::server::serve_connection(tls_stream, server).await {
         kmsg::error!("Connection error from {peer_addr}: {}", error.message());
     }
 }

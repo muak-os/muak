@@ -9,10 +9,9 @@ mod service;
 extern crate alloc;
 
 use alloc::sync::Arc;
-use core::future::pending;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Error as AnyhowError, Result};
 use granola_api_io::{Snapshot, Source};
 use tokio::net::UnixListener;
 use tokio::sync::watch;
@@ -47,9 +46,9 @@ where
 
             async move { routes.handle(request).await }
         },
-        pending::<()>(),
+        core::future::pending::<()>(),
         |message| kmsg::error!("granola API server error: {message}"),
     )
     .await
-    .map_err(anyhow::Error::new)
+    .map_err(AnyhowError::new)
 }

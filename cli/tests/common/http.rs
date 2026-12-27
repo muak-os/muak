@@ -4,7 +4,7 @@
 
 use core::future::Future;
 use core::time::Duration;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use api::error::ApiError;
 use api_http::{Body, Client};
@@ -14,7 +14,6 @@ use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
 
 /// Mock HTTP/2 API server listening on a temporary Unix socket.
 pub(crate) struct MockHttpServer {
@@ -76,12 +75,12 @@ impl Drop for MockHttpServer {
     }
 }
 
-async fn connect_retry(path: &std::path::Path) -> Option<Client> {
+async fn connect_retry(path: &Path) -> Option<Client> {
     for _ in 0_usize..100 {
         if let Ok(client) = api_http::client::connect_unix(path, Duration::from_millis(500)).await {
             return Some(client);
         }
-        sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
     None

@@ -7,10 +7,10 @@ use std::path::Path;
 use api::error::ApiError;
 use api::route::Service;
 use api_http::{Body, Client};
-use hyper::{Request, Response};
+use hyper::{Request, Response, Version};
 use tokio::sync::Mutex;
 
-use crate::constants;
+use crate::constants::{self, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -34,11 +34,7 @@ impl BackendPool {
             senders: HashMap::new(),
             socket_overrides: HashMap::new(),
         };
-        for socket in [
-            constants::WORKLOADD_SOCKET,
-            constants::GRANOLA_SOCKET,
-            constants::PROVISIOND_SOCKET,
-        ] {
+        for socket in [WORKLOADD_SOCKET, GRANOLA_SOCKET, PROVISIOND_SOCKET] {
             pool.senders.insert(socket.to_owned(), Mutex::new(None));
         }
 
@@ -61,7 +57,7 @@ impl BackendPool {
     #[must_use = "dropping it discards the proxy routing table"]
     pub fn with_granola_socket(socket_path: &str) -> Self {
         let mut pool = Self::new();
-        pool.override_socket(constants::GRANOLA_SOCKET, socket_path);
+        pool.override_socket(GRANOLA_SOCKET, socket_path);
 
         pool
     }
@@ -128,7 +124,7 @@ pub async fn forward(
     // requests; forwarded requests carry a relative path from the inbound
     // connection, which is accepted for HTTP/1.1-version requests.
     let (mut parts, body) = req.into_parts();
-    parts.version = hyper::Version::HTTP_11;
+    parts.version = Version::HTTP_11;
     let req = Request::from_parts(parts, body);
 
     match client.send(req).await {
@@ -172,6 +168,8 @@ fn connect_error(socket_path: &str, error: &ApiError) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use api::error::Code;
+
     use super::*;
 
     #[test]
@@ -180,9 +178,9 @@ mod tests {
         let pool = BackendPool::new();
 
         // ASSERT
-        assert!(pool.senders.contains_key(constants::WORKLOADD_SOCKET));
-        assert!(pool.senders.contains_key(constants::GRANOLA_SOCKET));
-        assert!(pool.senders.contains_key(constants::PROVISIOND_SOCKET));
+        assert!(pool.senders.contains_key(WORKLOADD_SOCKET));
+        assert!(pool.senders.contains_key(GRANOLA_SOCKET));
+        assert!(pool.senders.contains_key(PROVISIOND_SOCKET));
     }
 
     #[test]
@@ -202,22 +200,13 @@ mod tests {
         let pool = BackendPool::with_granola_socket(overridden);
 
         // ACT & ASSERT
-        assert_eq!(pool.socket_for(Service::Auth), constants::PROVISIOND_SOCKET);
-        assert_eq!(
-            pool.socket_for(Service::Provision),
-            constants::PROVISIOND_SOCKET
-        );
-        assert_eq!(
-            pool.socket_for(Service::Security),
-            constants::PROVISIOND_SOCKET
-        );
-        assert_eq!(
-            pool.socket_for(Service::Version),
-            constants::PROVISIOND_SOCKET
-        );
+        assert_eq!(pool.socket_for(Service::Auth), PROVISIOND_SOCKET);
+        assert_eq!(pool.socket_for(Service::Provision), PROVISIOND_SOCKET);
+        assert_eq!(pool.socket_for(Service::Security), PROVISIOND_SOCKET);
+        assert_eq!(pool.socket_for(Service::Version), PROVISIOND_SOCKET);
         assert_eq!(pool.socket_for(Service::Log), overridden);
         assert_eq!(pool.socket_for(Service::ServiceState), overridden);
-        assert_eq!(pool.socket_for(Service::Vm), constants::WORKLOADD_SOCKET);
+        assert_eq!(pool.socket_for(Service::Vm), WORKLOADD_SOCKET);
     }
 
     #[tokio::test]
@@ -231,7 +220,7 @@ mod tests {
         // ASSERT
         assert_eq!(
             result.err().map(|error| error.code()),
-            Some(api::error::Code::Unavailable)
+            Some(Code::Unavailable)
         );
     }
 
@@ -244,7 +233,7 @@ mod tests {
         let mapped = connect_error("/tmp/backend.sock", &timeout);
 
         // ASSERT
-        assert_eq!(mapped.code(), api::error::Code::Unavailable);
+        assert_eq!(mapped.code(), Code::Unavailable);
         assert!(mapped.message().contains("Failed to connect"));
         assert!(mapped.message().contains("connection timed out"));
     }

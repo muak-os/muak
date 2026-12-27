@@ -5,20 +5,20 @@ extern crate alloc;
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
-    use core::future;
     use core::time::Duration;
 
     use api::error::{ApiError, Code};
+    use api::log::Entries as ApiEntries;
     use api::route::Method;
-    use api_http::{Client, client};
+    use api_http::Client;
     use apid::proxy::BackendPool;
     use hyper::StatusCode;
     use hyper::header::CONTENT_TYPE;
+    use tempfile::TempDir;
     use tls_client::client::Connector;
     use tls_client::tofu::State;
     use tls_server::server::Acceptor;
     use tokio::net::TcpListener;
-    use tokio::time::timeout;
 
     const ALPN_H2: &[u8] = b"h2";
     const ALPN: &[&[u8]] = &[ALPN_H2];
@@ -33,7 +33,7 @@ mod tests {
         apid::run_with_pool(
             &listener,
             &acceptor,
-            future::pending::<()>(),
+            core::future::pending::<()>(),
             maintenance_mode,
             pool,
             None,
@@ -41,8 +41,8 @@ mod tests {
         .await;
     }
 
-    fn unavailable_pool() -> (Arc<BackendPool>, tempfile::TempDir) {
-        let dir = tempfile::TempDir::new().expect("temp dir");
+    fn unavailable_pool() -> (Arc<BackendPool>, TempDir) {
+        let dir = TempDir::new().expect("temp dir");
         let socket_path = dir.path().join("unavailable.sock");
         let socket_text = socket_path.to_str().expect("socket path");
 
@@ -54,7 +54,7 @@ mod tests {
             Connector::tofu(addr, State::default(), None, ALPN).expect("TOFU client connector");
         let stream = connector.connect().await.expect("TLS connect");
 
-        client::handshake(stream, TIMEOUT)
+        api_http::client::handshake(stream, TIMEOUT)
             .await
             .expect("HTTP/2 handshake")
     }
@@ -64,8 +64,8 @@ mod tests {
         method: Method,
         path: &str,
     ) -> (StatusCode, ApiError) {
-        let request = client::empty_request(method, path).expect("build request");
-        let response = timeout(TIMEOUT, client.send(request))
+        let request = api_http::client::empty_request(method, path).expect("build request");
+        let response = tokio::time::timeout(TIMEOUT, client.send(request))
             .await
             .expect("send timed out")
             .expect("send request");
@@ -75,7 +75,7 @@ mod tests {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let error = api_http::expect_json::<api::log::Entries>(response)
+        let error = api_http::expect_json::<ApiEntries>(response)
             .await
             .expect_err("expected JSON error response");
         assert_eq!(content_type.as_deref(), Some("application/json"));

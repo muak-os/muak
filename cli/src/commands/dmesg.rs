@@ -21,11 +21,12 @@ pub(crate) async fn handle(client: &mut Client, follow: bool, console: &Console)
 
 #[cfg(test)]
 mod tests {
-    use core::future::{Ready, ready};
+    use core::future::Ready;
 
     use api::error::ApiError;
+    use api::log::Entries;
     use api_http::Body;
-    use hyper::body::Incoming;
+    use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use tokio::sync::mpsc;
     use tui::output::Flags;
@@ -37,12 +38,12 @@ mod tests {
         let (parts, _body) = request.into_parts();
         let uri = parts.uri;
         if uri.path() != "/v1/logs" || uri.query() != Some("service=kernel") {
-            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
 
-        ready(api_http::json_response(
+        core::future::ready(api_http::json_response(
             StatusCode::OK,
-            &api::log::Entries { entries: vec![] },
+            &Entries { entries: vec![] },
         ))
     }
 
@@ -52,18 +53,18 @@ mod tests {
         let (parts, _body) = request.into_parts();
         let uri = parts.uri;
         if uri.path() != "/v1/logs/follow" || uri.query() != Some("service=kernel") {
-            return ready(Err(ApiError::invalid_request("unexpected request URI")));
+            return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
         let (tx, rx) = mpsc::channel(1);
         tokio::spawn(async move {
             let _line = tx
-                .send(hyper::body::Bytes::from_static(
+                .send(Bytes::from_static(
                     b"{\"timestamp\":1,\"service\":\"kernel\",\"stream\":\"stdout\",\"message\":\"line\",\"level\":\"info\"}\n",
                 ))
                 .await;
         });
 
-        ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson_response(rx)))
     }
 
     #[tokio::test]

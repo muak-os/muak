@@ -1,20 +1,23 @@
+use anyhow::Error as AnyhowError;
+use api::error::{ApiError, Code};
+use tonic::{Code as TonicCode, Status};
 use tui::console::Console;
 
 // Handles and displays errors with user-friendly messages.
-pub(super) fn handle_error(error: &anyhow::Error, console: &Console) {
+pub(super) fn handle_error(error: &AnyhowError, console: &Console) {
     let message = status_message(error);
     drop(console.error(&message));
 }
 
 // Resolves the user-facing error message from the error chain.
-fn status_message(error: &anyhow::Error) -> String {
+fn status_message(error: &AnyhowError) -> String {
     if let Some(api_error) = error
         .chain()
-        .find_map(|cause| cause.downcast_ref::<api::error::ApiError>())
+        .find_map(|cause| cause.downcast_ref::<ApiError>())
     {
         return api_status_message(api_error);
     }
-    if let Some(status) = error.downcast_ref::<tonic::Status>() {
+    if let Some(status) = error.downcast_ref::<Status>() {
         return legacy_status_message(status).to_owned();
     }
 
@@ -22,9 +25,7 @@ fn status_message(error: &anyhow::Error) -> String {
 }
 
 // Maps a typed API error to a user-facing message.
-fn api_status_message(error: &api::error::ApiError) -> String {
-    use api::error::Code;
-
+fn api_status_message(error: &ApiError) -> String {
     match error.code() {
         Code::NotInstalled => {
             "Server not installed. Run 'muakctl install --config <path>' to set up.".to_owned()
@@ -52,37 +53,34 @@ fn api_status_message(error: &api::error::ApiError) -> String {
 }
 
 // Maps a legacy gRPC status to a user-facing message.
-fn legacy_status_message(status: &tonic::Status) -> &str {
+fn legacy_status_message(status: &Status) -> &str {
     match status.code() {
-        tonic::Code::Unauthenticated => {
+        TonicCode::Unauthenticated => {
             "Authentication required. Run 'muakctl auth' to access this resource on the server."
         }
-        tonic::Code::PermissionDenied => {
-            "Permission denied. You don't have access to this resource."
-        }
-        tonic::Code::Unavailable => "Server unavailable. Check if the server is running.",
-        tonic::Code::DeadlineExceeded => "Request timed out.",
-        tonic::Code::Ok
-        | tonic::Code::Cancelled
-        | tonic::Code::Unknown
-        | tonic::Code::InvalidArgument
-        | tonic::Code::NotFound
-        | tonic::Code::AlreadyExists
-        | tonic::Code::ResourceExhausted
-        | tonic::Code::FailedPrecondition
-        | tonic::Code::Aborted
-        | tonic::Code::OutOfRange
-        | tonic::Code::Unimplemented
-        | tonic::Code::Internal
-        | tonic::Code::DataLoss => status.message(),
+        TonicCode::PermissionDenied => "Permission denied. You don't have access to this resource.",
+        TonicCode::Unavailable => "Server unavailable. Check if the server is running.",
+        TonicCode::DeadlineExceeded => "Request timed out.",
+        TonicCode::Ok
+        | TonicCode::Cancelled
+        | TonicCode::Unknown
+        | TonicCode::InvalidArgument
+        | TonicCode::NotFound
+        | TonicCode::AlreadyExists
+        | TonicCode::ResourceExhausted
+        | TonicCode::FailedPrecondition
+        | TonicCode::Aborted
+        | TonicCode::OutOfRange
+        | TonicCode::Unimplemented
+        | TonicCode::Internal
+        | TonicCode::DataLoss => status.message(),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Error as AnyhowError;
     use api::error::{ApiError, Code};
-
-    use super::status_message;
 
     #[test]
     fn context_wrapped_api_errors_map_expected_messages() {
@@ -110,8 +108,8 @@ mod tests {
 
         // ACT & ASSERT
         for (error, expected) in cases {
-            let wrapped = anyhow::Error::new(error).context("outer context");
-            assert_eq!(status_message(&wrapped), expected);
+            let wrapped = AnyhowError::new(error).context("outer context");
+            assert_eq!(super::status_message(&wrapped), expected);
         }
     }
 }
