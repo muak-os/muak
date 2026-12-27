@@ -1,12 +1,12 @@
 //! API error response encoding and client error decoding.
 
 use api::error::{ApiError, Code};
-use http_body_util::BodyExt as _;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Response, StatusCode};
 
 use crate::body::Body;
+use crate::bounded::{self, Policy};
 use crate::{MAX_ERROR_BODY, json};
 
 /// Builds a JSON error response with the status assigned to the error code.
@@ -24,7 +24,10 @@ pub(crate) fn response(error: &ApiError) -> Response<Body> {
 /// Decodes a non-success HTTP response into an API error.
 pub(crate) async fn from_response(response: Response<Incoming>) -> ApiError {
     let status = response.status();
-    let bytes = read_bounded(response.into_body(), MAX_ERROR_BODY).await;
+    let limit = u64::try_from(MAX_ERROR_BODY).unwrap_or(u64::MAX);
+    let bytes = bounded::read(response.into_body(), limit, Policy::Truncate)
+        .await
+        .unwrap_or_default();
 
     decode(status, &bytes)
 }
@@ -39,25 +42,6 @@ fn fallback_response() -> Response<Body> {
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
     response
-}
-
-async fn read_bounded(mut body: Incoming, limit: usize) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    while bytes.len() < limit {
-        let Some(frame) = body.frame().await else {
-            break;
-        };
-        let Ok(frame) = frame else {
-            break;
-        };
-        let Ok(data) = frame.into_data() else {
-            continue;
-        };
-        let remaining = limit.saturating_sub(bytes.len());
-        bytes.extend(data.iter().take(remaining).copied());
-    }
-
-    bytes
 }
 
 fn decode(status: StatusCode, bytes: &[u8]) -> ApiError {
@@ -75,6 +59,8 @@ fn decode(status: StatusCode, bytes: &[u8]) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use http_body_util::BodyExt as _;
+
     use super::*;
 
     #[tokio::test]

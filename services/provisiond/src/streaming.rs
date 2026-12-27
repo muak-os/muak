@@ -61,14 +61,10 @@ async fn pump<T: Serialize>(mut events: mpsc::Receiver<T>, lines: mpsc::Sender<B
 }
 
 fn encode<T: Serialize>(event: &T) -> Option<Bytes> {
-    match serde_json::to_vec(event) {
-        Ok(mut bytes) => {
-            bytes.push(b'\n');
-
-            Some(Bytes::from(bytes))
-        }
+    match api_http::ndjson::encode(event) {
+        Ok(bytes) => Some(bytes),
         Err(error) => {
-            kmsg::error!("Failed to serialize progress event: {error}");
+            kmsg::error!("Failed to serialize progress event: {}", error.message());
 
             None
         }

@@ -293,6 +293,19 @@ mod tests {
         Ok(ndjson::response(rx))
     }
 
+    async fn ndjson_multiline(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        let (tx, rx) = mpsc::channel(2);
+        tokio::spawn(async move {
+            let _sent = tx
+                .send(Bytes::from_static(
+                    b"{\"message\":\"first\"}\n\n{\"message\":\"second\"}\nnot-json",
+                ))
+                .await;
+        });
+
+        Ok(ndjson::response(rx))
+    }
+
     async fn ndjson_wrong_type(_req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         json::response(
             StatusCode::OK,
@@ -903,6 +916,32 @@ mod tests {
         assert_eq!(first.message, "ok");
         assert_eq!(error.code(), Code::Internal);
         assert!(error.message().contains("line 2"));
+        drop(client);
+        server.abort().await;
+    }
+
+    #[tokio::test]
+    async fn json_lines_preserves_numbering_across_empty_lines() {
+        // ARRANGE
+        let server = TestServer::start(ndjson_multiline).await;
+        let mut client = common::connect(server.path()).await;
+        let request = api_http::client::empty_request(Method::Get, "/v1/events").unwrap();
+
+        // ACT
+        let response = client.send(request).await.unwrap();
+        let mut lines = ndjson::expect(response).await.unwrap();
+        let first: Line = lines.next().await.unwrap().unwrap();
+        let second: Line = lines.next().await.unwrap().unwrap();
+        let error = lines
+            .next::<Line>()
+            .await
+            .expect_err("malformed trailing line should fail");
+
+        // ASSERT
+        assert_eq!(first.message, "first");
+        assert_eq!(second.message, "second");
+        assert_eq!(error.code(), Code::Internal);
+        assert!(error.message().contains("line 4"));
         drop(client);
         server.abort().await;
     }
