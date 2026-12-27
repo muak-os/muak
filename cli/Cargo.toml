@@ -31,10 +31,10 @@ tonic-prost = { workspace = true }
 # HTTP
 hyper = { workspace = true }
 hyper-util = { workspace = true }
-api-http = { workspace = true }
 
 # Internal
 api = { workspace = true }
+api-http = { workspace = true }
 pki = { workspace = true }
 config = { workspace = true }
 tls-client = { workspace = true }
