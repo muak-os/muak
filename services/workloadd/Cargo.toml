@@ -21,11 +21,11 @@ serde_json = { workspace = true }
 anyhow = { workspace = true }
 
 # HTTP
-api-http = { workspace = true }
 hyper = { workspace = true }
 
 # Internal
 api = { workspace = true }
+api-http = { workspace = true }
 btrfs = { workspace = true, features = ["linux"] }
 config = { workspace = true }
 fs-atomic-linux = { workspace = true }
