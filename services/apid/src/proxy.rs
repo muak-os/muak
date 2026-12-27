@@ -6,7 +6,8 @@ use std::path::Path;
 
 use api::error::ApiError;
 use api::route::Service;
-use api_http::{Body, Client};
+use api_http::body::Body;
+use api_http::client::Client;
 use hyper::{Request, Response, Version};
 use tokio::sync::Mutex;
 

@@ -13,7 +13,7 @@ mod tests {
     use api::error::{ApiError, Code};
     use api::log::{Entries, Entry, Level, Stream};
     use api::route::Method;
-    use api_http::Body;
+    use api_http::body::Body;
     use apid::proxy::BackendPool;
     use http_body_util::BodyExt as _;
     use hyper::body::{Bytes, Incoming};
@@ -27,7 +27,7 @@ mod tests {
     const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
 
     fn json_ok(_request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Entries { entries: vec![] },
         ))
@@ -42,7 +42,7 @@ mod tests {
             message: parts.uri.query().unwrap_or_default().to_owned(),
             level: Level::Info,
         };
-        let mut response = api_http::json_response(
+        let mut response = api_http::json::response(
             StatusCode::OK,
             &Entries {
                 entries: vec![entry],
@@ -68,7 +68,7 @@ mod tests {
                 .await;
         });
 
-        core::future::ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson::response(rx)))
     }
 
     async fn upload_echo_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
@@ -107,7 +107,7 @@ mod tests {
     ) -> Result<Response<Body>, ApiError> {
         let _wait = barrier.wait().await;
 
-        api_http::json_response(StatusCode::OK, &Entries { entries: vec![] })
+        api_http::json::response(StatusCode::OK, &Entries { entries: vec![] })
     }
 
     async fn body_bytes(response: Response<Body>) -> Bytes {

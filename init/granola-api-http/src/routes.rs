@@ -2,7 +2,7 @@
 
 use api::error::ApiError;
 use api::route::{Lookup, Method, Route, Service};
-use api_http::Body;
+use api_http::body::Body;
 use granola_api_io::{Snapshot, Source};
 use hyper::body::Incoming;
 use hyper::{Request, Response};

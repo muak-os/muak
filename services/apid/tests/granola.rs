@@ -15,7 +15,8 @@ mod tests {
     use api::log::{Entries, Entry, Level, Stream};
     use api::route::Method;
     use api::service::{Health, List, State as ApiState, Status};
-    use api_http::{Body, Client};
+    use api_http::body::Body;
+    use api_http::client::Client;
     use apid::proxy::BackendPool;
     use config::auth::{State, User};
     use config::permission::Permission;
@@ -150,7 +151,7 @@ mod tests {
             return core::future::ready(Err(ApiError::invalid_request("unexpected logs request")));
         }
 
-        core::future::ready(api_http::json_response(StatusCode::OK, &log_entries()))
+        core::future::ready(api_http::json::response(StatusCode::OK, &log_entries()))
     }
 
     fn services_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
@@ -164,7 +165,7 @@ mod tests {
             )));
         }
 
-        core::future::ready(api_http::json_response(StatusCode::OK, &service_list()))
+        core::future::ready(api_http::json::response(StatusCode::OK, &service_list()))
     }
 
     fn follow_handler(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
@@ -183,7 +184,7 @@ mod tests {
             let _second = tx.send(Bytes::from_static(STREAM_LINE_TWO)).await;
         });
 
-        core::future::ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson::response(rx)))
     }
 
     fn slow_follow_handler(
@@ -205,7 +206,7 @@ mod tests {
             let _sent = tx.send(Bytes::from_static(SLOW_LINE)).await;
         });
 
-        core::future::ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson::response(rx)))
     }
 
     async fn accept_and_drop(listener: UnixListener) {
@@ -304,7 +305,7 @@ mod tests {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let mut lines = api_http::expect_ndjson(response)
+        let mut lines = api_http::ndjson::expect(response)
             .await
             .expect("ndjson response");
         let first = tokio::time::timeout(TIMEOUT, lines.next::<Entry>())
@@ -353,7 +354,7 @@ mod tests {
             .await
             .expect("send timed out")
             .expect("send follow request");
-        let mut lines = api_http::expect_ndjson(response)
+        let mut lines = api_http::ndjson::expect(response)
             .await
             .expect("ndjson response");
         let early = tokio::time::timeout(SHORT_TIMEOUT, lines.next::<Entry>()).await;
@@ -422,7 +423,7 @@ mod tests {
             .expect("denied send timed out")
             .expect("send denied request");
         let denied_status = denied_response.status();
-        let denied_error = api_http::expect_json::<List>(denied_response)
+        let denied_error = api_http::json::expect::<List>(denied_response)
             .await
             .expect_err("denied request must return JSON error");
 
@@ -459,7 +460,7 @@ mod tests {
             .expect("stalled backend request timed out")
             .expect("send request");
         let status = response.status();
-        let error = api_http::expect_json::<Entries>(response)
+        let error = api_http::json::expect::<Entries>(response)
             .await
             .expect_err("stalled backend must return JSON error");
 

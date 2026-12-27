@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result};
 use api::route::Method;
 use api::service::{List, State, Status};
-use api_http::Client;
+use api_http::client::Client;
 use tokio::time::Instant;
 
 const WINDOW: Duration = Duration::from_mins(4);
@@ -172,7 +172,7 @@ mod tests {
 
     use api::error::ApiError;
     use api::service::List;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use tempfile::TempDir;
@@ -282,7 +282,7 @@ mod tests {
 
     fn render(response: Result<List, ApiError>) -> Result<Response<Body>, ApiError> {
         match response {
-            Ok(list) => api_http::json_response(StatusCode::OK, &list),
+            Ok(list) => api_http::json::response(StatusCode::OK, &list),
             Err(error) => Err(error),
         }
     }

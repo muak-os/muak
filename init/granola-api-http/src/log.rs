@@ -2,7 +2,7 @@
 
 use api::error::ApiError;
 use api::log::{Entries as ApiEntries, Entry as ApiEntry, Level as ApiLevel, Stream as ApiStream};
-use api_http::Body;
+use api_http::body::Body;
 use api_http::query::Query;
 use granola_api::log::{Level, Stream};
 use granola_api_io::{Entry, Source};
@@ -30,7 +30,7 @@ pub(crate) async fn list<R: Source>(
         .map(entry)
         .collect();
 
-    api_http::json_response(StatusCode::OK, &ApiEntries { entries })
+    api_http::json::response(StatusCode::OK, &ApiEntries { entries })
 }
 
 pub(crate) async fn follow<R: Source>(
@@ -49,7 +49,7 @@ pub(crate) async fn follow<R: Source>(
     let (lines_tx, lines_rx) = mpsc::channel(FOLLOW_CHANNEL);
     tokio::spawn(pump(live, service, lines_tx));
 
-    Ok(api_http::ndjson_response(lines_rx))
+    Ok(api_http::ndjson::response(lines_rx))
 }
 
 pub(crate) fn entry(owned: Entry) -> ApiEntry {
@@ -93,7 +93,7 @@ async fn pump(
 }
 
 fn encode(owned: Entry) -> Option<Bytes> {
-    let response = match api_http::json_response(StatusCode::OK, &entry(owned)) {
+    let response = match api_http::json::response(StatusCode::OK, &entry(owned)) {
         Ok(response) => response,
         Err(error) => {
             kmsg::error!("Failed to serialize log entry: {}", error.message());

@@ -5,7 +5,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::route::Method;
 use api::version::Info;
-use api_http::Client;
+use api_http::client::Client;
 use config::user::{ClientConfig, ServerContext};
 use tonic::transport::Channel;
 use tui::console::Console;

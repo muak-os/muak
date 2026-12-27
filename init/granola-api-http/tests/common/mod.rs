@@ -10,7 +10,7 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use api_http::Client;
+use api_http::client::Client;
 use granola_api::Health;
 use granola_api::log::{Level, Stream};
 use granola_api::service::Status;

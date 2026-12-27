@@ -19,7 +19,7 @@ pub mod version;
 pub mod vm;
 
 use anyhow::Result;
-use api_http::Client;
+use api_http::client::Client;
 pub(crate) use failure::Failure;
 use tui::console::Console;
 

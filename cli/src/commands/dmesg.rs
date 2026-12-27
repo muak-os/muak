@@ -1,7 +1,7 @@
 //! `dmesg` command implementation over the HTTP/2 JSON API.
 
 use anyhow::Result;
-use api_http::Client;
+use api_http::client::Client;
 use tui::console::Console;
 
 use crate::commands::logs;
@@ -25,7 +25,7 @@ mod tests {
 
     use api::error::ApiError;
     use api::log::Entries;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -41,7 +41,7 @@ mod tests {
             return core::future::ready(Err(ApiError::invalid_request("unexpected request URI")));
         }
 
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Entries { entries: vec![] },
         ))
@@ -64,7 +64,7 @@ mod tests {
                 .await;
         });
 
-        core::future::ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson::response(rx)))
     }
 
     #[tokio::test]

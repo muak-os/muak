@@ -7,7 +7,7 @@ use anyhow::{Error as AnyhowError, Result};
 use api::error::ApiError;
 use api::log::{Entries, Entry, Level};
 use api::route::Method;
-use api_http::Client;
+use api_http::client::Client;
 use percent_encoding::NON_ALPHANUMERIC;
 use tui::console::Console;
 use tui::style::Role;
@@ -98,7 +98,7 @@ async fn consume_follow(
 ) -> Result<()> {
     let request = api_http::client::empty_request(Method::Get, path)?;
     let response = client.send(request).await?;
-    let mut lines = api_http::expect_ndjson(response).await?;
+    let mut lines = api_http::ndjson::expect(response).await?;
 
     while let Some(entry) = lines.next::<Entry>().await? {
         if should_display(&entry, level) {
@@ -165,7 +165,7 @@ mod tests {
 
     use api::error::Code;
     use api::log::Stream;
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::{Bytes, Incoming};
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -197,7 +197,7 @@ mod tests {
             },
         ];
 
-        core::future::ready(api_http::json_response(
+        core::future::ready(api_http::json::response(
             StatusCode::OK,
             &Entries { entries },
         ))
@@ -224,7 +224,7 @@ mod tests {
                 .await;
         });
 
-        core::future::ready(Ok(api_http::ndjson_response(rx)))
+        core::future::ready(Ok(api_http::ndjson::response(rx)))
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {

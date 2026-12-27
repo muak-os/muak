@@ -5,7 +5,7 @@ use core::time::Duration;
 use anyhow::Result;
 use api::route::Method;
 use api::service::{List, State};
-use api_http::Client;
+use api_http::client::Client;
 use clap::Subcommand;
 use tui::console::Console;
 use tui::style::Role;
@@ -121,7 +121,7 @@ mod tests {
 
     use api::error::{ApiError, Code};
     use api::service::{Health, Status};
-    use api_http::Body;
+    use api_http::body::Body;
     use hyper::body::Incoming;
     use hyper::{Request, Response, StatusCode};
     use muakctl_test_common::http::MockHttpServer;
@@ -137,7 +137,7 @@ mod tests {
         }
         let states = vec![state("alpha", Status::Ready, 0), unreported("beta")];
 
-        core::future::ready(api_http::json_response(StatusCode::OK, &List { states }))
+        core::future::ready(api_http::json::response(StatusCode::OK, &List { states }))
     }
 
     fn stalled_handler(_request: Request<Incoming>) -> Pending<Result<Response<Body>, ApiError>> {

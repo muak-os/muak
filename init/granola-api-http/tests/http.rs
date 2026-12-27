@@ -12,7 +12,8 @@ mod tests {
     };
     use api::route::Method;
     use api::service::{Health as ApiHealth, List as ApiList, Status as ApiStatus};
-    use api_http::{Body, Client};
+    use api_http::body::Body;
+    use api_http::client::Client;
     use granola_api::Health;
     use granola_api::log::{Level, Stream};
     use granola_api::service::Status;
@@ -41,7 +42,7 @@ mod tests {
             .get(CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let error = api_http::expect_json::<ApiEntries>(response)
+        let error = api_http::json::expect::<ApiEntries>(response)
             .await
             .expect_err("expected error response");
 
@@ -180,7 +181,7 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("application/x-ndjson")
         );
-        let mut lines = api_http::expect_ndjson(response).await.expect("ndjson");
+        let mut lines = api_http::ndjson::expect(response).await.expect("ndjson");
         live.send(common::entry("other", "ignored", 1));
         live.send(common::entry("wanted", "first", 2));
         live.send(common::entry("wanted", "second", 3));
@@ -211,7 +212,7 @@ mod tests {
             .send(api_http::client::empty_request(Method::Get, "/v1/logs/follow").unwrap())
             .await
             .expect("start follow");
-        let mut lines = api_http::expect_ndjson(response).await.expect("ndjson");
+        let mut lines = api_http::ndjson::expect(response).await.expect("ndjson");
 
         // ACT
         live.send(common::entry("svc", "first", 1));
@@ -328,7 +329,7 @@ mod tests {
             .await
             .expect("send PATCH request");
         let patch_status = patch_response.status();
-        let patch_error = api_http::expect_json::<ApiEntries>(patch_response)
+        let patch_error = api_http::json::expect::<ApiEntries>(patch_response)
             .await
             .expect_err("expected JSON error response");
         let (version_status, version_error) =

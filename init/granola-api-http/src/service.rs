@@ -2,7 +2,7 @@
 
 use api::error::ApiError;
 use api::service::{Health as ApiHealth, List as ApiList, State as ApiState, Status as ApiStatus};
-use api_http::Body;
+use api_http::body::Body;
 use api_http::query::Query;
 use granola_api::Health;
 use granola_api::service::Status;
@@ -18,7 +18,7 @@ pub(crate) fn list(
     let snapshot = status.borrow().clone();
     let mapped = snapshot.into_iter().map(state).collect();
 
-    api_http::json_response(StatusCode::OK, &ApiList { states: mapped })
+    api_http::json::response(StatusCode::OK, &ApiList { states: mapped })
 }
 
 fn state(owned: State) -> ApiState {
