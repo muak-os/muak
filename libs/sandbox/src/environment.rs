@@ -11,8 +11,6 @@ const MAX_PID_DIGITS: usize = 10;
 const ASSIGNMENT: u8 = b'=';
 
 /// Caller-owned environment buffer that receives the child PID after `clone3`.
-///
-/// [`PidEnv::new`] writes `NAME=` into the buffer immediately. The forked child then writes its decimal process identifier and a NUL terminator into its inherited copy of the buffer before `execve`; the caller's buffer never receives the digits.
 #[derive(Debug)]
 pub struct PidEnv<'a> {
     buffer: &'a UnsafeCell<[u8]>,
@@ -24,10 +22,6 @@ unsafe impl Send for PidEnv<'_> {}
 
 impl<'a> PidEnv<'a> {
     /// Returns a PID environment entry named `name` stored in `buffer`.
-    ///
-    /// Writes `NAME=` into `buffer` immediately. The forked child later writes its decimal process identifier and a NUL terminator into its inherited copy of the buffer before `execve`, so the caller's buffer never receives the digits.
-    ///
-    /// `name` must be a non-empty ASCII identifier starting with a letter or underscore and continuing with letters, digits or underscores. `buffer` must be large enough for `name`, `=`, the decimal digits of the largest process identifier and a NUL terminator.
     ///
     /// # Errors
     ///

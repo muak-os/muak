@@ -88,8 +88,6 @@ impl<'a> Cmd<'a> {
 
     /// Returns this command with `env` added to the child environment.
     ///
-    /// The entry pointer is appended to the child `envp` before `clone3`. Only the decimal PID and its NUL terminator are written after `clone3`, in the forked child before `execve`, into the child's inherited copy of the buffer. The parent's buffer keeps the `NAME=` written by [`PidEnv::new`] and never receives the digits.
-    ///
     /// # Errors
     ///
     /// Returns [`SandboxError::Unsupported`] when the command environment already defines the variable named by `env`.
