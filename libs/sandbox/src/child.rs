@@ -5,6 +5,7 @@ use std::os::fd::{AsRawFd as _, BorrowedFd, RawFd};
 
 use rustix::io::Errno as SysErrno;
 
+use crate::environment::PidEnv;
 use crate::error::Errno;
 #[cfg(feature = "mounts")]
 use crate::mount;
@@ -20,18 +21,30 @@ use crate::sys::linux::{credentials, spawn};
 
 type Failure = (Stage, Errno);
 
+#[derive(Clone, Copy)]
+pub(crate) struct Image<'a> {
+    pub(crate) program: *const c_char,
+    pub(crate) argv: *const *const c_char,
+    pub(crate) envp: *const *const c_char,
+    pub(crate) pid_env: Option<&'a PidEnv<'a>>,
+}
+
 /// # Safety
 ///
-/// Must be called in the child of a successful `clone3` whose parent built `program`, `argv` and `envp` and left the descriptors open. It never returns.
+/// Must be called in the child of a successful `clone3` whose parent built the image pointers, left the descriptors open and keeps the optional PID environment buffer alive. It never returns.
 pub(crate) unsafe fn exec(
     policy: &Policy<'_>,
-    program: *const c_char,
-    argv: *const *const c_char,
-    envp: *const *const c_char,
+    image: Image<'_>,
     files: [RawFd; 3],
     pass: &[(BorrowedFd<'_>, RawFd)],
     report: BorrowedFd<'_>,
 ) -> ! {
+    let Image {
+        program,
+        argv,
+        envp,
+        pid_env,
+    } = image;
     if let Err((stage, errno)) = apply(policy) {
         fail(report, stage, errno);
     }
@@ -59,6 +72,12 @@ pub(crate) unsafe fn exec(
     }
 
     if let Err(errno) = spawn::restore_signals() {
+        fail(report, Stage::Exec, errno);
+    }
+
+    if let Some(env) = pid_env
+        && let Err(errno) = env.write_pid(rustix::process::getpid().as_raw_nonzero().get())
+    {
         fail(report, Stage::Exec, errno);
     }
 
@@ -198,9 +217,12 @@ mod tests {
             unsafe {
                 exec(
                     policy,
-                    argv[0],
-                    argv.as_ptr(),
-                    envp.as_ptr(),
+                    Image {
+                        program: argv[0],
+                        argv: argv.as_ptr(),
+                        envp: envp.as_ptr(),
+                        pid_env: None,
+                    },
                     files,
                     &[],
                     write.as_fd(),

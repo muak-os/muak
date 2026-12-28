@@ -10,6 +10,7 @@ use std::process::ExitStatus;
 use rustix::io::Errno as SysErrno;
 
 use crate::child;
+use crate::environment::{self, PidEnv};
 use crate::error::{Errno, Mechanism, Result, SandboxError};
 use crate::resolve::Resolved;
 use crate::stage::Stage;
@@ -22,11 +23,12 @@ pub type Pid = rustix::process::Pid;
 pub type Signal = rustix::process::Signal;
 
 /// A command to execute, built from NUL terminated byte strings.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Cmd<'a> {
     program: &'a CStr,
     argv: &'a [&'a CStr],
     envp: &'a [&'a CStr],
+    pid_env: Option<PidEnv<'a>>,
     stdin: Option<BorrowedFd<'a>>,
     stdout: Option<BorrowedFd<'a>>,
     stderr: Option<BorrowedFd<'a>>,
@@ -48,6 +50,7 @@ impl<'a> Cmd<'a> {
             program,
             argv,
             envp,
+            pid_env: None,
             stdin: None,
             stdout: None,
             stderr: None,
@@ -81,6 +84,17 @@ impl<'a> Cmd<'a> {
     pub const fn pass(mut self, pass: &'a [(BorrowedFd<'a>, RawFd)]) -> Self {
         self.pass = pass;
         self
+    }
+
+    /// Returns this command with `env` added to the child environment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SandboxError::Unsupported`] when the command environment already defines the variable named by `env`.
+    pub fn pid_env(mut self, env: PidEnv<'a>) -> Result<Self> {
+        self.pid_env = Some(environment::checked(env, self.envp)?);
+
+        Ok(self)
     }
 }
 
@@ -139,8 +153,8 @@ pub fn run(
 ) -> Result<Child> {
     let (read, write) = spawn::pipe().map_err(SandboxError::Io)?;
     let write = spawn::at_least(write, report_floor(cmd.pass)).map_err(SandboxError::Io)?;
-    let argv = pointers(cmd.argv);
-    let envp = pointers(cmd.envp);
+    let argv = pointers(cmd.argv, None);
+    let envp = pointers(cmd.envp, cmd.pid_env.as_ref().map(PidEnv::as_ptr));
     let program = cmd.program.as_ptr();
     let files = [raw(cmd.stdin), raw(cmd.stdout), raw(cmd.stderr)];
 
@@ -150,9 +164,12 @@ pub fn run(
         spawn::Cloned::Child => unsafe {
             child::exec(
                 resolved.policy,
-                program,
-                argv.as_ptr(),
-                envp.as_ptr(),
+                child::Image {
+                    program,
+                    argv: argv.as_ptr(),
+                    envp: envp.as_ptr(),
+                    pid_env: cmd.pid_env.as_ref(),
+                },
                 files,
                 cmd.pass,
                 write.as_fd(),
@@ -194,8 +211,9 @@ const fn mechanism(stage: Stage) -> Mechanism {
     }
 }
 
-fn pointers(items: &[&CStr]) -> Vec<*const c_char> {
+fn pointers(items: &[&CStr], extra: Option<*const c_char>) -> Vec<*const c_char> {
     let mut pointers: Vec<*const c_char> = items.iter().map(|item| item.as_ptr()).collect();
+    pointers.extend(extra);
     pointers.push(core::ptr::null());
 
     pointers
