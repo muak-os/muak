@@ -96,7 +96,7 @@ mod tests {
             b"LISTEN\0PID",
             b"LISTEN-PID",
             b"LISTEN PID",
-            b"caf\xc3\xa9",
+            b"LISTEN\xffPID",
         ];
 
         // ACT
