@@ -1,7 +1,7 @@
 //! The child path between creation and exec. No allocations allowed.
 
 use core::ffi::c_char;
-use std::os::fd::{AsRawFd as _, BorrowedFd, RawFd};
+use std::os::fd::{BorrowedFd, RawFd};
 
 use rustix::io::Errno as SysErrno;
 
@@ -11,6 +11,7 @@ use crate::error::Errno;
 use crate::mount;
 #[cfg(feature = "namespaces")]
 use crate::namespace;
+use crate::pass::Entry;
 use crate::policy::Policy;
 #[cfg(feature = "rootfs")]
 use crate::rootfs;
@@ -31,12 +32,12 @@ pub(crate) struct Image<'a> {
 
 /// # Safety
 ///
-/// Must be called in the child of a successful `clone3` whose parent built the image pointers, left the descriptors open and keeps the optional PID environment buffer alive. It never returns.
+/// Must be called in the child of a successful `clone3` whose parent built the image pointers, left the descriptors open, preserved colliding pass sources and keeps the optional PID environment buffer alive. It never returns.
 pub(crate) unsafe fn exec(
     policy: &Policy<'_>,
     image: Image<'_>,
     files: [RawFd; 3],
-    pass: &[(BorrowedFd<'_>, RawFd)],
+    pass: &[Entry],
     report: BorrowedFd<'_>,
 ) -> ! {
     let Image {
@@ -62,11 +63,11 @@ pub(crate) unsafe fn exec(
         }
     }
 
-    for &(source, target) in pass {
-        if let Err(errno) = spawn::redirect(source.as_raw_fd(), target) {
+    for &entry in pass {
+        if let Err(errno) = spawn::redirect(entry.source, entry.target) {
             fail(report, Stage::Exec, errno);
         }
-        if let Err(errno) = spawn::clear_cloexec(target) {
+        if let Err(errno) = spawn::clear_cloexec(entry.target) {
             fail(report, Stage::Exec, errno);
         }
     }
@@ -161,7 +162,7 @@ mod tests {
     use std::alloc::System;
     use std::fs::File;
     use std::io::Read as _;
-    use std::os::fd::{AsFd as _, OwnedFd};
+    use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
 
     use rustix::process::{Pid, WaitOptions};
 

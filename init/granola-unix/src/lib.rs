@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod activation;
 mod cgroup;
 mod confinement;
 mod driver;
@@ -12,6 +13,7 @@ mod logger;
 mod notify;
 mod reaper;
 mod socket;
+mod socket_spec;
 mod spawner;
 mod status;
 

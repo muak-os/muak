@@ -41,6 +41,10 @@ pub(crate) fn at_least(fd: OwnedFd, floor: c_int) -> Result<OwnedFd, Errno> {
     rustix::io::fcntl_dupfd_cloexec(fd.as_fd(), floor).map_err(Errno::from)
 }
 
+pub(crate) fn duplicate_above(fd: BorrowedFd<'_>, floor: c_int) -> Result<OwnedFd, Errno> {
+    rustix::io::fcntl_dupfd_cloexec(fd, floor).map_err(Errno::from)
+}
+
 pub(crate) fn clone3(cgroup: Option<BorrowedFd<'_>>) -> Result<Cloned, Errno> {
     let mut pidfd_number: c_int = -1;
     // SAFETY: every field of `clone_args` is a plain integer, so an all-zero value is valid.

@@ -9,6 +9,7 @@ use sandbox::probe;
 use serde::Deserialize;
 
 use crate::confinement::Sandbox;
+use crate::socket_spec::{self, SocketDeclaration};
 
 const SERVICES_DIR: &str = "/etc/services";
 
@@ -21,12 +22,15 @@ pub(crate) struct Definition {
     pub(crate) depends_on: Vec<String>,
     #[serde(default)]
     pub(crate) sandbox: Option<Sandbox>,
+    #[serde(default)]
+    pub(crate) socket: Vec<SocketDeclaration>,
 }
 
-/// Core service definitions paired with their adapter-owned sandbox tables.
+/// Core service definitions paired with their adapter-owned sandbox and socket tables.
 pub(crate) struct Loaded {
     pub(crate) services: Vec<granola_supervisor::service::Service>,
     pub(crate) sandboxes: HashMap<String, Sandbox>,
+    pub(crate) sockets: HashMap<String, Vec<SocketDeclaration>>,
 }
 
 /// Reads all service files in `dir` and returns their parsed contents.
@@ -40,31 +44,44 @@ pub(crate) fn scan_services(dir: &Path, caps: probe::Capabilities) -> Result<Vec
         if path.extension().and_then(|ext| ext.to_str()) != Some("service") {
             continue;
         }
-        if let Some(svc) = read_service_file(&path, caps) {
+        if let Some(svc) = read_service_file(&path, caps)? {
             files.push(svc);
         }
     }
+    socket_spec::validate_unique_paths(
+        files
+            .iter()
+            .map(|svc| (svc.name.as_str(), svc.socket.as_slice())),
+    )?;
 
     Ok(files)
 }
 
-fn read_service_file(path: &Path, caps: probe::Capabilities) -> Option<Definition> {
-    let content = std::fs::read_to_string(path)
+fn read_service_file(path: &Path, caps: probe::Capabilities) -> Result<Option<Definition>> {
+    let Some(content) = std::fs::read_to_string(path)
         .inspect_err(|error| {
             kmsg::warn!("Failed to read service file {}: {error}", path.display());
         })
-        .ok()?;
-    let svc = toml::from_str::<Definition>(&content)
+        .ok()
+    else {
+        return Ok(None);
+    };
+    let Some(svc) = toml::from_str::<Definition>(&content)
         .inspect_err(|error| {
             kmsg::warn!("Malformed service file {}: {error}", path.display());
         })
-        .ok()?;
+        .ok()
+    else {
+        return Ok(None);
+    };
     if let Err(error) = validate(&svc, caps) {
         kmsg::error!("Refusing service {}: {error:#}", svc.name);
-        return None;
+        return Ok(None);
     }
+    socket_spec::validate(&svc.name, &svc.socket)
+        .with_context(|| format!("Invalid socket declaration in service `{}`", svc.name))?;
 
-    Some(svc)
+    Ok(Some(svc))
 }
 
 fn validate(service: &Definition, caps: probe::Capabilities) -> Result<()> {
@@ -176,6 +193,7 @@ pub(crate) fn prepare(
                 command: substitute_vars(&svc.command, env),
                 depends_on: svc.depends_on,
                 sandbox: svc.sandbox,
+                socket: svc.socket,
             })
         })
         .collect()
@@ -190,10 +208,12 @@ pub(crate) fn load(env: &HashMap<String, String>) -> Result<Loaded> {
 
     let mut services = Vec::with_capacity(prepared.len());
     let mut sandboxes = HashMap::with_capacity(prepared.len());
+    let mut sockets = HashMap::with_capacity(prepared.len());
     for definition in prepared {
         if let Some(sandbox) = definition.sandbox {
             sandboxes.insert(definition.name.clone(), sandbox);
         }
+        sockets.insert(definition.name.clone(), definition.socket);
         services.push(granola_supervisor::service::Service {
             name: definition.name,
             command: definition.command,
@@ -204,11 +224,14 @@ pub(crate) fn load(env: &HashMap<String, String>) -> Result<Loaded> {
     Ok(Loaded {
         services,
         sandboxes,
+        sockets,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use sandbox::cgroup;
 
     use super::*;
@@ -267,6 +290,7 @@ profile = "none"
             command: cmd.to_owned(),
             depends_on: deps.iter().copied().map(str::to_owned).collect(),
             sandbox: None,
+            socket: Vec::new(),
         }
     }
 
@@ -411,7 +435,7 @@ capabilities = ["chown", "chownn"]
         );
     }
 
-    fn service_paths(root: &Path) -> Vec<std::path::PathBuf> {
+    fn service_paths(root: &Path) -> Vec<PathBuf> {
         let dirs = std::fs::read_dir(root)
             .unwrap()
             .map(|entry| entry.unwrap().path());
@@ -455,6 +479,100 @@ capabilities = ["chown", "chownn"]
 
         // ASSERT
         assert_eq!(paths.len(), 7, "expected seven shipped service files");
+    }
+
+    #[test]
+    fn scan_services_rejects_socket_declaration_with_invalid_path() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        let content = format!(
+            r#"name = "badsock"
+command = "/bin/badsock"
+depends_on = []
+{UNSANDBOXED}
+[[socket]]
+name = "api"
+path = "relative.sock"
+"#
+        );
+        std::fs::write(dir.path().join("badsock.service"), content).unwrap();
+
+        // ACT
+        let error = scan_services(dir.path(), caps()).unwrap_err();
+
+        // ASSERT
+        assert!(
+            format!("{error:#}").contains("absolute"),
+            "unexpected error: {error:#}"
+        );
+    }
+
+    #[test]
+    fn scan_services_rejects_duplicate_socket_path_across_services() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["first", "second"] {
+            let content = format!(
+                r#"name = "{name}"
+command = "/bin/{name}"
+depends_on = []
+{UNSANDBOXED}
+[[socket]]
+name = "api"
+path = "/run/services/shared.sock"
+"#
+            );
+            std::fs::write(dir.path().join(format!("{name}.service")), content).unwrap();
+        }
+
+        // ACT
+        let error = scan_services(dir.path(), caps()).unwrap_err();
+
+        // ASSERT
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("first"),
+            "missing first service: {message}"
+        );
+        assert!(
+            message.contains("second"),
+            "missing second service: {message}"
+        );
+    }
+
+    #[test]
+    fn shipped_socket_declarations_are_limited_to_provisiond_and_workloadd() {
+        // ARRANGE
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services");
+
+        // ACT
+        let mut declared: Vec<_> = service_paths(&root)
+            .into_iter()
+            .filter_map(|path| {
+                let content = std::fs::read_to_string(&path).unwrap();
+                let service = toml::from_str::<Definition>(&content).unwrap();
+                socket_spec::validate(&service.name, &service.socket).unwrap();
+                (!service.socket.is_empty()).then_some((service.name, service.socket))
+            })
+            .collect();
+        declared.sort_by(|left, right| left.0.cmp(&right.0));
+
+        // ASSERT
+        assert_eq!(declared.len(), 2);
+        assert_eq!(declared[0].0, "provisiond");
+        assert_eq!(declared[0].1.len(), 1);
+        assert_eq!(declared[0].1[0].name, "api");
+        assert_eq!(
+            declared[0].1[0].path,
+            PathBuf::from("/run/services/provisiond.sock")
+        );
+        assert_eq!(declared[1].0, "workloadd");
+        assert_eq!(declared[1].1.len(), 1);
+        assert_eq!(declared[1].1[0].name, "api");
+        assert_eq!(
+            declared[1].1[0].path,
+            PathBuf::from("/run/services/workloadd.sock")
+        );
     }
 
     #[test]

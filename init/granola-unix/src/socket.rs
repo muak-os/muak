@@ -1,21 +1,106 @@
-//! Pre-bound UNIX sockets for supervised services.
+//! Opt-in UNIX socket binding for supervised services.
 
-use std::collections::HashMap;
+use std::fs::Permissions;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 
-/// Returns the canonical socket path for a named service within a services directory.
-pub(crate) fn path(services_dir: &Path, name: &str) -> PathBuf {
-    services_dir.join(format!("{name}.sock"))
+use crate::socket_spec::SocketDeclaration;
+
+const LISTEN_BACKLOG: i32 = 128;
+
+/// A service socket bound before the supervisor starts.
+#[derive(Debug)]
+pub(crate) struct BoundSocket {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) fd: OwnedFd,
 }
 
-/// Pre-binds and listens on a UNIX stream socket.
-pub(crate) fn pre_bind(path: &Path) -> Result<OwnedFd> {
-    drop(std::fs::remove_file(path));
+/// Binds and listens on the socket described by `declaration`.
+pub(crate) fn bind(declaration: SocketDeclaration) -> Result<BoundSocket> {
+    let (mode, directory_mode) = declaration.modes()?;
+    let SocketDeclaration { name, path, .. } = declaration;
+    create_parent(&path, directory_mode)?;
+    remove_stale(&path)?;
+    let fd = listen(&path)?;
+    set_mode(&path, mode)?;
 
+    Ok(BoundSocket { name, path, fd })
+}
+
+fn create_parent(path: &Path, mode: u32) -> Result<()> {
+    let Some(parent) = path.parent() else {
+        return Ok(());
+    };
+    if parent.as_os_str().is_empty() {
+        return Ok(());
+    }
+    for directory in missing_directories(parent)?.into_iter().rev() {
+        create_directory(&directory, mode)?;
+    }
+
+    Ok(())
+}
+
+fn missing_directories(parent: &Path) -> Result<Vec<PathBuf>> {
+    let mut missing = Vec::new();
+    let mut current = parent;
+    loop {
+        match std::fs::symlink_metadata(current) {
+            Ok(_) => return Ok(missing),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(current.to_path_buf());
+            }
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("Failed to inspect directory {}", current.display()));
+            }
+        }
+        let Some(ancestor) = current.parent() else {
+            return Ok(missing);
+        };
+        if ancestor == current {
+            return Ok(missing);
+        }
+        current = ancestor;
+    }
+}
+
+fn create_directory(directory: &Path, mode: u32) -> Result<()> {
+    std::fs::create_dir_all(directory)
+        .with_context(|| format!("Failed to create directory {}", directory.display()))?;
+    std::fs::set_permissions(directory, Permissions::from_mode(mode))
+        .with_context(|| format!("Failed to set mode {mode:04o} on {}", directory.display()))?;
+
+    Ok(())
+}
+
+fn remove_stale(path: &Path) -> Result<()> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("Failed to inspect socket path {}", path.display()));
+        }
+    };
+    if !metadata.file_type().is_socket() {
+        bail!(
+            "Refusing to remove {}: existing path is not a UNIX socket",
+            path.display()
+        );
+    }
+    std::fs::remove_file(path)
+        .with_context(|| format!("Failed to remove stale socket {}", path.display()))?;
+
+    Ok(())
+}
+
+fn listen(path: &Path) -> Result<OwnedFd> {
     let fd = net::socket_with(
         AddressFamily::UNIX,
         SocketType::STREAM,
@@ -23,73 +108,187 @@ pub(crate) fn pre_bind(path: &Path) -> Result<OwnedFd> {
         None,
     )
     .context("Failed to create socket")?;
-
-    let addr = SocketAddrUnix::new(path).context("Failed to build socket address")?;
-    net::bind(&fd, &addr).context("Failed to bind socket")?;
-    net::listen(&fd, 128).context("Failed to listen on socket")?;
+    let address = SocketAddrUnix::new(path).context("Failed to build socket address")?;
+    net::bind(&fd, &address)
+        .with_context(|| format!("Failed to bind socket {}", path.display()))?;
+    net::listen(&fd, LISTEN_BACKLOG)
+        .with_context(|| format!("Failed to listen on socket {}", path.display()))?;
 
     Ok(fd)
 }
 
-/// Pre-binds sockets for every named service and returns the successful descriptors.
-pub(crate) fn pre_bind_all<'a>(
-    services_dir: &Path,
-    names: impl IntoIterator<Item = &'a str>,
-) -> HashMap<String, OwnedFd> {
-    let mut fds = HashMap::new();
-    for name in names {
-        match pre_bind(&path(services_dir, name)) {
-            Ok(fd) => {
-                fds.insert(name.to_owned(), fd);
-            }
-            Err(error) => kmsg::warn!("Failed to pre-bind socket for {name}: {error}"),
-        }
-    }
+fn set_mode(path: &Path, mode: u32) -> Result<()> {
+    std::fs::set_permissions(path, Permissions::from_mode(mode))
+        .with_context(|| format!("Failed to set mode {mode:04o} on socket {}", path.display()))?;
 
-    fds
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn path_places_the_socket_in_the_services_directory() {
-        // ARRANGE
-        let dir = Path::new("/run/services");
+    fn declaration(name: &str, path: &Path) -> SocketDeclaration {
+        SocketDeclaration {
+            name: name.to_owned(),
+            path: path.to_path_buf(),
+            mode: None,
+            directory_mode: None,
+        }
+    }
 
-        // ACT
-        let socket_path = path(dir, "apid");
-
-        // ASSERT
-        assert_eq!(socket_path, dir.join("apid.sock"));
+    fn mode_of(path: &Path) -> u32 {
+        std::fs::symlink_metadata(path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o7777
     }
 
     #[test]
-    fn pre_bind_creates_a_listening_socket() {
+    fn bind_creates_a_listening_socket_with_default_modes() {
         // ARRANGE
         let dir = tempfile::tempdir().expect("tempdir");
-        let socket_path = path(dir.path(), "svc");
+        let path = dir.path().join("nested/api.sock");
 
         // ACT
-        let fd = pre_bind(&socket_path).expect("pre-bind succeeds");
+        let bound = bind(declaration("api", &path)).expect("bind succeeds");
 
         // ASSERT
-        assert!(socket_path.exists(), "socket file should exist");
-        drop(fd);
+        assert_eq!(bound.name, "api");
+        assert_eq!(bound.path, path);
+        assert_eq!(mode_of(&path), 0o666);
+        assert_eq!(mode_of(path.parent().unwrap()), 0o755);
     }
 
     #[test]
-    fn pre_bind_all_returns_successful_sockets_only() {
+    fn bind_applies_explicit_socket_and_directory_modes() {
         // ARRANGE
         let dir = tempfile::tempdir().expect("tempdir");
-        let names = ["good", "bad/name"];
+        let path = dir.path().join("private/api.sock");
+        let mut declaration = declaration("api", &path);
+        declaration.mode = Some("0600".to_owned());
+        declaration.directory_mode = Some("0700".to_owned());
 
         // ACT
-        let fds = pre_bind_all(dir.path(), names);
+        let bound = bind(declaration).expect("bind succeeds");
 
         // ASSERT
-        assert!(fds.contains_key("good"));
-        assert!(!fds.contains_key("bad/name"));
+        assert_eq!(mode_of(&path), 0o600);
+        assert_eq!(mode_of(path.parent().unwrap()), 0o700);
+        drop(bound);
+    }
+
+    #[test]
+    fn bind_keeps_existing_directory_mode() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let parent = dir.path().join("existing");
+        std::fs::create_dir_all(&parent).unwrap();
+        std::fs::set_permissions(&parent, Permissions::from_mode(0o750)).unwrap();
+        let path = parent.join("api.sock");
+        let mut declaration = declaration("api", &path);
+        declaration.directory_mode = Some("0700".to_owned());
+
+        // ACT
+        let bound = bind(declaration).expect("bind succeeds");
+
+        // ASSERT
+        assert_eq!(mode_of(&parent), 0o750);
+        drop(bound);
+    }
+
+    #[test]
+    fn bind_replaces_a_stale_socket() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("api.sock");
+        let first = bind(declaration("api", &path)).expect("first bind");
+        drop(first);
+
+        // ACT
+        let second = bind(declaration("api", &path)).expect("second bind succeeds");
+
+        // ASSERT
+        assert!(path.exists());
+        drop(second);
+    }
+
+    #[test]
+    fn bind_refuses_to_remove_a_regular_file() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("api.sock");
+        std::fs::write(&path, b"keep").unwrap();
+
+        // ACT
+        let error = bind(declaration("api", &path)).expect_err("regular file must be refused");
+
+        // ASSERT
+        assert!(
+            error.to_string().contains("not a UNIX socket"),
+            "unexpected error: {error}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn bind_refuses_to_remove_a_symlink() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"keep").unwrap();
+        let path = dir.path().join("api.sock");
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        // ACT
+        let error = bind(declaration("api", &path)).expect_err("symlink must be refused");
+
+        // ASSERT
+        assert!(
+            error.to_string().contains("not a UNIX socket"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn bind_refuses_to_remove_a_directory() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("api.sock");
+        std::fs::create_dir_all(&path).unwrap();
+
+        // ACT
+        let error = bind(declaration("api", &path)).expect_err("directory must be refused");
+
+        // ASSERT
+        assert!(
+            error.to_string().contains("not a UNIX socket"),
+            "unexpected error: {error}"
+        );
+        assert!(path.is_dir());
+    }
+
+    #[test]
+    fn bind_errors_when_parent_is_not_a_directory() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let parent = dir.path().join("file");
+        std::fs::write(&parent, b"keep").unwrap();
+        let path = parent.join("api.sock");
+
+        // ACT
+        let error = bind(declaration("api", &path)).expect_err("bind must fail");
+
+        // ASSERT
+        assert_ne!(error.to_string(), "");
+        assert!(parent.is_file());
     }
 }

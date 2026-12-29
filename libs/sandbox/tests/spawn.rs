@@ -2,13 +2,16 @@
 
 #![cfg(feature = "spawn")]
 
+extern crate alloc;
+
 mod common;
 
 #[cfg(test)]
 mod tests {
+    use alloc::ffi::CString;
     use core::ffi::c_int;
     use std::io::Read as _;
-    use std::os::fd::AsFd as _;
+    use std::os::fd::{AsFd as _, AsRawFd as _};
     use std::os::unix::process::ExitStatusExt as _;
 
     use sandbox::error::{Mechanism, Result, SandboxError};
@@ -108,6 +111,41 @@ mod tests {
         // ASSERT
         assert_eq!(status.code(), Some(0_i32));
         assert_eq!(output, "passed");
+    }
+
+    #[test]
+    fn swapped_passed_descriptors_keep_their_own_sources() {
+        // ARRANGE
+        let policy = identity();
+        let (mut first_reader, first_writer) = std::io::pipe().unwrap();
+        let (mut second_reader, second_writer) = std::io::pipe().unwrap();
+        let first = first_writer.as_raw_fd();
+        let second = second_writer.as_raw_fd();
+        let pass = [
+            (first_writer.as_fd(), second),
+            (second_writer.as_fd(), first),
+        ];
+        let script =
+            CString::new(format!("printf first >&{second}; printf second >&{first}")).unwrap();
+        let argv = [c"/bin/sh", c"-c", script.as_c_str()];
+        let mut first_output = String::new();
+        let mut second_output = String::new();
+
+        // ACT
+        let status = {
+            let cmd = Cmd::new(c"/bin/sh", &argv, &[]).pass(&pass);
+            let child = spawn_under(&policy, &cmd).unwrap();
+            child.wait().unwrap()
+        };
+        drop(first_writer);
+        drop(second_writer);
+        first_reader.read_to_string(&mut first_output).unwrap();
+        second_reader.read_to_string(&mut second_output).unwrap();
+
+        // ASSERT
+        assert_eq!(status.code(), Some(0_i32));
+        assert_eq!(first_output, "first");
+        assert_eq!(second_output, "second");
     }
 
     #[test]

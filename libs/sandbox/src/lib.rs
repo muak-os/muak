@@ -11,6 +11,8 @@ pub mod error;
 pub mod limits;
 pub mod mount;
 pub mod namespace;
+#[cfg(feature = "spawn")]
+pub(crate) mod pass;
 pub mod policy;
 pub mod probe;
 pub mod resolve;

@@ -2,9 +2,7 @@
 
 use alloc::ffi::CString;
 use core::ffi::CStr;
-use std::ffi::{OsStr, OsString};
-use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd, RawFd};
-use std::os::unix::ffi::OsStringExt as _;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::path::Path;
 
 use anyhow::{Context as _, Error, Result, bail};
@@ -13,9 +11,9 @@ use sandbox::cgroup::v2::Tree;
 use sandbox::spawn::{self, Cmd};
 use sandbox::{cgroup, probe};
 
+use crate::activation::{self, Activation};
 use crate::confinement::Sandbox;
-
-const LISTENER_FD: RawFd = 3;
+use crate::socket::BoundSocket;
 
 /// Output file descriptors produced by spawning a service.
 pub(crate) struct SpawnResult {
@@ -29,7 +27,7 @@ pub(crate) struct Target<'a> {
     pub(crate) name: &'a str,
     pub(crate) command: &'a str,
     pub(crate) sandbox: Option<&'a Sandbox>,
-    pub(crate) listener_fd: Option<&'a OwnedFd>,
+    pub(crate) sockets: &'a [BoundSocket],
 }
 
 /// Spawns real OS processes under the policy of the service file.
@@ -68,21 +66,25 @@ impl Spawner {
             std::io::pipe().context("Failed to create the stdout pipe")?;
         let (stderr_reader, stderr_writer) =
             std::io::pipe().context("Failed to create the stderr pipe")?;
-        let listener = listener_pass(target.listener_fd);
-        let pass: &[(BorrowedFd<'_>, RawFd)] = listener.as_slice();
+        let pass = activation::pass(target.sockets)?;
 
         let tree = Tree::claim(Path::new(crate::cgroup::ROOT), name, &cgroup_limits)
             .with_context(|| format!("Failed to create the cgroup of {name}"))?;
 
         let child = (|| {
             let (exe, argv) = command_line(&tokens)?;
-            let envp = environment()?;
+            let mut pid_buffer = [0_u8; activation::PID_BUFFER_LEN];
+            let Activation { env, pid_env } = activation::build(target.sockets, &mut pid_buffer)?;
             let argv: Vec<&CStr> = argv.iter().map(CString::as_c_str).collect();
-            let envp: Vec<&CStr> = envp.iter().map(CString::as_c_str).collect();
+            let envp: Vec<&CStr> = env.iter().map(CString::as_c_str).collect();
             let cmd = Cmd::new(&exe, &argv, &envp)
                 .stdout(stdout_writer.as_fd())
                 .stderr(stderr_writer.as_fd())
-                .pass(pass);
+                .pass(&pass);
+            let cmd = match pid_env {
+                Some(pid_env) => cmd.pid_env(pid_env).context("Failed to set LISTEN_PID")?,
+                None => cmd,
+            };
             let cgroup = tree
                 .fd()
                 .with_context(|| format!("Failed to open the cgroup of {name}"))?;
@@ -132,31 +134,8 @@ fn cstrings(bytes: &[&[u8]]) -> Result<Vec<CString>> {
     bytes.iter().map(|item| cstring(item)).collect()
 }
 
-fn environment() -> Result<Vec<CString>> {
-    environment_from(std::env::vars_os())
-}
-
-fn environment_from(vars: impl Iterator<Item = (OsString, OsString)>) -> Result<Vec<CString>> {
-    let entries = vars.map(|(key, value)| {
-        let mut entry = key;
-        entry.push(OsStr::new("="));
-        entry.push(&value);
-        entry.into_vec()
-    });
-    let entries: Vec<_> = entries.collect();
-    let entries: Vec<&[u8]> = entries.iter().map(Vec::as_slice).collect();
-
-    cstrings(&entries)
-}
-
-fn listener_pass(fd: Option<&OwnedFd>) -> Option<(BorrowedFd<'_>, RawFd)> {
-    fd.map(|fd| (fd.as_fd(), LISTENER_FD))
-}
-
 #[cfg(test)]
 mod tests {
-    use std::os::fd::AsRawFd as _;
-
     use super::*;
     use crate::loader::Definition;
 
@@ -173,7 +152,7 @@ mod tests {
             name: &service.name,
             command: &service.command,
             sandbox: service.sandbox.as_ref(),
-            listener_fd: None,
+            sockets: &[],
         }
     }
 
@@ -192,37 +171,6 @@ mod tests {
             .map(|item| item.to_str().expect("utf8 argument"))
             .collect();
         assert_eq!(argv, ["/sbin/apid", "--maintenance", "false"]);
-    }
-
-    #[test]
-    fn environment_formats_entries_with_equals() {
-        // ARRANGE
-        let vars = [(OsString::from("KEY"), OsString::from("value"))];
-
-        // ACT
-        let entries = environment_from(vars.into_iter()).expect("environment");
-
-        // ASSERT
-        let rendered: Vec<_> = entries
-            .iter()
-            .map(|entry| entry.to_str().expect("utf8 environment entry"))
-            .collect();
-        assert_eq!(rendered, ["KEY=value"]);
-    }
-
-    #[test]
-    fn listener_is_passed_at_descriptor_three() {
-        // ARRANGE
-        let file = std::fs::File::open("/dev/null").expect("open /dev/null");
-        let fd = OwnedFd::from(file);
-
-        // ACT
-        let pass = listener_pass(Some(&fd)).expect("listener is passed");
-
-        // ASSERT
-        assert_eq!(pass.0.as_raw_fd(), fd.as_raw_fd());
-        assert_eq!(pass.1, 3_i32);
-        assert!(listener_pass(None).is_none());
     }
 
     #[test]

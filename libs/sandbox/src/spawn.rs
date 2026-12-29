@@ -9,12 +9,12 @@ use std::process::ExitStatus;
 
 use rustix::io::Errno as SysErrno;
 
-use crate::child;
 use crate::environment::{self, PidEnv};
 use crate::error::{Errno, Mechanism, Result, SandboxError};
 use crate::resolve::Resolved;
 use crate::stage::Stage;
 use crate::sys::linux::spawn;
+use crate::{child, pass};
 
 /// Process identifier of a spawned child.
 pub type Pid = rustix::process::Pid;
@@ -157,6 +157,7 @@ pub fn run(
     let envp = pointers(cmd.envp, cmd.pid_env.as_ref().map(PidEnv::as_ptr));
     let program = cmd.program.as_ptr();
     let files = [raw(cmd.stdin), raw(cmd.stdout), raw(cmd.stderr)];
+    let pass = pass::prepare(cmd.pass, files)?;
 
     let cloned = spawn::clone3(cgroup).map_err(SandboxError::Io)?;
     let (pid, pidfd) = match cloned {
@@ -171,7 +172,7 @@ pub fn run(
                     pid_env: cmd.pid_env.as_ref(),
                 },
                 files,
-                cmd.pass,
+                pass.entries(),
                 write.as_fd(),
             )
         },
