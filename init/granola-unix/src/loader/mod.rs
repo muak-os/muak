@@ -1,5 +1,7 @@
 //! Loads service definitions from files on disk.
 
+mod scan;
+
 use core::iter::Peekable;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -9,7 +11,7 @@ use sandbox::probe;
 use serde::Deserialize;
 
 use crate::confinement::Sandbox;
-use crate::socket::{self, Declaration};
+use crate::socket::Declaration;
 
 const SERVICES_DIR: &str = "/etc/services";
 
@@ -31,70 +33,6 @@ pub(crate) struct Loaded {
     pub(crate) services: Vec<granola_supervisor::service::Service>,
     pub(crate) sandboxes: HashMap<String, Sandbox>,
     pub(crate) sockets: HashMap<String, Vec<Declaration>>,
-}
-
-/// Reads all service files in `dir` and returns their parsed contents.
-pub(crate) fn scan_services(dir: &Path, caps: probe::Capabilities) -> Result<Vec<Definition>> {
-    let mut files = Vec::new();
-    let read_dir =
-        std::fs::read_dir(dir).with_context(|| format!("Failed to read dir: {}", dir.display()))?;
-    for entry in read_dir {
-        let entry = entry.with_context(|| "Failed to read directory entry")?;
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("service") {
-            continue;
-        }
-        if let Some(svc) = read_service_file(&path, caps)? {
-            files.push(svc);
-        }
-    }
-    socket::validate_unique_paths(
-        files
-            .iter()
-            .map(|svc| (svc.name.as_str(), svc.socket.as_slice())),
-    )?;
-
-    Ok(files)
-}
-
-fn read_service_file(path: &Path, caps: probe::Capabilities) -> Result<Option<Definition>> {
-    let Some(content) = std::fs::read_to_string(path)
-        .inspect_err(|error| {
-            kmsg::warn!("Failed to read service file {}: {error}", path.display());
-        })
-        .ok()
-    else {
-        return Ok(None);
-    };
-    let Some(svc) = toml::from_str::<Definition>(&content)
-        .inspect_err(|error| {
-            kmsg::warn!("Malformed service file {}: {error}", path.display());
-        })
-        .ok()
-    else {
-        return Ok(None);
-    };
-    if let Err(error) = validate(&svc, caps) {
-        kmsg::error!("Refusing service {}: {error:#}", svc.name);
-        return Ok(None);
-    }
-    socket::validate(&svc.name, &svc.socket)
-        .with_context(|| format!("Invalid socket declaration in service `{}`", svc.name))?;
-
-    Ok(Some(svc))
-}
-
-fn validate(service: &Definition, caps: probe::Capabilities) -> Result<()> {
-    let sandbox = service
-        .sandbox
-        .as_ref()
-        .context("missing [sandbox] table")?;
-    let policy = sandbox.policy().context("invalid [sandbox] table")?;
-    policy
-        .resolve(&caps)
-        .context("[sandbox] policy cannot be honoured on this machine")?;
-
-    Ok(())
 }
 
 /// Substitutes `$VAR` patterns in `text` using `env`.
@@ -203,7 +141,7 @@ pub(crate) fn prepare(
 pub(crate) fn load(env: &HashMap<String, String>) -> Result<Loaded> {
     let caps = probe::current();
     let defs =
-        scan_services(Path::new(SERVICES_DIR), caps).context("Failed to scan service files")?;
+        scan::services(Path::new(SERVICES_DIR), caps).context("Failed to scan service files")?;
     let prepared = prepare(defs, env)?;
 
     let mut services = Vec::with_capacity(prepared.len());
@@ -234,7 +172,9 @@ mod tests {
 
     use sandbox::cgroup;
 
+    use super::scan::{services, validate};
     use super::*;
+    use crate::socket;
 
     const UNSANDBOXED: &str = r#"
 [sandbox]
@@ -353,7 +293,7 @@ profile = "none"
     }
 
     #[test]
-    fn scan_services_reads_files() {
+    fn services_reads_files() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
         let content = format!(
@@ -366,7 +306,7 @@ depends_on = []
         std::fs::write(dir.path().join("ignored.txt"), "noise").unwrap();
 
         // ACT
-        let svcs = scan_services(dir.path(), caps()).unwrap();
+        let svcs = services(dir.path(), caps()).unwrap();
 
         // ASSERT
         assert_eq!(svcs.len(), 1);
@@ -374,7 +314,7 @@ depends_on = []
     }
 
     #[test]
-    fn scan_services_skips_malformed_file() {
+    fn services_skips_malformed_file() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
         let valid = format!(
@@ -387,7 +327,7 @@ depends_on = []
         std::fs::write(dir.path().join("bad.service"), "not valid ][[[").unwrap();
 
         // ACT
-        let svcs = scan_services(dir.path(), caps()).unwrap();
+        let svcs = services(dir.path(), caps()).unwrap();
 
         // ASSERT
         assert_eq!(svcs.len(), 1);
@@ -395,7 +335,7 @@ depends_on = []
     }
 
     #[test]
-    fn scan_services_skips_service_without_sandbox_table() {
+    fn services_skips_service_without_sandbox_table() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
         let bare = r#"name = "bare"
@@ -405,7 +345,7 @@ depends_on = []
         std::fs::write(dir.path().join("bare.service"), bare).unwrap();
 
         // ACT
-        let svcs = scan_services(dir.path(), caps()).unwrap();
+        let svcs = services(dir.path(), caps()).unwrap();
 
         // ASSERT
         assert!(svcs.is_empty(), "an unsandboxed service must be refused");
@@ -482,10 +422,17 @@ capabilities = ["chown", "chownn"]
     }
 
     #[test]
-    fn scan_services_rejects_socket_declaration_with_invalid_path() {
+    fn services_skips_service_with_invalid_socket_declaration() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        let content = format!(
+        let good = format!(
+            r#"name = "good"
+command = "/bin/good"
+depends_on = []
+{UNSANDBOXED}"#
+        );
+        std::fs::write(dir.path().join("good.service"), good).unwrap();
+        let bad = format!(
             r#"name = "badsock"
 command = "/bin/badsock"
 depends_on = []
@@ -495,23 +442,25 @@ name = "api"
 path = "relative.sock"
 "#
         );
-        std::fs::write(dir.path().join("badsock.service"), content).unwrap();
+        std::fs::write(dir.path().join("badsock.service"), bad).unwrap();
 
         // ACT
-        let error = scan_services(dir.path(), caps()).unwrap_err();
+        let svcs = services(dir.path(), caps()).unwrap();
 
         // ASSERT
-        assert!(
-            format!("{error:#}").contains("absolute"),
-            "unexpected error: {error:#}"
-        );
+        assert_eq!(svcs.len(), 1);
+        assert_eq!(svcs.first().map(|svc| svc.name.as_str()), Some("good"));
     }
 
     #[test]
-    fn scan_services_rejects_duplicate_socket_path_across_services() {
+    fn services_rejects_all_services_sharing_a_socket_path() {
         // ARRANGE
         let dir = tempfile::tempdir().unwrap();
-        for name in ["first", "second"] {
+        for (name, path) in [
+            ("first", "/run/services/shared.sock"),
+            ("second", "/run/services/shared.sock"),
+            ("other", "/run/services/other.sock"),
+        ] {
             let content = format!(
                 r#"name = "{name}"
 command = "/bin/{name}"
@@ -519,25 +468,40 @@ depends_on = []
 {UNSANDBOXED}
 [[socket]]
 name = "api"
-path = "/run/services/shared.sock"
+path = "{path}"
 "#
             );
             std::fs::write(dir.path().join(format!("{name}.service")), content).unwrap();
         }
 
         // ACT
-        let error = scan_services(dir.path(), caps()).unwrap_err();
+        let svcs = services(dir.path(), caps()).unwrap();
 
         // ASSERT
-        let message = format!("{error:#}");
-        assert!(
-            message.contains("first"),
-            "missing first service: {message}"
-        );
-        assert!(
-            message.contains("second"),
-            "missing second service: {message}"
-        );
+        assert_eq!(svcs.len(), 1);
+        assert_eq!(svcs.first().map(|svc| svc.name.as_str()), Some("other"));
+    }
+
+    #[test]
+    fn services_orders_services_by_file_path() {
+        // ARRANGE
+        let dir = tempfile::tempdir().unwrap();
+        for (file, name) in [("z.service", "zeta"), ("a.service", "alpha")] {
+            let content = format!(
+                r#"name = "{name}"
+command = "/bin/{name}"
+depends_on = []
+{UNSANDBOXED}"#
+            );
+            std::fs::write(dir.path().join(file), content).unwrap();
+        }
+
+        // ACT
+        let svcs = services(dir.path(), caps()).unwrap();
+
+        // ASSERT
+        let names: Vec<_> = svcs.iter().map(|svc| svc.name.as_str()).collect();
+        assert_eq!(names, vec!["alpha", "zeta"]);
     }
 
     #[test]

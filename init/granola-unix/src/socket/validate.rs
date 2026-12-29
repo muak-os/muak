@@ -13,6 +13,12 @@ const MAX_SOCKET_PATH_LEN: usize = 107;
 const SERVICES_DIR: &str = "/run/services";
 const RESERVED_FILE_NAMES: [&str; 2] = ["granola.sock", "granola-notify.sock"];
 
+/// A socket path claimed by more than one service.
+pub(crate) struct Conflict<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) services: Vec<&'a str>,
+}
+
 /// Validates the socket declarations of one service.
 pub(crate) fn validate(service: &str, declarations: &[Declaration]) -> Result<()> {
     let mut names = HashSet::new();
@@ -40,20 +46,6 @@ pub(crate) fn validate(service: &str, declarations: &[Declaration]) -> Result<()
     Ok(())
 }
 
-/// Rejects the same socket path being declared by more than one service.
-pub(crate) fn validate_unique_paths<'a>(
-    services: impl IntoIterator<Item = (&'a str, &'a [Declaration])>,
-) -> Result<()> {
-    let mut owners: HashMap<&Path, &str> = HashMap::new();
-    for (service, declarations) in services {
-        for declaration in declarations {
-            claim_path(&mut owners, service, declaration)?;
-        }
-    }
-
-    Ok(())
-}
-
 /// Rejects socket declarations that target reserved granola paths inside `services_dir`.
 pub(crate) fn validate_reserved<'a>(
     services_dir: &Path,
@@ -66,20 +58,29 @@ pub(crate) fn validate_reserved<'a>(
     Ok(())
 }
 
-fn claim_path<'a>(
-    owners: &mut HashMap<&'a Path, &'a str>,
-    service: &'a str,
-    declaration: &'a Declaration,
-) -> Result<()> {
-    path(service, declaration)?;
-    let path = declaration.path.as_path();
-    let Some(previous) = owners.insert(path, service) else {
-        return Ok(());
-    };
-    bail!(
-        "socket path `{}` is declared by both `{previous}` and `{service}`",
-        path.display()
-    );
+/// Finds socket paths claimed by more than one service, with every owner.
+pub(crate) fn conflicts<'a>(
+    services: impl IntoIterator<Item = (&'a str, &'a [Declaration])>,
+) -> Vec<Conflict<'a>> {
+    let mut owners: HashMap<&'a Path, Vec<&'a str>> = HashMap::new();
+    for (service, declarations) in services {
+        for declaration in declarations {
+            owners
+                .entry(declaration.path.as_path())
+                .or_default()
+                .push(service);
+        }
+    }
+    let mut conflicts: Vec<_> = owners
+        .into_iter()
+        .filter_map(|(path, mut services)| {
+            services.sort_unstable();
+            services.dedup();
+            (services.len() > 1).then_some(Conflict { path, services })
+        })
+        .collect();
+    conflicts.sort_by_key(|conflict| conflict.path);
+    conflicts
 }
 
 fn name(service: &str, name: &str) -> Result<()> {
@@ -369,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_duplicate_socket_path_across_services_naming_both() {
+    fn reports_duplicate_socket_path_across_services_naming_both() {
         // ARRANGE
         let services = [
             (
@@ -380,23 +381,19 @@ mod tests {
                 "workloadd",
                 vec![declaration("api", "/run/services/shared.sock")],
             ),
+            (
+                "other",
+                vec![declaration("api", "/run/services/other.sock")],
+            ),
         ];
 
         // ACT
-        let error =
-            validate_unique_paths(services.iter().map(|entry| (entry.0, entry.1.as_slice())))
-                .unwrap_err();
+        let conflicts = conflicts(services.iter().map(|entry| (entry.0, entry.1.as_slice())));
 
         // ASSERT
-        let message = error.to_string();
-        assert!(
-            message.contains("provisiond"),
-            "missing first service: {message}"
-        );
-        assert!(
-            message.contains("workloadd"),
-            "missing second service: {message}"
-        );
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].path, Path::new("/run/services/shared.sock"));
+        assert_eq!(conflicts[0].services, vec!["provisiond", "workloadd"]);
     }
 
     #[test]
@@ -449,32 +446,6 @@ mod tests {
                 "unexpected error for {path}: {error}"
             );
         }
-    }
-
-    #[test]
-    fn rejects_non_canonical_duplicate_path_spellings() {
-        // ARRANGE
-        let services = [
-            (
-                "provisiond",
-                vec![declaration("api", "/run/services/shared.sock")],
-            ),
-            (
-                "workloadd",
-                vec![declaration("api", "/run/services/./shared.sock")],
-            ),
-        ];
-
-        // ACT
-        let error =
-            validate_unique_paths(services.iter().map(|entry| (entry.0, entry.1.as_slice())))
-                .unwrap_err();
-
-        // ASSERT
-        assert!(
-            error.to_string().contains("canonical"),
-            "unexpected error: {error}"
-        );
     }
 
     #[test]

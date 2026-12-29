@@ -22,12 +22,18 @@ pub(crate) struct Bound {
 
 /// Binds and listens on the socket described by `declaration`.
 pub(crate) fn bind(declaration: Declaration) -> Result<Bound> {
-    let (mode, directory_mode) = declaration.modes()?;
+    let (mode, directory_mode) = declaration
+        .modes()
+        .with_context(|| format!("socket path {}", declaration.path.display()))?;
     let Declaration { name, path, .. } = declaration;
     create_parent(&path, directory_mode)?;
     remove_stale(&path)?;
     let fd = listen(&path)?;
-    set_mode(&path, mode)?;
+    if let Err(error) = set_mode(&path, mode) {
+        drop(fd);
+        remove_created(&path);
+        return Err(error);
+    }
 
     Ok(Bound { name, path, fd })
 }
@@ -111,10 +117,23 @@ fn listen(path: &Path) -> Result<OwnedFd> {
     let address = SocketAddrUnix::new(path).context("Failed to build socket address")?;
     net::bind(&fd, &address)
         .with_context(|| format!("Failed to bind socket {}", path.display()))?;
-    net::listen(&fd, LISTEN_BACKLOG)
-        .with_context(|| format!("Failed to listen on socket {}", path.display()))?;
+    if let Err(error) = net::listen(&fd, LISTEN_BACKLOG)
+        .with_context(|| format!("Failed to listen on socket {}", path.display()))
+    {
+        drop(fd);
+        remove_created(path);
+        return Err(error);
+    }
 
     Ok(fd)
+}
+
+pub(crate) fn remove_created(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        kmsg::warn!("Failed to remove socket {}: {error}", path.display());
+    }
 }
 
 fn set_mode(path: &Path, mode: u32) -> Result<()> {

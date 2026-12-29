@@ -4,6 +4,6 @@ mod bind;
 mod parse;
 mod validate;
 
-pub(crate) use bind::{Bound, bind};
+pub(crate) use bind::{Bound, bind, remove_created};
 pub(crate) use parse::Declaration;
-pub(crate) use validate::{validate, validate_reserved, validate_unique_paths};
+pub(crate) use validate::{Conflict, conflicts, validate, validate_reserved};
