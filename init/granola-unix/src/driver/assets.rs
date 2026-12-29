@@ -6,7 +6,9 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 
 use crate::confinement::Sandbox;
-use crate::socket::{self, Bound, Declaration};
+use crate::socket::bind::{self, Bound};
+use crate::socket::parse::Declaration;
+use crate::socket::validate;
 
 #[derive(Debug)]
 pub(super) struct Assets {
@@ -36,7 +38,8 @@ pub(super) fn bind<'a>(
         }
         let sandbox = sandboxes.remove(name);
         let declared = declarations.remove(name).unwrap_or_default();
-        if let Err(error) = socket::validate_reserved(services_dir, [(name, declared.as_slice())]) {
+        if let Err(error) = validate::validate_reserved(services_dir, [(name, declared.as_slice())])
+        {
             kmsg::error!("Refusing service `{name}`: {error:#}");
             failed.push(name.to_owned());
             continue;
@@ -58,7 +61,7 @@ pub(super) fn bind<'a>(
 fn bind_declared(service: &str, declarations: Vec<Declaration>) -> Result<Vec<Bound>> {
     let mut sockets = Vec::with_capacity(declarations.len());
     for declaration in declarations {
-        let socket = match socket::bind(declaration)
+        let socket = match bind::bind(declaration)
             .with_context(|| format!("Failed to bind socket for service `{service}`"))
         {
             Ok(socket) => socket,
@@ -84,7 +87,7 @@ pub(super) fn cleanup_assets(assets: HashMap<String, Assets>) {
 
 fn cleanup(sockets: impl IntoIterator<Item = Bound>) {
     for socket in sockets {
-        socket::remove_created(&socket.path);
+        bind::remove_created(&socket.path);
     }
 }
 

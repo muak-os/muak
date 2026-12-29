@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use sandbox::probe;
 
 use super::Definition;
-use crate::socket::{self, Conflict};
+use crate::socket::validate::{self, Conflict};
 
 pub(super) fn services(dir: &Path, caps: probe::Capabilities) -> Result<Vec<Definition>> {
     let read_dir =
@@ -60,7 +60,7 @@ fn read_service_file(path: &Path, caps: probe::Capabilities) -> Option<Definitio
         kmsg::error!("Refusing service {}: {error:#}", svc.name);
         return None;
     }
-    if let Err(error) = socket::validate(&svc.name, &svc.socket) {
+    if let Err(error) = validate::validate(&svc.name, &svc.socket) {
         kmsg::error!(
             "Refusing service {}: invalid socket declaration: {error:#}",
             svc.name
@@ -73,7 +73,7 @@ fn read_service_file(path: &Path, caps: probe::Capabilities) -> Option<Definitio
 
 fn reject_duplicate_paths(files: &mut Vec<Definition>) {
     let rejected: HashSet<String> = {
-        let conflicts: Vec<Conflict<'_>> = socket::conflicts(
+        let conflicts: Vec<Conflict<'_>> = validate::conflicts(
             files
                 .iter()
                 .map(|svc| (svc.name.as_str(), svc.socket.as_slice())),

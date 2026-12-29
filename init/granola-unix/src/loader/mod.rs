@@ -11,7 +11,7 @@ use sandbox::probe;
 use serde::Deserialize;
 
 use crate::confinement::Sandbox;
-use crate::socket::Declaration;
+use crate::socket::parse::Declaration;
 
 const SERVICES_DIR: &str = "/etc/services";
 
@@ -174,7 +174,7 @@ mod tests {
 
     use super::scan::{services, validate};
     use super::*;
-    use crate::socket;
+    use crate::socket::validate;
 
     const UNSANDBOXED: &str = r#"
 [sandbox]
@@ -515,7 +515,7 @@ depends_on = []
             .filter_map(|path| {
                 let content = std::fs::read_to_string(&path).unwrap();
                 let service = toml::from_str::<Definition>(&content).unwrap();
-                socket::validate(&service.name, &service.socket).unwrap();
+                validate::validate(&service.name, &service.socket).unwrap();
                 (!service.socket.is_empty()).then_some((service.name, service.socket))
             })
             .collect();

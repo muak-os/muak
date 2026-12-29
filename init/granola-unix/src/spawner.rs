@@ -11,9 +11,9 @@ use sandbox::cgroup::v2::Tree;
 use sandbox::spawn::{self, Cmd};
 use sandbox::{cgroup, probe};
 
-use crate::activation::{self, Activation};
 use crate::confinement::Sandbox;
-use crate::socket::Bound;
+use crate::socket::activation::{self, Activation};
+use crate::socket::bind::Bound;
 
 /// Output file descriptors produced by spawning a service.
 pub(crate) struct SpawnResult {

@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use anyhow::{Context as _, Result};
 use sandbox::environment::PidEnv;
 
-use crate::socket::Bound;
+use crate::socket::bind::Bound;
 
 const FIRST_LISTEN_FD: RawFd = 3;
 const RESERVED_NAMES: [&str; 3] = ["LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"];
@@ -116,7 +116,8 @@ mod tests {
     use sandbox::spawn::{self, Cmd};
 
     use super::*;
-    use crate::socket::{self, Bound, Declaration};
+    use crate::socket::bind::{self, Bound};
+    use crate::socket::parse::Declaration;
 
     fn bound(name: &str) -> Bound {
         let file = std::fs::File::open("/dev/null").expect("open /dev/null");
@@ -284,8 +285,8 @@ mod tests {
         // ARRANGE
         let dir = tempfile::tempdir().expect("tempdir");
         let sockets = [
-            socket::bind(declaration(&dir.path().join("api.sock"))).expect("api bind"),
-            socket::bind(Declaration {
+            bind::bind(declaration(&dir.path().join("api.sock"))).expect("api bind"),
+            bind::bind(Declaration {
                 name: "admin".to_owned(),
                 path: dir.path().join("admin.sock"),
                 mode: None,

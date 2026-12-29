@@ -19,7 +19,7 @@ use tokio::sync::watch;
 use crate::logger::LogWriter;
 use crate::notify::Listener;
 use crate::reaper::{ChildExit, Reaper};
-use crate::socket::Bound;
+use crate::socket::bind::Bound;
 use crate::spawner::{Spawner, Target};
 use crate::{cgroup, loader, logger, status};
 
@@ -242,7 +242,7 @@ mod tests {
 
     use super::*;
     use crate::loader::Loaded;
-    use crate::socket::Declaration;
+    use crate::socket::parse::Declaration;
 
     fn service(name: &str) -> granola_supervisor::service::Service {
         granola_supervisor::service::Service {

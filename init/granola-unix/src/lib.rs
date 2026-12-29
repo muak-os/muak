@@ -4,7 +4,6 @@
 
 extern crate alloc;
 
-mod activation;
 mod cgroup;
 mod confinement;
 mod driver;
