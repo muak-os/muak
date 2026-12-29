@@ -5,18 +5,17 @@ use std::collections::HashMap;
 use anyhow::{Context as _, Result};
 
 use crate::confinement::Sandbox;
-use crate::socket::{self, BoundSocket};
-use crate::socket_spec::SocketDeclaration;
+use crate::socket::{self, Bound, Declaration};
 
 #[derive(Debug)]
 pub(super) struct Assets {
     pub(super) sandbox: Option<Sandbox>,
-    pub(super) sockets: Vec<BoundSocket>,
+    pub(super) sockets: Vec<Bound>,
 }
 
 pub(super) fn bind<'a>(
     sandboxes: &mut HashMap<String, Sandbox>,
-    declarations: &mut HashMap<String, Vec<SocketDeclaration>>,
+    declarations: &mut HashMap<String, Vec<Declaration>>,
     names: impl Iterator<Item = &'a str>,
 ) -> Result<HashMap<String, Assets>> {
     let mut assets = HashMap::new();
@@ -30,7 +29,7 @@ pub(super) fn bind<'a>(
     Ok(assets)
 }
 
-fn bind_declared(service: &str, declarations: Vec<SocketDeclaration>) -> Result<Vec<BoundSocket>> {
+fn bind_declared(service: &str, declarations: Vec<Declaration>) -> Result<Vec<Bound>> {
     let mut sockets = Vec::with_capacity(declarations.len());
     for declaration in declarations {
         let socket = socket::bind(declaration)
@@ -52,8 +51,8 @@ mod tests {
 
     use super::*;
 
-    fn declaration(path: PathBuf) -> SocketDeclaration {
-        SocketDeclaration {
+    fn declaration(path: PathBuf) -> Declaration {
+        Declaration {
             name: "api".to_owned(),
             path,
             mode: None,

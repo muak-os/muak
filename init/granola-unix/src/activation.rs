@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use anyhow::{Context as _, Result};
 use sandbox::environment::PidEnv;
 
-use crate::socket::BoundSocket;
+use crate::socket::Bound;
 
 const FIRST_LISTEN_FD: RawFd = 3;
 const RESERVED_NAMES: [&str; 3] = ["LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"];
@@ -23,17 +23,14 @@ pub(crate) struct Activation<'a> {
 }
 
 /// Builds the activation environment from granola's own environment.
-pub(crate) fn build<'a>(
-    sockets: &[BoundSocket],
-    pid_buffer: &'a mut [u8],
-) -> Result<Activation<'a>> {
+pub(crate) fn build<'a>(sockets: &[Bound], pid_buffer: &'a mut [u8]) -> Result<Activation<'a>> {
     build_from(std::env::vars_os(), sockets, pid_buffer)
 }
 
 /// Builds the activation environment from `vars` and the service sockets.
 pub(crate) fn build_from<'a>(
     vars: impl Iterator<Item = (OsString, OsString)>,
-    sockets: &[BoundSocket],
+    sockets: &[Bound],
     pid_buffer: &'a mut [u8],
 ) -> Result<Activation<'a>> {
     let mut env = environment_from(vars)?;
@@ -52,7 +49,7 @@ pub(crate) fn build_from<'a>(
 }
 
 /// Maps service sockets to contiguous descriptors starting at three.
-pub(crate) fn pass(sockets: &[BoundSocket]) -> Result<Vec<(BorrowedFd<'_>, RawFd)>> {
+pub(crate) fn pass(sockets: &[Bound]) -> Result<Vec<(BorrowedFd<'_>, RawFd)>> {
     let mut pass = Vec::with_capacity(sockets.len());
     for (index, socket) in sockets.iter().enumerate() {
         let offset = RawFd::try_from(index).context("Too many socket activation descriptors")?;
@@ -93,7 +90,7 @@ fn push_var(env: &mut Vec<CString>, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-fn fd_names(sockets: &[BoundSocket]) -> String {
+fn fd_names(sockets: &[Bound]) -> String {
     let mut names = String::new();
     for (index, socket) in sockets.iter().enumerate() {
         if index > 0 {
@@ -119,20 +116,19 @@ mod tests {
     use sandbox::spawn::{self, Cmd};
 
     use super::*;
-    use crate::socket::{self, BoundSocket};
-    use crate::socket_spec::SocketDeclaration;
+    use crate::socket::{self, Bound, Declaration};
 
-    fn bound(name: &str) -> BoundSocket {
+    fn bound(name: &str) -> Bound {
         let file = std::fs::File::open("/dev/null").expect("open /dev/null");
-        BoundSocket {
+        Bound {
             name: name.to_owned(),
             path: Path::new("/dev/null").to_path_buf(),
             fd: OwnedFd::from(file),
         }
     }
 
-    fn declaration(path: &Path) -> SocketDeclaration {
-        SocketDeclaration {
+    fn declaration(path: &Path) -> Declaration {
+        Declaration {
             name: "api".to_owned(),
             path: path.to_path_buf(),
             mode: None,
@@ -161,7 +157,7 @@ mod tests {
     }
 
     fn run_shell(
-        sockets: &[BoundSocket],
+        sockets: &[Bound],
         vars: impl Iterator<Item = (OsString, OsString)>,
         script: &str,
     ) -> (String, i32, ExitStatus) {
@@ -289,7 +285,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let sockets = [
             socket::bind(declaration(&dir.path().join("api.sock"))).expect("api bind"),
-            socket::bind(SocketDeclaration {
+            socket::bind(Declaration {
                 name: "admin".to_owned(),
                 path: dir.path().join("admin.sock"),
                 mode: None,

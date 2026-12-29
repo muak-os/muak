@@ -1,4 +1,4 @@
-//! Opt-in UNIX socket binding for supervised services.
+//! Binding of declared socket paths before service startup.
 
 use std::fs::Permissions;
 use std::os::fd::OwnedFd;
@@ -8,28 +8,28 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 
-use crate::socket_spec::SocketDeclaration;
+use super::parse::Declaration;
 
 const LISTEN_BACKLOG: i32 = 128;
 
 /// A service socket bound before the supervisor starts.
 #[derive(Debug)]
-pub(crate) struct BoundSocket {
+pub(crate) struct Bound {
     pub(crate) name: String,
     pub(crate) path: PathBuf,
     pub(crate) fd: OwnedFd,
 }
 
 /// Binds and listens on the socket described by `declaration`.
-pub(crate) fn bind(declaration: SocketDeclaration) -> Result<BoundSocket> {
+pub(crate) fn bind(declaration: Declaration) -> Result<Bound> {
     let (mode, directory_mode) = declaration.modes()?;
-    let SocketDeclaration { name, path, .. } = declaration;
+    let Declaration { name, path, .. } = declaration;
     create_parent(&path, directory_mode)?;
     remove_stale(&path)?;
     let fd = listen(&path)?;
     set_mode(&path, mode)?;
 
-    Ok(BoundSocket { name, path, fd })
+    Ok(Bound { name, path, fd })
 }
 
 fn create_parent(path: &Path, mode: u32) -> Result<()> {
@@ -128,8 +128,8 @@ fn set_mode(path: &Path, mode: u32) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn declaration(name: &str, path: &Path) -> SocketDeclaration {
-        SocketDeclaration {
+    fn declaration(name: &str, path: &Path) -> Declaration {
+        Declaration {
             name: name.to_owned(),
             path: path.to_path_buf(),
             mode: None,

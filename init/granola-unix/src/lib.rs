@@ -13,7 +13,6 @@ mod logger;
 mod notify;
 mod reaper;
 mod socket;
-mod socket_spec;
 mod spawner;
 mod status;
 

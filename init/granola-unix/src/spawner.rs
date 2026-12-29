@@ -13,7 +13,7 @@ use sandbox::{cgroup, probe};
 
 use crate::activation::{self, Activation};
 use crate::confinement::Sandbox;
-use crate::socket::BoundSocket;
+use crate::socket::Bound;
 
 /// Output file descriptors produced by spawning a service.
 pub(crate) struct SpawnResult {
@@ -27,7 +27,7 @@ pub(crate) struct Target<'a> {
     pub(crate) name: &'a str,
     pub(crate) command: &'a str,
     pub(crate) sandbox: Option<&'a Sandbox>,
-    pub(crate) sockets: &'a [BoundSocket],
+    pub(crate) sockets: &'a [Bound],
 }
 
 /// Spawns real OS processes under the policy of the service file.

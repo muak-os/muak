@@ -19,9 +19,9 @@ use tokio::sync::watch;
 use crate::logger::LogWriter;
 use crate::notify::Listener;
 use crate::reaper::{ChildExit, Reaper};
-use crate::socket::BoundSocket;
+use crate::socket::Bound;
 use crate::spawner::{Spawner, Target};
-use crate::{cgroup, loader, logger, socket_spec, status};
+use crate::{cgroup, loader, logger, socket, status};
 
 const DEFAULT_SERVICES_DIR: &str = "/run/services";
 
@@ -61,7 +61,7 @@ impl Driver {
             mut sockets,
         } = loaded;
         let supervisor = Supervisor::new(services)?;
-        socket_spec::validate_reserved(
+        socket::validate_reserved(
             services_dir,
             sockets
                 .iter()
@@ -173,7 +173,7 @@ impl Driver {
 
     fn spawn(&mut self, name: &str, command: &str) -> Event {
         let assets = self.assets.get(name);
-        let sockets: &[BoundSocket] = assets.map_or(&[], |assets| assets.sockets.as_slice());
+        let sockets: &[Bound] = assets.map_or(&[], |assets| assets.sockets.as_slice());
         let target = Target {
             name,
             command,
@@ -236,7 +236,7 @@ mod tests {
 
     use super::*;
     use crate::loader::Loaded;
-    use crate::socket_spec::SocketDeclaration;
+    use crate::socket::Declaration;
 
     #[tokio::test]
     async fn empty_exit_batch_publishes_nothing() {
@@ -270,7 +270,7 @@ mod tests {
         let (writer, _reader, actor) = logger::create();
         tokio::spawn(actor.run());
         let (status, _status_rx) = status::channel();
-        let declaration = SocketDeclaration {
+        let declaration = Declaration {
             name: "api".to_owned(),
             path,
             mode: None,
@@ -317,7 +317,7 @@ mod tests {
         let (writer, _reader, actor) = logger::create();
         tokio::spawn(actor.run());
         let (status, _status_rx) = status::channel();
-        let declaration = SocketDeclaration {
+        let declaration = Declaration {
             name: "api".to_owned(),
             path: path.clone(),
             mode: None,

@@ -9,7 +9,7 @@ use sandbox::probe;
 use serde::Deserialize;
 
 use crate::confinement::Sandbox;
-use crate::socket_spec::{self, SocketDeclaration};
+use crate::socket::{self, Declaration};
 
 const SERVICES_DIR: &str = "/etc/services";
 
@@ -23,14 +23,14 @@ pub(crate) struct Definition {
     #[serde(default)]
     pub(crate) sandbox: Option<Sandbox>,
     #[serde(default)]
-    pub(crate) socket: Vec<SocketDeclaration>,
+    pub(crate) socket: Vec<Declaration>,
 }
 
 /// Core service definitions paired with their adapter-owned sandbox and socket tables.
 pub(crate) struct Loaded {
     pub(crate) services: Vec<granola_supervisor::service::Service>,
     pub(crate) sandboxes: HashMap<String, Sandbox>,
-    pub(crate) sockets: HashMap<String, Vec<SocketDeclaration>>,
+    pub(crate) sockets: HashMap<String, Vec<Declaration>>,
 }
 
 /// Reads all service files in `dir` and returns their parsed contents.
@@ -48,7 +48,7 @@ pub(crate) fn scan_services(dir: &Path, caps: probe::Capabilities) -> Result<Vec
             files.push(svc);
         }
     }
-    socket_spec::validate_unique_paths(
+    socket::validate_unique_paths(
         files
             .iter()
             .map(|svc| (svc.name.as_str(), svc.socket.as_slice())),
@@ -78,7 +78,7 @@ fn read_service_file(path: &Path, caps: probe::Capabilities) -> Result<Option<De
         kmsg::error!("Refusing service {}: {error:#}", svc.name);
         return Ok(None);
     }
-    socket_spec::validate(&svc.name, &svc.socket)
+    socket::validate(&svc.name, &svc.socket)
         .with_context(|| format!("Invalid socket declaration in service `{}`", svc.name))?;
 
     Ok(Some(svc))
@@ -551,7 +551,7 @@ path = "/run/services/shared.sock"
             .filter_map(|path| {
                 let content = std::fs::read_to_string(&path).unwrap();
                 let service = toml::from_str::<Definition>(&content).unwrap();
-                socket_spec::validate(&service.name, &service.socket).unwrap();
+                socket::validate(&service.name, &service.socket).unwrap();
                 (!service.socket.is_empty()).then_some((service.name, service.socket))
             })
             .collect();
