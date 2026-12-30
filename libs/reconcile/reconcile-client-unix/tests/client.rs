@@ -11,7 +11,12 @@ mod tests {
     use hyper::service::service_fn;
     use hyper::{Method, Request, Response, StatusCode};
     use hyper_util::rt::{TokioExecutor, TokioIo};
+    use reconcile_client::catalog::{Cardinality, ResolvedKind};
+    use reconcile_client::wire::events::WatchEvent;
+    use reconcile_client::wire::identity::Precondition;
+    use reconcile_client_unix::error::ClientError;
     use reconcile_client_unix::raw::Client;
+    use reconcile_client_unix::transport::ApiClient;
     use serde_json::{Value, json};
     use tempfile::TempDir;
     use tokio::net::{UnixListener, UnixStream};
@@ -813,5 +818,432 @@ mod tests {
         // ASSERT
         assert!(error.to_string().contains(&path_text));
         server.await.unwrap();
+    }
+
+    async fn adapter_handler(request: Request<Incoming>) -> Response<TestBody> {
+        let method = request.method().as_str().to_owned();
+        let target = request
+            .uri()
+            .path_and_query()
+            .map_or_else(|| String::from("/"), |value| value.as_str().to_owned());
+        let content_type = header_string(request.headers(), "content-type");
+        let body = match request.into_body().collect().await {
+            Ok(collected) => collected.to_bytes().to_vec(),
+            Err(_) => return json_response(StatusCode::BAD_REQUEST, &json!({})),
+        };
+
+        adapter_response(&method, &target, content_type.as_deref(), &body)
+    }
+
+    fn adapter_response(
+        method: &str,
+        target: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Response<TestBody> {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        match (method, path) {
+            ("GET", "/apis") => json_response(StatusCode::OK, &adapter_catalog()),
+            ("GET", "/apis/example.test/v1/widgets") if query.contains("watch=1") => {
+                adapter_watch(query)
+            }
+            ("GET", "/apis/example.test/v1/widgets") => adapter_list(query),
+            ("GET", "/apis/example.test/v1/widgets/one") => {
+                json_response(StatusCode::OK, &adapter_resource("one", 4))
+            }
+            ("GET", "/apis/example.test/v1/widgets/missing") => json_response(
+                StatusCode::NOT_FOUND,
+                &json!({"reason": "NotFound", "message": "resource not found"}),
+            ),
+            ("GET", "/apis/example.test/v1/widgets/broken") => chunked_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "text/plain",
+                vec![b"gateway down".to_vec()],
+                Duration::ZERO,
+            ),
+            ("GET", "/apis/example.test/v1/widgets/malformed") => {
+                json_response(StatusCode::OK, &json!({"kind": "Widget"}))
+            }
+            ("GET", "/apis/example.test/v1/widgets/invalid") => chunked_response(
+                StatusCode::OK,
+                "application/json",
+                vec![b"not json".to_vec()],
+                Duration::ZERO,
+            ),
+            ("PUT", "/apis/example.test/v1/widgets/one/status")
+                if query == "uid=2&resource_version=3" =>
+            {
+                json_response(StatusCode::OK, &json!({"resource_version": 8_u64}))
+            }
+            ("PUT", "/apis/example.test/v1/widgets/one/finalizers")
+                if query == "uid=2&resource_version=3" =>
+            {
+                json_response(StatusCode::OK, &json!({"resource_version": 7_u64}))
+            }
+            ("DELETE", "/apis/example.test/v1/widgets/one")
+                if query == "uid=2&resource_version=3" =>
+            {
+                json_response(StatusCode::OK, &adapter_key("one"))
+            }
+            ("DELETE", "/apis/example.test/v1/widgets/two") if query.is_empty() => {
+                json_response(StatusCode::OK, &adapter_key("two"))
+            }
+            ("POST", "/apply")
+                if content_type == Some("application/toml")
+                    && body == b"api_version = \"reconcile.dev/v1\"\n" =>
+            {
+                json_response(
+                    StatusCode::OK,
+                    &json!({
+                        "created": [adapter_key("a")],
+                        "updated": [],
+                        "deleted": [],
+                        "resource_version": 9_u64,
+                    }),
+                )
+            }
+            _ => json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({"reason": "Invalid", "message": "unexpected request"}),
+            ),
+        }
+    }
+
+    fn adapter_catalog() -> Value {
+        json!({
+            "kinds": [{
+                "api_version": "example.test/v1",
+                "kind": "Widget",
+                "plural": "widgets",
+                "singular": "widget",
+                "short_names": ["wd"],
+                "status": true,
+                "conditions": true,
+                "cardinality": "many",
+                "print_columns": ["Ready"]
+            }]
+        })
+    }
+
+    fn adapter_resource(name: &str, version: u64) -> Value {
+        json!({
+            "api_version": "example.test/v1",
+            "kind": "Widget",
+            "name": name,
+            "uid": 2_u64,
+            "generation": 1_u64,
+            "resource_version": version,
+            "observed_generation": 0_u64,
+            "finalizers": [],
+            "spec": {}
+        })
+    }
+
+    fn adapter_key(name: &str) -> Value {
+        json!({
+            "api_version": "example.test/v1",
+            "kind": "Widget",
+            "name": name
+        })
+    }
+
+    fn adapter_list(query: &str) -> Response<TestBody> {
+        if query.contains("continue=next") {
+            json_response(
+                StatusCode::OK,
+                &json!({
+                    "items": [adapter_resource("b", 6)],
+                    "resource_version": 6_u64
+                }),
+            )
+        } else if query.contains("columns=1") {
+            json_response(
+                StatusCode::OK,
+                &json!({
+                    "items": [adapter_resource("a", 3)],
+                    "resource_version": 3_u64
+                }),
+            )
+        } else {
+            json_response(
+                StatusCode::OK,
+                &json!({
+                    "items": [adapter_resource("a", 5)],
+                    "resource_version": 5_u64,
+                    "continue": "next"
+                }),
+            )
+        }
+    }
+
+    fn adapter_watch(query: &str) -> Response<TestBody> {
+        let from = query.split('&').find_map(|part| part.strip_prefix("from="));
+        match from {
+            Some("0") => {
+                let added = json!({"type": "added", "resource": adapter_resource("one", 2)});
+                let bookmark = json!({"type": "bookmark", "resource_version": 7_u64});
+                chunked_response(
+                    StatusCode::OK,
+                    "application/x-ndjson",
+                    vec![
+                        b"\n".to_vec(),
+                        ndjson(&added),
+                        b"  \n".to_vec(),
+                        ndjson(&bookmark),
+                        br#"{"type":"resync"}"#.to_vec(),
+                    ],
+                    Duration::ZERO,
+                )
+            }
+            Some("5") => failing_response(
+                StatusCode::OK,
+                "application/x-ndjson",
+                Vec::new(),
+                "watch stream failed",
+            ),
+            Some("7") => chunked_response(
+                StatusCode::OK,
+                "application/x-ndjson",
+                vec![b"not-json\n".to_vec()],
+                Duration::ZERO,
+            ),
+            Some("9") => chunked_response(
+                StatusCode::GONE,
+                "application/json",
+                vec![b"{\"reason\":\"Gone\",\"message\":\"too old\"}\n".to_vec()],
+                Duration::ZERO,
+            ),
+            _ => json_response(StatusCode::NOT_FOUND, &json!({"reason": "NotFound"})),
+        }
+    }
+
+    fn ndjson(value: &Value) -> Vec<u8> {
+        format!("{value}\n").into_bytes()
+    }
+
+    fn adapter_kind() -> ResolvedKind {
+        ResolvedKind {
+            api_version: String::from("example.test/v1"),
+            kind: String::from("Widget"),
+            plural: String::from("widgets"),
+            singular: String::from("widget"),
+            short_names: vec![String::from("wd")],
+            status: true,
+            conditions: true,
+            cardinality: Cardinality::Many,
+            print_columns: vec![String::from("Ready")],
+        }
+    }
+
+    fn adapter_precondition() -> Precondition {
+        Precondition {
+            uid: 2,
+            resource_version: 3,
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_reads_catalog_resources_and_pages() {
+        tokio::time::timeout(TEST_TIMEOUT, adapter_reads_case())
+            .await
+            .unwrap();
+    }
+
+    async fn adapter_reads_case() {
+        // ARRANGE
+        let server = TestServer::start(adapter_handler);
+        let mut client = ApiClient::connect(server.path()).await.unwrap();
+        let kind = adapter_kind();
+
+        // ACT
+        let catalog = client.catalog().await.unwrap();
+        let resolved = client
+            .resolve_kind("example.test/v1", "Widget")
+            .await
+            .unwrap();
+        let resource = client.get_resource(&kind, "one").await.unwrap();
+        let columns = client
+            .get_resource_in("example.test/v1", "widgets", "one", true)
+            .await
+            .unwrap();
+        let page = client.list_page(&kind, 10, None).await.unwrap();
+        let snapshot = client.list_all(&kind).await.unwrap();
+        let columns_snapshot = client
+            .list_all_columns_in("example.test/v1", "widgets")
+            .await
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(catalog.kinds().len(), 1);
+        assert_eq!(resolved.plural, "widgets");
+        assert_eq!(resource.name(), "one");
+        assert_eq!(columns.name(), "one");
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.continue_token.as_deref(), Some("next"));
+        assert_eq!(snapshot.items.len(), 2);
+        assert_eq!(snapshot.resource_version, 5);
+        assert_eq!(columns_snapshot.items.len(), 1);
+        assert_eq!(columns_snapshot.resource_version, 3);
+    }
+
+    #[tokio::test]
+    async fn adapter_writes_send_pins_and_parse_results() {
+        tokio::time::timeout(TEST_TIMEOUT, adapter_writes_case())
+            .await
+            .unwrap();
+    }
+
+    async fn adapter_writes_case() {
+        // ARRANGE
+        let server = TestServer::start(adapter_handler);
+        let mut client = ApiClient::connect(server.path()).await.unwrap();
+        let kind = adapter_kind();
+        let precondition = adapter_precondition();
+
+        // ACT
+        let status_version = client
+            .update_status(&kind, "one", precondition, 4, json!({"ready": true}))
+            .await
+            .unwrap();
+        let finalizer_version = client
+            .update_finalizers(&kind, "one", precondition, &[String::from("f.test/a")])
+            .await
+            .unwrap();
+        let pinned_delete = client.delete_resource(&kind, "one", precondition).await;
+        let unpinned_delete = client
+            .delete_resource_unpinned_in("example.test/v1", "widgets", "two")
+            .await
+            .unwrap();
+        let applied = client
+            .apply(b"api_version = \"reconcile.dev/v1\"\n")
+            .await
+            .unwrap();
+
+        // ASSERT
+        assert_eq!(status_version, 8);
+        assert_eq!(finalizer_version, 7);
+        pinned_delete.unwrap();
+        assert_eq!(unpinned_delete.name, "two");
+        assert_eq!(applied.created.len(), 1);
+        assert_eq!(applied.created[0].name, "a");
+        assert_eq!(applied.resource_version, 9);
+    }
+
+    #[tokio::test]
+    async fn adapter_maps_error_envelopes_and_decode_failures() {
+        tokio::time::timeout(TEST_TIMEOUT, adapter_errors_case())
+            .await
+            .unwrap();
+    }
+
+    async fn adapter_errors_case() {
+        // ARRANGE
+        let server = TestServer::start(adapter_handler);
+        let mut client = ApiClient::connect(server.path()).await.unwrap();
+        let kind = adapter_kind();
+
+        // ACT
+        let missing = client.get_resource(&kind, "missing").await.unwrap_err();
+        let broken = client.get_resource(&kind, "broken").await.unwrap_err();
+        let malformed = client.get_resource(&kind, "malformed").await.unwrap_err();
+        let invalid = client.get_resource(&kind, "invalid").await.unwrap_err();
+
+        // ASSERT
+        assert!(missing.is_not_found());
+        assert!(matches!(
+            &missing,
+            ClientError::Api(error)
+                if error.status == 404
+                    && error.reason.as_deref() == Some("NotFound")
+                    && error.message.as_deref() == Some("resource not found")
+        ));
+        assert!(matches!(
+            &broken,
+            ClientError::Api(error)
+                if error.status == 503
+                    && error.reason.is_none()
+                    && error.message.as_deref() == Some("gateway down")
+        ));
+        assert!(matches!(malformed, ClientError::Decode(_)));
+        assert!(matches!(invalid, ClientError::Json(_)));
+    }
+
+    #[tokio::test]
+    async fn adapter_watch_streams_decode_events_and_raw_lines() {
+        tokio::time::timeout(TEST_TIMEOUT, adapter_watch_case())
+            .await
+            .unwrap();
+    }
+
+    async fn adapter_watch_case() {
+        // ARRANGE
+        let server = TestServer::start(adapter_handler);
+        let mut client = ApiClient::connect(server.path()).await.unwrap();
+        let kind = adapter_kind();
+
+        // ACT
+        let mut events = client.watch_events(&kind, 0).await.unwrap();
+        let added = events.next_event().await.unwrap();
+        let bookmark = events.next_event().await.unwrap();
+        let resync = events.next_event().await.unwrap();
+        let end = events.next_event().await.unwrap();
+        let mut raw = client.watch(&kind, 0).await.unwrap();
+        let first_line = raw.next_line().await.unwrap();
+        let second_line = raw.next_line().await.unwrap();
+
+        // ASSERT
+        assert!(matches!(
+            added,
+            Some(WatchEvent::Added(resource))
+                if resource.name() == "one" && resource.resource_version() == 2
+        ));
+        assert_eq!(
+            bookmark,
+            Some(WatchEvent::Bookmark {
+                resource_version: 7
+            })
+        );
+        assert_eq!(resync, Some(WatchEvent::Resync));
+        assert_eq!(end, None);
+        assert_eq!(first_line.as_deref(), Some(""));
+        assert!(
+            second_line
+                .as_deref()
+                .is_some_and(|line| line.contains("\"added\""))
+        );
+    }
+
+    #[tokio::test]
+    async fn adapter_watch_reports_gone_decode_and_transport_failures() {
+        tokio::time::timeout(TEST_TIMEOUT, adapter_watch_errors_case())
+            .await
+            .unwrap();
+    }
+
+    async fn adapter_watch_errors_case() {
+        // ARRANGE
+        let server = TestServer::start(adapter_handler);
+        let mut client = ApiClient::connect(server.path()).await.unwrap();
+        let kind = adapter_kind();
+
+        // ACT
+        let gone = client.watch_events(&kind, 9).await.err().unwrap();
+        let mut invalid = client.watch_events(&kind, 7).await.unwrap();
+        let invalid_error = invalid.next_event().await.unwrap_err();
+        let mut broken = client.watch_events(&kind, 5).await.unwrap();
+        let transport_error = broken.next_event().await.unwrap_err();
+
+        // ASSERT
+        assert!(gone.is_gone());
+        assert!(matches!(
+            &gone,
+            ClientError::Api(error)
+                if error.status == 410 && error.reason.as_deref() == Some("Gone")
+        ));
+        assert!(matches!(
+            invalid_error,
+            ClientError::Decode(ref message) if message.contains("invalid watch event JSON")
+        ));
+        assert!(matches!(transport_error, ClientError::Io(_)));
     }
 }
