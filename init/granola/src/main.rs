@@ -18,7 +18,6 @@ async fn main() -> Result<()> {
     let runtime = Runtime::new()?;
     let reader = runtime.logs();
     let status_rx = runtime.status();
-    // Logs API server bind failures without taking the supervisor down.
     match granola_unix::bind_listener(Path::new(API_SOCKET_PATH)) {
         Ok(listener) => {
             tokio::spawn(api_server_task(listener, reader, status_rx));
