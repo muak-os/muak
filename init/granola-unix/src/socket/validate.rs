@@ -10,7 +10,6 @@ use anyhow::{Context as _, Result, bail};
 use super::parse::Declaration;
 
 const MAX_SOCKET_PATH_LEN: usize = 107;
-const SERVICES_DIR: &str = "/run/services";
 const RESERVED_FILE_NAMES: [&str; 2] = ["granola.sock", "granola-notify.sock"];
 
 /// A socket path claimed by more than one service.
@@ -121,12 +120,6 @@ fn path(service: &str, declaration: &Declaration) -> Result<()> {
     if bytes.len() > MAX_SOCKET_PATH_LEN {
         bail!(
             "service `{service}` socket `{name}` path exceeds the Unix socket path limit: {}",
-            path.display()
-        );
-    }
-    if is_reserved_in(Path::new(SERVICES_DIR), path) {
-        bail!(
-            "service `{service}` socket `{name}` path is reserved for granola: {}",
             path.display()
         );
     }
@@ -311,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_reserved_granola_paths() {
+    fn accepts_reserved_paths_in_declaration_shape() {
         // ARRANGE
         let paths = [
             "/run/services/granola.sock",
@@ -327,8 +320,38 @@ mod tests {
         // ASSERT
         for (path, outcome) in paths.iter().zip(outcomes) {
             assert!(
+                outcome.is_ok(),
+                "reserved path {path} must pass declaration validation: {outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_reserved_granola_paths_in_the_default_services_dir() {
+        // ARRANGE
+        let services_dir = Path::new("/run/services");
+        let services = [
+            (
+                "api",
+                vec![declaration("api", "/run/services/granola.sock")],
+            ),
+            (
+                "notify",
+                vec![declaration("api", "/run/services/granola-notify.sock")],
+            ),
+        ];
+
+        // ACT
+        let outcomes: Vec<_> = services
+            .iter()
+            .map(|entry| validate_reserved(services_dir, [(entry.0, entry.1.as_slice())]))
+            .collect();
+
+        // ASSERT
+        for outcome in outcomes {
+            assert!(
                 outcome.unwrap_err().to_string().contains("reserved"),
-                "reserved path {path} was accepted"
+                "default reserved path was accepted"
             );
         }
     }
@@ -451,19 +474,19 @@ mod tests {
     #[test]
     fn rejects_reserved_paths_in_a_custom_services_dir() {
         // ARRANGE
-        let services_dir = Path::new("/srv/granola");
-        let services = [
-            ("api", vec![declaration("api", "/srv/granola/granola.sock")]),
-            (
-                "notify",
-                vec![declaration("api", "/srv/granola/granola-notify.sock")],
-            ),
+        let dir = tempfile::tempdir().expect("tempdir");
+        let services_dir = dir.path();
+        let reserved = services_dir.join("granola.sock");
+        let notify = services_dir.join("granola-notify.sock");
+        let declarations = [
+            declaration("api", reserved.to_str().expect("utf8 path")),
+            declaration("api", notify.to_str().expect("utf8 path")),
         ];
 
         // ACT
-        let outcomes: Vec<_> = services
+        let outcomes: Vec<_> = declarations
             .iter()
-            .map(|entry| validate_reserved(services_dir, [(entry.0, entry.1.as_slice())]))
+            .map(|entry| validate_reserved(services_dir, [("api", core::slice::from_ref(entry))]))
             .collect();
 
         // ASSERT
