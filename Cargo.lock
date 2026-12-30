@@ -105,6 +105,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "percent-encoding",
+ "reconcile-client",
  "serde",
  "serde_json",
  "tempfile",

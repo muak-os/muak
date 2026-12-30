@@ -1,6 +1,8 @@
 use anyhow::{Error as AnyhowError, Result};
 use api::error::ApiError;
 use api_http::client::reconcile;
+use reconcile_client::path::Target;
+use reconcile_client::{WatchLines as _, ops};
 use tui::console::Console;
 
 use super::{WATCH_TIMEOUT, resolve};
@@ -26,10 +28,16 @@ pub(crate) async fn handle(
 
 async fn consume(connection: &mut Connection, resource: &str, console: &Console) -> Result<()> {
     let kind = resolve(connection, resource).await?;
-    let client = connection.connect().await?;
-    let response = reconcile::watch(client, &kind.api_version, &kind.plural, 0).await?;
-    let mut lines = api_http::ndjson::expect(response).await?;
-    while let Some(line) = lines.next_raw().await? {
+    let api = connection.connect().await?;
+    let mut adapter = reconcile::Adapter::new(api, WATCH_TIMEOUT);
+    let mut lines = ops::watch(
+        &mut adapter,
+        Target::new(&kind.api_version, &kind.plural, ""),
+        0,
+    )
+    .await
+    .map_err(reconcile::flatten_error)?;
+    while let Some(line) = lines.next_line().await? {
         console.write(&with_newline(line))?;
     }
 

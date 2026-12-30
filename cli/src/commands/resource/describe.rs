@@ -1,6 +1,8 @@
 use anyhow::Result;
 use api_http::client::reconcile;
 use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::ops;
+use reconcile_client::path::Target;
 use reconcile_client::wire::object::Resource;
 use serde_json::Value;
 use tui::console::Console;
@@ -21,17 +23,15 @@ pub(crate) async fn handle(
     console: &Console,
 ) -> Result<()> {
     let kind = resolve(connection, resource).await?;
-    let client = connection.connect().await?;
-    let value = reconcile::get(
-        client,
-        &kind.api_version,
-        &kind.plural,
-        name,
+    let api = connection.connect().await?;
+    let mut adapter = reconcile::Adapter::new(api, REQUEST_TIMEOUT);
+    let resource = ops::get_resource(
+        &mut adapter,
+        Target::new(&kind.api_version, &kind.plural, name),
         false,
-        REQUEST_TIMEOUT,
     )
-    .await?;
-    let resource = Resource::parse(value)?;
+    .await
+    .map_err(reconcile::flatten_error)?;
     print_metadata(&resource, console)?;
     print_section("Spec", resource.spec(), console)?;
     if kind.status
