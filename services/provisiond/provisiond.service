@@ -13,3 +13,7 @@ nproc = 256
 
 [sandbox.cgroup]
 pids_max = 512
+
+[[socket]]
+name = "api"
+path = "/run/services/provisiond.sock"

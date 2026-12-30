@@ -131,9 +131,9 @@ impl TestServer {
     pub(crate) fn start_watch(reader: FakeSource, status_rx: watch::Receiver<Snapshot>) -> Self {
         let dir = TempDir::new().expect("create temp dir");
         let path = dir.path().join("granola.sock");
-        let socket = path.clone();
+        let listener = tokio::net::UnixListener::bind(&path).expect("bind test socket");
         let task = tokio::spawn(async move {
-            let _result = granola_api_http::serve(&socket, reader, status_rx).await;
+            let _result = granola_api_http::serve(listener, reader, status_rx).await;
         });
 
         Self {
@@ -143,11 +143,11 @@ impl TestServer {
         }
     }
 
-    /// Connects a client once the server has bound its socket.
+    /// Connects a client to the running test server.
     pub(crate) async fn client(&self) -> Client {
         connect_retry(&self.path)
             .await
-            .unwrap_or_else(|| panic!("server did not bind {}", self.path.display()))
+            .unwrap_or_else(|| panic!("failed to connect to {}", self.path.display()))
     }
 }
 

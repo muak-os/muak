@@ -12,6 +12,8 @@ use rustix::net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, so
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
+use crate::socket::bind;
+
 /// Decoded notify message paired with the kernel-verified sender PID.
 #[derive(Clone, Copy)]
 pub(crate) struct Notification<'a> {
@@ -28,7 +30,7 @@ impl Listener {
     /// Binds the notify socket inside `services_dir`.
     pub(crate) fn new(services_dir: &Path) -> Result<Self> {
         let socket_path = services_dir.join("granola-notify.sock");
-        drop(std::fs::remove_file(&socket_path));
+        bind::remove_stale(&socket_path)?;
 
         let socket = UnixDatagram::bind(&socket_path).context("Failed to bind notify socket")?;
         socket
@@ -295,6 +297,27 @@ mod tests {
 
         // ASSERT
         assert!(!received);
+    }
+
+    #[test]
+    fn new_refuses_a_regular_file() {
+        // ARRANGE
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let socket_path = dir.path().join("granola-notify.sock");
+        std::fs::write(&socket_path, b"keep").expect("write regular file");
+
+        // ACT
+        let result = Listener::new(dir.path());
+
+        // ASSERT
+        let Err(error) = result else {
+            panic!("regular file must be refused");
+        };
+        assert!(
+            error.to_string().contains("not a UNIX socket"),
+            "unexpected error: {error}"
+        );
+        assert_eq!(std::fs::read(&socket_path).unwrap(), b"keep");
     }
 
     #[test]

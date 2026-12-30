@@ -11,7 +11,7 @@ categories.workspace = true
 
 [dependencies]
 # Asynchronous
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "net"] }
 
 # Error handling
 anyhow = { workspace = true }

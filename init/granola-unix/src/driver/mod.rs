@@ -1,13 +1,14 @@
 //! Event loop mapping OS events to supervisor inputs and effects to OS actions.
 
+mod assets;
 mod input;
 
 use core::time::Duration;
 use std::collections::HashMap;
-use std::os::fd::OwnedFd;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use assets::Assets;
 use granola_api_io::Snapshot;
 use granola_supervisor::Supervisor;
 use granola_supervisor::runtime::{Input, Step};
@@ -15,19 +16,14 @@ use input::{Clock, Event, OwnedNotification, PendingEffect, log_observation, wai
 use tokio::signal::unix::{self, SignalKind};
 use tokio::sync::watch;
 
-use crate::confinement::Sandbox;
 use crate::logger::LogWriter;
 use crate::notify::Listener;
 use crate::reaper::{ChildExit, Reaper};
+use crate::socket::bind::Bound;
 use crate::spawner::{Spawner, Target};
-use crate::{cgroup, loader, logger, socket, status};
+use crate::{cgroup, loader, logger, status};
 
 const DEFAULT_SERVICES_DIR: &str = "/run/services";
-
-struct Assets {
-    sandbox: Option<Sandbox>,
-    listener_fd: Option<OwnedFd>,
-}
 
 /// Event driver executing supervisor effects against Unix resources.
 pub(crate) struct Driver {
@@ -51,7 +47,7 @@ impl Driver {
         Self::with_dir(loaded, logger, status, Path::new(DEFAULT_SERVICES_DIR))
     }
 
-    /// Creates the driver using `services_dir` for sockets and notification bindings.
+    /// Creates the driver using `services_dir` for the notification binding.
     pub(crate) fn with_dir(
         loaded: loader::Loaded,
         logger: LogWriter,
@@ -62,24 +58,26 @@ impl Driver {
         let loader::Loaded {
             services,
             mut sandboxes,
+            mut sockets,
         } = loaded;
-        let supervisor = Supervisor::new(services)?;
+        let assets::Binding { assets, failed } = assets::bind(
+            services_dir,
+            &mut sandboxes,
+            &mut sockets,
+            services.iter().map(|service| service.name.as_str()),
+        )?;
+        let services: Vec<_> = services
+            .into_iter()
+            .filter(|service| !failed.contains(&service.name))
+            .collect();
+        let supervisor = match Supervisor::new(services) {
+            Ok(supervisor) => supervisor,
+            Err(error) => {
+                assets::cleanup_assets(assets);
+                return Err(error.into());
+            }
+        };
         std::fs::create_dir_all(services_dir).context("Failed to create services dir")?;
-
-        let mut listeners =
-            socket::pre_bind_all(services_dir, supervisor.states().map(|state| state.name));
-        let mut assets = HashMap::new();
-        for state in supervisor.states() {
-            let listener_fd = listeners.remove(state.name);
-            let sandbox = sandboxes.remove(state.name);
-            assets.insert(
-                state.name.to_owned(),
-                Assets {
-                    sandbox,
-                    listener_fd,
-                },
-            );
-        }
 
         let notify = Listener::new(services_dir)?;
         let spawner = Spawner::new(sandbox::probe::current());
@@ -180,11 +178,12 @@ impl Driver {
 
     fn spawn(&mut self, name: &str, command: &str) -> Event {
         let assets = self.assets.get(name);
+        let sockets: &[Bound] = assets.map_or(&[], |assets| assets.sockets.as_slice());
         let target = Target {
             name,
             command,
             sandbox: assets.and_then(|assets| assets.sandbox.as_ref()),
-            listener_fd: assets.and_then(|assets| assets.listener_fd.as_ref()),
+            sockets,
         };
         match self.spawner.spawn(&target) {
             Ok(result) => {
@@ -239,9 +238,36 @@ impl Driver {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::PathBuf;
 
     use super::*;
     use crate::loader::Loaded;
+    use crate::socket::parse::Declaration;
+
+    fn service(name: &str) -> granola_supervisor::service::Service {
+        granola_supervisor::service::Service {
+            name: name.to_owned(),
+            command: "/bin/true".to_owned(),
+            depends_on: Vec::new(),
+        }
+    }
+
+    fn declaration(path: PathBuf) -> Declaration {
+        Declaration {
+            name: "api".to_owned(),
+            path,
+            mode: None,
+            directory_mode: None,
+        }
+    }
+
+    fn supervised(driver: &Driver) -> Vec<String> {
+        driver
+            .supervisor
+            .states()
+            .map(|state| state.name.to_owned())
+            .collect()
+    }
 
     #[tokio::test]
     async fn empty_exit_batch_publishes_nothing() {
@@ -253,6 +279,7 @@ mod tests {
         let loaded = Loaded {
             services: Vec::new(),
             sandboxes: HashMap::new(),
+            sockets: HashMap::new(),
         };
         let mut driver =
             Driver::with_dir(loaded, writer, status, dir.path()).expect("driver setup");
@@ -263,5 +290,76 @@ mod tests {
 
         // ASSERT
         assert!(!status_rx.has_changed().expect("sender alive"));
+    }
+
+    #[tokio::test]
+    async fn with_dir_skips_service_when_socket_bind_fails() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bad_path = dir.path().join("svc.sock");
+        std::fs::write(&bad_path, b"keep").unwrap();
+        let good_path = dir.path().join("good.sock");
+        let (writer, _reader, actor) = logger::create();
+        tokio::spawn(actor.run());
+        let (status, _status_rx) = status::channel();
+        let loaded = Loaded {
+            services: vec![service("svc"), service("good")],
+            sandboxes: HashMap::new(),
+            sockets: HashMap::from([
+                ("svc".to_owned(), vec![declaration(bad_path.clone())]),
+                ("good".to_owned(), vec![declaration(good_path.clone())]),
+            ]),
+        };
+
+        // ACT
+        let driver = Driver::with_dir(loaded, writer, status, dir.path())
+            .expect("one bad socket must not abort startup");
+
+        // ASSERT
+        assert_eq!(supervised(&driver), vec!["good".to_owned()]);
+        assert!(driver.assets.contains_key("good"));
+        assert!(!driver.assets.contains_key("svc"));
+        assert_eq!(std::fs::read(&bad_path).unwrap(), b"keep");
+        assert!(good_path.exists());
+    }
+
+    #[tokio::test]
+    async fn with_dir_skips_sockets_reserved_in_the_services_dir() {
+        assert_reserved_skipped("granola.sock");
+        assert_reserved_skipped("granola-notify.sock");
+    }
+
+    fn assert_reserved_skipped(reserved: &str) {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reserved_path = dir.path().join(reserved);
+        let good_path = dir.path().join("good.sock");
+        let (writer, _reader, actor) = logger::create();
+        tokio::spawn(actor.run());
+        let (status, _status_rx) = status::channel();
+        let loaded = Loaded {
+            services: vec![service("svc"), service("good")],
+            sandboxes: HashMap::new(),
+            sockets: HashMap::from([
+                ("svc".to_owned(), vec![declaration(reserved_path.clone())]),
+                ("good".to_owned(), vec![declaration(good_path.clone())]),
+            ]),
+        };
+
+        // ACT
+        let driver = Driver::with_dir(loaded, writer, status, dir.path())
+            .expect("one reserved socket must not abort startup");
+
+        // ASSERT
+        assert_eq!(supervised(&driver), vec!["good".to_owned()]);
+        assert!(driver.assets.contains_key("good"));
+        assert!(!driver.assets.contains_key("svc"));
+        if reserved != "granola-notify.sock" {
+            assert!(
+                !reserved_path.exists(),
+                "reserved path {reserved} must not be bound or replaced"
+            );
+        }
+        assert!(good_path.exists());
     }
 }

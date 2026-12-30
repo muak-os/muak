@@ -15,7 +15,8 @@ mod tests {
     use sandbox::error::{Mechanism, SandboxError};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{Child, Cmd, Signal};
+    use sandbox::spawn::cmd::Cmd;
+    use sandbox::spawn::process::{self, Child, Signal};
 
     use crate::common;
 
@@ -233,7 +234,7 @@ mod tests {
         let cmd = Cmd::new(c"/bin/sleep", SLEEP, &[]);
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
         let fd = tree.fd().unwrap();
-        sandbox::spawn::run(&resolved, &cmd, Some(fd)).unwrap()
+        process::run(&resolved, &cmd, Some(fd)).unwrap()
     }
 
     fn read(path: &Path) -> String {

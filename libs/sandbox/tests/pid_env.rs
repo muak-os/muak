@@ -9,11 +9,12 @@ mod tests {
     use std::io::Read as _;
     use std::os::fd::AsFd as _;
 
-    use sandbox::environment::PidEnv;
     use sandbox::error::{Mechanism, Result, SandboxError};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{Child, Cmd};
+    use sandbox::spawn::cmd::Cmd;
+    use sandbox::spawn::environment::PidEnv;
+    use sandbox::spawn::process::{self, Child};
 
     use crate::common;
 
@@ -23,7 +24,7 @@ mod tests {
 
     fn spawn_under(policy: &Policy<'_>, cmd: &Cmd<'_>) -> Result<Child> {
         let resolved = policy.resolve(&Capabilities::empty())?;
-        sandbox::spawn::run(&resolved, cmd, None)
+        process::run(&resolved, cmd, None)
     }
 
     #[test]

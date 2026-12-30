@@ -36,7 +36,8 @@ async fn main(notifier: NotifyClient) -> Result<()> {
 
     let is_installed = Path::new(CONFIG_PATH).exists();
 
-    let listener = granola_service::socket::listener()?;
+    let mut listeners = granola_service::socket::listeners()?;
+    let listener = listeners.take("api")?;
 
     notifier.ready()?;
 

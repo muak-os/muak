@@ -69,7 +69,8 @@ async fn main(notifier: NotifyClient) -> Result<()> {
         PathBuf::from(WORKLOAD_DIR),
     );
 
-    let listener = granola_service::socket::listener()?;
+    let mut listeners = granola_service::socket::listeners()?;
+    let listener = listeners.take("api")?;
 
     notifier.ready()?;
 
