@@ -24,7 +24,8 @@ mod tests {
     use sandbox::namespace::Set;
     use sandbox::policy::Policy;
     use sandbox::resolve::Resolved;
-    use sandbox::spawn::{Child, Cmd};
+    use sandbox::spawn::cmd::Cmd;
+    use sandbox::spawn::process::{self, Child};
 
     use crate::common;
 
@@ -200,7 +201,7 @@ mod tests {
 
     // Runs `cmd` under `resolved`, skipping the test when the kernel refuses the namespace or mount step.
     fn run_or_skip(resolved: Resolved<'_>, cmd: &Cmd<'_>) -> Option<Child> {
-        match sandbox::spawn::run(&resolved, cmd, None) {
+        match process::run(&resolved, cmd, None) {
             Ok(child) => Some(child),
             Err(error) if refused(&error) => {
                 println!("skipping: the kernel refused the sandbox: {error}");

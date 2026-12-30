@@ -17,7 +17,8 @@ mod tests {
     use sandbox::error::{Mechanism, Result, SandboxError};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{Child, Cmd, Signal};
+    use sandbox::spawn::cmd::Cmd;
+    use sandbox::spawn::process::{self, Child, Signal};
 
     use crate::common;
 
@@ -26,7 +27,7 @@ mod tests {
 
     fn spawn_under(policy: &Policy<'_>, cmd: &Cmd<'_>) -> Result<Child> {
         let resolved = policy.resolve(&Capabilities::empty())?;
-        sandbox::spawn::run(&resolved, cmd, None)
+        process::run(&resolved, cmd, None)
     }
 
     fn identity() -> Policy<'static> {
@@ -178,7 +179,7 @@ mod tests {
         let cmd = Cmd::new(c"/bin/sh", &argv, &[]);
         // The pidfd comes from `clone3`, so it does not depend on a probed capability.
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
-        let child = sandbox::spawn::run(&resolved, &cmd, None).unwrap();
+        let child = process::run(&resolved, &cmd, None).unwrap();
 
         // ACT
         let flags = rustix::io::fcntl_getfd(child.pidfd());

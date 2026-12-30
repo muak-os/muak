@@ -5,16 +5,16 @@ use std::os::fd::{BorrowedFd, RawFd};
 
 use rustix::io::Errno as SysErrno;
 
-use crate::environment::PidEnv;
 use crate::error::Errno;
 #[cfg(feature = "mounts")]
 use crate::mount;
 #[cfg(feature = "namespaces")]
 use crate::namespace;
-use crate::pass::Entry;
 use crate::policy::Policy;
 #[cfg(feature = "rootfs")]
 use crate::rootfs;
+use crate::spawn::environment::PidEnv;
+use crate::spawn::pass::Entry;
 use crate::stage::Stage;
 #[cfg(feature = "limits")]
 use crate::sys::linux::limits;

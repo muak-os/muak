@@ -9,7 +9,8 @@ mod tests {
     use sandbox::limits::{Limit, Limits};
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{self, Cmd};
+    use sandbox::spawn::cmd::Cmd;
+    use sandbox::spawn::process;
 
     use crate::common;
 
@@ -24,7 +25,7 @@ mod tests {
         let resolved = policy.resolve(&Capabilities::empty()).unwrap();
 
         // ACT
-        let child = spawn::run(&resolved, &cmd, None).unwrap();
+        let child = process::run(&resolved, &cmd, None).unwrap();
         let status = child.wait().unwrap();
 
         // ASSERT

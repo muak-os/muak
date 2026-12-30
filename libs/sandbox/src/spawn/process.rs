@@ -1,4 +1,4 @@
-//! Spawning a command under a resolved policy.
+//! Spawning commands and managing child processes under a resolved policy.
 
 use core::ffi::{CStr, c_char};
 use std::fs::File;
@@ -9,12 +9,13 @@ use std::process::ExitStatus;
 
 use rustix::io::Errno as SysErrno;
 
-use crate::environment::{self, PidEnv};
 use crate::error::{Errno, Mechanism, Result, SandboxError};
 use crate::resolve::Resolved;
+use crate::spawn::cmd::Cmd;
+use crate::spawn::environment::PidEnv;
+use crate::spawn::{child, pass};
 use crate::stage::Stage;
 use crate::sys::linux::spawn;
-use crate::{child, pass};
 
 /// Process identifier of a spawned child.
 pub type Pid = rustix::process::Pid;
@@ -22,80 +23,11 @@ pub type Pid = rustix::process::Pid;
 /// Signal delivered by [`Child::signal`].
 pub type Signal = rustix::process::Signal;
 
-/// A command to execute, built from NUL terminated byte strings.
-#[derive(Debug)]
-pub struct Cmd<'a> {
-    program: &'a CStr,
-    argv: &'a [&'a CStr],
-    envp: &'a [&'a CStr],
-    pid_env: Option<PidEnv<'a>>,
-    stdin: Option<BorrowedFd<'a>>,
-    stdout: Option<BorrowedFd<'a>>,
-    stderr: Option<BorrowedFd<'a>>,
-    pass: &'a [(BorrowedFd<'a>, RawFd)],
-}
-
 /// A child process spawned under a policy.
 #[derive(Debug)]
 pub struct Child {
     pid: Pid,
     pidfd: OwnedFd,
-}
-
-impl<'a> Cmd<'a> {
-    /// Returns a command running `program` with `argv` and `envp`.
-    #[must_use = "the command is the value the caller asked for"]
-    pub const fn new(program: &'a CStr, argv: &'a [&'a CStr], envp: &'a [&'a CStr]) -> Self {
-        Self {
-            program,
-            argv,
-            envp,
-            pid_env: None,
-            stdin: None,
-            stdout: None,
-            stderr: None,
-            pass: &[],
-        }
-    }
-
-    /// Returns this command with `fd` installed as standard input.
-    #[must_use = "the command is the value the caller asked for"]
-    pub const fn stdin(mut self, fd: BorrowedFd<'a>) -> Self {
-        self.stdin = Some(fd);
-        self
-    }
-
-    /// Returns this command with `fd` installed as standard output.
-    #[must_use = "the command is the value the caller asked for"]
-    pub const fn stdout(mut self, fd: BorrowedFd<'a>) -> Self {
-        self.stdout = Some(fd);
-        self
-    }
-
-    /// Returns this command with `fd` installed as standard error.
-    #[must_use = "the command is the value the caller asked for"]
-    pub const fn stderr(mut self, fd: BorrowedFd<'a>) -> Self {
-        self.stderr = Some(fd);
-        self
-    }
-
-    /// Returns this command with every `(fd, target)` pair duplicated onto `target` in the child before exec.
-    #[must_use = "the command is the value the caller asked for"]
-    pub const fn pass(mut self, pass: &'a [(BorrowedFd<'a>, RawFd)]) -> Self {
-        self.pass = pass;
-        self
-    }
-
-    /// Returns this command with `env` added to the child environment.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SandboxError::Unsupported`] when the command environment already defines the variable named by `env`.
-    pub fn pid_env(mut self, env: PidEnv<'a>) -> Result<Self> {
-        self.pid_env = Some(environment::checked(env, self.envp)?);
-
-        Ok(self)
-    }
 }
 
 impl Child {
@@ -231,7 +163,6 @@ fn report_floor(pass: &[(BorrowedFd<'_>, RawFd)]) -> RawFd {
         .map(|&(_, target)| target)
         .max()
         .unwrap_or(stderr);
-
     highest.max(stderr).saturating_add(1)
 }
 
@@ -256,7 +187,6 @@ fn reported(read: OwnedFd) -> Result<Option<(Stage, Errno)>> {
     if filled != bytes.len() {
         return Err(SandboxError::Io(Errno::from(SysErrno::IO)));
     }
-
     let packed = u64::from_le_bytes(bytes);
     let code = u16::try_from(packed & 0xffff).unwrap_or(0);
     let stage = Stage::from_code(code).ok_or(SandboxError::Io(Errno::from(SysErrno::INVAL)))?;

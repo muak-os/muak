@@ -6,7 +6,7 @@ use std::os::fd::{AsFd as _, BorrowedFd, RawFd};
 use std::os::unix::ffi::OsStringExt as _;
 
 use anyhow::{Context as _, Result};
-use sandbox::environment::PidEnv;
+use sandbox::spawn::environment::PidEnv;
 
 use crate::socket::bind::Bound;
 
@@ -113,7 +113,8 @@ mod tests {
     use sandbox::credentials::Id;
     use sandbox::policy::Policy;
     use sandbox::probe::Capabilities;
-    use sandbox::spawn::{self, Cmd};
+    use sandbox::spawn::cmd::Cmd;
+    use sandbox::spawn::process;
 
     use super::*;
     use crate::socket::bind::{self, Bound};
@@ -184,7 +185,7 @@ mod tests {
                 Some(pid_env) => cmd.pid_env(pid_env).expect("pid env"),
                 None => cmd,
             };
-            let child = spawn::run(&resolved, &cmd, None).expect("spawn");
+            let child = process::run(&resolved, &cmd, None).expect("spawn");
             let pid = child.pid().as_raw_nonzero().get();
             (pid, child.wait().expect("wait"))
         };

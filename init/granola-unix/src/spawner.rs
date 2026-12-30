@@ -8,7 +8,8 @@ use std::path::Path;
 use anyhow::{Context as _, Error, Result, bail};
 use granola_supervisor::service::argv;
 use sandbox::cgroup::v2::Tree;
-use sandbox::spawn::{self, Cmd};
+use sandbox::spawn::cmd::Cmd;
+use sandbox::spawn::process;
 use sandbox::{cgroup, probe};
 
 use crate::confinement::Sandbox;
@@ -89,7 +90,7 @@ impl Spawner {
                 .fd()
                 .with_context(|| format!("Failed to open the cgroup of {name}"))?;
 
-            spawn::run(&resolved, &cmd, Some(cgroup)).context("Failed to spawn service")
+            process::run(&resolved, &cmd, Some(cgroup)).context("Failed to spawn service")
         })();
 
         let child = match child {
