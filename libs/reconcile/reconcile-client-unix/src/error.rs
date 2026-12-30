@@ -1,33 +1,14 @@
-//! Unix client error types and API error envelope formatting.
-
-use core::fmt;
+//! Unix client error types.
 
 use reconcile_client::error::{ResolveError, WireError};
-use serde_json::Value;
 use thiserror::Error;
-
-use crate::envelope;
 
 /// Error returned by an API call carrying its HTTP status and error envelope fields.
 #[expect(
     clippy::module_name_repetitions,
     reason = "The public error type lives in the error module"
 )]
-#[derive(Clone, Debug, PartialEq, Error)]
-#[error(
-    "{}",
-    ApiCallText::new(*status, reason.as_deref(), message.as_deref())
-)]
-pub struct ApiCallError {
-    /// HTTP status code of the failed response.
-    pub status: u16,
-    /// Envelope reason variant when the body was a JSON error envelope.
-    pub reason: Option<String>,
-    /// Envelope message when present.
-    pub message: Option<String>,
-    /// Envelope details object when present.
-    pub details: Option<Value>,
-}
+pub type ApiCallError = reconcile_client::error::ApiCallError;
 
 /// Error returned by reconcile API client operations.
 #[expect(
@@ -54,44 +35,6 @@ pub enum ClientError {
     /// Invalid input or another client failure.
     #[error("{0}")]
     Other(String),
-}
-
-impl ApiCallError {
-    /// Returns whether the failure represents an optimistic concurrency conflict.
-    #[must_use = "the conflict classification must be checked"]
-    pub fn is_conflict(&self) -> bool {
-        self.status == 409 || self.reason.as_deref() == Some("Conflict")
-    }
-
-    /// Returns whether the failure represents a missing resource.
-    #[must_use = "the not-found classification must be checked"]
-    pub fn is_not_found(&self) -> bool {
-        self.status == 404 || self.reason.as_deref() == Some("NotFound")
-    }
-
-    /// Returns whether the failure represents a stale or future watch cursor.
-    #[must_use = "the gone classification must be checked"]
-    pub fn is_gone(&self) -> bool {
-        self.status == 410 || self.reason.as_deref() == Some("Gone")
-    }
-
-    /// Formats the error as a single user-facing line including reason, message and details.
-    #[must_use = "the formatted error must be displayed"]
-    pub fn format_message(&self) -> String {
-        let Some(message) = self.message.as_deref() else {
-            return match self.reason.as_deref() {
-                Some(reason) => format!("HTTP {}: {reason}", self.status),
-                None => format!("HTTP {}", self.status),
-            };
-        };
-        let Some(reason) = self.reason.as_deref() else {
-            return format!("HTTP {}: {}", self.status, message.trim());
-        };
-        let mut text = format!("{reason}: {message}");
-        envelope::append_details(&mut text, self.details.as_ref());
-
-        text
-    }
 }
 
 impl ClientError {
@@ -139,33 +82,13 @@ impl From<WireError> for ClientError {
     }
 }
 
-struct ApiCallText<'a> {
-    status: u16,
-    reason: Option<&'a str>,
-    message: Option<&'a str>,
-}
-
-impl<'a> ApiCallText<'a> {
-    const fn new(status: u16, reason: Option<&'a str>, message: Option<&'a str>) -> Self {
-        Self {
-            status,
-            reason,
-            message,
+impl From<reconcile_client::error::ClientError<ClientError>> for ClientError {
+    fn from(error: reconcile_client::error::ClientError<ClientError>) -> Self {
+        match error {
+            reconcile_client::error::ClientError::Transport(error) => error,
+            reconcile_client::error::ClientError::Wire(error) => Self::from(error),
+            reconcile_client::error::ClientError::Decode(message) => Self::Decode(message),
         }
-    }
-}
-
-impl fmt::Display for ApiCallText<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "API error status {}", self.status)?;
-        if let Some(reason) = self.reason {
-            write!(f, " ({reason})")?;
-        }
-        if let Some(message) = self.message {
-            write!(f, ": {message}")?;
-        }
-
-        Ok(())
     }
 }
 
@@ -298,6 +221,28 @@ mod tests {
         assert_eq!(decode_error.to_string(), "decode error: bad shape");
         assert!(matches!(other_error, ClientError::Other(ref message) if message == "bad input"));
         assert_eq!(other_error.to_string(), "bad input");
+    }
+
+    #[test]
+    fn flattens_operation_errors() {
+        // ARRANGE
+        let transport = reconcile_client::error::ClientError::transport(ClientError::Other(
+            String::from("socket closed"),
+        ));
+        let wire = reconcile_client::error::ClientError::<ClientError>::from(WireError::Decode(
+            String::from("bad shape"),
+        ));
+        let decode = reconcile_client::error::ClientError::<ClientError>::decode("bad page");
+
+        // ACT
+        let transport = ClientError::from(transport);
+        let wire = ClientError::from(wire);
+        let decode = ClientError::from(decode);
+
+        // ASSERT
+        assert!(matches!(transport, ClientError::Other(ref message) if message == "socket closed"));
+        assert!(matches!(wire, ClientError::Decode(ref message) if message == "bad shape"));
+        assert!(matches!(decode, ClientError::Decode(ref message) if message == "bad page"));
     }
 
     #[test]

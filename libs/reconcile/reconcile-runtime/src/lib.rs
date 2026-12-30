@@ -42,7 +42,7 @@ pub type ResourceKey = identity::ResourceKey;
 pub type Resource = object::Resource;
 
 /// Error returned by an API call carrying its HTTP status and error envelope fields.
-pub type ApiCallError = reconcile_client_unix::error::ApiCallError;
+pub type ApiCallError = reconcile_client::error::ApiCallError;
 
 /// Error returned by runtime watcher, controller, executor, and API helper operations.
 pub type RuntimeError = reconcile_client_unix::error::ClientError;

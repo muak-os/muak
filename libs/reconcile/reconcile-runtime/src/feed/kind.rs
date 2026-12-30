@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 
 use reconcile_client::catalog::ResolvedKind;
+use reconcile_client::wire::response::ListSnapshot;
 use reconcile_client_unix::events::WatchStream;
-use reconcile_client_unix::transport::{ApiClient, ListSnapshot};
+use reconcile_client_unix::transport::ApiClient;
 use reconcile_queue::backoff;
 use tokio::sync::mpsc::UnboundedSender;
 
