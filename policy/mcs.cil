@@ -11,11 +11,11 @@
 ; other.  Privileged host processes and granola run with the full range
 ; s0-s0:c0.c1023 and therefore dominate every MCS pair.
 ;
-;   privileged_s  — kernel_t and granola_t; dominate all MCS pairs and
-;                   are trusted to perform label-changing operations
-;   all_s         — every process domain (kernel_t, granola_t, service_t)
-;   constrained_o — muak_data_t (files written on behalf of containers)
-;   unconstrained_o — all other object types
+;   privileged_s: kernel_t and granola_t; dominate all MCS pairs and
+;                 are trusted to perform label-changing operations
+;   all_s: every process domain (kernel_t, granola_t, service_t)
+;   constrained_o: muak_data_t (files written on behalf of containers)
+;   unconstrained_o: all other object types
 
 ; ──────────────────────────────────────────────────────────────
 

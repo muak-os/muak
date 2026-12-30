@@ -48,7 +48,7 @@
 ; ── Relabeling ────────────────────────────────────────────────────────────────
 
 ; Only privileged_s may relabel file objects.
-; Untrusted services cannot change labels — that is a privilege-escalation path.
+; Untrusted services cannot change labels; that is a privilege-escalation path.
 (neverallow untrusted_s all_s (files (relabel)))
 
 ; ── fanotify blocking ─────────────────────────────────────────────────────────
