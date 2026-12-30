@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 const DEFAULT_SOCKET_MODE: u32 = 0o666;
-const DEFAULT_DIRECTORY_MODE: u32 = 0o755;
+pub(crate) const DEFAULT_DIRECTORY_MODE: u32 = 0o755;
 
 /// A socket a service asks granola to bind and pass at startup.
 #[derive(Clone, Debug, Deserialize)]

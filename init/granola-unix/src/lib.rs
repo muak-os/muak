@@ -15,6 +15,8 @@ mod socket;
 mod spawner;
 mod status;
 
+use std::path::Path;
+
 use anyhow::{Context as _, Result};
 use driver::Driver;
 use granola_api_io::{Entry, Snapshot, Source};
@@ -104,4 +106,15 @@ impl Source for LogReader {
 
         reply_rx.await.ok()
     }
+}
+
+/// Binds and listens on a manager-owned UNIX stream socket at `path`.
+///
+/// # Errors
+///
+/// Returns an error when parent directories cannot be created, an existing
+/// path at `path` is not a stale UNIX socket, or the socket cannot be bound,
+/// listened on, or registered with the tokio runtime.
+pub fn bind_listener(path: &Path) -> Result<tokio::net::UnixListener> {
+    socket::bind::manager_listener(path)
 }

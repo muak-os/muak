@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 
-use super::parse::Declaration;
+use super::parse::{DEFAULT_DIRECTORY_MODE, Declaration};
 
 const LISTEN_BACKLOG: i32 = 128;
+const MANAGER_SOCKET_MODE: u32 = 0o600;
 
 /// A service socket bound before the supervisor starts.
 #[derive(Debug)]
@@ -26,16 +27,70 @@ pub(crate) fn bind(declaration: Declaration) -> Result<Bound> {
         .modes()
         .with_context(|| format!("socket path {}", declaration.path.display()))?;
     let Declaration { name, path, .. } = declaration;
-    create_parent(&path, directory_mode)?;
-    remove_stale(&path)?;
-    let fd = listen(&path)?;
-    if let Err(error) = set_mode(&path, mode) {
+    let fd = bind_path(&path, mode, directory_mode)?;
+
+    Ok(Bound { name, path, fd })
+}
+
+/// Binds and listens on the manager socket using owner-only permissions.
+pub(crate) fn manager_listener(path: &Path) -> Result<tokio::net::UnixListener> {
+    let fd = bind_path(path, MANAGER_SOCKET_MODE, DEFAULT_DIRECTORY_MODE)?;
+    let listener = std::os::unix::net::UnixListener::from(fd);
+    if let Err(error) = listener.set_nonblocking(true) {
+        drop(listener);
+        remove_created(path);
+        return Err(error).context("Failed to set socket to non-blocking");
+    }
+
+    match tokio::net::UnixListener::from_std(listener) {
+        Ok(listener) => Ok(listener),
+        Err(error) => {
+            remove_created(path);
+            Err(error).context("Failed to register socket with tokio")
+        }
+    }
+}
+
+pub(crate) fn remove_stale(path: &Path) -> Result<()> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("Failed to inspect socket path {}", path.display()));
+        }
+    };
+    if !metadata.file_type().is_socket() {
+        bail!(
+            "Refusing to remove {}: existing path is not a UNIX socket",
+            path.display()
+        );
+    }
+    std::fs::remove_file(path)
+        .with_context(|| format!("Failed to remove stale socket {}", path.display()))?;
+
+    Ok(())
+}
+
+pub(crate) fn remove_created(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        kmsg::warn!("Failed to remove socket {}: {error}", path.display());
+    }
+}
+
+fn bind_path(path: &Path, socket_mode: u32, directory_mode: u32) -> Result<OwnedFd> {
+    create_parent(path, directory_mode)?;
+    remove_stale(path)?;
+    let fd = listen(path)?;
+    if let Err(error) = set_mode(path, socket_mode) {
         drop(fd);
-        remove_created(&path);
+        remove_created(path);
         return Err(error);
     }
 
-    Ok(Bound { name, path, fd })
+    Ok(fd)
 }
 
 fn create_parent(path: &Path, mode: u32) -> Result<()> {
@@ -85,27 +140,6 @@ fn create_directory(directory: &Path, mode: u32) -> Result<()> {
     Ok(())
 }
 
-fn remove_stale(path: &Path) -> Result<()> {
-    let metadata = match std::fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("Failed to inspect socket path {}", path.display()));
-        }
-    };
-    if !metadata.file_type().is_socket() {
-        bail!(
-            "Refusing to remove {}: existing path is not a UNIX socket",
-            path.display()
-        );
-    }
-    std::fs::remove_file(path)
-        .with_context(|| format!("Failed to remove stale socket {}", path.display()))?;
-
-    Ok(())
-}
-
 fn listen(path: &Path) -> Result<OwnedFd> {
     let fd = net::socket_with(
         AddressFamily::UNIX,
@@ -126,14 +160,6 @@ fn listen(path: &Path) -> Result<OwnedFd> {
     }
 
     Ok(fd)
-}
-
-pub(crate) fn remove_created(path: &Path) {
-    if let Err(error) = std::fs::remove_file(path)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        kmsg::warn!("Failed to remove socket {}: {error}", path.display());
-    }
 }
 
 fn set_mode(path: &Path, mode: u32) -> Result<()> {
@@ -162,6 +188,24 @@ mod tests {
             .permissions()
             .mode()
             & 0o7777
+    }
+
+    #[tokio::test]
+    async fn manager_listener_creates_a_listening_socket_with_owner_only_mode() {
+        // ARRANGE
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("nested/granola.sock");
+
+        // ACT
+        let listener = manager_listener(&path).expect("listener");
+
+        // ASSERT
+        let _stream = tokio::net::UnixStream::connect(&path)
+            .await
+            .expect("connect to listening socket");
+        assert_eq!(mode_of(&path), 0o600);
+        assert_eq!(mode_of(path.parent().unwrap()), 0o755);
+        drop(listener);
     }
 
     #[test]
