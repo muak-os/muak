@@ -26,6 +26,7 @@ http-body-util = { workspace = true }
 
 # Internal
 api = { workspace = true }
+reconcile-client = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
