@@ -6,12 +6,25 @@
   - https://github.com/MicrosoftDocs/win32/pull/2075
 
 - Remove C compiler from build chain
-  - Use `graviola` instead of `ring` (removes support for rpi4, doesn't support RISC-V)
+  - Use `graviola` instead of `ring` (removes support for rpi4, doesn't support RISC-V) or use `rustls-rustcrypto` if we want broader reach
   - Use `rust-backend` in `zstd` (worse perf and still needs a C compiler for x86)
 
-- Allow for different async runtimes
+- Switch to `reconcile` approach:
+  - Rework all services (except `provisiond` and `apid`) to be executors of `reconciled`
+    - network
+    - time
+    - storage
+    - provision (install and update)
+    - VMs
+  - add admission hooks that validate relationships between resources
+  - reference other resources (prevent cycles etc)
+  - prevent multi-writer status races
+  - allow for default resources when in maintenance mode (seeding)
+  - fold controllers so only one external bin and it's the executor and keep core agnostic of resources
 
 - Automatically bump toolchain in all organization on release
+
+- Upgrade `domain/api-http` to HTTP/3 when stable in `hyper`
 
 - Enhance `e2e` tests
   - Support ARM & RISC-V architecture
@@ -23,12 +36,11 @@
   - Audit every API call and allow user to review them
 
 - Better `cli`:
-  - Fix cli not saving & polling correct endpoint
+  - Fix CLI not saving & polling correct endpoint
   - Create install script for users to easily install the CLI regardless of OS
-  - Add extensions to the CLI itself?
   - Allow for `muakctl update --overlays` to update overlays files (full reboot instead of kexec?)
   - E2E encryption between CLI and the daemon?
-  - Add a way to see performance (cpu/ram/disk/network)
+  - Add a way to see performance (CPU/RAM/disk/network)
 
 - Enhance `wizard`:
   - Parallel preflights
@@ -44,26 +56,9 @@
   - Support custom HTTP proxy
   - Support for self-signed certificates
   - `koci build` and `koci run` allowing us to replace `docker` and `podman` in our build chain
-
-- Sign all images in catalog (stub, kernel, sbcs etc)
-  - Sign extensions and verify them for better supply chain security
-- Allow for "community extensions" that are still usable with a warning about security risks
-
-- Enhance `workloadd`:
-  - Allow ISO images for VMS
-  - Rework commands to be pass through to the hypervisor
-  - Make it an extension
-  - Support for containers like LXC, OCI and Kubernetes node
+  - `koci sign` to allow signing on all images
 
 - Support Apple M series processor chips using Asahi Linux kernel patches and m1n1 bootloader
-
-- Linux Kernel abstraction layer to support different kernels
-  - Feature gate `libc` usage
-  - Allow for no_std environments
-  - Update build target to support either existing Linux target or none
-    - x86_64: `x86_64-unknown-none`
-    - AArch64: `aarch64-unknown-none-softfloat`
-    - RISC-V 64: `riscv64gc-unknown-none-elf`
 
 - Orchestrator for multiple node cluster to manage VMs, like Kubernetes but for VMs or like Proxmox VE cluster management
   - WireGuard tunnel? (`tailcat` like)
