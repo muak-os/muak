@@ -52,10 +52,7 @@ mod tests {
 
     #[test]
     fn not_installed_is_typed() {
-        // ARRANGE
-        // No setup required.
-
-        // ACT
+        // ARRANGE / ACT
         let error = crate::ipc::not_installed();
 
         // ASSERT
