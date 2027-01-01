@@ -1719,6 +1719,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "power"
+version = "0.0.0"
+dependencies = [
+ "kmsg",
+ "rustix",
+ "tokio",
+]
+
+[[package]]
 name = "primefield"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1780,6 +1789,7 @@ dependencies = [
  "medium",
  "partdev",
  "pki",
+ "power",
  "rustix",
  "sbolt",
  "secureboot",

@@ -74,9 +74,9 @@ pub(crate) async fn handle_with_installed(
             provision::config::snapshot(required(update_id, "update_id")?).await
         }
         Endpoint::RollbackHistory => provision::config::rollback(&query).await,
-        Endpoint::Reset => provision::power::factory_reset().await,
-        Endpoint::PowerReboot => Ok(provision::power::reboot()),
-        Endpoint::PowerShutdown => Ok(provision::power::shutdown()),
+        Endpoint::Reset => provision::reset::factory_reset().await,
+        Endpoint::PowerReboot => Ok(reboot()),
+        Endpoint::PowerShutdown => Ok(shutdown()),
         Endpoint::CsrSubmit
         | Endpoint::CsrStatus
         | Endpoint::CsrList
@@ -124,6 +124,18 @@ const fn is_own_service(service: Service) -> bool {
 
 fn required(value: Option<String>, name: &str) -> Result<String, ApiError> {
     value.ok_or_else(|| ApiError::internal(format!("missing path parameter: {name}")))
+}
+
+fn reboot() -> Response<Body> {
+    power::reboot(1);
+
+    api_http::json::no_content()
+}
+
+fn shutdown() -> Response<Body> {
+    power::poweroff(1);
+
+    api_http::json::no_content()
 }
 
 #[cfg(test)]
@@ -389,6 +401,20 @@ mod tests {
         assert_error_request(true, bad_plan, Code::InvalidRequest).await;
         assert_error_request(true, bad_install, Code::InvalidRequest).await;
         assert_error_request(true, bad_prepare, Code::InvalidRequest).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn power_endpoints_return_no_content() {
+        // ARRANGE
+        // Paused time keeps the scheduled power action pending.
+
+        // ACT
+        let reboot_response = reboot();
+        let shutdown_response = shutdown();
+
+        // ASSERT
+        assert_eq!(reboot_response.status().as_u16(), 204);
+        assert_eq!(shutdown_response.status().as_u16(), 204);
     }
 
     #[tokio::test]

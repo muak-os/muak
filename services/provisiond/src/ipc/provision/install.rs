@@ -9,7 +9,7 @@ use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 
 use crate::install::pki::InstallResult;
-use crate::{install, power, streaming};
+use crate::{install, streaming};
 
 pub(crate) async fn plan(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
     let request: PlanRequest = api_http::json::read(req).await?;

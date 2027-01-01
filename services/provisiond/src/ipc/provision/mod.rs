@@ -3,5 +3,5 @@
 pub(super) mod config;
 pub(super) mod disks;
 pub(super) mod install;
-pub(super) mod power;
+pub(super) mod reset;
 pub(super) mod updates;

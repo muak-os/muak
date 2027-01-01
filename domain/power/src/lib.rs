@@ -1,16 +1,18 @@
-//! System power state transitions (reboot and power-off).
+//! Scheduled system power transitions.
+
+#![warn(missing_docs)]
 
 use core::time::Duration;
 
 use rustix::system::RebootCommand;
 
 /// Schedules a reboot after the given number of seconds.
-pub(crate) fn reboot(delay: u64) {
+pub fn reboot(delay: u64) {
     schedule("reboot", RebootCommand::Restart, delay);
 }
 
 /// Schedules a power-off after the given number of seconds.
-pub(crate) fn poweroff(delay: u64) {
+pub fn poweroff(delay: u64) {
     schedule("power off", RebootCommand::PowerOff, delay);
 }
 

@@ -1,0 +1,23 @@
+[package]
+name = "power"
+description = "Scheduled system reboot and power-off transitions"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["time"] }
+
+# Internal
+kmsg = { workspace = true }
+
+# System/platform APIs
+rustix = { workspace = true, features = ["fs", "system"] }
+
+[lints]
+workspace = true
