@@ -21,7 +21,7 @@ pub async fn submit_csr(
     body: &SubmitCsrRequest,
     timeout: Duration,
 ) -> Result<SubmitCsrResponse, ApiError> {
-    let request = request::json(Endpoint::AuthCsrSubmit, &[], body)?;
+    let request = request::json(Endpoint::CsrSubmit, &[], body)?;
 
     client.call(request, timeout).await
 }
@@ -36,7 +36,7 @@ pub async fn csr_status(
     fingerprint: &str,
     timeout: Duration,
 ) -> Result<CsrState, ApiError> {
-    let request = request::empty(Endpoint::AuthCsrStatus, &[fingerprint])?;
+    let request = request::empty(Endpoint::CsrStatus, &[fingerprint])?;
 
     client.call(request, timeout).await
 }
@@ -50,7 +50,7 @@ pub async fn list_pending_csrs(
     client: &mut Client,
     timeout: Duration,
 ) -> Result<PendingCsrs, ApiError> {
-    let request = request::empty(Endpoint::AuthCsrList, &[])?;
+    let request = request::empty(Endpoint::CsrList, &[])?;
 
     client.call(request, timeout).await
 }
@@ -66,7 +66,7 @@ pub async fn approve_csr(
     body: &ApproveCsrRequest,
     timeout: Duration,
 ) -> Result<ApproveCsrResponse, ApiError> {
-    let request = request::json(Endpoint::AuthCsrApprove, &[fingerprint], body)?;
+    let request = request::json(Endpoint::CsrApprove, &[fingerprint], body)?;
 
     client.call(request, timeout).await
 }
@@ -77,7 +77,7 @@ pub async fn approve_csr(
 ///
 /// Returns `Timeout`, transport, or decoded HTTP errors.
 pub async fn list_users(client: &mut Client, timeout: Duration) -> Result<Users, ApiError> {
-    let request = request::empty(Endpoint::AuthUserList, &[])?;
+    let request = request::empty(Endpoint::UserList, &[])?;
 
     client.call(request, timeout).await
 }
@@ -92,7 +92,7 @@ pub async fn revoke_user(
     fingerprint: &str,
     timeout: Duration,
 ) -> Result<(), ApiError> {
-    let request = request::empty(Endpoint::AuthUserRevoke, &[fingerprint])?;
+    let request = request::empty(Endpoint::UserRevoke, &[fingerprint])?;
 
     client.call_empty(request, timeout).await
 }
@@ -107,7 +107,7 @@ pub async fn ack_enrollment(
     fingerprint: &str,
     timeout: Duration,
 ) -> Result<(), ApiError> {
-    let request = request::empty(Endpoint::AuthEnrollmentAck, &[fingerprint])?;
+    let request = request::empty(Endpoint::EnrollmentAck, &[fingerprint])?;
 
     client.call_empty(request, timeout).await
 }

@@ -9,13 +9,13 @@ use crate::endpoint::Endpoint;
 #[rustfmt::skip]
 pub const ALL: &[Route] = &[
     route(Endpoint::Version, Version, Public),
-    route(Endpoint::AuthCsrSubmit, Auth, Public),
-    route(Endpoint::AuthCsrStatus, Auth, Public),
-    route(Endpoint::AuthCsrList, Auth, Permission("auth:manage")),
-    route(Endpoint::AuthCsrApprove, Auth, Permission("auth:manage")),
-    route(Endpoint::AuthUserRevoke, Auth, Permission("auth:manage")),
-    route(Endpoint::AuthUserList, Auth, Permission("auth:manage")),
-    route(Endpoint::AuthEnrollmentAck, Auth, Public),
+    route(Endpoint::CsrSubmit, Auth, Public),
+    route(Endpoint::CsrStatus, Auth, Public),
+    route(Endpoint::CsrList, Auth, Permission("auth:manage")),
+    route(Endpoint::CsrApprove, Auth, Permission("auth:manage")),
+    route(Endpoint::UserRevoke, Auth, Permission("auth:manage")),
+    route(Endpoint::UserList, Auth, Permission("auth:manage")),
+    route(Endpoint::EnrollmentAck, Auth, Public),
     route(Endpoint::Logs, Log, MaintenanceOr("system:read")),
     route(Endpoint::LogsFollow, Log, MaintenanceOr("system:read")),
     route(Endpoint::Security, Security, Permission("security:read")),
@@ -76,7 +76,7 @@ impl Method {
 /// Backend service that owns an API route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Service {
-    /// Authentication service handled by provisiond.
+    /// Authentication service handled by authd.
     Auth,
     /// Log service handled by granola.
     Log,
@@ -282,8 +282,8 @@ mod tests {
     fn expected_routes() -> Vec<Route> {
         use Access::Public;
         use Endpoint::{
-            AuthCsrApprove, AuthCsrList, AuthCsrStatus, AuthCsrSubmit, AuthEnrollmentAck,
-            AuthUserList, AuthUserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
+            CsrApprove, CsrList, CsrStatus, CsrSubmit, EnrollmentAck,
+            UserList, UserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
             Disks, DiskWipe, DiskWipePreview, Install, InstallPlan, Logs, LogsFollow, PowerReboot,
             PowerShutdown, Reset, RollbackHistory, Security, Services, UpdateApply, UpdatePrepare,
             UpdateStatus, Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop,
@@ -297,13 +297,13 @@ mod tests {
 
         vec![
             route_entry(Version, Get, "/v1/version", VersionService, Public),
-            route_entry(AuthCsrSubmit, Post, "/v1/auth/csrs", Auth, Public),
-            route_entry(AuthCsrStatus, Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
-            route_entry(AuthCsrList, Get, "/v1/auth/csrs", Auth, Access::Permission("auth:manage")),
-            route_entry(AuthCsrApprove, Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Access::Permission("auth:manage")),
-            route_entry(AuthUserRevoke, Delete, "/v1/auth/users/{fingerprint}", Auth, Access::Permission("auth:manage")),
-            route_entry(AuthUserList, Get, "/v1/auth/users", Auth, Access::Permission("auth:manage")),
-            route_entry(AuthEnrollmentAck, Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
+            route_entry(CsrSubmit, Post, "/v1/auth/csrs", Auth, Public),
+            route_entry(CsrStatus, Get, "/v1/auth/csrs/{fingerprint}", Auth, Public),
+            route_entry(CsrList, Get, "/v1/auth/csrs", Auth, Access::Permission("auth:manage")),
+            route_entry(CsrApprove, Post, "/v1/auth/csrs/{fingerprint}/approve", Auth, Access::Permission("auth:manage")),
+            route_entry(UserRevoke, Delete, "/v1/auth/users/{fingerprint}", Auth, Access::Permission("auth:manage")),
+            route_entry(UserList, Get, "/v1/auth/users", Auth, Access::Permission("auth:manage")),
+            route_entry(EnrollmentAck, Post, "/v1/auth/enrollments/{fingerprint}/ack", Auth, Public),
             route_entry(Logs, Get, "/v1/logs", Log, Access::MaintenanceOr("system:read")),
             route_entry(LogsFollow, Get, "/v1/logs/follow", Log, Access::MaintenanceOr("system:read")),
             route_entry(Security, Get, "/v1/security", SecurityService, Access::Permission("security:read")),

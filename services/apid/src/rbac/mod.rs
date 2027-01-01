@@ -108,7 +108,9 @@ mod tests {
     use config::auth::User;
 
     use super::*;
-    use crate::constants::{Backend, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
+    use crate::constants::{
+        AUTHD_SOCKET, Backend, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET,
+    };
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
         "admin",
@@ -314,9 +316,8 @@ mod tests {
 
     const fn expected_socket(service: Service) -> &'static str {
         match service {
-            Service::Auth | Service::Provision | Service::Security | Service::Version => {
-                PROVISIOND_SOCKET
-            }
+            Service::Auth => AUTHD_SOCKET,
+            Service::Provision | Service::Security | Service::Version => PROVISIOND_SOCKET,
             Service::Log | Service::ServiceState => GRANOLA_SOCKET,
             Service::Vm => WORKLOADD_SOCKET,
         }

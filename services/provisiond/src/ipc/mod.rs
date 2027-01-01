@@ -1,6 +1,5 @@
 //! HTTP/2 JSON service implementations for provisiond.
 
-pub(crate) mod auth;
 pub(crate) mod checks;
 pub(crate) mod inventory;
 pub(crate) mod plan;
@@ -50,27 +49,12 @@ pub(crate) async fn handle_with_installed(
         }
     };
     let query = Query::parse(req.uri().query(), route.endpoint.allowed_query())?;
-    let fingerprint = params
-        .get("fingerprint")
-        .map(api_http::query::parse_path_param)
-        .transpose()?;
     let update_id = params
         .get("update_id")
         .map(api_http::query::parse_path_param)
         .transpose()?;
 
     match route.endpoint {
-        Endpoint::AuthCsrSubmit => auth::csr::submit(req).await,
-        Endpoint::AuthCsrStatus => auth::csr::status(&required(fingerprint, "fingerprint")?),
-        Endpoint::AuthCsrList => auth::csr::list().await,
-        Endpoint::AuthCsrApprove => {
-            auth::csr::approve(&required(fingerprint, "fingerprint")?, req).await
-        }
-        Endpoint::AuthUserRevoke => auth::cert::revoke(&required(fingerprint, "fingerprint")?),
-        Endpoint::AuthUserList => auth::users::list(installed),
-        Endpoint::AuthEnrollmentAck => {
-            auth::cert::ack(&required(fingerprint, "fingerprint")?).await
-        }
         Endpoint::Security => security::get(),
         Endpoint::Version => version::get(),
         Endpoint::InstallPlan => provision::install::plan(req).await,
@@ -93,7 +77,14 @@ pub(crate) async fn handle_with_installed(
         Endpoint::Reset => provision::power::factory_reset().await,
         Endpoint::PowerReboot => Ok(provision::power::reboot()),
         Endpoint::PowerShutdown => Ok(provision::power::shutdown()),
-        Endpoint::Logs
+        Endpoint::CsrSubmit
+        | Endpoint::CsrStatus
+        | Endpoint::CsrList
+        | Endpoint::CsrApprove
+        | Endpoint::UserRevoke
+        | Endpoint::UserList
+        | Endpoint::EnrollmentAck
+        | Endpoint::Logs
         | Endpoint::LogsFollow
         | Endpoint::Services
         | Endpoint::VmCreate
@@ -127,7 +118,7 @@ pub(crate) fn extract_author<T>(req: &Request<T>) -> String {
 const fn is_own_service(service: Service) -> bool {
     matches!(
         service,
-        Service::Auth | Service::Provision | Service::Security | Service::Version
+        Service::Provision | Service::Security | Service::Version
     )
 }
 
@@ -139,7 +130,6 @@ fn required(value: Option<String>, name: &str) -> Result<String, ApiError> {
 mod tests {
     use core::time::Duration;
 
-    use api::auth::{CsrState, PendingCsrs, SubmitCsrRequest};
     use api::endpoint::Endpoint;
     use api::error::Code;
     use api::provision::config::{History, Rollback};
@@ -204,9 +194,9 @@ mod tests {
     }
 
     #[test]
-    fn only_auth_provision_security_version_services_belong_to_provisiond() {
+    fn only_provision_security_version_services_belong_to_provisiond() {
         // ARRANGE / ACT / ASSERT
-        assert!(is_own_service(Service::Auth));
+        assert!(!is_own_service(Service::Auth));
         assert!(is_own_service(Service::Provision));
         assert!(is_own_service(Service::Security));
         assert!(is_own_service(Service::Version));
@@ -295,14 +285,11 @@ mod tests {
         let _initialized = config::init();
         let config =
             api_http::client::empty_request(Method::Get, "/v1/config").expect("config request");
-        let users =
-            api_http::client::empty_request(Method::Get, "/v1/auth/users").expect("users request");
         let prepare = api_http::client::empty_request(Method::Post, "/v1/updates/prepare")
             .expect("prepare request");
 
         // ACT & ASSERT
         assert_error_request(false, config, Code::NotInstalled).await;
-        assert_error_request(false, users, Code::NotInstalled).await;
         assert_error_request(false, prepare, Code::NotInstalled).await;
     }
 
@@ -316,8 +303,6 @@ mod tests {
         let bad_limit =
             api_http::client::empty_request(Method::Get, "/v1/config/history?limit=abc")
                 .expect("limit request");
-        let bad_query = api_http::client::empty_request(Method::Get, "/v1/auth/csrs?extra=1")
-            .expect("query request");
         let missing_snapshot =
             api_http::client::empty_request(Method::Get, "/v1/config/snapshots/update-absent")
                 .expect("snapshot request");
@@ -328,14 +313,6 @@ mod tests {
             Body::Full(Bytes::from_static(b"{}")),
         )
         .expect("content type request");
-        let bad_csr = api_http::client::json_request(
-            Method::Post,
-            "/v1/auth/csrs",
-            &SubmitCsrRequest {
-                csr_pem: "not a csr".to_owned(),
-            },
-        )
-        .expect("csr request");
         let missing_csr = api_http::client::json_request(
             Method::Post,
             "/v1/install",
@@ -352,11 +329,23 @@ mod tests {
         assert_error_request(false, unknown, Code::NotFound).await;
         assert_error_request(false, wrong_method, Code::MethodNotAllowed).await;
         assert_error_request(false, bad_limit, Code::InvalidRequest).await;
-        assert_error_request(false, bad_query, Code::InvalidRequest).await;
         assert_error_request(false, missing_snapshot, Code::NotFound).await;
         assert_error_request(false, wrong_content_type, Code::UnsupportedMediaType).await;
-        assert_error_request(false, bad_csr, Code::InvalidRequest).await;
         assert_error_request(false, missing_csr, Code::InvalidRequest).await;
+    }
+
+    #[tokio::test]
+    async fn auth_routes_are_rejected_by_provisiond() {
+        // ARRANGE
+        let pending_csrs =
+            api_http::client::empty_request(Method::Get, "/v1/auth/csrs").expect("csrs request");
+
+        // ACT
+        let (status, body) = call(false, pending_csrs).await;
+
+        // ASSERT
+        assert_eq!(status.as_u16(), Code::NotFound.http_status());
+        assert_eq!(response_error(&body).code(), Code::NotFound);
     }
 
     #[tokio::test]
@@ -409,24 +398,12 @@ mod tests {
             .expect("history request");
         let rollback = api_http::client::empty_request(Method::Get, "/v1/rollback/history?limit=0")
             .expect("rollback request");
-        let pending =
-            api_http::client::empty_request(Method::Get, "/v1/auth/csrs").expect("pending request");
-        let csr_status = api_http::client::empty_request(Method::Get, "/v1/auth/csrs/fp")
-            .expect("csr status request");
-        let ack = api_http::client::empty_request(Method::Post, "/v1/auth/enrollments/fp/ack")
-            .expect("ack request");
-
         // ACT
         let history_body = assert_ok_request(false, history, StatusCode::OK).await;
         let rollback_body = assert_ok_request(false, rollback, StatusCode::OK).await;
-        let pending_body = assert_ok_request(false, pending, StatusCode::OK).await;
-        let status_body = assert_ok_request(false, csr_status, StatusCode::OK).await;
-        let _ack = assert_ok_request(false, ack, StatusCode::NO_CONTENT).await;
 
         // ASSERT
         let _: History = serde_json::from_slice(&history_body).expect("history json");
         let _: Rollback = serde_json::from_slice(&rollback_body).expect("rollback json");
-        let _: PendingCsrs = serde_json::from_slice(&pending_body).expect("pending json");
-        let _: CsrState = serde_json::from_slice(&status_body).expect("csr status json");
     }
 }

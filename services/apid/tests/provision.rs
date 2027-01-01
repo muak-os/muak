@@ -130,14 +130,20 @@ mod tests {
             .join("/")
     }
 
-    fn new_routes() -> Vec<&'static Route> {
+    fn provision_slice_routes() -> Vec<&'static Route> {
         ALL.iter()
             .filter(|route| {
                 matches!(
                     route.service,
-                    Service::Auth | Service::Provision | Service::Security | Service::Version
+                    Service::Provision | Service::Security | Service::Version
                 )
             })
+            .collect()
+    }
+
+    fn auth_routes() -> Vec<&'static Route> {
+        ALL.iter()
+            .filter(|route| route.service == Service::Auth)
             .collect()
     }
 
@@ -250,6 +256,12 @@ mod tests {
         Arc::new(BackendPool::with_sockets(sockets))
     }
 
+    fn auth_pool(socket_path: &str) -> Arc<BackendPool> {
+        let sockets = SocketPaths::default().with_socket(Backend::Authd, socket_path);
+
+        Arc::new(BackendPool::with_sockets(sockets))
+    }
+
     fn spawn_route_checks(client: &Client, routes: &[&'static Route]) -> JoinSet<Option<String>> {
         let mut tasks = JoinSet::new();
         for route in routes {
@@ -269,14 +281,37 @@ mod tests {
         let (acceptor, _files) = common::loaded_acceptor(&material);
         let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
         let client = mtls_client(&addr, &material).await;
-        let routes = new_routes();
+        let routes = provision_slice_routes();
         let tasks = spawn_route_checks(&client, &routes);
 
         // ACT
         let failures: Vec<String> = tasks.join_all().await.into_iter().flatten().collect();
 
         // ASSERT
-        assert!(routes.len() >= 25, "expected provision slice routes");
+        assert_eq!(routes.len(), 18, "expected provision slice routes");
+        assert!(failures.is_empty(), "proxy failures: {failures:?}");
+        server.abort();
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn all_auth_routes_proxy_to_authd_socket_through_tls_rbac() {
+        // ARRANGE
+        let backend = MockBackend::start(echo_backend).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let pool = auth_pool(socket_path);
+        let material = common::material();
+        let (acceptor, _files) = common::loaded_acceptor(&material);
+        let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
+        let client = mtls_client(&addr, &material).await;
+        let routes = auth_routes();
+        let tasks = spawn_route_checks(&client, &routes);
+
+        // ACT
+        let failures: Vec<String> = tasks.join_all().await.into_iter().flatten().collect();
+
+        // ASSERT
+        assert_eq!(routes.len(), 7, "expected auth routes");
         assert!(failures.is_empty(), "proxy failures: {failures:?}");
         server.abort();
         backend.shutdown().await;
