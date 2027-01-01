@@ -1,14 +1,14 @@
 //! Signed certificates staged for client pickup.
 
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
+use config::auth;
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use tokio::fs;
 
 use super::csr;
-use crate::secrets;
 
 /// Stores a signed certificate in staging for client pickup.
 pub(crate) async fn store(fingerprint: &str, cert_pem: &str) -> Result<()> {
@@ -46,7 +46,7 @@ pub(crate) async fn remove(fingerprint: &str) -> Result<()> {
 }
 
 fn dir() -> PathBuf {
-    Path::new(secrets::DIR).join("staging")
+    auth::staging_dir()
 }
 
 fn path(fingerprint: &str) -> PathBuf {

@@ -186,7 +186,7 @@ mod tests {
     use api::route::Service;
 
     use super::*;
-    use crate::constants::{GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
+    use crate::constants::{AUTHD_SOCKET, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET};
 
     #[test]
     fn pool_has_a_slot_for_every_backend() {
@@ -211,7 +211,7 @@ mod tests {
         // ACT & ASSERT
         assert_eq!(
             pool.socket(Backend::for_service(Service::Auth)),
-            PROVISIOND_SOCKET
+            AUTHD_SOCKET
         );
         assert_eq!(
             pool.socket(Backend::for_service(Service::Provision)),
@@ -248,6 +248,7 @@ mod tests {
         assert_eq!(pool.socket(Backend::Provisiond), overridden);
         assert_eq!(pool.socket(Backend::Granola), GRANOLA_SOCKET);
         assert_eq!(pool.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(pool.socket(Backend::Authd), AUTHD_SOCKET);
     }
 
     #[test]
@@ -262,6 +263,22 @@ mod tests {
         assert_eq!(pool.socket(Backend::Workloadd), overridden);
         assert_eq!(pool.socket(Backend::Granola), GRANOLA_SOCKET);
         assert_eq!(pool.socket(Backend::Provisiond), PROVISIOND_SOCKET);
+        assert_eq!(pool.socket(Backend::Authd), AUTHD_SOCKET);
+    }
+
+    #[test]
+    fn pool_overrides_authd_socket() {
+        // ARRANGE
+        let overridden = "/tmp/overridden-authd.sock";
+        let pool = BackendPool::with_sockets(
+            SocketPaths::default().with_socket(Backend::Authd, overridden),
+        );
+
+        // ACT & ASSERT
+        assert_eq!(pool.socket(Backend::Authd), overridden);
+        assert_eq!(pool.socket(Backend::Granola), GRANOLA_SOCKET);
+        assert_eq!(pool.socket(Backend::Provisiond), PROVISIOND_SOCKET);
+        assert_eq!(pool.socket(Backend::Workloadd), WORKLOADD_SOCKET);
     }
 
     #[test]

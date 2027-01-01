@@ -1,0 +1,8 @@
+; Muak SELinux policy: authd (authentication daemon)
+; Domain: authd_t
+
+(type authd_exec_t)
+(call declare_exec (authd_t authd_exec_t))
+
+(call allow_run_socket_rw (authd_t))
+(call allow_state_rw (authd_t))

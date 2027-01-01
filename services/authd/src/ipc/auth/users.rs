@@ -45,7 +45,7 @@ fn users_from(auth: &State) -> Users {
 #[cfg(test)]
 mod tests {
     use api::error::Code;
-    use config::auth::User as AuthUser;
+    use config::auth::User as ConfigUser;
     use config::permission::Permission;
 
     use super::*;
@@ -64,7 +64,7 @@ mod tests {
     fn users_collapse_permissions_and_keep_revoked() {
         // ARRANGE
         let auth = State {
-            users: vec![AuthUser {
+            users: vec![ConfigUser {
                 fingerprint: "aa".to_owned(),
                 permissions: vec![Permission::SystemRead, Permission::SystemUpdate],
             }],

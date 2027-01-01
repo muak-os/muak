@@ -1,0 +1,32 @@
+[package]
+name = "authd"
+description = "Muak authentication daemon"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["fs", "net"] }
+
+# Error handling
+anyhow = { workspace = true }
+
+# HTTP
+hyper = { workspace = true }
+
+# Internal
+api = { workspace = true }
+api-http = { workspace = true }
+config = { workspace = true }
+fs-atomic-linux = { workspace = true }
+granola-service = { workspace = true }
+kmsg = { workspace = true }
+pki = { workspace = true }
+
+[lints]
+workspace = true

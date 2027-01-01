@@ -13,6 +13,8 @@ pub const SERVER_KEY_PATH: &str = "/run/state/secrets/server.key";
 
 /// Backend socket paths.
 pub const WORKLOADD_SOCKET: &str = "/run/services/workloadd.sock";
+/// Path to the authd service UNIX socket.
+pub const AUTHD_SOCKET: &str = "/run/services/authd.sock";
 /// Path to the granola service UNIX socket.
 pub const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
 /// Path to the provisiond service UNIX socket.
@@ -23,26 +25,32 @@ pub const PROVISIOND_SOCKET: &str = "/run/services/provisiond.sock";
 pub enum Backend {
     /// Logs and service state backend.
     Granola,
-    /// Authentication, provisioning, security, and version backend.
+    /// Provisioning, security, and version backend.
     Provisiond,
     /// Virtual machine backend.
     Workloadd,
+    /// Authentication backend.
+    Authd,
 }
 
 impl Backend {
     /// Number of backend slots tracked by the pool.
-    pub const COUNT: usize = 3;
+    pub const COUNT: usize = 4;
 
     /// All backend slots in index order.
-    pub const ALL: [Self; Self::COUNT] = [Self::Granola, Self::Provisiond, Self::Workloadd];
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Granola,
+        Self::Provisiond,
+        Self::Workloadd,
+        Self::Authd,
+    ];
 
     /// Maps an API route service to its backend slot.
     #[must_use = "callers need the backend slot for the matched service"]
     pub const fn for_service(service: Service) -> Self {
         match service {
-            Service::Auth | Service::Provision | Service::Security | Service::Version => {
-                Self::Provisiond
-            }
+            Service::Auth => Self::Authd,
+            Service::Provision | Service::Security | Service::Version => Self::Provisiond,
             Service::Log | Service::ServiceState => Self::Granola,
             Service::Vm => Self::Workloadd,
         }
@@ -55,6 +63,7 @@ impl Backend {
             Self::Granola => GRANOLA_SOCKET,
             Self::Provisiond => PROVISIOND_SOCKET,
             Self::Workloadd => WORKLOADD_SOCKET,
+            Self::Authd => AUTHD_SOCKET,
         }
     }
 
@@ -65,6 +74,7 @@ impl Backend {
             Self::Granola => 0,
             Self::Provisiond => 1,
             Self::Workloadd => 2,
+            Self::Authd => 3,
         }
     }
 }
@@ -75,6 +85,7 @@ pub struct SocketPaths {
     granola: Cow<'static, str>,
     provisiond: Cow<'static, str>,
     workloadd: Cow<'static, str>,
+    authd: Cow<'static, str>,
 }
 
 impl Default for SocketPaths {
@@ -83,6 +94,7 @@ impl Default for SocketPaths {
             granola: Cow::Borrowed(GRANOLA_SOCKET),
             provisiond: Cow::Borrowed(PROVISIOND_SOCKET),
             workloadd: Cow::Borrowed(WORKLOADD_SOCKET),
+            authd: Cow::Borrowed(AUTHD_SOCKET),
         }
     }
 }
@@ -102,6 +114,7 @@ impl SocketPaths {
             Backend::Granola => self.granola = path,
             Backend::Provisiond => self.provisiond = path,
             Backend::Workloadd => self.workloadd = path,
+            Backend::Authd => self.authd = path,
         }
 
         self
@@ -114,6 +127,7 @@ impl SocketPaths {
             Backend::Granola => &self.granola,
             Backend::Provisiond => &self.provisiond,
             Backend::Workloadd => &self.workloadd,
+            Backend::Authd => &self.authd,
         }
     }
 }
@@ -138,7 +152,7 @@ mod tests {
     fn backend_for_service_maps_every_service_to_expected_slot() {
         // ARRANGE
         let expected = [
-            (Service::Auth, Backend::Provisiond),
+            (Service::Auth, Backend::Authd),
             (Service::Provision, Backend::Provisiond),
             (Service::Security, Backend::Provisiond),
             (Service::Version, Backend::Provisiond),
@@ -172,6 +186,7 @@ mod tests {
         assert_eq!(paths.socket(Backend::Granola), GRANOLA_SOCKET);
         assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
         assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(paths.socket(Backend::Authd), AUTHD_SOCKET);
         assert_eq!(paths, SocketPaths::default());
     }
 
@@ -187,6 +202,7 @@ mod tests {
         assert_eq!(paths.socket(Backend::Granola), overridden);
         assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
         assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(paths.socket(Backend::Authd), AUTHD_SOCKET);
     }
 
     #[test]
@@ -206,6 +222,7 @@ mod tests {
             (Backend::Granola, GRANOLA_SOCKET),
             (Backend::Provisiond, PROVISIOND_SOCKET),
             (Backend::Workloadd, WORKLOADD_SOCKET),
+            (Backend::Authd, AUTHD_SOCKET),
         ];
 
         // ACT & ASSERT

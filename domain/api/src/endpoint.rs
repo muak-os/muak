@@ -8,19 +8,19 @@ pub enum Endpoint {
     /// Server version query.
     Version,
     /// Certificate signing request submission.
-    AuthCsrSubmit,
+    CsrSubmit,
     /// Certificate signing request status.
-    AuthCsrStatus,
+    CsrStatus,
     /// Pending certificate signing request listing.
-    AuthCsrList,
+    CsrList,
     /// Certificate signing request approval.
-    AuthCsrApprove,
+    CsrApprove,
     /// Certificate revocation.
-    AuthUserRevoke,
+    UserRevoke,
     /// Authorized client listing.
-    AuthUserList,
+    UserList,
     /// Enrollment acknowledgement.
-    AuthEnrollmentAck,
+    EnrollmentAck,
     /// Stored log listing.
     Logs,
     /// Live log stream.
@@ -100,24 +100,23 @@ impl Endpoint {
 
     const fn metadata(self) -> Metadata {
         use Endpoint::{
-            AuthCsrApprove, AuthCsrList, AuthCsrStatus, AuthCsrSubmit, AuthEnrollmentAck,
-            AuthUserList, AuthUserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
-            DiskWipe, DiskWipePreview, Disks, Install, InstallPlan, Logs, LogsFollow, PowerReboot,
-            PowerShutdown, Reset, RollbackHistory, Security, Services, UpdateApply, UpdatePrepare,
-            UpdateStatus, Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop,
-            VmUpload,
+            Config, ConfigDefault, ConfigHistory, ConfigSnapshot, CsrApprove, CsrList, CsrStatus,
+            CsrSubmit, DiskWipe, DiskWipePreview, Disks, EnrollmentAck, Install, InstallPlan, Logs,
+            LogsFollow, PowerReboot, PowerShutdown, Reset, RollbackHistory, Security, Services,
+            UpdateApply, UpdatePrepare, UpdateStatus, UserList, UserRevoke, Version, VmCreate,
+            VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop, VmUpload,
         };
         use Method::{Delete, Get, Post, Put};
 
         match self {
             Version => Metadata::new(Get, "/v1/version", &[]),
-            AuthCsrSubmit => Metadata::new(Post, "/v1/auth/csrs", &[]),
-            AuthCsrStatus => Metadata::new(Get, "/v1/auth/csrs/{fingerprint}", &[]),
-            AuthCsrList => Metadata::new(Get, "/v1/auth/csrs", &[]),
-            AuthCsrApprove => Metadata::new(Post, "/v1/auth/csrs/{fingerprint}/approve", &[]),
-            AuthUserRevoke => Metadata::new(Delete, "/v1/auth/users/{fingerprint}", &[]),
-            AuthUserList => Metadata::new(Get, "/v1/auth/users", &[]),
-            AuthEnrollmentAck => Metadata::new(Post, "/v1/auth/enrollments/{fingerprint}/ack", &[]),
+            CsrSubmit => Metadata::new(Post, "/v1/auth/csrs", &[]),
+            CsrStatus => Metadata::new(Get, "/v1/auth/csrs/{fingerprint}", &[]),
+            CsrList => Metadata::new(Get, "/v1/auth/csrs", &[]),
+            CsrApprove => Metadata::new(Post, "/v1/auth/csrs/{fingerprint}/approve", &[]),
+            UserRevoke => Metadata::new(Delete, "/v1/auth/users/{fingerprint}", &[]),
+            UserList => Metadata::new(Get, "/v1/auth/users", &[]),
+            EnrollmentAck => Metadata::new(Post, "/v1/auth/enrollments/{fingerprint}/ack", &[]),
             Logs => Metadata::new(Get, "/v1/logs", &["service", "tail"]),
             LogsFollow => Metadata::new(Get, "/v1/logs/follow", &["service"]),
             Security => Metadata::new(Get, "/v1/security", &[]),

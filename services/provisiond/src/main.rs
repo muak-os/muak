@@ -10,7 +10,6 @@ mod cache;
 mod check;
 mod disk;
 mod efi;
-mod enrollment;
 mod install;
 mod ipc;
 mod journal;

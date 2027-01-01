@@ -194,7 +194,7 @@ mod tests {
         // ACT
         let vm = endpoint_path(Endpoint::VmGet, &params).unwrap();
         let encoded = endpoint_path(Endpoint::VmGet, &encoded_params).unwrap();
-        let token = endpoint_path(Endpoint::AuthCsrStatus, &token_params).unwrap();
+        let token = endpoint_path(Endpoint::CsrStatus, &token_params).unwrap();
 
         // ASSERT
         assert_eq!(vm, "/v1/vms/vm-1");

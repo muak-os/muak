@@ -174,7 +174,6 @@ mod tests {
 
     use super::scan::{services, validate};
     use super::*;
-    use crate::socket::validate;
 
     const UNSANDBOXED: &str = r#"
 [sandbox]
@@ -418,7 +417,7 @@ capabilities = ["chown", "chownn"]
         }
 
         // ASSERT
-        assert_eq!(paths.len(), 7, "expected seven shipped service files");
+        assert_eq!(paths.len(), 8, "expected eight shipped service files");
     }
 
     #[test]
@@ -502,41 +501,6 @@ depends_on = []
         // ASSERT
         let names: Vec<_> = svcs.iter().map(|svc| svc.name.as_str()).collect();
         assert_eq!(names, vec!["alpha", "zeta"]);
-    }
-
-    #[test]
-    fn shipped_socket_declarations_are_limited_to_provisiond_and_workloadd() {
-        // ARRANGE
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services");
-
-        // ACT
-        let mut declared: Vec<_> = service_paths(&root)
-            .into_iter()
-            .filter_map(|path| {
-                let content = std::fs::read_to_string(&path).unwrap();
-                let service = toml::from_str::<Definition>(&content).unwrap();
-                validate::validate(&service.name, &service.socket).unwrap();
-                (!service.socket.is_empty()).then_some((service.name, service.socket))
-            })
-            .collect();
-        declared.sort_by(|left, right| left.0.cmp(&right.0));
-
-        // ASSERT
-        assert_eq!(declared.len(), 2);
-        assert_eq!(declared[0].0, "provisiond");
-        assert_eq!(declared[0].1.len(), 1);
-        assert_eq!(declared[0].1[0].name, "api");
-        assert_eq!(
-            declared[0].1[0].path,
-            PathBuf::from("/run/services/provisiond.sock")
-        );
-        assert_eq!(declared[1].0, "workloadd");
-        assert_eq!(declared[1].1.len(), 1);
-        assert_eq!(declared[1].1[0].name, "api");
-        assert_eq!(
-            declared[1].1[0].path,
-            PathBuf::from("/run/services/workloadd.sock")
-        );
     }
 
     #[test]

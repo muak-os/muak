@@ -58,13 +58,13 @@ pub(crate) async fn handle_with_limit(
         }
         Endpoint::VmSerialLog => vm::serial_log(handle, required(vm_id)?, &query).await,
         Endpoint::Version
-        | Endpoint::AuthCsrSubmit
-        | Endpoint::AuthCsrStatus
-        | Endpoint::AuthCsrList
-        | Endpoint::AuthCsrApprove
-        | Endpoint::AuthUserRevoke
-        | Endpoint::AuthUserList
-        | Endpoint::AuthEnrollmentAck
+        | Endpoint::CsrSubmit
+        | Endpoint::CsrStatus
+        | Endpoint::CsrList
+        | Endpoint::CsrApprove
+        | Endpoint::UserRevoke
+        | Endpoint::UserList
+        | Endpoint::EnrollmentAck
         | Endpoint::Logs
         | Endpoint::LogsFollow
         | Endpoint::Security
