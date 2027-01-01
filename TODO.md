@@ -10,7 +10,7 @@
   - Use `rust-backend` in `zstd` (worse perf and still needs a C compiler for x86)
 
 - Switch to `reconcile` approach:
-  - Rework all services (except `provisiond` and `apid`) to be executors of `reconciled`
+  - Rework all services (except `provisiond`, `apid`, and `authd`) to be executors of `reconciled`
     - network
     - time
     - storage
