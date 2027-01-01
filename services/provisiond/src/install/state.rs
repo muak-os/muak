@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use config::auth::STATE_EXTENSION;
+use config::auth;
 use config::system::CONFIG_EXTENSION;
 use fs_atomic_linux::{AllowOverwrite, AtomicFile};
 use rustix::fs::sync;
@@ -23,7 +23,7 @@ const MOUNT_POINT: &str = "/run/mnt/state";
 pub(super) fn init(
     device: &str,
     config: &config::system::Config,
-    auth_config: &config::auth::State,
+    auth_config: &auth::State,
     server_pki: &Server,
     sb_hierarchy: Option<&hierarchy::Bundle>,
 ) -> Result<()> {
@@ -40,40 +40,29 @@ pub(super) fn init(
     )
     .context("Failed to write config")?;
 
-    let auth_bytes =
-        config::auth::serialize(auth_config).context("Failed to serialize auth config")?;
-    write_file(
-        format!("{MOUNT_POINT}/auth.{STATE_EXTENSION}"),
-        auth_bytes.as_bytes(),
-    )
-    .context("Failed to write auth config")?;
+    let root = Path::new(MOUNT_POINT);
 
-    let secrets_dir = format!("{MOUNT_POINT}/secrets");
+    let auth_bytes = auth::serialize(auth_config).context("Failed to serialize auth config")?;
+    write_file(root.join(auth::STATE_FILE), auth_bytes.as_bytes())
+        .context("Failed to write auth config")?;
+
+    let secrets_dir = auth::secrets_dir_in(root);
     std::fs::create_dir_all(&secrets_dir).context("Failed to create secrets directory")?;
 
-    write_file(format!("{secrets_dir}/ca.crt"), server_pki.ca.as_bytes())
+    write_file(auth::ca_cert_path_in(root), server_pki.ca.as_bytes())
         .context("Failed to write CA certificate")?;
 
-    write_secret(
-        format!("{secrets_dir}/ca.key"),
-        server_pki.ca_key.as_bytes(),
-    )
-    .context("Failed to write CA key")?;
+    write_secret(auth::ca_key_path_in(root), server_pki.ca_key.as_bytes())
+        .context("Failed to write CA key")?;
 
-    write_file(
-        format!("{secrets_dir}/server.crt"),
-        server_pki.cert.as_bytes(),
-    )
-    .context("Failed to write server certificate")?;
+    write_file(secrets_dir.join("server.crt"), server_pki.cert.as_bytes())
+        .context("Failed to write server certificate")?;
 
-    write_secret(
-        format!("{secrets_dir}/server.key"),
-        server_pki.key.as_bytes(),
-    )
-    .context("Failed to write server key")?;
+    write_secret(secrets_dir.join("server.key"), server_pki.key.as_bytes())
+        .context("Failed to write server key")?;
 
     if let Some(hierarchy) = sb_hierarchy {
-        save_hierarchy(hierarchy, &Path::new(&secrets_dir).join("secureboot"))
+        save_hierarchy(hierarchy, &secrets_dir.join("secureboot"))
             .context("Failed to save Secure Boot keys")?;
     }
 

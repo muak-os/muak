@@ -1,7 +1,7 @@
 //! Mutable authentication and authorization state.
 
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock, RwLockReadGuard};
 
 use serde::{Deserialize, Serialize};
@@ -10,10 +10,24 @@ use crate::codec::{Codec as _, Toml};
 use crate::error::{ConfigError, Result};
 use crate::permission::Permission;
 
+/// Base directory holding persistent state on the STATE partition.
+pub const STATE_DIR: &str = "/run/state";
+/// File name of the auth state file inside [`STATE_DIR`].
+pub const STATE_FILE: &str = "auth.toml";
 /// Path to the auth state file on disk.
 pub const STATE_PATH: &str = "/run/state/auth.toml";
 /// File extension for auth state files.
 pub const STATE_EXTENSION: &str = "toml";
+/// Directory name holding auth secrets inside [`STATE_DIR`].
+pub const SECRETS_DIR: &str = "secrets";
+/// File name of the CA certificate inside [`SECRETS_DIR`].
+pub const CA_CERT_FILE: &str = "ca.crt";
+/// File name of the CA private key inside [`SECRETS_DIR`].
+pub const CA_KEY_FILE: &str = "ca.key";
+/// Directory name holding pending certificate signing requests inside [`SECRETS_DIR`].
+pub const PENDING_DIR: &str = "pending";
+/// Directory name holding staged client certificates inside [`SECRETS_DIR`].
+pub const STAGING_DIR: &str = "staging";
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
 
@@ -124,6 +138,66 @@ pub fn load_from_path(path: &Path) -> Result<State> {
     }
 }
 
+/// Returns the directory holding auth secrets under `root`.
+#[must_use = "callers need the auth secrets directory path"]
+pub fn secrets_dir_in(root: &Path) -> PathBuf {
+    root.join(SECRETS_DIR)
+}
+
+/// Returns the path to the CA certificate under `root`.
+#[must_use = "callers need the CA certificate path"]
+pub fn ca_cert_path_in(root: &Path) -> PathBuf {
+    secrets_dir_in(root).join(CA_CERT_FILE)
+}
+
+/// Returns the path to the CA private key under `root`.
+#[must_use = "callers need the CA private key path"]
+pub fn ca_key_path_in(root: &Path) -> PathBuf {
+    secrets_dir_in(root).join(CA_KEY_FILE)
+}
+
+/// Returns the directory holding pending certificate signing requests under `root`.
+#[must_use = "callers need the pending CSRs directory path"]
+pub fn pending_dir_in(root: &Path) -> PathBuf {
+    secrets_dir_in(root).join(PENDING_DIR)
+}
+
+/// Returns the directory holding staged client certificates under `root`.
+#[must_use = "callers need the staging directory path"]
+pub fn staging_dir_in(root: &Path) -> PathBuf {
+    secrets_dir_in(root).join(STAGING_DIR)
+}
+
+/// Returns the directory holding auth secrets inside [`STATE_DIR`].
+#[must_use = "callers need the auth secrets directory path"]
+pub fn secrets_dir() -> PathBuf {
+    secrets_dir_in(Path::new(STATE_DIR))
+}
+
+/// Returns the path to the CA certificate inside [`SECRETS_DIR`].
+#[must_use = "callers need the CA certificate path"]
+pub fn ca_cert_path() -> PathBuf {
+    ca_cert_path_in(Path::new(STATE_DIR))
+}
+
+/// Returns the path to the CA private key inside [`SECRETS_DIR`].
+#[must_use = "callers need the CA private key path"]
+pub fn ca_key_path() -> PathBuf {
+    ca_key_path_in(Path::new(STATE_DIR))
+}
+
+/// Returns the directory holding pending certificate signing requests inside [`SECRETS_DIR`].
+#[must_use = "callers need the pending CSRs directory path"]
+pub fn pending_dir() -> PathBuf {
+    pending_dir_in(Path::new(STATE_DIR))
+}
+
+/// Returns the directory holding staged client certificates inside [`SECRETS_DIR`].
+#[must_use = "callers need the staging directory path"]
+pub fn staging_dir() -> PathBuf {
+    staging_dir_in(Path::new(STATE_DIR))
+}
+
 fn reload_if_stale(cache: &Cache, path: &Path) -> Result<()> {
     let current_mtime = file_mtime(path);
     let cached_mtime = cache.mtime.load(Ordering::Relaxed);
@@ -181,6 +255,90 @@ mod tests {
 
     fn parse(contents: &str) -> Result<State> {
         Toml::decode(contents)
+    }
+
+    #[test]
+    fn state_path_matches_state_dir_and_file() {
+        // ARRANGE
+        let expected = Path::new(STATE_DIR).join(STATE_FILE);
+
+        // ACT
+        let actual = Path::new(STATE_PATH);
+
+        // ASSERT
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn state_file_matches_state_extension() {
+        // ARRANGE
+        let expected = format!("auth.{STATE_EXTENSION}");
+
+        // ACT
+        let actual = STATE_FILE;
+
+        // ASSERT
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn root_helpers_derive_paths_from_root() {
+        // ARRANGE
+        let root = Path::new("/run/mnt/state");
+
+        // ACT
+        let secrets = secrets_dir_in(root);
+        let cert = ca_cert_path_in(root);
+        let key = ca_key_path_in(root);
+        let pending = pending_dir_in(root);
+        let staging = staging_dir_in(root);
+
+        // ASSERT
+        assert_eq!(secrets, root.join(SECRETS_DIR));
+        assert_eq!(cert, secrets.join(CA_CERT_FILE));
+        assert_eq!(key, secrets.join(CA_KEY_FILE));
+        assert_eq!(pending, secrets.join(PENDING_DIR));
+        assert_eq!(staging, secrets.join(STAGING_DIR));
+    }
+
+    #[test]
+    fn secrets_dir_is_under_state_dir() {
+        // ARRANGE
+        let expected = Path::new(STATE_DIR).join(SECRETS_DIR);
+
+        // ACT
+        let actual = secrets_dir();
+
+        // ASSERT
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn ca_paths_are_under_secrets_dir() {
+        // ARRANGE
+        let secrets = secrets_dir();
+
+        // ACT
+        let cert = ca_cert_path();
+        let key = ca_key_path();
+
+        // ASSERT
+        assert_eq!(cert, secrets.join(CA_CERT_FILE));
+        assert_eq!(key, secrets.join(CA_KEY_FILE));
+    }
+
+    #[test]
+    fn enrollment_dirs_are_under_secrets_dir() {
+        // ARRANGE
+        let secrets = secrets_dir();
+
+        // ACT
+        let pending = pending_dir();
+        let staging = staging_dir();
+
+        // ASSERT
+        assert_eq!(pending, secrets.join(PENDING_DIR));
+        assert_eq!(staging, secrets.join(STAGING_DIR));
     }
 
     #[test]

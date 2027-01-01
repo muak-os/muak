@@ -1,14 +1,13 @@
 //! Certificate signing requests waiting for approval.
 
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 use anyhow::Result;
+use config::auth;
 use fs_atomic_linux::{AtomicError, AtomicFile, DisallowOverwrite};
 use tokio::fs;
-
-use crate::secrets;
 
 /// A certificate signing request waiting for approval.
 pub(crate) struct Csr {
@@ -96,7 +95,7 @@ pub(crate) fn is_duplicate(error: &anyhow::Error) -> bool {
 }
 
 fn dir() -> PathBuf {
-    Path::new(secrets::DIR).join("pending")
+    auth::pending_dir()
 }
 
 fn path(fingerprint: &str) -> PathBuf {
