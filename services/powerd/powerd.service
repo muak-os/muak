@@ -1,0 +1,19 @@
+name       = "powerd"
+command    = "/sbin/powerd"
+depends_on = []
+
+[sandbox]
+profile = "strict"
+capabilities = ["sys_boot"]
+no_new_privs = true
+
+[sandbox.limits]
+nofile = 4096
+nproc = 256
+
+[sandbox.cgroup]
+pids_max = 512
+
+[[socket]]
+name = "api"
+path = "/run/services/powerd.sock"

@@ -1,0 +1,9 @@
+; Muak SELinux policy: powerd (system power daemon)
+; Domain: powerd_t
+
+(type powerd_exec_t)
+(call declare_exec (powerd_t powerd_exec_t))
+
+(allow powerd_t self (capability (sys_boot)))
+
+(call allow_run_socket_rw (powerd_t))

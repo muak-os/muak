@@ -417,7 +417,7 @@ capabilities = ["chown", "chownn"]
         }
 
         // ASSERT
-        assert_eq!(paths.len(), 8, "expected eight shipped service files");
+        assert_eq!(paths.len(), 9, "expected nine shipped service files");
     }
 
     #[test]
