@@ -13,7 +13,7 @@ mod tests {
     use api::provision::update::{PrepareEvent, PrepareRequest};
     use api::vm::UploadResponse;
     use api_http::body::Body;
-    use api_http::client::{auth, logs, provision, vm};
+    use api_http::client::{auth, logs, power, provision, vm};
     use hyper::body::{Bytes, Incoming};
     use hyper::header::CONTENT_TYPE;
     use hyper::{Request, Response, StatusCode};
@@ -22,6 +22,19 @@ mod tests {
     use crate::common::{self, TestServer};
 
     const TIMEOUT: Duration = Duration::from_secs(2);
+
+    async fn power_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
+        if request.method().as_str() != "POST"
+            || !matches!(
+                request.uri().path(),
+                "/v1/power/reboot" | "/v1/power/shutdown"
+            )
+        {
+            return Err(ApiError::invalid_request("unexpected power request"));
+        }
+
+        Ok(api_http::json::no_content())
+    }
 
     async fn list_logs_handler(request: Request<Incoming>) -> Result<Response<Body>, ApiError> {
         if request.method().as_str() != "GET"
@@ -167,6 +180,23 @@ mod tests {
         });
 
         Ok(api_http::ndjson::response(rx))
+    }
+
+    #[tokio::test]
+    async fn power_calls_send_post_and_accept_no_content() {
+        // ARRANGE
+        let server = TestServer::start(power_handler).await;
+        let mut client = common::connect(server.path()).await;
+
+        // ACT
+        let reboot = power::reboot(&mut client, TIMEOUT).await;
+        let shutdown = power::shutdown(&mut client, TIMEOUT).await;
+
+        // ASSERT
+        reboot.expect("reboot");
+        shutdown.expect("shutdown");
+        drop(client);
+        server.abort().await;
     }
 
     #[tokio::test]

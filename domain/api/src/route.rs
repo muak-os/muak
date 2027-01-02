@@ -1,7 +1,7 @@
 //! Static route table, access metadata, and transport-neutral path matcher.
 
 use Access::{MaintenanceOr, Permission, Public};
-use Service::{Auth, Log, Provision, Security, ServiceState, Version, Vm};
+use Service::{Auth, Log, Power, Provision, Security, ServiceState, Version, Vm};
 
 use crate::endpoint::Endpoint;
 
@@ -34,8 +34,8 @@ pub const ALL: &[Route] = &[
     route(Endpoint::ConfigSnapshot, Provision, Permission("system:read")),
     route(Endpoint::RollbackHistory, Provision, Permission("system:read")),
     route(Endpoint::Reset, Provision, Permission("admin")),
-    route(Endpoint::PowerReboot, Provision, MaintenanceOr("admin")),
-    route(Endpoint::PowerShutdown, Provision, Permission("admin")),
+    route(Endpoint::Reboot, Power, MaintenanceOr("admin")),
+    route(Endpoint::Shutdown, Power, Permission("admin")),
     route(Endpoint::VmCreate, Vm, Permission("vm:create")),
     route(Endpoint::VmStart, Vm, Permission("vm:start")),
     route(Endpoint::VmStop, Vm, Permission("vm:stop")),
@@ -80,6 +80,8 @@ pub enum Service {
     Auth,
     /// Log service handled by granola.
     Log,
+    /// Power service handled by powerd.
+    Power,
     /// Provisioning service handled by provisiond.
     Provision,
     /// Security service handled by provisiond.
@@ -284,14 +286,13 @@ mod tests {
         use Endpoint::{
             CsrApprove, CsrList, CsrStatus, CsrSubmit, EnrollmentAck,
             UserList, UserRevoke, Config, ConfigDefault, ConfigHistory, ConfigSnapshot,
-            Disks, DiskWipe, DiskWipePreview, Install, InstallPlan, Logs, LogsFollow, PowerReboot,
-            PowerShutdown, Reset, RollbackHistory, Security, Services, UpdateApply, UpdatePrepare,
-            UpdateStatus, Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop,
-            VmUpload,
+            Disks, DiskWipe, DiskWipePreview, Install, InstallPlan, Logs, LogsFollow, Reboot, Reset,
+            RollbackHistory, Security, Services, Shutdown, UpdateApply, UpdatePrepare, UpdateStatus,
+            Version, VmCreate, VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop, VmUpload,
         };
         use Method::{Delete, Get, Post, Put};
         use Service::{
-            Auth, Log, Provision, Security as SecurityService, ServiceState,
+            Auth, Log, Power, Provision, Security as SecurityService, ServiceState,
             Version as VersionService, Vm,
         };
 
@@ -322,8 +323,8 @@ mod tests {
             route_entry(ConfigSnapshot, Get, "/v1/config/snapshots/{update_id}", Provision, Access::Permission("system:read")),
             route_entry(RollbackHistory, Get, "/v1/rollback/history", Provision, Access::Permission("system:read")),
             route_entry(Reset, Post, "/v1/reset", Provision, Access::Permission("admin")),
-            route_entry(PowerReboot, Post, "/v1/power/reboot", Provision, Access::MaintenanceOr("admin")),
-            route_entry(PowerShutdown, Post, "/v1/power/shutdown", Provision, Access::Permission("admin")),
+            route_entry(Reboot, Post, "/v1/power/reboot", Power, Access::MaintenanceOr("admin")),
+            route_entry(Shutdown, Post, "/v1/power/shutdown", Power, Access::Permission("admin")),
             route_entry(VmCreate, Post, "/v1/vms", Vm, Access::Permission("vm:create")),
             route_entry(VmStart, Post, "/v1/vms/{vm_id}/start", Vm, Access::Permission("vm:start")),
             route_entry(VmStop, Post, "/v1/vms/{vm_id}/stop", Vm, Access::Permission("vm:stop")),
@@ -540,8 +541,8 @@ mod tests {
             (Method::Get, "/v1/config/history", Service::Provision),
             (Method::Get, "/v1/rollback/history", Service::Provision),
             (Method::Post, "/v1/reset", Service::Provision),
-            (Method::Post, "/v1/power/reboot", Service::Provision),
-            (Method::Post, "/v1/power/shutdown", Service::Provision),
+            (Method::Post, "/v1/power/reboot", Service::Power),
+            (Method::Post, "/v1/power/shutdown", Service::Power),
             (Method::Post, "/v1/vms", Service::Vm),
             (Method::Get, "/v1/vms", Service::Vm),
         ];

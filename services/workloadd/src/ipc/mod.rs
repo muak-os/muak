@@ -83,8 +83,8 @@ pub(crate) async fn handle_with_limit(
         | Endpoint::ConfigSnapshot
         | Endpoint::RollbackHistory
         | Endpoint::Reset
-        | Endpoint::PowerReboot
-        | Endpoint::PowerShutdown => Err(ApiError::not_found("route not found")),
+        | Endpoint::Reboot
+        | Endpoint::Shutdown => Err(ApiError::not_found("route not found")),
     }
 }
 

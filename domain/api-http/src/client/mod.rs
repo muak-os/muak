@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod disks;
 pub mod logs;
+pub mod power;
 pub mod provision;
 mod request;
 pub mod system;

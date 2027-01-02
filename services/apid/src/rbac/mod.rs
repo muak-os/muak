@@ -109,7 +109,7 @@ mod tests {
 
     use super::*;
     use crate::constants::{
-        AUTHD_SOCKET, Backend, GRANOLA_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET,
+        AUTHD_SOCKET, Backend, GRANOLA_SOCKET, POWERD_SOCKET, PROVISIOND_SOCKET, WORKLOADD_SOCKET,
     };
 
     const EXPECTED_PERMISSIONS: [&str; 11] = [
@@ -317,6 +317,7 @@ mod tests {
     const fn expected_socket(service: Service) -> &'static str {
         match service {
             Service::Auth => AUTHD_SOCKET,
+            Service::Power => POWERD_SOCKET,
             Service::Provision | Service::Security | Service::Version => PROVISIOND_SOCKET,
             Service::Log | Service::ServiceState => GRANOLA_SOCKET,
             Service::Vm => WORKLOADD_SOCKET,

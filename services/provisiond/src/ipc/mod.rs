@@ -74,10 +74,10 @@ pub(crate) async fn handle_with_installed(
             provision::config::snapshot(required(update_id, "update_id")?).await
         }
         Endpoint::RollbackHistory => provision::config::rollback(&query).await,
-        Endpoint::Reset => provision::power::factory_reset().await,
-        Endpoint::PowerReboot => Ok(provision::power::reboot()),
-        Endpoint::PowerShutdown => Ok(provision::power::shutdown()),
-        Endpoint::CsrSubmit
+        Endpoint::Reset => provision::reset::factory_reset().await,
+        Endpoint::Reboot
+        | Endpoint::Shutdown
+        | Endpoint::CsrSubmit
         | Endpoint::CsrStatus
         | Endpoint::CsrList
         | Endpoint::CsrApprove
@@ -197,6 +197,7 @@ mod tests {
     fn only_provision_security_version_services_belong_to_provisiond() {
         // ARRANGE / ACT / ASSERT
         assert!(!is_own_service(Service::Auth));
+        assert!(!is_own_service(Service::Power));
         assert!(is_own_service(Service::Provision));
         assert!(is_own_service(Service::Security));
         assert!(is_own_service(Service::Version));
@@ -346,6 +347,25 @@ mod tests {
         // ASSERT
         assert_eq!(status.as_u16(), Code::NotFound.http_status());
         assert_eq!(response_error(&body).code(), Code::NotFound);
+    }
+
+    #[tokio::test]
+    async fn power_routes_are_rejected_by_provisiond() {
+        // ARRANGE
+        let reboot =
+            api_http::client::empty_request(Method::Post, "/v1/power/reboot").expect("reboot");
+        let shutdown =
+            api_http::client::empty_request(Method::Post, "/v1/power/shutdown").expect("shutdown");
+
+        // ACT
+        let (reboot_status, reboot_body) = call(false, reboot).await;
+        let (shutdown_status, shutdown_body) = call(false, shutdown).await;
+
+        // ASSERT
+        assert_eq!(reboot_status.as_u16(), Code::NotFound.http_status());
+        assert_eq!(response_error(&reboot_body).code(), Code::NotFound);
+        assert_eq!(shutdown_status.as_u16(), Code::NotFound.http_status());
+        assert_eq!(response_error(&shutdown_body).code(), Code::NotFound);
     }
 
     #[tokio::test]

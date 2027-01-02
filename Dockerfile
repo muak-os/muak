@@ -10,6 +10,7 @@ ARG PKG_MODD
 ARG PKG_NETWORKD
 ARG PKG_APID
 ARG PKG_AUTHD
+ARG PKG_POWERD
 ARG PKG_WORKLOADD
 ARG PKG_TIMED
 ARG PKG_CONSOLED
@@ -24,6 +25,7 @@ FROM ${PKG_MODD} AS pkg-modd
 FROM ${PKG_NETWORKD} AS pkg-networkd
 FROM ${PKG_APID} AS pkg-apid
 FROM ${PKG_AUTHD} AS pkg-authd
+FROM ${PKG_POWERD} AS pkg-powerd
 FROM ${PKG_WORKLOADD} AS pkg-workloadd
 FROM ${PKG_TIMED} AS pkg-timed
 FROM ${PKG_CONSOLED} AS pkg-consoled
@@ -41,6 +43,7 @@ COPY --link --from=pkg-modd       /modd                          /rootfs/sbin/mo
 COPY --link --from=pkg-networkd   /networkd                      /rootfs/sbin/networkd
 COPY --link --from=pkg-apid       /apid                          /rootfs/sbin/apid
 COPY --link --from=pkg-authd      /authd                         /rootfs/sbin/authd
+COPY --link --from=pkg-powerd     /powerd                        /rootfs/sbin/powerd
 COPY --link --from=pkg-workloadd  /workloadd                     /rootfs/sbin/workloadd
 COPY --link --from=pkg-timed      /timed                         /rootfs/sbin/timed
 COPY --link --from=pkg-consoled   /consoled                      /rootfs/sbin/consoled

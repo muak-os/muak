@@ -18,4 +18,5 @@
 (allow api_t granola_t (unix_stream_socket (connectto)))
 (allow api_t system_t  (unix_stream_socket (connectto)))
 (allow api_t authd_t   (unix_stream_socket (connectto)))
+(allow api_t powerd_t  (unix_stream_socket (connectto)))
 (allow api_t network_t (unix_stream_socket (connectto)))

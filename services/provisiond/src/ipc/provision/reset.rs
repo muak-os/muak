@@ -1,4 +1,4 @@
-//! HTTP handlers for reset, reboot, and shutdown.
+//! HTTP handler for factory reset.
 
 use anyhow::Error as AnyhowError;
 use api::error::ApiError;
@@ -14,18 +14,6 @@ pub(crate) async fn factory_reset() -> Result<Response<Body>, ApiError> {
     power::reboot(1);
 
     Ok(response)
-}
-
-pub(crate) fn reboot() -> Response<Body> {
-    power::reboot(1);
-
-    api_http::json::no_content()
-}
-
-pub(crate) fn shutdown() -> Response<Body> {
-    power::poweroff(1);
-
-    api_http::json::no_content()
 }
 
 fn reset_response(
@@ -61,19 +49,5 @@ mod tests {
         assert_eq!(response.status().as_u16(), 204);
         assert_eq!(error.code(), Code::Internal);
         assert!(error.message().contains("partition busy"));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn power_endpoints_return_no_content() {
-        // ARRANGE
-        // Paused time keeps the scheduled power action pending.
-
-        // ACT
-        let reboot_response = reboot();
-        let shutdown_response = shutdown();
-
-        // ASSERT
-        assert_eq!(reboot_response.status().as_u16(), 204);
-        assert_eq!(shutdown_response.status().as_u16(), 204);
     }
 }

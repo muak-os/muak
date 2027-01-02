@@ -19,6 +19,8 @@ pub const AUTHD_SOCKET: &str = "/run/services/authd.sock";
 pub const GRANOLA_SOCKET: &str = "/run/services/granola.sock";
 /// Path to the provisiond service UNIX socket.
 pub const PROVISIOND_SOCKET: &str = "/run/services/provisiond.sock";
+/// Path to the powerd service UNIX socket.
+pub const POWERD_SOCKET: &str = "/run/services/powerd.sock";
 
 /// Typed backend slot behind the gateway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +33,13 @@ pub enum Backend {
     Workloadd,
     /// Authentication backend.
     Authd,
+    /// Power backend.
+    Powerd,
 }
 
 impl Backend {
     /// Number of backend slots tracked by the pool.
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 5;
 
     /// All backend slots in index order.
     pub const ALL: [Self; Self::COUNT] = [
@@ -43,6 +47,7 @@ impl Backend {
         Self::Provisiond,
         Self::Workloadd,
         Self::Authd,
+        Self::Powerd,
     ];
 
     /// Maps an API route service to its backend slot.
@@ -50,6 +55,7 @@ impl Backend {
     pub const fn for_service(service: Service) -> Self {
         match service {
             Service::Auth => Self::Authd,
+            Service::Power => Self::Powerd,
             Service::Provision | Service::Security | Service::Version => Self::Provisiond,
             Service::Log | Service::ServiceState => Self::Granola,
             Service::Vm => Self::Workloadd,
@@ -64,6 +70,7 @@ impl Backend {
             Self::Provisiond => PROVISIOND_SOCKET,
             Self::Workloadd => WORKLOADD_SOCKET,
             Self::Authd => AUTHD_SOCKET,
+            Self::Powerd => POWERD_SOCKET,
         }
     }
 
@@ -75,6 +82,7 @@ impl Backend {
             Self::Provisiond => 1,
             Self::Workloadd => 2,
             Self::Authd => 3,
+            Self::Powerd => 4,
         }
     }
 }
@@ -86,6 +94,7 @@ pub struct SocketPaths {
     provisiond: Cow<'static, str>,
     workloadd: Cow<'static, str>,
     authd: Cow<'static, str>,
+    powerd: Cow<'static, str>,
 }
 
 impl Default for SocketPaths {
@@ -95,6 +104,7 @@ impl Default for SocketPaths {
             provisiond: Cow::Borrowed(PROVISIOND_SOCKET),
             workloadd: Cow::Borrowed(WORKLOADD_SOCKET),
             authd: Cow::Borrowed(AUTHD_SOCKET),
+            powerd: Cow::Borrowed(POWERD_SOCKET),
         }
     }
 }
@@ -115,6 +125,7 @@ impl SocketPaths {
             Backend::Provisiond => self.provisiond = path,
             Backend::Workloadd => self.workloadd = path,
             Backend::Authd => self.authd = path,
+            Backend::Powerd => self.powerd = path,
         }
 
         self
@@ -128,6 +139,7 @@ impl SocketPaths {
             Backend::Provisiond => &self.provisiond,
             Backend::Workloadd => &self.workloadd,
             Backend::Authd => &self.authd,
+            Backend::Powerd => &self.powerd,
         }
     }
 }
@@ -138,8 +150,9 @@ mod tests {
 
     use super::*;
 
-    const SERVICES: [Service; 7] = [
+    const SERVICES: [Service; 8] = [
         Service::Auth,
+        Service::Power,
         Service::Provision,
         Service::Security,
         Service::Version,
@@ -153,6 +166,7 @@ mod tests {
         // ARRANGE
         let expected = [
             (Service::Auth, Backend::Authd),
+            (Service::Power, Backend::Powerd),
             (Service::Provision, Backend::Provisiond),
             (Service::Security, Backend::Provisiond),
             (Service::Version, Backend::Provisiond),
@@ -187,6 +201,7 @@ mod tests {
         assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
         assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
         assert_eq!(paths.socket(Backend::Authd), AUTHD_SOCKET);
+        assert_eq!(paths.socket(Backend::Powerd), POWERD_SOCKET);
         assert_eq!(paths, SocketPaths::default());
     }
 
@@ -200,6 +215,23 @@ mod tests {
 
         // ASSERT
         assert_eq!(paths.socket(Backend::Granola), overridden);
+        assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
+        assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
+        assert_eq!(paths.socket(Backend::Authd), AUTHD_SOCKET);
+        assert_eq!(paths.socket(Backend::Powerd), POWERD_SOCKET);
+    }
+
+    #[test]
+    fn socket_paths_override_powerd_socket() {
+        // ARRANGE
+        let overridden = "/tmp/overridden-powerd.sock";
+
+        // ACT
+        let paths = SocketPaths::default().with_socket(Backend::Powerd, overridden);
+
+        // ASSERT
+        assert_eq!(paths.socket(Backend::Powerd), overridden);
+        assert_eq!(paths.socket(Backend::Granola), GRANOLA_SOCKET);
         assert_eq!(paths.socket(Backend::Provisiond), PROVISIOND_SOCKET);
         assert_eq!(paths.socket(Backend::Workloadd), WORKLOADD_SOCKET);
         assert_eq!(paths.socket(Backend::Authd), AUTHD_SOCKET);
@@ -223,6 +255,7 @@ mod tests {
             (Backend::Provisiond, PROVISIOND_SOCKET),
             (Backend::Workloadd, WORKLOADD_SOCKET),
             (Backend::Authd, AUTHD_SOCKET),
+            (Backend::Powerd, POWERD_SOCKET),
         ];
 
         // ACT & ASSERT

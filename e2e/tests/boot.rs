@@ -25,6 +25,10 @@ mod tests {
             .vm
             .wait_serial_contains("[granola] Service authd ready", Duration::from_secs(30))
             .await?;
+        fixture
+            .vm
+            .wait_serial_contains("[granola] Service powerd ready", Duration::from_secs(30))
+            .await?;
         let cli = Cli::new(&artifacts.cli_bin, fixture.vm.host_port)?;
 
         // ACT & ASSERT
