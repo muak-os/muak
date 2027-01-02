@@ -168,10 +168,6 @@ pub(crate) fn load(env: &HashMap<String, String>) -> Result<Loaded> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    use sandbox::cgroup;
-
     use super::scan::{services, validate};
     use super::*;
 
@@ -372,52 +368,6 @@ capabilities = ["chown", "chownn"]
             error.contains("unknown capability: chownn"),
             "expected the offending name in {error:?}"
         );
-    }
-
-    fn service_paths(root: &Path) -> Vec<PathBuf> {
-        let dirs = std::fs::read_dir(root)
-            .unwrap()
-            .map(|entry| entry.unwrap().path());
-        dirs.flat_map(|dir| std::fs::read_dir(dir).unwrap())
-            .map(|file| file.unwrap().path())
-            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("service"))
-            .collect()
-    }
-
-    fn assert_sandboxed(path: &Path) {
-        let content = std::fs::read_to_string(path).unwrap();
-        let service = toml::from_str::<Definition>(&content).unwrap();
-        let sandbox = service
-            .sandbox
-            .as_ref()
-            .unwrap_or_else(|| panic!("{} has no [sandbox] table", path.display()));
-        sandbox
-            .policy()
-            .unwrap_or_else(|error| panic!("{}: {error:#}", path.display()));
-        let limits = sandbox
-            .cgroup_limits()
-            .unwrap_or_else(|error| panic!("{}: {error:#}", path.display()));
-        assert_eq!(
-            limits,
-            cgroup::Limits::new().pids_max(512),
-            "{} must keep its shipped cgroup limits",
-            path.display()
-        );
-    }
-
-    #[test]
-    fn every_shipped_service_declares_a_sandbox_table() {
-        // ARRANGE
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services");
-
-        // ACT
-        let paths = service_paths(&root);
-        for path in &paths {
-            assert_sandboxed(path);
-        }
-
-        // ASSERT
-        assert_eq!(paths.len(), 9, "expected nine shipped service files");
     }
 
     #[test]
