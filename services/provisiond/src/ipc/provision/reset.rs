@@ -6,12 +6,12 @@ use api_http::body::Body;
 use hyper::Response;
 use tokio::task::JoinError;
 
-use crate::reset;
+use crate::{power, reset};
 
 pub(crate) async fn factory_reset() -> Result<Response<Body>, ApiError> {
     let result = tokio::task::spawn_blocking(reset::factory_restore).await;
     let response = reset_response(result)?;
-    crate::power::reboot(1);
+    power::reboot(1);
 
     Ok(response)
 }

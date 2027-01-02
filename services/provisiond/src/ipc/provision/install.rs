@@ -9,7 +9,7 @@ use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 
 use crate::install::pki::InstallResult;
-use crate::{install, streaming};
+use crate::{install, power, streaming};
 
 pub(crate) async fn plan(req: Request<Incoming>) -> Result<Response<Body>, ApiError> {
     let request: PlanRequest = api_http::json::read(req).await?;
@@ -43,7 +43,7 @@ pub(crate) async fn run(req: Request<Incoming>) -> Result<Response<Body>, ApiErr
             let succeeded = result.is_ok();
             let event = install_event(result, server_name);
             if succeeded {
-                crate::power::reboot(1);
+                power::reboot(1);
             }
 
             event
