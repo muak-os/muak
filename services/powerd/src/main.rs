@@ -133,10 +133,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn power_endpoints_return_no_content() {
-        // ARRANGE
-        // Paused time keeps scheduled power actions pending.
-
-        // ACT
+        // ARRANGE / ACT
         let reboot = dispatch(Endpoint::Reboot);
         let shutdown = dispatch(Endpoint::Shutdown);
 
