@@ -11,7 +11,7 @@ use crate::reset;
 pub(crate) async fn factory_reset() -> Result<Response<Body>, ApiError> {
     let result = tokio::task::spawn_blocking(reset::factory_restore).await;
     let response = reset_response(result)?;
-    power::reboot(1);
+    crate::power::reboot(1);
 
     Ok(response)
 }

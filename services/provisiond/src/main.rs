@@ -13,6 +13,7 @@ mod efi;
 mod install;
 mod ipc;
 mod journal;
+mod power;
 mod profile;
 mod reset;
 mod secrets;

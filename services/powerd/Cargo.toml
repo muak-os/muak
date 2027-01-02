@@ -24,7 +24,9 @@ api = { workspace = true }
 api-http = { workspace = true }
 granola-service = { workspace = true }
 kmsg = { workspace = true }
-power = { workspace = true }
+
+# System/platform APIs
+rustix = { workspace = true, features = ["system"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

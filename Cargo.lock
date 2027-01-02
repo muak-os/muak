@@ -1719,15 +1719,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "power"
-version = "0.0.0"
-dependencies = [
- "kmsg",
- "rustix",
- "tokio",
-]
-
-[[package]]
 name = "powerd"
 version = "0.0.0"
 dependencies = [
@@ -1737,7 +1728,7 @@ dependencies = [
  "granola-service",
  "hyper",
  "kmsg",
- "power",
+ "rustix",
  "tokio",
 ]
 
@@ -1803,7 +1794,6 @@ dependencies = [
  "medium",
  "partdev",
  "pki",
- "power",
  "rustix",
  "sbolt",
  "secureboot",

@@ -43,7 +43,7 @@ pub(crate) async fn run(req: Request<Incoming>) -> Result<Response<Body>, ApiErr
             let succeeded = result.is_ok();
             let event = install_event(result, server_name);
             if succeeded {
-                power::reboot(1);
+                crate::power::reboot(1);
             }
 
             event
