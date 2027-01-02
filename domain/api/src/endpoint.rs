@@ -58,9 +58,9 @@ pub enum Endpoint {
     /// Factory reset trigger.
     Reset,
     /// System reboot trigger.
-    PowerReboot,
+    Reboot,
     /// System shutdown trigger.
-    PowerShutdown,
+    Shutdown,
     /// Virtual machine creation.
     VmCreate,
     /// Virtual machine start.
@@ -102,9 +102,9 @@ impl Endpoint {
         use Endpoint::{
             Config, ConfigDefault, ConfigHistory, ConfigSnapshot, CsrApprove, CsrList, CsrStatus,
             CsrSubmit, DiskWipe, DiskWipePreview, Disks, EnrollmentAck, Install, InstallPlan, Logs,
-            LogsFollow, PowerReboot, PowerShutdown, Reset, RollbackHistory, Security, Services,
-            UpdateApply, UpdatePrepare, UpdateStatus, UserList, UserRevoke, Version, VmCreate,
-            VmDelete, VmGet, VmList, VmSerialLog, VmStart, VmStop, VmUpload,
+            LogsFollow, Reboot, Reset, RollbackHistory, Security, Services, Shutdown, UpdateApply,
+            UpdatePrepare, UpdateStatus, UserList, UserRevoke, Version, VmCreate, VmDelete, VmGet,
+            VmList, VmSerialLog, VmStart, VmStop, VmUpload,
         };
         use Method::{Delete, Get, Post, Put};
 
@@ -135,8 +135,8 @@ impl Endpoint {
             ConfigSnapshot => Metadata::new(Get, "/v1/config/snapshots/{update_id}", &[]),
             RollbackHistory => Metadata::new(Get, "/v1/rollback/history", &["limit"]),
             Reset => Metadata::new(Post, "/v1/reset", &[]),
-            PowerReboot => Metadata::new(Post, "/v1/power/reboot", &[]),
-            PowerShutdown => Metadata::new(Post, "/v1/power/shutdown", &[]),
+            Reboot => Metadata::new(Post, "/v1/power/reboot", &[]),
+            Shutdown => Metadata::new(Post, "/v1/power/shutdown", &[]),
             VmCreate => Metadata::new(Post, "/v1/vms", &[]),
             VmStart => Metadata::new(Post, "/v1/vms/{vm_id}/start", &[]),
             VmStop => Metadata::new(Post, "/v1/vms/{vm_id}/stop", &[]),
@@ -215,6 +215,13 @@ mod tests {
                 &["tail_lines"][..],
             ),
             (Endpoint::Version, Method::Get, "/v1/version", &[][..]),
+            (Endpoint::Reboot, Method::Post, "/v1/power/reboot", &[][..]),
+            (
+                Endpoint::Shutdown,
+                Method::Post,
+                "/v1/power/shutdown",
+                &[][..],
+            ),
         ];
 
         let expected: Vec<(Endpoint, Method, &str, &[&str])> = cases.to_vec();

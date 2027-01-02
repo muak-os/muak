@@ -75,9 +75,9 @@ pub(crate) async fn handle_with_installed(
         }
         Endpoint::RollbackHistory => provision::config::rollback(&query).await,
         Endpoint::Reset => provision::reset::factory_reset().await,
-        Endpoint::PowerReboot => Ok(reboot()),
-        Endpoint::PowerShutdown => Ok(shutdown()),
-        Endpoint::CsrSubmit
+        Endpoint::Reboot
+        | Endpoint::Shutdown
+        | Endpoint::CsrSubmit
         | Endpoint::CsrStatus
         | Endpoint::CsrList
         | Endpoint::CsrApprove
@@ -124,18 +124,6 @@ const fn is_own_service(service: Service) -> bool {
 
 fn required(value: Option<String>, name: &str) -> Result<String, ApiError> {
     value.ok_or_else(|| ApiError::internal(format!("missing path parameter: {name}")))
-}
-
-fn reboot() -> Response<Body> {
-    power::reboot(1);
-
-    api_http::json::no_content()
-}
-
-fn shutdown() -> Response<Body> {
-    power::poweroff(1);
-
-    api_http::json::no_content()
 }
 
 #[cfg(test)]
@@ -209,6 +197,7 @@ mod tests {
     fn only_provision_security_version_services_belong_to_provisiond() {
         // ARRANGE / ACT / ASSERT
         assert!(!is_own_service(Service::Auth));
+        assert!(!is_own_service(Service::Power));
         assert!(is_own_service(Service::Provision));
         assert!(is_own_service(Service::Security));
         assert!(is_own_service(Service::Version));
@@ -361,6 +350,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn power_routes_are_rejected_by_provisiond() {
+        // ARRANGE
+        let reboot =
+            api_http::client::empty_request(Method::Post, "/v1/power/reboot").expect("reboot");
+        let shutdown =
+            api_http::client::empty_request(Method::Post, "/v1/power/shutdown").expect("shutdown");
+
+        // ACT
+        let (reboot_status, reboot_body) = call(false, reboot).await;
+        let (shutdown_status, shutdown_body) = call(false, shutdown).await;
+
+        // ASSERT
+        assert_eq!(reboot_status.as_u16(), Code::NotFound.http_status());
+        assert_eq!(response_error(&reboot_body).code(), Code::NotFound);
+        assert_eq!(shutdown_status.as_u16(), Code::NotFound.http_status());
+        assert_eq!(response_error(&shutdown_body).code(), Code::NotFound);
+    }
+
+    #[tokio::test]
     async fn install_and_update_validation_errors_are_invalid_request() {
         // ARRANGE
         let _initialized = config::init();
@@ -401,20 +409,6 @@ mod tests {
         assert_error_request(true, bad_plan, Code::InvalidRequest).await;
         assert_error_request(true, bad_install, Code::InvalidRequest).await;
         assert_error_request(true, bad_prepare, Code::InvalidRequest).await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn power_endpoints_return_no_content() {
-        // ARRANGE
-        // Paused time keeps the scheduled power action pending.
-
-        // ACT
-        let reboot_response = reboot();
-        let shutdown_response = shutdown();
-
-        // ASSERT
-        assert_eq!(reboot_response.status().as_u16(), 204);
-        assert_eq!(shutdown_response.status().as_u16(), 204);
     }
 
     #[tokio::test]

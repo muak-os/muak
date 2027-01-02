@@ -78,8 +78,8 @@ pub(crate) async fn handle_with_installed(
         | Endpoint::ConfigSnapshot
         | Endpoint::RollbackHistory
         | Endpoint::Reset
-        | Endpoint::PowerReboot
-        | Endpoint::PowerShutdown
+        | Endpoint::Reboot
+        | Endpoint::Shutdown
         | Endpoint::VmCreate
         | Endpoint::VmStart
         | Endpoint::VmStop

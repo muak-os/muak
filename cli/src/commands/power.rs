@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use anyhow::{Context as _, Result};
-use api_http::client::provision;
+use api_http::client::power;
 use tui::console::Console;
 
 use crate::client::connection::Connection;
@@ -22,7 +22,7 @@ pub async fn reboot(connection: &mut Connection, console: &Console) -> Result<()
     steps.start("Requesting reboot...");
 
     let client = connection.connect().await?;
-    match provision::reboot(client, REQUEST_TIMEOUT).await {
+    match power::reboot(client, REQUEST_TIMEOUT).await {
         Ok(()) => steps.complete("Reboot scheduled, the system will restart shortly"),
         Err(error) => {
             steps.fail("Reboot request failed");
@@ -50,7 +50,7 @@ pub async fn shutdown(connection: &mut Connection, console: &Console, yes: bool)
     steps.start("Requesting shutdown...");
 
     let client = connection.connect().await?;
-    match provision::shutdown(client, REQUEST_TIMEOUT).await {
+    match power::shutdown(client, REQUEST_TIMEOUT).await {
         Ok(()) => steps.complete("Shutdown scheduled, the system will power off shortly"),
         Err(error) => {
             steps.fail("Shutdown request failed");

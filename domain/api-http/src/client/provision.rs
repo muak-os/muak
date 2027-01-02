@@ -1,4 +1,4 @@
-//! Typed client calls for provisioning, update, config, and power endpoints.
+//! Typed client calls for provisioning, update, and config endpoints.
 
 use core::time::Duration;
 
@@ -120,17 +120,6 @@ pub async fn prepare_update(
     client.send(request).await
 }
 
-/// Triggers a system reboot.
-///
-/// # Errors
-///
-/// Returns `Timeout`, transport, or decoded HTTP errors.
-pub async fn reboot(client: &mut Client, timeout: Duration) -> Result<(), ApiError> {
-    let request = request::empty(Endpoint::PowerReboot, &[])?;
-
-    client.call_empty(request, timeout).await
-}
-
 /// Triggers a factory reset.
 ///
 /// # Errors
@@ -157,17 +146,6 @@ pub async fn rollback_history(
     let request = request::empty_with_query(Endpoint::RollbackHistory, &[], &query)?;
 
     client.call(request, timeout).await
-}
-
-/// Triggers a system shutdown.
-///
-/// # Errors
-///
-/// Returns `Timeout`, transport, or decoded HTTP errors.
-pub async fn shutdown(client: &mut Client, timeout: Duration) -> Result<(), ApiError> {
-    let request = request::empty(Endpoint::PowerShutdown, &[])?;
-
-    client.call_empty(request, timeout).await
 }
 
 /// Fetches the status of an update identifier.

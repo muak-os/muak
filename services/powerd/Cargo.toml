@@ -1,0 +1,33 @@
+[package]
+name = "powerd"
+description = "Muak system power daemon"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+# Asynchronous
+tokio = { workspace = true, features = ["net", "time"] }
+
+# Error handling
+anyhow = { workspace = true }
+
+# HTTP
+hyper = { workspace = true }
+
+# Internal
+api = { workspace = true }
+api-http = { workspace = true }
+granola-service = { workspace = true }
+kmsg = { workspace = true }
+power = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

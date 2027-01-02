@@ -1,4 +1,4 @@
-//! TLS HTTP/2 integration tests for provision, auth, security, and version routes.
+//! TLS HTTP/2 integration tests for provision, auth, power, security, and version routes.
 
 extern crate alloc;
 
@@ -147,6 +147,12 @@ mod tests {
             .collect()
     }
 
+    fn power_routes() -> Vec<&'static Route> {
+        ALL.iter()
+            .filter(|route| route.service == Service::Power)
+            .collect()
+    }
+
     fn echo_backend(request: Request<Incoming>) -> Ready<Result<Response<Body>, ApiError>> {
         let (parts, _body) = request.into_parts();
         let out = format!(
@@ -262,6 +268,12 @@ mod tests {
         Arc::new(BackendPool::with_sockets(sockets))
     }
 
+    fn power_pool(socket_path: &str) -> Arc<BackendPool> {
+        let sockets = SocketPaths::default().with_socket(Backend::Powerd, socket_path);
+
+        Arc::new(BackendPool::with_sockets(sockets))
+    }
+
     fn spawn_route_checks(client: &Client, routes: &[&'static Route]) -> JoinSet<Option<String>> {
         let mut tasks = JoinSet::new();
         for route in routes {
@@ -288,7 +300,7 @@ mod tests {
         let failures: Vec<String> = tasks.join_all().await.into_iter().flatten().collect();
 
         // ASSERT
-        assert_eq!(routes.len(), 18, "expected provision slice routes");
+        assert_eq!(routes.len(), 16, "expected provision slice routes");
         assert!(failures.is_empty(), "proxy failures: {failures:?}");
         server.abort();
         backend.shutdown().await;
@@ -312,6 +324,29 @@ mod tests {
 
         // ASSERT
         assert_eq!(routes.len(), 7, "expected auth routes");
+        assert!(failures.is_empty(), "proxy failures: {failures:?}");
+        server.abort();
+        backend.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn all_power_routes_proxy_to_powerd_socket_through_tls_rbac() {
+        // ARRANGE
+        let backend = MockBackend::start(echo_backend).expect("mock backend");
+        let socket_path = backend.socket_path().to_str().expect("socket path");
+        let pool = power_pool(socket_path);
+        let material = common::material();
+        let (acceptor, _files) = common::loaded_acceptor(&material);
+        let (addr, server) = start_server(acceptor, false, pool, Some(admin_auth(&material))).await;
+        let client = mtls_client(&addr, &material).await;
+        let routes = power_routes();
+        let tasks = spawn_route_checks(&client, &routes);
+
+        // ACT
+        let failures: Vec<String> = tasks.join_all().await.into_iter().flatten().collect();
+
+        // ASSERT
+        assert_eq!(routes.len(), 2, "expected power routes");
         assert!(failures.is_empty(), "proxy failures: {failures:?}");
         server.abort();
         backend.shutdown().await;

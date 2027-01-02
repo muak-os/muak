@@ -18,6 +18,7 @@ members = [
     "services/consoled",
     "services/modd",
     "services/networkd",
+    "services/powerd",
     "services/provisiond",
     "services/timed",
     "services/workloadd",
